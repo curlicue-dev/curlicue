@@ -1,0 +1,5 @@
+THIS IS A CHANGE TO A PROJECT THAT ALREADY EXISTS. You see the real code. It wins over the plan.
+- Copy existing names, inputs, starting values and ids from the code exactly as they are. Never invent a tidier version of them.
+- In the interface, describe what this step adds or changes, and the existing names that a test needs. Mark each line "new:", "changed:" or "existing:".
+- Work out every value in "must" with the real code, after the change.
+- Ignore the advice above about starting positions and page structure where the project already does it another way.

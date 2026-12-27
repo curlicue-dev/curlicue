@@ -1,0 +1,140 @@
+"""Live readings for the gauges: RAM, GPU memory, pagefile, power, disk, and which model programs are running."""
+import ctypes as C
+import shutil
+import threading
+import time
+from ctypes import wintypes as W
+
+import config
+
+k32 = C.WinDLL("kernel32", use_last_error=True)
+pdh = C.WinDLL("pdh")
+psapi = C.WinDLL("psapi", use_last_error=True)
+
+MODEL_PROGRAMS = ("llama-server.exe", "llama-cli.exe", "llama-bench.exe", "sd-cli.exe", "sd-server.exe")
+
+
+class _Memory(C.Structure):
+    _fields_ = [("length", W.DWORD), ("load", W.DWORD)] + [(n, C.c_ulonglong) for n in (
+        "total", "available", "total_commit", "available_commit", "total_virtual", "available_virtual", "extended")]
+
+
+class _Power(C.Structure):
+    _fields_ = [("ac", C.c_ubyte), ("flag", C.c_ubyte), ("percent", C.c_ubyte), ("saver", C.c_ubyte),
+                ("left", W.DWORD), ("full", W.DWORD)]
+
+
+class _Process(C.Structure):
+    _fields_ = [("size", W.DWORD), ("usage", W.DWORD), ("pid", W.DWORD), ("heap", C.c_size_t), ("module", W.DWORD),
+                ("threads", W.DWORD), ("parent", W.DWORD), ("priority", C.c_long), ("flags", W.DWORD),
+                ("name", W.WCHAR * 260)]
+
+
+class _Value(C.Structure):
+    _fields_ = [("status", W.DWORD), ("value", C.c_double)]
+
+
+class _Counters(C.Structure):
+    _fields_ = [("cb", W.DWORD), ("faults", W.DWORD)] + [(n, C.c_size_t) for n in (
+        "peak_ws", "ws", "a", "b", "c", "d", "pagefile", "peak_pagefile", "private")]
+
+
+class _Item(C.Structure):
+    _fields_ = [("name", W.LPWSTR), ("value", _Value)]
+
+
+k32.CreateToolhelp32Snapshot.restype = W.HANDLE
+k32.OpenProcess.restype = W.HANDLE
+for _f in (k32.Process32FirstW, k32.Process32NextW):
+    _f.argtypes = [W.HANDLE, C.POINTER(_Process)]
+k32.CloseHandle.argtypes = [W.HANDLE]
+psapi.GetProcessMemoryInfo.argtypes = [W.HANDLE, C.c_void_p, W.DWORD]
+pdh.PdhOpenQueryW.argtypes = [W.LPCWSTR, C.c_size_t, C.POINTER(W.HANDLE)]
+pdh.PdhAddEnglishCounterW.argtypes = [W.HANDLE, W.LPCWSTR, C.c_size_t, C.POINTER(W.HANDLE)]
+pdh.PdhCollectQueryData.argtypes = [W.HANDLE]
+pdh.PdhGetFormattedCounterArrayW.argtypes = [W.HANDLE, W.DWORD, C.POINTER(W.DWORD), C.POINTER(W.DWORD), C.c_void_p]
+
+
+def free_mb():
+    memory = _Memory(C.sizeof(_Memory))
+    k32.GlobalMemoryStatusEx(C.byref(memory))
+    return memory.available // 2**20
+
+
+def processes():
+    """[(pid, parent pid, name)] of everything running."""
+    snapshot, entry, rows = k32.CreateToolhelp32Snapshot(2, 0), _Process(), []
+    entry.size = C.sizeof(entry)
+    more = k32.Process32FirstW(snapshot, C.byref(entry))
+    while more:
+        rows.append((entry.pid, entry.parent, entry.name))
+        more = k32.Process32NextW(snapshot, C.byref(entry))
+    k32.CloseHandle(snapshot)
+    return rows
+
+
+def model_programs(ours=()):
+    """Model programs that the harness did not start."""
+    return [(pid, name) for pid, _, name in processes() if name.lower() in MODEL_PROGRAMS and pid not in ours]
+
+
+def process_mb(pid):
+    handle = k32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return 0
+    counters = _Counters(C.sizeof(_Counters))
+    psapi.GetProcessMemoryInfo(handle, C.byref(counters), C.sizeof(counters))
+    k32.CloseHandle(handle)
+    return counters.private / 2**20
+
+
+class _Counter:
+    """Sums a Windows performance counter over all its instances."""
+
+    def __init__(self, path):
+        self.query, self.counter = W.HANDLE(), W.HANDLE()
+        self.lock = threading.Lock()
+        self.ok = (pdh.PdhOpenQueryW(None, 0, C.byref(self.query)) == 0 and
+                   pdh.PdhAddEnglishCounterW(self.query, path, 0, C.byref(self.counter)) == 0)
+
+    def read(self):
+        if not self.ok:
+            return None
+        with self.lock:
+            pdh.PdhCollectQueryData(self.query)
+            size, count = W.DWORD(0), W.DWORD(0)
+            pdh.PdhGetFormattedCounterArrayW(self.counter, 0x200, C.byref(size), C.byref(count), None)
+            if not size.value:
+                return None
+            buffer = C.create_string_buffer(size.value)
+            if pdh.PdhGetFormattedCounterArrayW(self.counter, 0x200, C.byref(size), C.byref(count), buffer):
+                return None
+            items = C.cast(buffer, C.POINTER(_Item))
+            return sum(items[i].value.value for i in range(count.value))
+
+
+_gpu = _Counter(r"\GPU Adapter Memory(*)\Total Committed")
+
+
+def gpu_mb():
+    value = _gpu.read()
+    return None if value is None else round(value / 2**20)
+
+
+def reading():
+    memory = _Memory(C.sizeof(_Memory))
+    k32.GlobalMemoryStatusEx(C.byref(memory))
+    power = _Power()
+    k32.GetSystemPowerStatus(C.byref(power))
+    return {
+        "time": time.time(),
+        "ram_total": memory.total // 2**20,
+        "ram_free": memory.available // 2**20,
+        "gpu_used": gpu_mb(),
+        "gpu_total": config.GPU_LIMIT_MB,
+        "commit_used": (memory.total_commit - memory.available_commit) // 2**20,
+        "commit_total": memory.total_commit // 2**20,
+        "disk_free": round(shutil.disk_usage(config.AI_DIR).free / 2**30, 1),
+        "plugged_in": power.ac == 1,
+        "battery": power.percent if power.percent <= 100 else None,
+    }

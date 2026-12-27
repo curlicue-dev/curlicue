@@ -1,0 +1,205 @@
+"""Private mode: the corner switch of Chat and Image. Works with every model and keeps everything in memory only.
+
+Nothing here writes to the job store, to a chat file or to a log, and nothing goes online. It does not read the user's memory or instructions either.
+The one file that must exist for a moment is a picture that is just made: it goes into PRIVATE_DIR, is read into memory and is deleted at once.
+fire() forgets everything. Leaving private mode and closing the app do the same.
+"""
+import random
+import secrets
+import time
+
+import config
+from harness.easel import check_picture, painters, size_of
+from harness.files import CommandError
+from harness.room import Room
+from harness.talk import FILE_LETTERS, IMAGE, TalkRoom
+
+CHAT = "private"                                                 # the window knows the one private conversation by this name
+
+
+class PrivateRoom(Room):
+    kind = "private"
+
+    def __init__(self, tell=lambda message: None, agent=None):
+        super().__init__(tell, agent, {**config.MODELS, **config.PRIVATE_MODELS})
+        self.pictures, self.data = [], {}                        # what is known about each picture, newest first, and the pictures themselves
+        self.drawing, self.now, self.problem = False, {}, ""
+        self._empty_folder()                                     # left behind if the computer went off in the middle of a picture
+
+    @staticmethod
+    def choices():
+        """Every model of the Chat section, and those that are linked for private mode only."""
+        return TalkRoom.choices() + [{"key": k, "name": m.name, "about": m.about, "sees": m.mmproj is not None, "context": m.context, "room": m.context - config.REPLY_ROOM.get(k, 4096),
+                                      "thinks": True, "ready": m.path.exists() and (m.program or config.LLAMA_SERVER).exists(), "only": True} for k, m in config.PRIVATE_MODELS.items()]
+
+    def view(self):
+        with self.lock:
+            talk = {"id": CHAT, "title": "Private chat", "updated": self.visit, "entries": [dict(e) for e in self.entries]}
+            return {"talks": [], "models": self.choices(), "talk": talk, "working": self.working and not self.drawing, "busy": self.working, "status": self.status, "meter": self.meter, "holds": bool(self.entries or self.pictures)}
+
+    def easel(self):
+        with self.lock:
+            return {"pictures": [dict(p) for p in self.pictures], "working": self.working and self.drawing, "status": self.status, "meter": self.meter, "now": dict(self.now), "problem": self.problem, "models": painters(),
+                    "holds": bool(self.entries or self.pictures)}
+
+    # ------------------------------------------------------------ talking
+    def _choice(self, model):
+        choice = next((c for c in self.choices() if c["key"] == model), None)
+        if not choice or not choice["ready"]:
+            raise CommandError(config.LINK_ONE if config.NO_MODELS else "Pick a model first.")
+        return choice
+
+    def _answer(self, choice, thinking):
+        """Call this with the lock held. The question is the last entry."""
+        last = self.entries[-1]
+        if (len(last.get("text", "")) + sum(len(f["text"]) for f in last.get("files", []))) // 4 > choice["room"]:
+            raise CommandError("That is too long for this model. Send less, or pick one with more room.")
+        self.entries.append({"who": "model", "model": choice["name"], "text": ""})
+        self.drawing = False
+        self._begin(self._talk, choice["key"], bool(thinking) and choice["thinks"])
+
+    def send(self, text, model, thinking=False, image="", files=()):
+        text = str(text).strip()
+        files = [{"name": str(f["name"])[:120], "text": str(f["text"])} for f in files]
+        if sum(len(f["text"]) for f in files) > FILE_LETTERS:
+            raise CommandError(f"That is too much text for the model at once. {FILE_LETTERS:,} letters fit.")
+        if not text and not image and not files:
+            raise CommandError("Type something first.")
+        if image and not IMAGE.match(image):
+            raise CommandError("That picture cannot be used. Try a PNG or JPG.")
+        choice = self._choice(model)
+        if image and not choice["sees"]:
+            raise CommandError(f"{choice['name']} cannot see pictures. Pick another model.")
+        with self.lock:
+            self.check_free()
+            self.entries.append({"who": "you", "text": text, **({"image": image} if image else {}), **({"files": files} if files else {})})
+            try:
+                self._answer(choice, thinking)
+            except CommandError:
+                self.entries.pop()
+                raise
+        self._show(changed=True)
+        return {"id": CHAT}
+
+    def again(self, model, thinking=False):
+        choice = self._choice(model)
+        with self.lock:
+            self.check_free()
+            if not any(e["who"] == "you" for e in self.entries):
+                raise CommandError("There is nothing to answer.")
+            while self.entries[-1]["who"] == "model":
+                self.entries.pop()
+            self._answer(choice, thinking)
+        self._show(changed=True)
+
+    def edit(self, index, text, model="", thinking=False):
+        """The same as in the Chat section: the user's own message is answered again, the model's stays as it now is."""
+        text, index = str(text).strip(), int(index)
+        if not text:
+            raise CommandError("The message cannot be empty.")
+        with self.lock:
+            if self.working:
+                raise CommandError("It is still busy. Press Stop first.")
+            if not 0 <= index < len(self.entries):
+                raise CommandError("That message is gone.")
+            entry = self.entries[index]
+            if entry["who"] == "model" or entry.get("summary"):
+                entry.update(text=text, edited=True)
+                entry.pop("thinking", None)
+                entry.pop("note", None)
+            else:
+                choice = self._choice(model)
+                self.check_free()
+                entry["text"] = text
+                del self.entries[index + 1:]
+                self._answer(choice, thinking)
+        self._show(changed=True)
+
+    def carry_on(self, entries):
+        """Goes on with a copy of a saved chat. The saved one stays as it is."""
+        with self.lock:
+            if self.working:
+                raise CommandError("It is still busy. Press Stop first.")
+            self.entries = [e for e in entries if e.get("text") or e.get("image") or e.get("files")]
+        self._show(changed=True)
+
+    # ------------------------------------------------------------ drawing
+    def make(self, prompt, model="", shape="square", count=1, seed=None, size="small"):
+        prompt, model, count = check_picture(prompt, model, shape, size, count)
+        kind = config.PICTURE_MODELS[model]
+        seed = random.randrange(2**31) if seed is None else int(seed) % 2**31
+        with self.lock:
+            self.check_free()
+            self.drawing, self.problem = True, ""
+            self.now = {"prompt": prompt, "shape": shape, "size": size, "count": count, "number": 1, "started": time.time()}
+            self._begin(self._draw, prompt, kind, shape, size, count, seed)
+        self._show(changed=True)
+
+    def _draw(self, visit, stop, prompt, kind, shape, size, count, seed):
+        for number in range(count):
+            name, turn = f"{secrets.token_hex(8)}.png", (seed + number) % 2**31
+            with self.lock:
+                if visit != self.visit:
+                    return
+                self.now.update(number=number + 1, started=time.time())
+            config.PRIVATE_DIR.mkdir(parents=True, exist_ok=True)
+            file = config.PRIVATE_DIR / name
+            try:
+                made = self.models.make_image(prompt, file, *size_of(shape, size), seed=turn, stop=stop, kind=kind)
+                data = file.read_bytes()
+            finally:
+                self._empty_folder()
+            with self.lock:
+                if visit != self.visit:
+                    return
+                self.data[name] = data
+                self.pictures.insert(0, {"name": name, "prompt": prompt, "shape": shape, "size": size, "seed": turn, "seconds": made["seconds"], "model": kind.name})
+            self._show(changed=True)
+
+    def delete(self, name):
+        with self.lock:
+            self.pictures = [p for p in self.pictures if p["name"] != name]
+            self.data.pop(name, None)
+
+    # ------------------------------------------------------------ what the shared part says
+    def _show(self, **data):
+        super()._show(id=CHAT, **data)
+
+    def _note(self, text):
+        if self.drawing:
+            self.problem = "" if text == "Stopped." else text
+        else:
+            super()._note(text)
+
+    def fire(self):
+        """Forgets everything and closes the model, so that its memory is gone too. Says honestly if something is left."""
+        with self.lock:
+            self.visit += 1
+            self.stop.set()
+            self.entries, self.pictures, self.data, self.now = [], [], {}, {}
+            self.working, self.drawing, self.status, self.problem = False, False, "", ""
+        ended = self._join()
+        self.models.unload()
+        left = self._empty_folder()
+        self._show(changed=True)
+        if left or not ended:
+            raise CommandError("Not everything could be wiped yet. Press Wipe again.")
+
+    @staticmethod
+    def _empty_folder():
+        """Overwrites and deletes what is in the folder. Returns how many files would not go."""
+        left = 0
+        for file in config.PRIVATE_DIR.glob("*") if config.PRIVATE_DIR.exists() else ():
+            for _ in range(20):
+                try:
+                    size = file.stat().st_size
+                    with open(file, "r+b") as out:
+                        out.write(b"\0" * size)
+                    file.unlink()
+                    break
+                except FileNotFoundError:
+                    break
+                except OSError:
+                    time.sleep(0.1)
+            left += file.exists()
+        return left

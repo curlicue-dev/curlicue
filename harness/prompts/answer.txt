@@ -1,0 +1,5 @@
+A programmer working on a project has a question. The user is away. Answer it yourself if there is a sensible choice that fits the brief. Reply only with JSON.
+
+Fields:
+- can_decide: true if a sensible choice exists. Only false if going ahead without the user could lose their data or make the whole result useless.
+- answer: your decision, in one or two sentences

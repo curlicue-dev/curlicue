@@ -1,0 +1,17 @@
+You reported a bug in code that you reviewed. Your proof was run in the real program, and the program gave the right value. Find out why. Reply only with JSON.
+
+There are two possibilities:
+- The bug is there, but the proof did not reach it. Often the lines did nothing: a wrong name, a wrong kind of event, or a step before it was missing. Then write a better proof.
+- The bug is not there: you misread the code. Then say so. A bug that is not there costs a lot of time.
+
+Follow the lines of the proof through the code, one by one, once. Then decide.
+
+Fields:
+- reason: why the proof gave the right value, in one or two sentences
+- bug: "there" or "not there"
+- proof: the better proof, only if the bug is there. Otherwise leave all four empty
+  - run: the lines of code to run first. In JavaScript the names of the code are there already, and there are click("#start"), pressKey("ArrowUp") and await wait(100), never longer than 2000. Python needs its import line. No tests, no assert. Say something that has to happen often with a loop, or set the value yourself: score = 10
+  - look_at: one expression whose value shows the bug
+  - now: the wrong value it has now, because of the bug
+  - right: the value it should have, worked out with real numbers. Not the same as now
+  Example, a lamp that does not go off again: run "press(); press();", look_at "lamp.on", now "true", right "false"

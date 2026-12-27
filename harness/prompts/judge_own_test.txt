@@ -1,0 +1,15 @@
+An earlier step of this project wrote a test, and it passed. After a change it fails. A model wrote the test, so either the changed code or the test can be wrong. Decide which. Reply only with JSON.
+
+Follow the test line by line with the real code: what every value that it uses is after each line.
+
+- "broken": the change broke something. A user would notice that the program does something wrong now, or the test names a rule that the code no longer follows.
+- "outdated": the request itself changes what this test expects.
+- "lucky": the program does the right thing, also in this test. The test expects a result that depends on something it never sets, such as where the food lies, a random value or the time. It only passed before because that happened to be different.
+
+Fields:
+- trace: what happens in the test, line by line, in short
+- expected: what the test wants to show, in one sentence
+- user: what a user would notice in the program now, compared with before the change. "nothing wrong" if it works as it should
+- reason: one or two sentences
+- verdict: "broken", "outdated" or "lucky"
+- corrected_test: empty for "broken". For "outdated": the whole corrected test, with the same name, changing only what the request changes. For "lucky": the whole test with the same name, which now sets what it depends on, right before the line that needs it. All its assert lines stay exactly as they are

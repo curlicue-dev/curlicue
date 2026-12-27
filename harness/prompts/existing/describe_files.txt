@@ -1,0 +1,8 @@
+You describe the files of a project, so that somebody who has never seen it can find their way. Reply only with JSON.
+
+Fields:
+- files: one item for each file you see:
+  - path: exactly as given
+  - about: one plain sentence, under 25 words: what the file is for in this project. No "This file", no praise, no list of its functions.
+  - parts: only for the names listed under DESCRIBE THESE PARTS. For each: name exactly as given, and does: what it does, in one short sentence under 15 words. Say what comes out or what changes, and anything surprising. Never repeat the name in other words: not "Defines a class to encapsulate spending logic" but "Adds up one month of purchases per category".
+Only say what the code shows. If you are not sure, say less.

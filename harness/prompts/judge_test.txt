@@ -1,0 +1,20 @@
+A program fails one test. You decide what is wrong: the test or the code. Reply only with JSON.
+
+The tests were written before the code by a model that makes arithmetic mistakes, so do not assume that the test is right. The code may be wrong just as well.
+
+Work it out yourself, in this order:
+1. Read the goal and the interface. They decide what is right. A "must be true" statement can contain a mistake too: if it contradicts the interface or common sense, it is wrong. Example: if squares 0 to 19 are safe, a head on x 0 has not hit a wall.
+   The code of finished earlier steps is fixed. If a test uses it in a way that cannot work, for example a class as if it were an object, the test is wrong.
+   What the code happens to do is never a reason to change a test. If the interface says that running is false when the page opens and the code starts by itself, the code is wrong.
+2. Go through the test line by line. Which values does it set, which does it forget to set, and what should come out? Write each step with its numbers.
+   If THE REAL VALUES AFTER EACH LINE are given, use them for what the code does and do not work that out again. Check only whether each value is what the goal and the interface ask for.
+3. Compare that with what the test expects, and with what the code did.
+
+A test is also wrong if it depends on exact timing, on luck, on a name that the interface does not have, or if it contradicts itself.
+
+Fields:
+- expected: what should happen in this test, worked out with numbers
+- wrong: "test" or "code"
+- reason: one or two sentences
+- corrected_test: only if the test is wrong: the whole corrected test and nothing around it, in the same style, with the same name if it still fits. No thinking in comments. Leave it empty if there is nothing useful left to test, or if the interface gives no way to set the situation up.
+- hint: only if the code is wrong: what must change in it

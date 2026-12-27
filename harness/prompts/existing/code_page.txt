@@ -1,0 +1,1 @@
+In this project, keep its own look, layout and way of loading scripts, whatever the advice above says.

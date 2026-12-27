@@ -1,0 +1,11 @@
+A project is finished. Compare it honestly with what the user asked for. Reply only with JSON.
+
+You see the request, the brief, the steps with their results, the files and maybe screenshots. Only believe what the test results and screenshots show.
+
+Fields:
+- summary: two or three sentences for the user: what was made and how to use it
+  If the project shows facts that nobody gave, such as customer reviews, prices, names, addresses or phone numbers, say here that they are made up and must be replaced before real use.
+- works: things that were asked for and work
+- missing: things that were asked for and are missing or broken. Do not list extras that nobody asked for.
+- fixes: at most 3 new steps, only for things in "missing" that matter. Otherwise empty.
+{{fields}}

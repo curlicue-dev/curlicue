@@ -1,0 +1,501 @@
+"""open_page: loads a project's web page in a throwaway Edge and reports what happened.
+
+Edge is not inside the AppContainer, so the page is boxed in differently:
+* a temporary profile, deleted afterwards
+* every address except the page's own local port goes to a dead proxy
+* a Content-Security-Policy header that also forbids other addresses
+* control goes through private pipes, so there is no debugging port for a page to find
+"""
+import base64
+import http.server
+import json
+import mimetypes
+import msvcrt
+import os
+import posixpath
+import re
+import secrets
+import shutil
+import subprocess
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+import config
+from harness import library, survey
+from harness.files import CommandError, Refused, Workspace
+from harness.sandbox import NO_WINDOW, Job
+
+TOOLS = Path(__file__).parent / "page_tools"
+POLICY = ("default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; frame-ancestors 'self'; "
+          "form-action 'self'; webrtc 'block'")
+KEYS = {
+    "enter": ("Enter", "Enter", 13, "\r"), "space": (" ", "Space", 32, " "), "escape": ("Escape", "Escape", 27, ""),
+    "tab": ("Tab", "Tab", 9, ""), "backspace": ("Backspace", "Backspace", 8, ""),
+    "up": ("ArrowUp", "ArrowUp", 38, ""), "down": ("ArrowDown", "ArrowDown", 40, ""),
+    "left": ("ArrowLeft", "ArrowLeft", 37, ""), "right": ("ArrowRight", "ArrowRight", 39, ""),
+}
+
+
+@dataclass
+class PageResult:
+    title: str = ""
+    errors: list = field(default_factory=list)
+    console: list = field(default_factory=list)
+    text: str = ""
+    screenshots: list = field(default_factory=list)
+    tests: list = field(default_factory=list)            # [{"name", "ok", "error"}]
+    froze: bool = False
+    info: dict = field(default_factory=dict)
+    boxes: str = ""                                        # what is where, measured: see BOXES
+    unclear: list = field(default_factory=list)            # what a visitor cannot understand, measured: see UNCLEAR
+    did: str = ""                                          # what was clicked and pressed before the second screenshot
+
+    def summary(self):
+        lines = [f"Page title: {self.title or '(none)'}"]
+        if self.froze:
+            lines.append("THE PAGE FROZE. Look for an endless loop.")
+        lines.append("Errors:\n" + "\n".join(f"- {e}" for e in self.errors[:15]) if self.errors else "No errors.")
+        if self.console:
+            lines.append("Console:\n" + "\n".join(f"- {c}" for c in self.console[:15]))
+        if self.info:
+            lines.append("On the page: " + ", ".join(f"{k} {v}" for k, v in self.info.items()))
+        if self.text:
+            lines.append(f"Visible text: {self.text[:700]}")
+        return "\n".join(lines)
+
+
+CONTAINS = re.compile(r"^(\s*)assert\((?!!)([^;&|]+?)\.includes\(([^;&|]+?)\)(\s*,\s*[^;]+)?\);\s*$", re.M)
+EQUALS = re.compile(r"""^(\s*)assert\((?!!)([^;&|=<>]+?)\s*===\s*(["'`][^"'`;]*["'`]|-?[\d.]+|true|false|null)(\s*,\s*[^;]+)?\);\s*$""", re.M)
+
+
+def clearer(code):
+    """"expected something true, got false" helps nobody. The same check with the real values in its message, on the same line."""
+    code = CONTAINS.sub(lambda m: f"{m[1]}assertContains({m[2]}, {m[3]}{m[4] or ''});", code)
+    return EQUALS.sub(lambda m: f"{m[1]}assertEqual({m[2]}, {m[3]}{m[4] or ''});", code)
+
+
+# ---------------------------------------------------------------- the page's own little web server
+class _Site(http.server.ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        """The browser is closed as soon as a check is done, often in the middle of a request."""
+
+    daemon_threads = True
+
+    def __init__(self, workspace: Workspace, tests: dict | None = None):
+        super().__init__((config.HOST, 0), _SiteHandler)
+        self.workspace, self.tests = workspace, tests or {}
+        self.missing = []
+        threading.Thread(target=self.serve_forever, args=(0.05,), daemon=True).start()
+
+    @property
+    def origin(self):
+        return f"http://{config.HOST}:{self.server_address[1]}"
+
+
+class _SiteHandler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        if self.headers.get("Host") != self.server.origin.removeprefix("http://"):
+            return self._send(403, "text/plain", b"wrong host")
+        path = unquote(urlsplit(self.path).path).lstrip("/")
+        if path == "__harness__/framework.js":
+            return self._send(200, "text/javascript", (TOOLS / "framework.js").read_bytes())
+        if path.startswith("__harness__/tests/"):
+            code = self.server.tests.get(path.rsplit("/", 1)[1])
+            return self._send(200 if code else 404, "text/javascript", clearer(code or "").encode())
+        if path.startswith("__harness__/run/"):
+            return self._runner(path.rsplit("/", 1)[1])
+        if path == "favicon.ico":
+            return self._send(204, "image/x-icon", b"")
+        try:
+            file = self.server.workspace.resolve(path or "index.html")
+            if file.is_dir():
+                file = file / "index.html"
+            if not file.is_file():
+                raise CommandError("missing")
+            kind = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+            if file.suffix in (".js", ".mjs"):
+                kind = "text/javascript"
+            self._send(200, kind + ("; charset=utf-8" if kind.startswith("text/") else ""), file.read_bytes())
+        except (Refused, CommandError, OSError):
+            self.server.missing.append(path)
+            self._send(404, "text/plain", b"not found")
+
+    def _runner(self, name):
+        """The project's page (or a blank one) with the test framework and one test file added."""
+        code = self.server.tests.get(name, "")
+        page = re.search(r"^\s*//\s*page:\s*(\S+)", code, re.M)
+        loads = [f for line in re.findall(r"^\s*//\s*load:\s*(.+)$", code, re.M) for f in re.split(r"[,\s]+", line.strip()) if f]
+        framework = '<script src="/__harness__/framework.js"></script>'
+        space, modules = self.server.workspace, []
+        for file in list(loads):                                 # a module cannot be loaded as a plain script
+            if survey.is_module(space, file):
+                loads.remove(file)
+                modules += survey.modules_from(space, file)
+        if not page:
+            loads = library.needed_by(space, [f.lstrip("/") for f in loads]) + loads      # MEASURED: "Play is not defined" in all 9 tests of a game, which no coder can fix
+        extra = "".join(f'<script src="/{f.lstrip("/")}"></script>' for f in loads)
+        extra += f'<script src="/__harness__/tests/{name}"></script>'
+        html = "<!doctype html><html><head><meta charset='utf-8'></head><body></body></html>"
+        if page:
+            try:
+                html = self.server.workspace.read_text(page[1])
+            except (Refused, CommandError):
+                html = ("<!doctype html><html><head></head><body><script>"
+                        f"addEventListener('load', () => __harness.loadErrors.push('there is no page {page[1]}'));"
+                        "</script></body></html>")
+            folder = page[1].replace("\\", "/").rpartition("/")[0]
+            framework = f'<base href="/{folder + "/" if folder else ""}">' + framework + f"<script>__harness.page = {json.dumps('/' + page[1].lstrip('/'))};</script>"
+            for tag in re.findall(r"<script\b[^>]*>", html, re.I):
+                source = re.search(r"""\bsrc\s*=\s*["']([^"':]+)["']""", tag, re.I)
+                if source and re.search(r"""\btype\s*=\s*["']module""", tag, re.I):
+                    modules += survey.modules_from(space, posixpath.normpath(posixpath.join("" if source[1].startswith("/") else folder, source[1].lstrip("/"))))
+        extra += f"<script>addEventListener('load', async () => {{ await __harness.reach({json.dumps(['/' + m for m in dict.fromkeys(modules)])}); setTimeout(() => __harness.run(), 50); }});</script>"
+        head = re.search(r"<head[^>]*>", html, re.I)
+        html = html[:head.end()] + framework + html[head.end():] if head else framework + html
+        end = html.lower().rfind("</body>")
+        html = html[:end] + extra + html[end:] if end >= 0 else html + extra
+        self._send(200, "text/html; charset=utf-8", html.encode())
+
+    def _send(self, status, kind, body):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Security-Policy", POLICY)
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except OSError:
+            pass
+
+
+# ---------------------------------------------------------------- driving Edge
+class Froze(Exception):
+    pass
+
+
+class _Browser:
+    """Talks to Edge over two private pipes (Chrome DevTools Protocol)."""
+
+    def __init__(self, origin, size=(1100, 760)):
+        self.profile = config.SANDBOX_DIR / f"page-{secrets.token_hex(6)}"
+        self.job = Job(memory_mb=3000, processes=40, below_normal=True)
+        self.waiting, self.events, self.counter = {}, [], 0
+        self.lock, self.closed = threading.Condition(), False
+        theirs_in, ours_out = os.pipe()
+        ours_in, theirs_out = os.pipe()
+        handles = [msvcrt.get_osfhandle(theirs_in), msvcrt.get_osfhandle(theirs_out)]
+        for handle in handles:
+            os.set_handle_inheritable(handle, True)
+        startup = subprocess.STARTUPINFO(lpAttributeList={"handle_list": handles})
+        port = origin.rsplit(":", 1)[1]
+        try:
+            self.process = self.job.popen([
+                str(config.EDGE), "--headless=new", f"--user-data-dir={self.profile}",
+                "--remote-debugging-pipe", f"--remote-debugging-io-pipes={handles[0]},{handles[1]}",
+                f"--window-size={size[0]},{size[1]}", "--hide-scrollbars", "--mute-audio",
+                "--proxy-server=http://127.0.0.1:9", f"--proxy-bypass-list=<-loopback>;127.0.0.1:{port}",
+                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+                "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+                "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic",
+                "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync",
+                "--disable-background-networking", "--disable-component-update", "--disable-default-apps",
+                "--disable-client-side-phishing-detection", "--disable-domain-reliability", "--no-pings",
+                "--disable-gpu", "--autoplay-policy=no-user-gesture-required", "--disable-features=msEdgeSidebarV2,Translate,OptimizationHints,MediaRouter",
+                "about:blank",
+            ], startupinfo=startup, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except BaseException:
+            os.close(ours_out), os.close(ours_in), self.job.close()
+            raise
+        finally:
+            os.close(theirs_in), os.close(theirs_out)
+        self.output, self.input = ours_out, ours_in
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        buffer = b""
+        while True:
+            try:
+                data = os.read(self.input, 1 << 20)
+            except OSError:
+                data = b""
+            if not data:
+                break
+            buffer += data
+            *messages, buffer = buffer.split(b"\0")
+            with self.lock:
+                for raw in messages:
+                    message = json.loads(raw)
+                    if "id" in message:
+                        self.waiting[message["id"]] = message
+                    else:
+                        self.events.append(message)
+                self.lock.notify_all()
+        with self.lock:
+            self.closed = True
+            self.lock.notify_all()
+
+    def call(self, method, session=None, timeout=20, **params):
+        with self.lock:
+            self.counter += 1
+            number = self.counter
+            message = {"id": number, "method": method, "params": params}
+            if session:
+                message["sessionId"] = session
+            os.write(self.output, json.dumps(message).encode() + b"\0")
+            if not self.lock.wait_for(lambda: number in self.waiting or self.closed, timeout):
+                raise Froze(method)
+            if number not in self.waiting:
+                raise CommandError("The test browser closed unexpectedly.")
+            reply = self.waiting.pop(number)
+        if "error" in reply:
+            raise CommandError(f"The test browser refused {method}: {reply['error'].get('message')}")
+        return reply.get("result", {})
+
+    def take_events(self):
+        with self.lock:
+            events, self.events = self.events, []
+        return events
+
+    def close(self):
+        self.job.kill()
+        self.job.close()
+        for handle in (self.output, self.input):
+            try:
+                os.close(handle)
+            except OSError:
+                pass
+        for _ in range(20):
+            shutil.rmtree(self.profile, ignore_errors=True)
+            if not self.profile.exists():
+                break
+            time.sleep(0.15)
+
+
+class _Tab:
+    def __init__(self, browser: _Browser, result: PageResult, site: _Site):
+        self.browser, self.result, self.site = browser, result, site
+        target = browser.call("Target.createTarget", url="about:blank")["targetId"]
+        self.session = browser.call("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
+        for domain in ("Page", "Runtime", "Log", "Network"):
+            self.call(f"{domain}.enable")
+        browser.call("Browser.setDownloadBehavior", behavior="deny")
+        self.requests = {}
+
+    def call(self, method, timeout=20, **params):
+        return self.browser.call(method, self.session, timeout, **params)
+
+    def evaluate(self, code, timeout=10):
+        reply = self.call("Runtime.evaluate", timeout, expression=code, returnByValue=True, awaitPromise=True)
+        return reply.get("result", {}).get("value")
+
+    def pump(self, seconds=0.0):
+        """Collects errors and console lines, and closes pop-up boxes that would block the page."""
+        end = time.monotonic() + seconds
+        while True:
+            for event in self.browser.take_events():
+                self._event(event.get("method"), event.get("params", {}))
+            if time.monotonic() >= end:
+                return
+            time.sleep(0.05)
+
+    def _event(self, method, data):
+        clean = lambda text: str(text).replace(self.site.origin + "/", "").replace("__harness__/", "")
+        errors, console = self.result.errors, self.result.console
+        if method == "Runtime.exceptionThrown":
+            details = data["exceptionDetails"]
+            text = (details.get("exception") or {}).get("description") or details.get("text", "error")
+            where = f" ({details['url'].rsplit('/', 1)[-1]} line {details.get('lineNumber', 0) + 1})" if details.get("url") else ""
+            self._add(errors, clean(text.split("\n")[0]) + where)
+        elif method == "Runtime.consoleAPICalled":
+            text = " ".join(str(a.get("value", a.get("description", ""))) for a in data.get("args", []))
+            self._add(errors if data.get("type") == "error" else console, clean(text)[:400])
+        elif method == "Network.requestWillBeSent":
+            self.requests[data["requestId"]] = data["request"]["url"]
+        elif method == "Network.loadingFailed" and not data.get("canceled"):
+            url = self.requests.get(data["requestId"], "")
+            if url and not url.startswith((self.site.origin, "data:", "blob:")):
+                self._add(errors, f"Blocked: {url[:150]} is on the internet. The page must work offline, "
+                                  "so put everything in the project.")
+        elif method == "Network.responseReceived" and data["response"]["status"] == 404:
+            self._add(errors, f"Missing file: {clean(data['response']['url'])}")
+        elif method == "Log.entryAdded" and "Content Security Policy" in data["entry"].get("text", ""):
+            address = re.search(r"'((?:https?|wss?)://[^']+)'", data["entry"]["text"])
+            self._add(errors, f"Blocked: {address[1][:150] if address else 'an outside address'} is on the internet. "
+                              "The page must work offline, so put everything in the project.")
+        elif method == "Page.javascriptDialogOpening":
+            self._add(console, f"Pop-up box: {data.get('message', '')[:200]}")
+            threading.Thread(target=lambda: self.call("Page.handleJavaScriptDialog", accept=True), daemon=True).start()
+
+    @staticmethod
+    def _add(rows, text):
+        if text and text not in rows and len(rows) < 60:
+            rows.append(text)
+
+    def open(self, address, timeout=15):
+        self.call("Page.navigate", timeout, url=address)
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            self.pump(0.05)
+            if self.evaluate("document.readyState") == "complete":
+                return
+        self.result.errors.append("The page did not finish loading.")
+
+    def press(self, name):
+        key, code, number, text = KEYS.get(name.lower()) or (name, f"Key{name.upper()}", ord(name[0].upper()), name[0])
+        common = dict(key=key, code=code, windowsVirtualKeyCode=number)
+        self.call("Input.dispatchKeyEvent", type="keyDown", **({"text": text} if text else {}), **common)
+        self.pump(0.04)
+        self.call("Input.dispatchKeyEvent", type="keyUp", **common)
+
+    def click_start(self, any_button=False):
+        """Presses a visible Start or Play button, or else the first button if that is wanted. Returns its text."""
+        spot = self.evaluate("""((any) => { const all = [...document.querySelectorAll('button, [role=button], a.button, input[type=button]')].filter((b) =>
+              b.getBoundingClientRect().width && !b.disabled && getComputedStyle(b).visibility !== 'hidden');
+            const name = (b) => (b.innerText || b.value || b.id || 'a button').trim();
+            const b = all.find((b) => /^(start|play|new game|begin)/i.test(name(b))) || (any ? all[0] : null);
+            if (!b) return null;
+            b.scrollIntoView({ block: 'center', behavior: 'instant' });
+            const r = b.getBoundingClientRect();
+            const x = r.x + r.width / 2, y = r.y + r.height / 2, out = x < 0 || y < 0 || x > innerWidth || y > innerHeight;
+            if (out) b.click();                                 // no mouse gets there, but the rest of the page is still worth a look
+            return [x, y, name(b), out]; })(""" + ("true" if any_button else "false") + ")")
+        if spot and not spot[3]:
+            for kind in ("mousePressed", "mouseReleased"):
+                self.call("Input.dispatchMouseEvent", type=kind, x=spot[0], y=spot[1], button="left", clickCount=1)
+        return spot[2][:60] + (" (which is outside the window, where no mouse can reach it)" if spot[3] else "") if spot else ""
+
+    def screenshot(self, file, whole=False):
+        options = {}
+        if whole:                                                # what a click changed may be further down
+            size = self.call("Page.getLayoutMetrics")["cssContentSize"]
+            options = {"captureBeyondViewport": True, "clip": {"x": 0, "y": 0, "width": size["width"], "height": min(size["height"], 1600), "scale": 1}}
+        data = self.call("Page.captureScreenshot", 25, format="png", **options)["data"]
+        Path(file).parent.mkdir(parents=True, exist_ok=True)
+        Path(file).write_bytes(base64.b64decode(data))
+        self.result.screenshots.append(str(file))
+
+
+DESCRIBE = """(() => { const c = document.querySelector('canvas'); const out = {};
+  for (const t of ['button', 'img', 'canvas', 'input']) { const n = document.querySelectorAll(t).length; if (n) out[t + 's'] = n; }
+  if (c) { const seen = c.getBoundingClientRect(); out['canvas size on the page'] = Math.round(seen.width) + 'x' + Math.round(seen.height);
+    try { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, s = new Set();
+      for (let i = 0; i < d.length; i += 4 * 37) s.add(d[i] + ',' + d[i+1] + ',' + d[i+2] + ',' + d[i+3]);
+      out['colours drawn on it'] = s.size; } catch {} }
+  return out; })()"""
+
+
+BOXES = """(() => [...document.body.querySelectorAll('*')].filter((e) => (e.id || e.className || /^(H[1-6]|BUTTON|IMG|CANVAS|FOOTER|HEADER|NAV)$/.test(e.tagName)) && !/^(SCRIPT|STYLE)$/.test(e.tagName)).slice(0, 40).map((e) => {
+  const r = e.getBoundingClientRect(), s = getComputedStyle(e), t = (e.innerText || '').replace(/\\s+/g, ' ').trim();
+  const shown = r.width && r.height && s.visibility !== 'hidden' && s.opacity !== '0' && s.display !== 'none';
+  const name = e.tagName.toLowerCase() + (e.id ? '#' + e.id : typeof e.className === 'string' && e.className ? '.' + e.className.trim().split(/\\s+/)[0] : '');
+  return `${name}: ${shown ? `x ${Math.round(r.x)}, y ${Math.round(r.y + scrollY)}, ${Math.round(r.width)} x ${Math.round(r.height)}, text ${s.color}, background ${s.backgroundColor}${s.borderRadius !== '0px' ? ', corners ' + s.borderRadius : ''}` : 'not visible'}${t ? `, says "${t.slice(0, 90)}"` : ''}`; }).join('\\n'))()"""
+
+
+# MEASURED: the model read "1 1" and "@about The rules of the game" on a page, and found it fine
+UNCLEAR = r"""(() => { const out = [], words = /\p{L}{2,}/u, text = document.body.innerText || '';
+  const odd = text.match(/\[object \w+\]|\bundefined\b|\bNaN\b|\{\{\s*[\w.]+\s*\}\}|@(?:about|note)\b[^\n]{0,60}/);
+  if (odd) out.push(`The page shows the text "${odd[0].trim()}", which is a leftover of the code and not meant for visitors.`);
+  const drawn = (e) => ['::before', '::after'].some((w) => words.test((getComputedStyle(e, w).content || '').replace(/^(none|normal)$/, '')));
+  const says = (n) => n && (n.nodeType === 3 ? words.test(n.data) : n.nodeType === 1 && !/^(BUTTON|SCRIPT|STYLE|CANVAS|A)$/.test(n.tagName) && (words.test(n.innerText || '') || drawn(n)));
+  const beside = (e, way) => { let n = e[way]; while (n && ((n.nodeType === 3 && !n.data.trim()) || n.nodeType === 8)) n = n[way]; return n; };
+  const named = (e) => drawn(e) || says(beside(e, 'previousSibling')) || says(beside(e, 'nextSibling')) || (e.parentElement !== document.body && e.parentElement.innerText.trim() === e.innerText.trim() && named(e.parentElement));
+  const bare = [...document.body.querySelectorAll('[id],[class]')].filter((e) => !e.children.length && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'
+    && /score|best|record|lives|level|timer|time|points|coins|count/i.test(e.id + ' ' + e.getAttribute('class')) && /^[-\d.,:%]+$/.test((e.innerText || '').trim()) && !named(e));
+  if (bare.length > 1 && bare.length < 7) out.push(`These numbers have no word beside them, so a visitor cannot know what they mean: ${bare.map((e) => (e.id ? '#' + e.id : '.' + e.className) + ' says "' + e.innerText.trim() + '"').join(', ')}. `
+    + 'Put the word in CSS, for example #best::before { content: "Best: "; }, so that the elements still hold only the number.');
+  const aside = (e) => { for (let n = e; n && n !== document.body; n = n.parentElement) { const c = getComputedStyle(n);      // moved away or cut off on purpose, such as a menu that slides in
+    if (/fixed|absolute/.test(c.position) || c.transform !== 'none' || c.translate !== 'none' || c.overflowY !== 'visible' || c.visibility === 'hidden' || c.opacity === '0') return true; } return false; };
+  const lost = [...document.body.querySelectorAll('button,input,select,textarea,a[href],h1,h2,h3,p,div,span')].filter((e) => { const r = e.getBoundingClientRect();
+    return r.width && r.height && (r.top + scrollY < -4 || r.left + scrollX < -4) && (/^(BUTTON|INPUT|SELECT|TEXTAREA)$/.test(e.tagName) || (!e.children.length && words.test(e.innerText || ''))) && !aside(e); });
+  if (lost.length) out.unshift(`In a window of ${innerWidth} by ${innerHeight}, these stick out of the top or left edge of the page, where nobody can scroll to: ${lost.slice(0, 5).map((e) => e.id ? '#' + e.id : '"' + (e.innerText || e.tagName).trim().slice(0, 40) + '"').join(', ')}. `
+    + 'This happens when content that is bigger than the window is centred in a box of a fixed height. Use min-height: 100vh in place of height: 100vh, and make big things such as a canvas fit with max-height, for example max-height: 80vh.');
+  return out; })()"""
+
+
+def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screenshots=None, explore=False):
+    """Loads a page, optionally presses keys, and takes a screenshot before and after."""
+    file = workspace.resolve(path)
+    if not file.is_file():
+        raise CommandError(f"There is no page {path}. Create it first.")
+    result, site = PageResult(), _Site(workspace)
+    browser = None
+    try:
+        browser = _Browser(site.origin)
+        tab = _Tab(browser, result, site)
+        tab.open(f"{site.origin}/{workspace.name(file)}")
+        tab.pump(min(max(wait, 0.2), 10))
+        result.title = tab.evaluate("document.title") or ""
+        game = bool(tab.evaluate("!!document.querySelector('canvas')"))
+        if screenshots:
+            tab.screenshot(Path(screenshots) / "page-1.png", whole=not game)
+        if keys:
+            early = list(result.errors)
+            if explore and game:                                 # people touch the keys before they press Start
+                for name in ("right", "up"):
+                    tab.press(name)
+                tab.pump(0.1)
+                result.errors = [e if e in early else f"{e} (after pressing an arrow key before the game was started)" for e in result.errors]
+            clicked = tab.click_start(any_button=explore and not game)
+            tab.pump(0.3 if game or not explore else 0.8)        # menus often slide open
+            pressed = [] if explore and not game else list(keys)[:40]      # the usual keys mean something in a game, but on a page they would press the button again
+            for name in pressed:
+                tab.press(name)
+                tab.pump(0.15)
+            tab.pump(0.4)
+            result.did = " and ".join(([f"clicking “{clicked}”"] if clicked else []) + ([f"pressing {', '.join(pressed)}"] if pressed else []))
+            if screenshots and result.did:
+                tab.screenshot(Path(screenshots) / "page-2.png", whole=not game)
+        result.info = tab.evaluate(DESCRIBE) or {}
+        result.boxes = (tab.evaluate(BOXES) or "")[:4000]
+        result.unclear = [str(line)[:500] for line in tab.evaluate(UNCLEAR) or []][:4] + [c for c in result.console if c.startswith("Bounce: ")][:1]      # the kit itself noticed it
+        result.text = " ".join((tab.evaluate("document.body ? document.body.innerText : ''") or "").split())
+        tab.pump()
+    except Froze:
+        result.froze = True
+        result.errors.append("The page froze and stopped answering.")
+    finally:
+        if browser:
+            browser.close()
+        site.shutdown()
+        site.server_close()
+    return result
+
+
+def run_page_tests(workspace: Workspace, tests: dict, timeout=45):
+    """Runs JavaScript test files ({name: code}), each in a fresh tab. Returns one PageResult."""
+    total, site = PageResult(), _Site(workspace, tests)
+    browser = None
+    try:
+        browser = _Browser(site.origin)
+        for name in tests:
+            result = PageResult()
+            try:
+                tab = _Tab(browser, result, site)
+                tab.open(f"{site.origin}/__harness__/run/{name}")
+                end = time.monotonic() + timeout
+                while not tab.evaluate("!!(window.__harness && __harness.done)"):
+                    tab.pump(0.1)
+                    if time.monotonic() > end:
+                        raise Froze(name)
+                total.tests += [{"file": name, **t} for t in tab.evaluate("__harness.results") or []]
+                tab.pump()
+            except Froze:
+                total.tests.append({"file": name, "name": name, "ok": False,
+                                    "error": "it never finished. Look for an endless loop."})
+                total.froze = True
+                browser.close()
+                browser = _Browser(site.origin)
+            total.errors += [e for e in result.errors if e not in total.errors]
+    finally:
+        if browser:
+            browser.close()
+        site.shutdown()
+        site.server_close()
+    return total

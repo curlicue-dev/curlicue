@@ -1,0 +1,404 @@
+"""Path checks and file changes (PLAN.md section 7, layer 1).
+
+Every file command goes through Workspace.resolve(). It follows links to the real location first and only
+then checks the folder, so "..", links and junctions cannot lead outside.
+"""
+import difflib
+import fnmatch
+import os
+import re
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import config
+
+RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$",
+            *(f"{n}{i}" for n in ("COM", "LPT") for i in "0123456789¹²³")}
+MAX_SAVED_BYTES = 25 * 2**20                                      # bigger files are not in save points
+SKIP_FOLDERS = {".git", "__pycache__", "node_modules", ".venv", "venv", ".idea", ".vscode", "target", "bin", "obj"}
+MAX_READ_CHARS = 24_000
+MAX_FILE_BYTES = 2_000_000
+
+
+class Refused(Exception):
+    """The request breaks a safety rule. Shown in Activity as blocked."""
+
+
+class CommandError(Exception):
+    """An ordinary mistake, explained so the model can fix it."""
+
+
+def real(path):
+    return Path(os.path.realpath(path))
+
+
+def _key(path):
+    return os.path.normcase(str(path)).rstrip("\\")
+
+
+def decode(data):
+    """(text, encoding). Old files are often not UTF-8, and saving those as UTF-8 would spoil every accent in them."""
+    if data.startswith(b"\xef\xbb\xbf"):
+        return data.decode("utf-8-sig", "replace"), "utf-8-sig"
+    declared = re.search(rb"""^[ \t]*#.*?coding[:=][ \t]*([-\w.]+)|<meta[^>]+charset=["']?([-\w]+)""", b"\n".join(data[:2000].split(b"\n")[:2]) + b"\n" + (data[:2000] if b"<meta" in data[:2000] else b""), re.M | re.I)
+    said = (declared[1] or declared[2]).decode() if declared else ""      # without accents in it, a file does not show its encoding
+    for encoding in (said, "utf-8", "cp1252"):
+        try:
+            if encoding:
+                return data.decode(encoding), encoding
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return data.decode("latin-1"), "latin-1"
+
+
+def inside(path, folder):
+    path, folder = _key(path), _key(folder)
+    return path == folder or path.startswith(folder + "\\")
+
+
+def check_project_folder(path):
+    """Refuses folders the AI must never be given. Returns the real path."""
+    text = str(path).strip().strip('"')
+    if not text:
+        raise Refused("Choose a folder first.")
+    if text.startswith(("\\\\", "//")):
+        raise Refused("Network folders are not allowed.")
+    if not Path(text).is_absolute():
+        raise Refused(f"Use a full path, such as {config.PROJECTS_DIR / 'snake'}.")
+    folder = real(text)
+    if str(folder).startswith("\\\\"):
+        raise Refused("Network folders are not allowed.")
+    if folder == Path(folder.anchor):
+        raise Refused("A whole drive cannot be a project folder.")
+    home = real(Path.home())
+    closed = {                                               # nothing inside these either
+        "the Windows folder": config.SYSTEM_ROOT,
+        "Program Files": Path(r"C:\Program Files"),
+        "Program Files (x86)": Path(r"C:\Program Files (x86)"),
+        "ProgramData": Path(r"C:\ProgramData"),
+        "your AppData folder": home / "AppData",
+        "your .ssh folder": home / ".ssh",
+        "the harness's own folder": config.PROJECT_DIR,
+        "the harness's data": config.DATA_DIR,
+        "the AI programs": config.APPS_DIR,
+        "the AI models": config.MODELS_DIR,
+        "your saved chats": config.AI_DIR / "ui-profile",
+        "the benchmarks folder": config.AI_DIR / "benchmarks",
+    }
+    for name, place in closed.items():
+        if inside(folder, real(place)):
+            raise Refused(f"{folder} is in {name}, which is off limits.")
+        if inside(real(place), folder):
+            raise Refused(f"{folder} contains {name}, so it is too broad. Choose a smaller folder.")
+    if folder in (home, real(config.AI_DIR)) or folder == real(config.PROJECTS_DIR):
+        raise Refused(f"{folder} is too broad. Choose a folder inside it.")
+    return folder
+
+
+@dataclass
+class Change:
+    """One file change, kept for the before-and-after view."""
+    path: str
+    action: str
+    before: str | None = None
+    after: str | None = None
+
+    def diff(self, limit=400):
+        lines = list(difflib.unified_diff((self.before or "").splitlines(), (self.after or "").splitlines(),
+                                          "before", "after", lineterm="", n=3))[2:]
+        return "\n".join(lines[:limit]) + (f"\n... {len(lines) - limit} more lines" if len(lines) > limit else "")
+
+
+@dataclass
+class Workspace:
+    root: Path
+    extras: list = field(default_factory=list)               # [(Path, "edit" | "read")]
+    locked: tuple = ("tests",)                               # folders inside root that models may read, not change
+    root_mode: str = "edit"
+
+    def __post_init__(self):
+        self.root = real(self.root)
+        self.extras = [(real(p), mode) for p, mode in self.extras]
+
+    # ------------------------------------------------------------ the check
+    def resolve(self, text, write=False, allow_locked=False):
+        text = str(text or "").strip().strip('"').replace("/", "\\")
+        if not text or text == ".":
+            path = self.root
+        else:
+            self._check_text(text)
+            path = Path(text) if Path(text).is_absolute() else self.root / text
+        try:
+            path = real(path)
+        except (OSError, ValueError) as error:
+            raise Refused(f"{text} cannot be resolved: {error}") from None
+        mode = next((m for folder, m in [(self.root, self.root_mode), *self.extras] if inside(path, folder)), None)
+        if mode is None:
+            raise Refused(f"{text} is outside the allowed folders. Use paths inside the project, such as game.js.")
+        if write:
+            if mode != "edit":
+                raise Refused(f"{text} is in a read-only folder.")
+            if path == self.root or any(path == folder for folder, _ in self.extras):
+                raise Refused("The project folder itself cannot be changed, only what is inside it.")
+            if ".git" in (part.lower() for part in path.parts):
+                raise Refused("The .git folder cannot be changed.")
+            if not allow_locked and any(inside(path, self.root / name) for name in self.locked):
+                raise Refused(f"{text} is locked. If you think a test is wrong, say so with the problem command.")
+            if path.is_file() and path.stat().st_nlink > 1:
+                raise Refused(f"{text} is linked to a file somewhere else, so it cannot be changed.")
+        return path
+
+    @staticmethod
+    def _check_text(text):
+        if text.startswith("\\\\"):
+            raise Refused("Network and device paths are not allowed.")
+        if text.startswith("\\") or re.match(r"^[A-Za-z]:(?!\\)", text):
+            raise Refused("Use a path inside the project, such as game.js.")
+        rest = text[2:] if re.match(r"^[A-Za-z]:\\", text) else text
+        if ":" in rest:
+            raise Refused("Names with ':' are not allowed.")
+        if any(ord(c) < 32 for c in text) or re.search(r'[<>|?*"]', rest):
+            raise Refused(f"{text!r} contains characters that are not allowed in a file name.")
+        for part in rest.split("\\"):
+            if part in ("", ".", ".."):
+                continue
+            if part.split(".")[0].strip().upper() in RESERVED:
+                raise Refused(f"{part} is a reserved Windows name.")
+            if part != part.rstrip(" ."):
+                raise Refused(f"{part!r} ends with a dot or space, which Windows does not allow.")
+
+    def name(self, path):
+        """How a path is shown: relative to the project when possible."""
+        path = Path(path)
+        return path.relative_to(self.root).as_posix() if inside(path, self.root) else str(path)
+
+    # ------------------------------------------------------------ reading
+    def walk(self, start=None):
+        for folder, folders, names in os.walk(start or self.root):
+            folders[:] = sorted(f for f in folders if f.lower() not in SKIP_FOLDERS
+                                and not os.path.isjunction(os.path.join(folder, f))
+                                and not os.path.islink(os.path.join(folder, f)))
+            for name in sorted(names):
+                yield Path(folder, name)
+
+    def listing(self, path="", limit=200):
+        start = self.resolve(path)
+        if start.is_file():
+            return f"{self.name(start)}  {start.stat().st_size:,} bytes"
+        if not start.exists():
+            raise CommandError(f"There is no folder {path}. {self._nearby(path)}")
+        rows = []
+        for file in self.walk(start):
+            if len(rows) == limit:
+                rows.append("... more files not shown. List a folder inside this one.")
+                break
+            try:
+                rows.append(f"{self.name(file)}  {file.stat().st_size:,} bytes")
+            except OSError:
+                continue
+        return "\n".join(rows) or "(no files yet)"
+
+    def read_text(self, path):
+        file = self.resolve(path)
+        if file.is_dir():
+            raise CommandError(f"{path} is a folder. Use list to see what is in it.")
+        if not file.exists():
+            raise CommandError(f"There is no file {path}. {self._nearby(path)}")
+        if file.stat().st_size > MAX_FILE_BYTES:
+            raise CommandError(f"{path} is too big to open ({file.stat().st_size:,} bytes). Use search instead.")
+        data = file.read_bytes()
+        if b"\0" in data[:4096]:
+            raise CommandError(f"{path} is not a text file. For a picture, use view_image.")
+        return decode(data)[0].replace("\r\n", "\n")
+
+    def read(self, path, first=None, last=None):
+        text = self.read_text(path)
+        lines = text.split("\n")
+        total = len(lines) - (1 if text.endswith("\n") else 0)
+        first, last = max(1, first or 1), min(total, last or total)
+        if first > max(total, 1):
+            raise CommandError(f"{path} only has {total} lines.")
+        body = "\n".join(lines[first - 1:last])
+        if len(body) > MAX_READ_CHARS:
+            body = body[:MAX_READ_CHARS]
+            last = first + body.count("\n")
+            body += f'\n... cut here. Read on with lines="{last}-{min(total, last + 300)}".'
+        return f"{self.name(self.resolve(path))}, lines {first}-{last} of {total}:\n{body}"
+
+    def search(self, text, path="", pattern="*", limit=60):
+        if not text:
+            raise CommandError("Say what to search for, for example <search text=\"speed\"/>.")
+        found = []
+        for file in self.walk(self.resolve(path)):
+            if not fnmatch.fnmatch(file.name.lower(), pattern.lower()) or file.stat().st_size > MAX_FILE_BYTES or re.search(r"[.-]min\.(js|css)$", file.name):
+                continue
+            data = file.read_bytes()
+            if b"\0" in data[:4096]:
+                continue
+            for number, line in enumerate(decode(data)[0].splitlines(), 1):
+                if text.lower() in line.lower():
+                    found.append(f"{self.name(file)}:{number}: {line.strip()[:200]}")
+                    if len(found) == limit:
+                        return "\n".join(found) + "\n... more matches not shown."
+        return "\n".join(found) or f"Nothing contains {text!r}."
+
+    def _nearby(self, path):
+        names = [self.name(f) for f in self.walk()][:500]
+        close = difflib.get_close_matches(str(path).replace("\\", "/"), names, 3, 0.5)
+        return f"Did you mean {', '.join(close)}?" if close else "Use list to see the files."
+
+    # ------------------------------------------------------------ changing
+    def write(self, path, content, allow_locked=False):
+        file = self.resolve(path, write=True, allow_locked=allow_locked)
+        if file.is_dir():
+            raise CommandError(f"{path} is a folder.")
+        if len(content.encode("utf-8")) > MAX_FILE_BYTES:
+            raise CommandError("That is too long for one file. Split it up.")
+        if re.match(r"\s*@about\s", content):                   # MEASURED: the note stood in the HTML as plain text, so visitors saw it
+            from harness.notes import MARKS
+            before, after = MARKS.get(file.suffix.lower(), ("", ""))
+            content = re.sub(r"\s*(@about[^\n]*)", lambda m: f"{before}{m[1].strip()}{after}", content, count=1)
+        before = self._peek(file)
+        self._save(file, content)
+        return Change(self.name(file), "changed" if before is not None else "created", before, content)
+
+    def edit(self, path, find, replace, allow_locked=False, check=None):
+        file = self.resolve(path, write=True, allow_locked=allow_locked)
+        before = self.read_text(path)
+        if not find.strip():
+            raise CommandError("The find part is empty. Copy the exact lines you want to change.")
+        count = before.count(find)
+        if count != 1:
+            loose = self._loose_match(before, find) if count == 0 else None
+            core = self._without_same_edges(before, find, replace) if count == 0 and loose is None else None
+            if core:
+                find, replace = core
+            elif loose is None:
+                raise CommandError(self._edit_help(path, before, find, count))
+            else:
+                find = loose
+        if find == replace:
+            raise CommandError("find and replace are the same, so nothing would change: the file says this already. Change something else. If the code is right as it is, use problem to say which test is wrong and why.")
+        after = before.replace(find, replace, 1)
+        if check:
+            check(after)
+        self._save(file, after)
+        return Change(self.name(file), "changed", before, after)
+
+    @staticmethod
+    def _loose_match(text, find):
+        """Same lines apart from spaces at the line ends, and only one such place."""
+        lines, wanted = text.split("\n"), [line.rstrip() for line in find.split("\n")]
+        starts = [i for i in range(len(lines) - len(wanted) + 1)
+                  if [line.rstrip() for line in lines[i:i + len(wanted)]] == wanted]
+        if len(starts) != 1:
+            return None
+        match = "\n".join(lines[starts[0]:starts[0] + len(wanted)])
+        return match if text.count(match) == 1 else None
+
+    @classmethod
+    def _without_same_edges(cls, text, find, replace):
+        """The first and last lines that find and replace share do not change anything, so a slip in them does not matter.
+
+        Takes as few of them away as it can. (find, replace) or None. MEASURED: one skipped comment there cost a whole try."""
+        old, new = find.split("\n"), replace.split("\n")
+        most = min(len(old), len(new))
+        top = next((i for i in range(most) if old[i] != new[i]), most)
+        end = next((i for i in range(most - top) if old[-1 - i] != new[-1 - i]), most - top)
+        for cut in range(1, top + end + 1):
+            for first in range(max(0, cut - end), min(top, cut) + 1):
+                last = cut - first
+                part = "\n".join(old[first:len(old) - last])
+                if len(part.strip()) < 25:                       # too little to be sure of the place
+                    continue
+                match = part if text.count(part) == 1 else cls._loose_match(text, part)
+                if match:
+                    return match, "\n".join(new[first:len(new) - last])
+        return None
+
+    @staticmethod
+    def _edit_help(path, text, find, count):
+        if count > 1:
+            return (f"The find text appears {count} times in {path}. "
+                    "Include a line above or below it, so that it matches only one place.")
+        lines, size = text.split("\n"), max(1, find.count("\n") + 1)
+        best, score = 0, 0.0
+        for start in range(max(1, len(lines) - size + 1)):
+            ratio = difflib.SequenceMatcher(None, "\n".join(lines[start:start + size]), find, autojunk=False).quick_ratio()
+            if ratio > score:
+                best, score = start, ratio
+        if score < 0.4:
+            return f"The find text is not in {path}. Read the file again and copy the lines exactly."
+        near = "\n".join(lines[best:best + size])
+        there = {line.strip() for line in lines}
+        odd = next((line.strip() for line in find.split("\n") if line.strip() and line.strip() not in there), "")
+        if odd:
+            near += f"\n\nThis line of your find is nowhere in the file: {odd[:200]}"
+        else:                                                    # every line is there, but others stand between them
+            near += "\n\nEach line of your find is in the file, but not directly below each other: you skipped lines or changed the spaces. Use fewer lines."
+        return (f"The find text is not in {path}. The closest part is lines {best + 1}-{best + size}:\n{near}\n"
+                "Copy the lines exactly as they are in the file, including spaces at the start.")
+
+    def move(self, path, to):
+        source, target = self.resolve(path, write=True), self.resolve(to, write=True)
+        self._refuse_unsaved(source, path)
+        if not source.exists():
+            raise CommandError(f"There is no file {path}. {self._nearby(path)}")
+        if target.exists():
+            raise CommandError(f"{to} already exists. Delete it first or choose another name.")
+        if source.is_dir() and inside(target, source):
+            raise CommandError("A folder cannot be moved into itself.")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(source), str(target))
+        return Change(f"{self.name(source)} -> {self.name(target)}", "moved")
+
+    def delete(self, path):
+        file = self.resolve(path, write=True)
+        if not file.exists():
+            raise CommandError(f"There is no file {path}. {self._nearby(path)}")
+        if any(inside(self.root / name, file) for name in self.locked if (self.root / name).exists()):
+            raise Refused(f"{path} contains locked tests.")
+        self._refuse_unsaved(file, path)
+        before = self._peek(file)
+        if file.is_dir():
+            if any(f for f in file.rglob(".git")):
+                raise Refused(f"{path} contains a .git folder.")
+            shutil.rmtree(file)
+        else:
+            file.unlink()
+        return Change(self.name(file), "deleted", before, None)
+
+    @staticmethod
+    def _peek(file):
+        if not file.is_file() or file.stat().st_size > MAX_FILE_BYTES:
+            return None
+        data = file.read_bytes()
+        return None if b"\0" in data[:4096] else decode(data)[0].replace("\r\n", "\n")
+
+    @staticmethod
+    def _refuse_unsaved(file, path):
+        """Save points leave these out, so losing them could not be undone."""
+        inner = file.rglob("*") if file.is_dir() else ()
+        if file.name.lower() in SKIP_FOLDERS or any(f.name.lower() in SKIP_FOLDERS for f in inner if f.is_dir()):
+            raise Refused(f"{path} holds installed or built files, which undo cannot bring back. Leave it alone.")
+        if any(f.stat().st_size > MAX_SAVED_BYTES for f in (file.rglob("*") if file.is_dir() else [file]) if f.is_file()):
+            raise Refused(f"{path} is too big for undo, so it may not be moved or deleted.")
+
+    @staticmethod
+    def _save(file, content):
+        """Keeps the line endings and the encoding that the file already had."""
+        file.parent.mkdir(parents=True, exist_ok=True)
+        content, encoding = content.replace("\r\n", "\n"), "utf-8"
+        if file.is_file():
+            data = file.read_bytes()
+            encoding = decode(data)[1]
+            if data.count(b"\r\n") * 2 > data.count(b"\n"):
+                content = content.replace("\n", "\r\n")
+        try:
+            data = content.encode(encoding)
+        except UnicodeEncodeError:                               # a new character that the old encoding does not have
+            data = content.encode("utf-8")
+        temporary = file.with_name(file.name + ".saving")
+        temporary.write_bytes(data)
+        os.replace(temporary, file)

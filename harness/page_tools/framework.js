@@ -1,0 +1,85 @@
+// A tiny test framework that the harness adds to a page. Tests are plain scripts:
+//   test("snake grows", () => { assertEqual(snake.length, 4); });
+(() => {
+  const tests = [];
+  const show = (v) => { try { return typeof v === "string" ? JSON.stringify(v) : (JSON.stringify(v) ?? String(v)); } catch { return String(v); } };
+  const same = (a, b) => {
+    if (Object.is(a, b)) return true;
+    if (Number.isFinite(a) && Number.isFinite(b)) return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));      // 379.99999999999955 is 380: adding up fractions is never exact
+    if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
+    if (Array.isArray(a) !== Array.isArray(b)) return false;
+    if (a instanceof Set && b instanceof Set) return a.size === b.size && [...a].every((x) => b.has(x));
+    const ka = Object.keys(a), kb = Object.keys(b);
+    return ka.length === kb.length && ka.every((k) => Object.hasOwn(b, k) && same(a[k], b[k]));
+  };
+  const fail = (message) => { throw new Error(message); };
+  // Checks of values do not stop the test: the ones after it run too, and all their real values are reported. Whoever has to find the mistake then need not work them out.
+  let wrong = [], right = 0;
+  const line = (error) => /([\w.-]+\.js):(\d+)/.exec((error && error.stack || "").replace(/framework\.js:\d+/g, ""));
+  const check = (good, message) => { if (good) right += 1; else if (wrong.length < 6) wrong.push(new Error(message())); };
+  const CODES = { " ": "Space", Enter: "Enter", Escape: "Escape", ArrowUp: "ArrowUp", ArrowDown: "ArrowDown", ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight" };
+  const NUMBERS = { " ": 32, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
+  const own = new Set(["test", "assert", "assertContains", "assertEqual", "assertNotEqual", "assertClose", "assertNot", "assertTrue", "assertFalse", "assertThrows", "wait", "pressKey", "click", "reopen", "document", "location", "localStorage"]);
+  Object.assign(window, {
+    test: (name, run) => tests.push({ name: String(name), run }),
+    assert: (value, message) => { if (!value) fail(message || "expected something true, got " + show(value)); },
+    assertContains: (whole, part, message) => { check(whole.includes(part), () => `${message ? message + ": " : ""}expected ${show(part)} in ${show(whole)}`); },
+    assertEqual: (actual, expected, message) => { check(same(actual, expected), () => `${message ? message + ": " : ""}expected ${show(expected)}, got ${show(actual)}`); },
+    assertNotEqual: (actual, other, message) => { check(!same(actual, other), () => `${message ? message + ": " : ""}did not expect ${show(actual)}`); },
+    assertClose: (actual, expected, within = 1e-6, message) => { check(Math.abs(actual - expected) <= within, () => `${message ? message + ": " : ""}expected about ${expected}, got ${actual}`); },
+    // names that models use from other test tools
+    assertNot: (value, message) => { if (value) fail(message || `expected something false, got ${show(value)}`); },
+    assertTrue: (value, message) => { if (!value) fail(message || `expected something true, got ${show(value)}`); },
+    assertFalse: (value, message) => { if (value) fail(message || `expected something false, got ${show(value)}`); },
+    assertThrows: (run, message) => { let threw = false; try { run(); } catch { threw = true; } if (!threw) fail(message || "expected an error, but there was none"); },
+    wait: (ms) => new Promise((done) => setTimeout(done, ms)),
+    pressKey: (key) => {
+      const options = { key, code: CODES[key] || (/^[a-z]$/i.test(key) ? "Key" + key.toUpperCase() : key), keyCode: NUMBERS[key] || key.toUpperCase().charCodeAt(0), bubbles: true, cancelable: true };
+      const target = document.activeElement && document.activeElement !== document.body ? document.activeElement : document.body;
+      target.dispatchEvent(new KeyboardEvent("keydown", options));
+      target.dispatchEvent(new KeyboardEvent("keyup", options));
+    },
+    click: (selector) => { const found = document.querySelector(selector); if (!found) fail(`nothing on the page matches ${selector}`); found.click(); return found; },
+    // The page as somebody sees it who closes it and opens it again: a second copy that shares only what was stored. Without this, tests put a value in localStorage
+    // of a page that was open already and wanted it to appear, and one coder rewired localStorage to please such a test.
+    reopen: async () => {
+      if (!window.__harness.page) fail("reopen() only works in a test that starts with // page:");
+      const frame = document.createElement("iframe");
+      Object.assign(frame.style, { position: "fixed", left: "-9999px", top: "0", width: innerWidth + "px", height: innerHeight + "px", border: "0" });
+      const ready = new Promise((yes, no) => { frame.onload = yes; setTimeout(() => no(new Error("the page did not open again within 3 seconds")), 3000); });
+      frame.src = window.__harness.page;
+      document.body.append(frame);
+      await ready;
+      await new Promise((done) => setTimeout(done, 50));
+      return frame.contentWindow;
+    },
+  });
+  window.__harness = {
+    done: false, results: [], loadErrors: [],
+    // What modules export is made reachable by its bare name, so tests need no import. The page and the tests share the same modules.
+    async reach(paths) {
+      for (const path of paths) {
+        try {
+          const module = await import(path);
+          for (const name of Object.keys(module)) if (name !== "default" && !own.has(name)) { own.add(name); Object.defineProperty(window, name, { get: () => module[name], configurable: true }); }
+          if (module.default && module.default.name && !own.has(module.default.name)) { own.add(module.default.name); Object.defineProperty(window, module.default.name, { get: () => module.default, configurable: true }); }
+        } catch (error) { this.loadErrors.push(`${path}: ${error && error.message || error}`); }
+      }
+    },
+    async run() {
+      if (!tests.length) this.results.push({ name: "the test file", ok: false, error: "it defines no tests. " + this.loadErrors.join(" | ") });
+      for (const { name, run } of tests) {
+        let timer;
+        wrong = []; right = 0;
+        try {
+          await Promise.race([Promise.resolve().then(run), new Promise((_, no) => { timer = setTimeout(() => no(new Error("took longer than 5 seconds")), 5000); })]);
+        } catch (error) { wrong.push(error); } finally { clearTimeout(timer); }
+        const [first, ...more] = wrong.map((error) => { const at = line(error); return String(error && error.message || error) + (at ? ` (${at[1]} line ${at[2]})` : ""); });
+        if (first === undefined) this.results.push({ name, ok: true });
+        else this.results.push({ name, ok: false, error: first + more.map((m) => `\n  Also in this test: ${m}`).join("") + (right ? `\n  ${right} other ${right === 1 ? "check was" : "checks were"} right` : "") });
+      }
+      this.done = true;
+    },
+  };
+  window.addEventListener("error", (e) => window.__harness.loadErrors.push(`${e.message || "could not load " + (e.target && (e.target.src || e.target.href))}`), true);
+})();

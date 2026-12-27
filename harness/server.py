@@ -1,0 +1,438 @@
+"""The control centre's web server. The security checks are in local_site.py."""
+import json
+import mimetypes
+import queue
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import config
+from harness import environments, ideas, monitor, notes, scheduler, speech, survey, voice
+from harness.easel import ImageRoom
+from harness.files import CommandError, Workspace, check_project_folder, inside, real
+from harness.local_site import LocalHandler, LocalSite
+from harness.private import PrivateRoom
+from harness.sandbox import NO_WINDOW
+from harness.talk import TalkRoom
+from harness.snapshots import Snapshots
+
+# Runs as its own small program, because such a box would stop the server while it is open.
+PICK_FOLDER = """import sys, tkinter
+from tkinter import filedialog
+sys.stdout.reconfigure(encoding="utf-8")
+try:
+    import ctypes
+    ctypes.windll.shcore.SetProcessDpiAwareness(1)
+except OSError:
+    pass
+root = tkinter.Tk()
+root.withdraw()
+root.attributes("-topmost", True)
+print(filedialog.askdirectory(parent=root, title="Choose the project folder", mustexist=True))
+"""
+
+
+class ControlCentre(LocalSite):
+    def __init__(self, store, engine, open_window=lambda: None, port=config.GUI_PORT):
+        super().__init__(Handler, port)
+        self.store, self.engine, self.open_window = store, engine, open_window
+        self.latest = {}                                     # last model, speed, queue... for new windows
+        self.stream = {"thinking": "", "reply": ""}
+        self.speeds = []
+        self.stopping = False
+        self.download = {"state": "idle"}
+        self.browsing = threading.Lock()
+        self.private = PrivateRoom(store.broadcast, engine)
+        self.talk = TalkRoom(store.broadcast, engine)
+        self.speaker = speech.Speaker()
+        self.easel = ImageRoom(store.broadcast, engine)
+        self.rooms = [self.private, self.talk, self.easel]
+        for room in self.rooms:
+            room.others = [r for r in self.rooms if r is not room]
+        engine.real_models.make_room = lambda: [room.release() for room in self.rooms]
+        store.on_broadcast = self._remember
+        threading.Thread(target=self._gauges, daemon=True).start()
+
+    def live(self, kind, data):
+        """Called by the model manager for things that are shown but not saved."""
+        message = {"type": kind, **data}
+        if kind == "model" and data["state"] == "loading":
+            self.stream = {"thinking": "", "reply": ""}
+        if kind == "stream":
+            self.stream[data["part"]] = (self.stream[data["part"]] + data["text"])[-20_000:]
+        elif kind == "speed":
+            self.latest["speed"] = message
+            if data.get("done") and data["speed"]:
+                self.speeds = (self.speeds + [{"time": time.time(), "speed": data["speed"]}])[-120:]
+        else:
+            self.latest[kind] = message
+        self.store.broadcast(message)
+
+    def _remember(self, message):
+        """A window that opens later still needs to know what is being worked on."""
+        if message["type"] == "working-on":
+            self.latest["working-on"] = message
+            self.stream = {"thinking": "", "reply": ""}
+
+    def _gauges(self):
+        while not self.stopping:
+            if self.store.listeners:
+                self.store.broadcast({"type": "gauges", **monitor.reading()})
+            time.sleep(1.5)
+
+    # ------------------------------------------------------------ what a new window needs
+    def everything(self):
+        job = self.engine.current()
+        return {
+            "private": bool(self.private.entries or self.private.pictures or self.private.working),
+            "token": self.token, "settings": self.store.settings(), "job": job, "jobs": self.job_list(),
+            "steps": self.store.steps(job["id"]) if job else [], "events": self.light(self.store.events(job["id"], limit=1500)) if job else [],
+            "queue": self.queue(), "latest": self.latest, "stream": self.stream, "gauges": monitor.reading(), "speeds": self.speeds,
+            "models": {**{k: {"name": m.name, "about": m.about, "context": m.context, "ready": m.path.exists()} for k, m in config.MODELS.items() if not m.trial},
+                       **{k: {"name": p.name, "about": "Makes pictures", "context": 0, "ready": p.ready()} for k, p in config.PICTURE_MODELS.items()}},
+            "unlinked": config.LINK_ONE if config.NO_MODELS else "", "phases": {**scheduler.PHASE_MODEL, "image": config.PICTURES}, "second": config.SECOND_CODER, "second_from": config.SECOND_CODER_FROM, "projects_folder": str(config.PROJECTS_DIR), "environments": environments.environments(),
+        }
+
+    def job_list(self):
+        return [{k: j.get(k) for k in ("id", "title", "state", "created", "folder")} for j in self.store.jobs(40)]
+
+    def queue(self):
+        job = self.engine.current()
+        return scheduler.preview(self.store.steps(job["id"]), self.engine.models.key) if job else []
+
+    @staticmethod
+    def light(events):
+        """Leaves out the bulky parts of old events. The window asks for them when they are opened."""
+        heavy = ("asked", "system", "reply", "thinking", "code", "result", "diff", "rows")
+        return [{**e, "data": {k: v for k, v in e["data"].items() if k not in heavy}, "light": True} for e in events]
+
+
+class Handler(LocalHandler):
+    server: ControlCentre
+    big = {"/api/talk-voice": 15_000_000}                    # about five minutes of speech
+    special = {"/api/live": "_live", "/api/picture": "_picture", "/api/private-picture": "_private_picture", "/api/easel-picture": "_easel_picture"}
+
+    # ------------------------------------------------------------ reading
+    def _live(self, _):
+        """Server-sent events: everything that happens, as it happens."""
+        listener = self.server.store.listen()
+        self.send_response(200)
+        for name, value in (("Content-Type", "text/event-stream"), ("Cache-Control", "no-store"), ("Connection", "close")):
+            self.send_header(name, value)
+        self.end_headers()
+        self.close_connection = True
+        try:
+            while not self.server.stopping:
+                try:
+                    batch = [listener.get(timeout=10)]
+                    time.sleep(0.05)                             # collect a few, so the page draws less often
+                    while not listener.empty() and len(batch) < 200:
+                        batch.append(listener.get_nowait())
+                    self.wfile.write(b"data: " + json.dumps(batch).encode() + b"\n\n")
+                except queue.Empty:
+                    self.wfile.write(b": still here\n\n")
+                self.wfile.flush()
+        except OSError:
+            pass
+        finally:
+            self.server.store.forget(listener)
+
+    def _picture(self, query):
+        file = real(query.get("path", ""))
+        job = self.server.engine.current()
+        allowed = [real(config.JOBS_DIR)] + ([real(job["folder"])] if job else [])
+        if file.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp", ".gif") or not any(inside(file, a) for a in allowed) or not file.is_file():
+            return self._send(404, b"not found", "text/plain")
+        self._send(200, file.read_bytes(), mimetypes.guess_type(file.name)[0] or "image/png")
+
+    def _private_picture(self, query):
+        data = self.server.private.data.get(query.get("name", ""))
+        self._send(200, data, "image/png") if data else self._send(404, b"not found", "text/plain")
+
+    def get_talk(self, query):
+        return {**self.server.talk.view(query.get("id", "")), "hears": voice.ready(), "voices": speech.voices()}
+
+    def post_talk_send(self, d):
+        return self.server.talk.send(d.get("text", ""), d["model"], d.get("id", ""), d.get("thinking", False), d.get("image", ""), d.get("files", ()), d.get("notes", False), d.get("search", False))
+
+    def post_talk_again(self, d):
+        self.server.talk.again(d["id"], d["model"], d.get("thinking", False), d.get("search", False))
+
+    def post_talk_unqueue(self, d):
+        self.server.talk.unqueue(d["key"])
+
+    def post_talk_compact(self, d):
+        return self.server.talk.compact(d["id"], d["model"])
+
+    def post_talk_stop(self, _):
+        self.server.talk.halt()
+
+    def get_talk_search(self, query):
+        return {"found": self.server.talk.search(query.get("words", ""))}
+
+    def post_talk_edit(self, d):
+        self.server.talk.edit(d["id"], d["index"], d["text"], d.get("model", ""), d.get("thinking", False), d.get("search", False))
+
+    def post_talk_branch(self, d):
+        return self.server.talk.branch(d["id"], d["index"])
+
+    def post_talk_pin(self, d):
+        self.server.talk.pin(d["id"], d["pinned"])
+
+    def post_talk_memory(self, d):
+        self.server.talk.set_memory(str(d["text"]).splitlines())
+
+    def post_talk_voice(self, d):
+        return {"text": voice.listen(d["sound"])}
+
+    def post_talk_say(self, d):
+        sound = self.server.speaker.say(d["text"], d.get("voice", ""), d.get("speed", 1))
+        return {"sound": sound, "light": self.server.speaker.light}
+
+    def post_talk_warm(self, d):
+        self.server.speaker.warm(d.get("voice", ""))
+
+    def post_talk_instructions(self, d):
+        self.server.talk.set_instructions(d["text"])
+
+    def _easel_picture(self, query):
+        try:
+            self._send(200, self.server.easel.data(query.get("name", "")), "image/png")
+        except (CommandError, OSError):
+            self._send(404, b"not found", "text/plain")
+
+    def get_easel(self, _):
+        return self.server.easel.view()
+
+    def post_easel_make(self, d):
+        self.server.easel.make(d["prompt"], d.get("model", ""), d.get("shape", "square"), d.get("count", 1), d.get("seed"), d.get("size", "small"))
+
+    def post_easel_stop(self, _):
+        self.server.easel.halt()
+
+    def post_easel_delete(self, d):
+        self.server.easel.delete(d["name"])
+
+    def post_talk_rename(self, d):
+        self.server.talk.rename(d["id"], d["title"])
+
+    def post_talk_delete(self, d):
+        self.server.talk.delete(d["id"])
+
+    # private mode: nothing of this is saved (harness/private.py)
+    def get_private(self, _):
+        return self.server.private.view()
+
+    def get_private_easel(self, _):
+        return self.server.private.easel()
+
+    def post_private_send(self, d):
+        return self.server.private.send(d.get("text", ""), d["model"], d.get("thinking", False), d.get("image", ""), d.get("files", ()))
+
+    def post_private_again(self, d):
+        self.server.private.again(d["model"], d.get("thinking", False))
+
+    def post_private_edit(self, d):
+        self.server.private.edit(d["index"], d["text"], d.get("model", ""), d.get("thinking", False))
+
+    def post_private_carry_on(self, d):
+        self.server.private.carry_on(self.server.talk.copy(d["id"]))
+
+    def post_private_make(self, d):
+        self.server.private.make(d["prompt"], d.get("model", ""), d.get("shape", "square"), d.get("count", 1), d.get("seed"), d.get("size", "small"))
+
+    def post_private_delete(self, d):
+        self.server.private.delete(d["name"])
+
+    def post_private_stop(self, _):
+        self.server.private.halt()
+
+    def post_private_fire(self, _):
+        self.server.private.fire()
+
+    def get_everything(self, _):
+        return self.server.everything()
+
+    def get_event(self, query):
+        rows = self.server.store._run("SELECT * FROM events WHERE id=?", int(query["id"]))
+        if not rows:
+            raise CommandError("That event is gone.")
+        return {"data": json.loads(rows[0]["data"])}
+
+    def get_step(self, query):
+        job = self.server.engine.current()
+        step = self.server.store.step(query["id"])
+        if not job or not step or step["job"] != job["id"]:
+            raise CommandError("That step does not exist.")
+        return {"step": step, "events": self.server.store.events(job["id"], step_id=step["id"], limit=300)}
+
+    def get_queue(self, _):
+        return {"queue": self.server.queue()}
+
+    def get_jobs(self, _):
+        return {"jobs": self.server.job_list()}
+
+    def _space(self):
+        job = self.server.engine.current()
+        if not job:
+            raise CommandError("Open a job first.")
+        return Workspace(job["folder"])
+
+    def get_files(self, _):
+        space = self._space()
+        rows = []
+        for file in space.walk():
+            if len(rows) >= 500:
+                break
+            info = file.stat()
+            rows.append({"path": space.name(file), "size": info.st_size, "time": info.st_mtime})
+        return {"files": rows, "folder": str(space.root)}
+
+    def get_file(self, query):
+        space = self._space()
+        snaps, first = Snapshots(space.root), self.server.engine.current().get("first_snapshot")
+        file = space.resolve(query["path"])
+        if file.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".gif"):
+            return {"picture": str(file)}
+        return {"text": space.read_text(query["path"])[:200_000], "before": snaps.file_at(first, query["path"]) if first else None}
+
+    def get_snapshots(self, _):
+        return {"snapshots": Snapshots(self._space().root).list(100)}
+
+    def get_undo_preview(self, query):
+        return {"changes": self.server.engine.undo_preview(query["id"])}
+
+    def get_packs(self, _):
+        sizes = environments.saved_sizes()
+        return {"packs": [{"name": n, "packages": p, "ready": environments.pack_ready(n), "bytes": sizes.get(n)} for n, p in environments.PACKS.items()],
+                "environments": environments.environments(), "download": self.server.download, "disk_free": monitor.reading()["disk_free"]}
+
+    # ------------------------------------------------------------ changing
+    def post_start(self, d):
+        if config.NO_MODELS:
+            raise CommandError(config.LINK_ONE)
+        return {"job": self.server.engine.submit(d["request"], d.get("folder", ""), d.get("persistence"), d.get("environment", ""))}
+
+    def post_ideas(self, d):
+        done = [j["request"] for j in self.server.store.jobs()]
+        return {"ideas": ideas.pick(done, [str(t) for t in d.get("skip", [])][:60])}
+
+    def post_demo(self, _):
+        return {"job": self.server.engine.submit("Make me a Snake game (demo)", persistence="normal", demo=True)}
+
+    def post_answer(self, d):
+        self.server.engine.answer(d["answers"])
+
+    def post_approve(self, _):
+        self.server.engine.approve()
+
+    def post_redo_plan(self, d):
+        self.server.engine.redo_plan(d.get("feedback", ""))
+
+    def post_pause(self, _):
+        self.server.engine.pause()
+
+    def post_resume(self, _):
+        self.server.engine.resume()
+
+    def post_stop(self, _):
+        self.server.engine.stop_now()
+
+    def post_close(self, _):
+        self.server.engine.close_job()
+
+    def post_open(self, d):
+        self.server.engine.open_job(d["id"])
+
+    def post_message(self, d):
+        self.server.engine.message(d["text"])
+
+    def post_persistence(self, d):
+        self.server.engine.set_persistence(d["value"])
+
+    def post_edit_step(self, d):
+        self.server.engine.edit_step(d["id"], d["changes"])
+
+    def post_add_step(self, d):
+        if not d.get("title", "").strip() or len(d.get("goal", "").strip()) < 10:
+            raise CommandError("Give the step a name and a goal.")
+        self.server.engine.add_step(d["title"].strip(), d["goal"].strip())
+
+    def post_delete_step(self, d):
+        self.server.engine.delete_step(d["id"])
+
+    def post_move_step(self, d):
+        self.server.engine.move_step(d["id"], d.get("before"))
+
+    def post_assumption(self, d):
+        self.server.engine.edit_assumption(int(d["index"]), d["text"])
+
+    def post_undo(self, d):
+        self.server.engine.undo(d["id"])
+
+    def post_settings(self, d):
+        choices = {"persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "thinking": (True, False), "web": (True, False), "notes": (True, False)}
+        for name, value in d.items():
+            if name not in config.DEFAULT_SETTINGS or (name in choices and value not in choices[name]):
+                raise CommandError("Unknown setting.")
+        limits = {"step_seconds": (5, 600), "memory_mb": (256, 4096)}
+        for name, (low, high) in limits.items():
+            if name in d:
+                d[name] = max(low, min(high, int(d[name])))
+        if "projects" in d:
+            d["projects"] = [{"path": str(check_project_folder(p["path"])), "mode": "edit" if p.get("mode") == "edit" else "read"} for p in d["projects"]]
+            for p in d["projects"]:
+                if not Path(p["path"]).is_dir():
+                    raise CommandError(f"There is no folder {p['path']}.")
+        self.server.store.set_settings(d)
+
+    def post_check_folder(self, d):
+        """What is in a folder, shown before a job starts there."""
+        folder = check_project_folder(d["folder"])
+        if not folder.is_dir():
+            return {"folder": str(folder), "exists": False}
+        found = survey.survey(Workspace(folder))
+        missing = [n for n in found["packages"] if n not in survey.installed(environments.python_for(d.get("environment", "")))]
+        return {"folder": str(folder), "exists": True, "code": len(found["files"]), "words": survey.in_words(found), "tests": len(found["tests"]), "missing": missing[:8],
+                "notes": (folder / notes.LOG).is_file()}
+
+    def post_browse(self, _):
+        """Opens the normal Windows box for choosing a folder. Only ever started by the user's click."""
+        if not self.server.browsing.acquire(blocking=False):
+            raise CommandError("The box for choosing a folder is already open. It may be behind this window.")
+        try:
+            done = subprocess.run([sys.executable, "-c", PICK_FOLDER], capture_output=True, text=True, encoding="utf-8", creationflags=NO_WINDOW, timeout=600)
+            return {"folder": done.stdout.strip().replace("/", "\\")}
+        except subprocess.TimeoutExpired:
+            return {"folder": ""}
+        finally:
+            self.server.browsing.release()
+
+    def post_measure_packs(self, d):
+        """Looks up sizes online. Started only by the user's click."""
+        return environments.measure(d["packs"])
+
+    def post_download_packs(self, d):
+        server, packs = self.server, d["packs"]
+        environments.packages(packs)
+        if server.download["state"] == "running":
+            raise CommandError("A download is already running.")
+
+        def work():
+            try:
+                environments.download(packs)
+                server.download = {"state": "done", "packs": packs}
+            except Exception as error:
+                server.download = {"state": "failed", "error": str(error)}
+            server.store.broadcast({"type": "download", **server.download})
+        server.download = {"state": "running", "packs": packs}
+        threading.Thread(target=work, daemon=True).start()
+
+    def post_environment(self, d):
+        environments.create(d["name"].strip(), d["packs"])
+        return {"environments": environments.environments()}
+
+    def post_window(self, _):
+        self.server.open_window()

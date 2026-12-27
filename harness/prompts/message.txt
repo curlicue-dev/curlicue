@@ -1,0 +1,7 @@
+The user sent a message while their project is being built. Decide what to do. Reply only with JSON.
+
+Fields:
+- reply: a short, friendly answer to the user. Say what will change, if anything. Do not promise anything that you do not put in the other fields.
+- note: a lasting instruction for the remaining steps, or "" if there is none
+- steps: new steps to add at the end, only if the user asks for something that no remaining step covers. Usually empty.
+{{fields}}

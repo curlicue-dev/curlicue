@@ -1,0 +1,1 @@
+THIS IS A CHANGE TO A PROJECT THAT ALREADY EXISTS. The step says what changes. Everything else must work as before.

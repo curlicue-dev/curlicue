@@ -1,0 +1,481 @@
+"""Starts, stops and talks to the local models. Only one is ever loaded at a time."""
+import base64
+import http.client
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import config
+from harness import monitor, native
+from harness.commands import own_format
+from harness.sandbox import NO_WINDOW, Job
+
+
+class ModelError(Exception):
+    """Something went wrong with a model. The message is shown to the user."""
+
+
+class LowMemory(ModelError):
+    """There is not enough free memory now. It may pass by itself."""
+
+
+class NeedsUser(ModelError):
+    """Only the user can fix this, for example by closing a program."""
+
+
+class Stopped(Exception):
+    """The user pressed Stop."""
+
+
+STALL_SECONDS = 60                   # a reply that has begun and then stands still this long is over. MEASURED once: a model froze in the middle of a sentence and never went on
+KEEP_FROM = 1500                     # tokens: a shorter conversation is read again in a few seconds
+HIDDEN_TOKENS = 200                  # a reply that shows nothing new for this long is over
+
+
+@dataclass
+class Reply:
+    text: str
+    thinking: str = ""
+    finish: str = ""                 # "stop" or "length"
+    prompt_tokens: int = 0
+    tokens: int = 0
+    seconds: float = 0
+    speed: float = 0                 # tokens per second
+    hidden: str = ""                 # the beginning of what the server sent, but not as text or thinking
+    settled: int = 0                 # after how many tokens the thinking was ended because the answer was there
+
+
+def circling(text):
+    """Does this end in the same piece again and again? Rows of a game map repeat too, so it takes a lot: 1,200 letters and 10 times, or 5 times for a long piece."""
+    tail = text[-3200:]
+    for size in range(1, 601):
+        needed = max(1200, size * 10) if size <= 240 else size * 5      # MEASURED: a plan check repeated 384 letters 23 times, which took 4 minutes
+        if len(tail) >= needed and tail[-needed:-size] == tail[-needed + size:]:
+            return True
+    return False
+
+
+class ModelManager:
+    quiet = False                    # True: no logs, and no conversations on disk (the Chat section and private mode)
+    catalogue = config.MODELS
+    make_room = staticmethod(lambda: None)      # called before loading, so that the Chat section and private mode give their memory back
+
+    def __init__(self, on_event=lambda kind, data: None):
+        self.on_event = on_event     # called with ("model", {...}) and ("stream", {...})
+        self.key = None              # which model is loaded
+        self.process = self.job = self.api_key = None
+        self.lock = threading.RLock()
+        self.swaps = 0
+        self.log = None
+        self.open_chat, self.open_tokens = None, 0               # the long conversation that the model has in its memory now
+        self.kept = {}                                           # conversation: the model that read it, for those saved on disk
+
+    # ------------------------------------------------------------ loading
+    def _say(self, state, **data):
+        self.on_event("model", {"state": state, "model": self.key, **data})
+
+    def _ours(self):
+        return (self.process.pid,) if self.process else ()
+
+    def check_free(self):
+        others = monitor.model_programs(self._ours())
+        if others:
+            names = ", ".join(sorted({name for _, name in others}))
+            raise NeedsUser(f"Another model is already running ({names}). Close its window, then press Resume. "
+                            "The harness never closes programs it did not start.")
+
+    def _wait_for_memory(self, needed_mb, name, stop=None):
+        """Windows takes a moment to hand memory back after a model closes."""
+        deadline = time.monotonic() + 25
+        while monitor.free_mb() < needed_mb and time.monotonic() < deadline:
+            self._stop_check(stop)
+            time.sleep(0.5)
+        free = monitor.free_mb()
+        if free < needed_mb * 0.85:
+            raise LowMemory(f"{name} needs about {needed_mb / 1024:.1f} GB of free memory and only {free / 1024:.1f} GB is free. "
+                            "Close Chrome, PyCharm or other big apps, then press Resume.")
+
+    @staticmethod
+    def _stop_check(stop):
+        if stop is not None and stop.is_set():
+            raise Stopped()
+
+    def load(self, key, stop=None):
+        with self.lock:
+            if self.key == key and self.process and self.process.poll() is None:
+                return
+            self._keep_open_chat()
+            self.unload()
+            model = self.catalogue.get(key)
+            if not model:
+                raise NeedsUser("No model is linked for this. Add one to machine.toml; profiles/example.toml shows how.")
+            if not model.path.exists():
+                raise NeedsUser(f"{model.name} is missing: {model.path}")
+            self.make_room()
+            self.check_free()
+            started = time.monotonic()
+            self.on_event("model", {"state": "loading", "model": key})
+            self._wait_for_memory(model.needs_free_mb, model.name, stop)
+            for old in config.CHATS_DIR.glob("*.bin"):           # left behind by a crash
+                if old.stem not in self.kept:
+                    old.unlink(missing_ok=True)
+            self.api_key = secrets.token_urlsafe(24)
+            command = [str(model.program or config.LLAMA_SERVER), "-m", str(model.path), "-c", str(model.context), *model.flags,
+                       "--host", config.HOST, "--port", str(config.MODEL_PORT), "--no-ui",
+                       "--cors-origins", "localhost", "--no-slots", *(() if self.quiet else ("--slot-save-path", str(config.CHATS_DIR)))]
+            if model.mmproj:
+                command += ["--mmproj", str(model.mmproj)]
+
+            environment = {**os.environ, **model.environment, "LLAMA_API_KEY": self.api_key}      # not on the command line, where others can see it
+            log = config.LOGS_DIR / f"{key}-server.log"
+            if self.quiet:
+                log = os.devnull
+            elif log.exists():                                     # the one before may show why it had to be started again
+                try:
+                    log.replace(log.with_name(f"{key}-server-before.log"))
+                except OSError:
+                    pass
+            self.log = open(log, "wb")
+            self.job = Job()
+            self.process = self.job.popen(command, stdout=self.log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                          env=environment, creationflags=NO_WINDOW)
+            size = model.path.stat().st_size
+            try:
+                while not self._healthy():
+                    self._stop_check(stop)
+                    if self.process.poll() is not None:
+                        raise ModelError(f"{model.name} stopped while loading. {self._log_tail(key)}")
+                    if time.monotonic() - started > config.MODEL_LOAD_TIMEOUT:
+                        raise ModelError(f"{model.name} did not load in {config.MODEL_LOAD_TIMEOUT} seconds.")
+                    if monitor.free_mb() < config.MIN_FREE_MB:
+                        raise LowMemory(f"Memory ran out while loading {model.name}. Close other apps, then press Resume.")
+                    loaded = monitor.process_mb(self.process.pid) * 2**20
+                    self.on_event("model", {"state": "loading", "model": key, "progress": min(0.99, loaded / size),
+                                            "seconds": round(time.monotonic() - started, 1)})
+                    time.sleep(0.4)
+            except BaseException:
+                self.unload()
+                raise
+            self.key = key
+            self.swaps += 1
+            self._say("ready", seconds=round(time.monotonic() - started, 1), swaps=self.swaps, context=model.context)
+
+    def _healthy(self):
+        try:
+            connection = http.client.HTTPConnection(config.HOST, config.MODEL_PORT, timeout=2)
+            connection.request("GET", "/health")
+            ok = connection.getresponse().status == 200
+            connection.close()
+            return ok
+        except OSError:
+            return False
+
+    def _log_tail(self, key):
+        if self.quiet:
+            return ""
+        try:
+            text = (config.LOGS_DIR / f"{key}-server.log").read_text("utf-8", "replace")
+            lines = [line for line in text.splitlines() if re.search(r"error|fail|unable", line, re.I)]
+            return " ".join(lines[-3:])[:500]
+        except OSError:
+            return ""
+
+    def unload(self):
+        with self.lock:
+            if not self.process:
+                return
+            before = monitor.gpu_mb()
+            self.on_event("model", {"state": "unloading", "model": self.key})
+            self.job.kill()
+            try:
+                self.process.wait(20)
+            except subprocess.TimeoutExpired:
+                raise ModelError("The old model would not close.") from None
+            self.job.close()
+            self.log.close()
+            self.process = self.job = self.key = self.open_chat = None
+            deadline = time.monotonic() + 15                     # wait until the GPU has really let go
+            while before and before > 2500 and time.monotonic() < deadline:
+                now = monitor.gpu_mb()
+                if now is None or now < before - 1500:
+                    break
+                time.sleep(0.2)
+            self.on_event("model", {"state": "empty", "model": None})
+
+    # ------------------------------------------------------------ keeping a long conversation while another role interrupts it
+    # MEASURED: going back to a chat of 7,000 tokens takes 6 s with this and 27 s without. The file is about 600 MB and is gone when the conversation ends.
+    def _slot(self, action, chat):
+        """Saves or restores what the model has read. False if that did not work: then it simply reads it again."""
+        try:
+            connection, response = self._post(f"/slots/0?action={action}", {"filename": f"{chat}.bin"}, timeout=60)
+            ok = response.status == 200
+            response.read()
+            connection.close()
+            return ok
+        except (OSError, http.client.HTTPException):
+            return False
+
+    def _keep_open_chat(self):
+        chat, self.open_chat = self.open_chat, None
+        if chat is None or self.open_tokens < KEEP_FROM or not self.process or self.process.poll() is not None or shutil.disk_usage(config.CHATS_DIR).free < 4 * 2**30:
+            return
+        if self._slot("save", chat):
+            self.kept[chat] = self.key
+        else:
+            self.forget(chat)
+
+    def _return_to(self, chat):
+        """Before a request: puts the right conversation back in the model's memory."""
+        if chat is not None and chat == self.open_chat:
+            return
+        self._keep_open_chat()
+        if chat is not None and self.kept.get(chat) == self.key:
+            self._slot("restore", chat)
+
+    def forget(self, chat):
+        """The conversation is over."""
+        self.kept.pop(chat, None)
+        if self.open_chat == chat:
+            self.open_chat = None
+        (config.CHATS_DIR / f"{chat}.bin").unlink(missing_ok=True)
+
+    # ------------------------------------------------------------ talking
+    def _post(self, path, body, timeout=60):
+        connection = http.client.HTTPConnection(config.HOST, config.MODEL_PORT, timeout=timeout)
+        connection.request("POST", path, json.dumps(body), {"Content-Type": "application/json",
+                                                            "Authorization": f"Bearer {self.api_key}"})
+        return connection, connection.getresponse()
+
+    @staticmethod
+    def _patience(connection, response, seconds):
+        """How long to wait for the next piece of a reply."""
+        try:
+            (connection.sock or response.fp.raw._sock).settimeout(seconds)
+        except AttributeError:
+            pass
+
+    def _end_thinking(self, reply_id):
+        """Tells the server to end the thinking of a reply that is being written. If that fails, it thinks on until its budget is used."""
+        try:
+            connection, response = self._post("/v1/chat/completions/control", {"id": reply_id, "action": "reasoning_end"}, timeout=10)
+            answer = json.loads(response.read())
+            connection.close()
+            return response.status == 200 and bool(answer.get("success"))
+        except (OSError, ValueError, http.client.HTTPException):
+            return False
+
+    def count_tokens(self, messages, thinking=False):
+        """Exact size of a request, using the model's own template. Pictures are estimated."""
+        plain, pictures = [], 0
+        if self.catalogue[self.key].native:
+            messages = native.outgoing(messages)
+        for message in messages:
+            content = message["content"]
+            if isinstance(content, list):
+                pictures += sum(part["type"] == "image_url" for part in content)
+                content = "\n".join(part["text"] for part in content if part["type"] == "text")
+            plain.append({**message, "content": content})
+        connection, response = self._post("/apply-template", {
+            "messages": plain, "chat_template_kwargs": {"enable_thinking": thinking}})
+        prompt = json.loads(response.read()).get("prompt", "")
+        connection.close()
+        connection, response = self._post("/tokenize", {"content": prompt, "add_special": True})
+        tokens = len(json.loads(response.read()).get("tokens", []))
+        connection.close()
+        return tokens + pictures * 300
+
+    def chat(self, messages, thinking=False, max_tokens=None, grammar=None, schema=None, stop_words=None, stop=None,
+             temperature=None, budget=None, on_text=None, role=None, title=None, steady=False, chat=None, extra=None, enough=None):
+        """Sends a conversation and streams the reply. Raises Stopped if the user presses Stop.
+        chat is the name of a long conversation that goes on later: it is kept while others use the model.
+        enough(thoughts) can say that the thinking has reached its answer: then the model is told to write it down."""
+        model = self.catalogue[self.key]
+        if model.native:
+            messages, grammar = native.outgoing(messages), grammar and native.grammar(grammar)
+        body = {
+            "messages": messages, "stream": True, "cache_prompt": True,
+            "temperature": model.temperature if temperature is None else temperature, "top_p": 0.95,
+            "max_tokens": max_tokens or config.REPLY_ROOM.get(self.key, 4096),
+            "chat_template_kwargs": {"enable_thinking": bool(thinking), **({"reasoning_effort": model.effort} if model.effort else {})},
+            "stream_options": {"include_usage": True}, "timings_per_token": True, **model.sampling,
+        }
+        if steady and not thinking and model.keep_thinking_on:      # MEASURED: switching thinking on or off makes it read a long conversation again (24 s, not 1 s)
+            body["chat_template_kwargs"] = {"enable_thinking": True}
+            body["thinking_budget_tokens"] = 0
+        if thinking:
+            body["thinking_budget_tokens"] = budget or model.thinks
+            body["max_tokens"] += body["thinking_budget_tokens"]
+            body["reasoning_control"] = bool(enough)
+            if model.wrap_up:
+                body["reasoning_budget_message"] = model.wrap_up
+        if grammar:
+            body["grammar"] = grammar
+        if schema:
+            body["response_format"] = {"type": "json_schema", "json_schema": {"name": "reply", "schema": schema}}
+            if thinking:
+                body["reasoning_budget_message"] = config.WRAP_UP
+        if stop_words:
+            body["stop"] = stop_words
+        body.update(extra or {})                                 # for trials: a seed or other sampling
+        started = time.monotonic()
+        reply, text, thoughts, last = Reply(""), [], [], 0.0
+        seen_at, looked, hidden = 0, 0, ""
+        low_since = None
+        self._return_to(chat)
+        try:
+            letters = sum(len(m["content"]) if isinstance(m["content"], str) else 4000 for m in messages)
+            connection, response = self._post("/v1/chat/completions", body, timeout=180 + letters / 200)      # reading a long prompt is silent
+        except OSError as error:
+            raise ModelError(f"{model.name} stopped answering: {error}") from None
+        try:
+            if response.status != 200:
+                detail = response.read().decode("utf-8", "replace")
+                raise ModelError(f"{model.name} refused the request: {detail[:400]}")
+            while True:
+                self._stop_check(stop)
+                free = monitor.free_mb()
+                low_since = (low_since or time.monotonic()) if free < config.MIN_FREE_MB else None
+                if low_since and (free < config.MIN_FREE_MB / 2 or time.monotonic() - low_since > config.LOW_SECONDS):
+                    raise LowMemory("Memory is nearly full. Close other apps, then press Resume.")
+                line = response.readline()
+                if not line:
+                    raise ModelError(f"{model.name} stopped in the middle of a reply. {self._log_tail(self.key)}")
+                if not line.startswith(b"data:"):
+                    continue
+                data = line[5:].strip()
+                if data == b"[DONE]":
+                    break
+                chunk = json.loads(data)
+                if "error" in chunk:
+                    raise ModelError(f"{model.name}: {chunk['error'].get('message', chunk['error'])}")
+                timings = chunk.get("timings") or {}
+                if timings and not reply.tokens:
+                    self._patience(connection, response, STALL_SECONDS)
+                if timings:
+                    reply.speed = round(timings.get("predicted_per_second") or 0, 1)
+                    reply.tokens = timings.get("predicted_n") or reply.tokens
+                    reply.prompt_tokens = (timings.get("prompt_n") or 0) + (timings.get("cache_n") or 0)
+                for choice in chunk.get("choices", []):
+                    delta = choice.get("delta", {})
+                    if delta.get("reasoning_content") or delta.get("content"):
+                        seen_at = reply.tokens
+                    elif any(v for k, v in delta.items() if k != "role"):
+                        hidden = (hidden + json.dumps(delta))[:600]
+                    if delta.get("reasoning_content"):
+                        thoughts.append(delta["reasoning_content"])
+                        if enough and not reply.settled and "\n" in delta["reasoning_content"] and enough("".join(thoughts)):
+                            reply.settled = reply.tokens or 1
+                            self._end_thinking(chunk.get("id"))
+                        self.on_event("stream", {"part": "thinking", "text": delta["reasoning_content"]})
+                    if delta.get("content"):
+                        text.append(delta["content"])
+                        self.on_event("stream", {"part": "reply", "text": delta["content"]})
+                        if on_text and on_text("".join(text)):
+                            reply.finish = "stop"
+                            raise StopIteration
+                    reply.finish = choice.get("finish_reason") or reply.finish
+                if reply.tokens - seen_at > HIDDEN_TOKENS:         # MEASURED: up to 4,500 tokens in a format of its own that the server hides
+                    self.on_event("hidden", {"tokens": reply.tokens - seen_at, "sample": hidden})
+                    reply.finish = "stop"
+                    raise StopIteration
+                if reply.tokens - looked >= 80:
+                    looked = reply.tokens
+                    if circling("".join((text or thoughts)[-1500:])):      # MEASURED: replies that said the same thing for up to 28,000 letters
+                        self.on_event("hidden", {"tokens": reply.tokens, "sample": (text or thoughts)[-1]})
+                        reply.finish = "loop"
+                        raise StopIteration
+                if time.monotonic() - last > 0.5:
+                    last = time.monotonic()
+                    self.on_event("speed", {"tokens": reply.tokens, "speed": reply.speed,
+                                            "context_used": reply.prompt_tokens + reply.tokens, "context": model.context})
+        except StopIteration:
+            pass
+        except (OSError, http.client.HTTPException) as error:
+            raise ModelError(f"{model.name} stopped answering: {error}") from None
+        finally:
+            connection.close()                                    # closing makes the server stop generating
+        self.open_chat, self.open_tokens = chat, reply.prompt_tokens
+        reply.text, reply.thinking, reply.hidden = own_format("".join(text)) if model.native else "".join(text), "".join(thoughts), hidden
+        reply.seconds = round(time.monotonic() - started, 1)
+        self.on_event("speed", {"tokens": reply.tokens, "speed": reply.speed, "done": True,
+                                "context_used": reply.prompt_tokens + reply.tokens, "context": model.context})
+        return reply
+
+    # ------------------------------------------------------------ pictures
+    @staticmethod
+    def images_ready():
+        return bool(config.PICTURES) and config.PICTURE_MODELS[config.PICTURES].ready()
+
+    def make_image(self, prompt, output, width=512, height=512, seed=-1, stop=None, extra=(), kind=None):
+        """Makes one picture, with the usual picture model or another one from config.PICTURE_MODELS. Unloads the chat model first."""
+        kind = kind or config.PICTURE_MODELS.get(config.PICTURES)
+        if not kind or not kind.ready():
+            raise ModelError("No picture model is ready. Check [pictures] in machine.toml.")
+        with self.lock:
+            self._keep_open_chat()
+            self.unload()
+            self.make_room()
+            self.check_free()
+            self.on_event("model", {"state": "loading", "model": kind.key})
+            self._wait_for_memory(kind.needs_free_mb, kind.name, stop)
+            output = Path(output)
+            output.parent.mkdir(parents=True, exist_ok=True)
+            width, height = (max(256, min(1280, round(v / 64) * 64)) for v in (width, height))
+            if width * height > 640 * 640 and not extra:         # MEASURED: 1024x1024 runs out of memory without both of these
+                extra = ("--attn-type", "diffusion=flash", "--vae-tiling")
+            command = [str(config.SD_CLI), *(str(part) for pair in kind.files for part in pair), "-p", prompt, *kind.flags, "--steps", str(kind.steps),
+                       "-W", str(width), "-H", str(height), "-s", str(seed), "-o", str(output),
+                       "--params-backend", "disk", "--disable-image-metadata", *extra]
+            started, job = time.monotonic(), Job()
+            self.job, lines = job, []
+            self.process = job.popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                     creationflags=NO_WINDOW)
+            try:
+                def read():
+                    buffer = b""
+                    while data := self.process.stdout.read1(4096):
+                        buffer += data
+                        *done, buffer = re.split(rb"[\r\n]+", buffer)
+                        for raw in done:
+                            line = raw.decode("utf-8", "replace").strip()
+                            lines.append(line)
+                            step = re.search(r"(\d+)/(\d+)\s*-", line)
+                            if step and int(step[2]) == kind.steps:
+                                self.on_event("model", {"state": "drawing", "model": kind.key, "step": int(step[1]),
+                                                        "steps": int(step[2]), "seconds": round(time.monotonic() - started)})
+                reader = threading.Thread(target=read, daemon=True)
+                reader.start()
+                while self.process.poll() is None:
+                    self._stop_check(stop)
+                    if time.monotonic() - started > config.IMAGE_TIMEOUT:
+                        raise ModelError("The picture took too long.")
+                    if monitor.free_mb() < config.MIN_FREE_MB:
+                        raise LowMemory("Memory ran out while making a picture. Close other apps, then press Resume.")
+                    time.sleep(0.25)
+                reader.join(3)
+                if self.process.returncode or not output.exists():
+                    problems = [line for line in lines if re.search(r"error|fail", line, re.I)]
+                    raise ModelError("The picture could not be made. " + " ".join(problems[-3:] or lines[-3:])[:500])
+            finally:
+                job.kill()
+                self.process.wait()
+                job.close()
+                self.process = self.job = None
+                if not self.quiet:
+                    (config.LOGS_DIR / "image.log").write_text("\n".join(lines), "utf-8")
+                self.on_event("model", {"state": "empty", "model": None})
+            return {"path": str(output), "width": width, "height": height, "seconds": round(time.monotonic() - started, 1)}
+
+
+def picture(path):
+    """A picture as part of a message, for models that can see."""
+    kind = "jpeg" if str(path).lower().endswith((".jpg", ".jpeg")) else "png"
+    data = base64.b64encode(Path(path).read_bytes()).decode()
+    return {"type": "image_url", "image_url": {"url": f"data:image/{kind};base64,{data}"}}

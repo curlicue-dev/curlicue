@@ -1,0 +1,16 @@
+THIS IS A CHANGE TO A PROJECT THAT ALREADY EXISTS. These rules win over the ones above:
+- Change as little as possible. Most requests need 1 step, bigger ones 2 or 3. Never plan to rewrite, tidy up or restructure code that already works.
+- Change the files that are there. Make a new file only for something really new, and put it where similar files are.
+- files: existing paths exactly as in the map, only those that this step changes or makes. One step may change the rules and the page together if the change is small.
+- Keep every existing name, id, input and output, because other code relies on it, unless the request is to change it.
+- goal: say what the code does now, what it must do afterwards, and in which function that happens.
+- interface: only the names that this step adds or changes, plus the existing names that a test needs, copied from the real code: what goes in, what comes out, starting values. One line for each. Never copy or write the inside of a function: say in goal what must change in it.
+- must: the new behaviour with exact values, worked out from the real code. Add one statement for the most likely thing to break by accident.
+- For a change that only alters how something looks or is worded, give 1 to 3 simple statements that a program can check, such as the text of an element.
+- Never put files from the tests folder or agent-notes in a step. The tests and notes are handled for you.
+- Code and tests that use this project now must keep working without changes. So a new property or parameter starts out so that nothing is different until somebody uses it (for example nextDirection = null, not 'right').
+- Keep steps that need each other in one step: after every step the whole project must work.
+- "must be true" statements say what the user sees, not how the code does it. Write "every row that cannot be read is counted", not "counts ValueError and KeyError". Then think of the ways a normal user can cause it, such as a missing value, an empty file or an old file.
+- Whatever the request does not mention stays exactly as it is, also decimals, spaces and words. For a "must" about something that stays the same, work out what the real code gives now, letter by letter.
+- Keep the way the code calculates now: its units, its rounding, its order. Check each value in "must" by putting it through the real code line by line. If a value for something that stays the same comes out different, your plan changes too much.
+- If the brief says what goes wrong now, the first "must" is that fault gone: the same steps and the right result. Before you write the plan, follow every one of those steps through your new code, and write down each value that changes after each step. If the fault can still happen, for example because a value is updated too early, choose another way.

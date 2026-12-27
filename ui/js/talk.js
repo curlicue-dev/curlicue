@@ -1,0 +1,333 @@
+// The Chat section, and the first thing you see. Conversations are saved on this computer, except in private mode: then they only live in memory.
+import { h, icon, onFrame, toast } from "./util.js";
+import { get, on, post, state, tell } from "./state.js";
+import { copy, markdown } from "./markdown.js";
+import { picker } from "./menu.js";
+import { privateSide, roomBar } from "./private.js";
+import { squirrel } from "./squirrel.js";
+import { BUSY, JOB, OPEN } from "./words.js";
+import { stream, waiting } from "./waiting.js";
+import { recorder } from "./voice.js";
+import { choice, follower, hush, onSpeaking, readAloud, speaking, voiceSheet, warm } from "./speech.js";
+
+const wait = waiting({ small: true }), flow = stream(), live = h("div", { class: "answer live" }, wait.node, flow.node);
+const keep = (name, value) => { if (state.private) return; try { localStorage.setItem(`talk-${name}`, value); } catch { /* it is only a habit */ } };
+const kept = (name) => { try { return localStorage.getItem(`talk-${name}`); } catch { return null; } };
+const SAY = { loading: "Loading the model", writing: "Reading what you wrote", memory: "Making a note", search: "Searching the internet", compact: "Summing up the chat" };
+
+const nothing = { talks: [], models: [], talk: null, working: false, busy: false, status: "" };
+let view = nothing, current = "", picked = kept("model") || "", thinking = kept("think") === "1", notes = kept("notes") === "1", searching = false, image = "", files = [], editing = -1, found = null, draw = null, asked = 0, spoken = false, reading = null, draft = "", before = null;
+/** Saved chats and private mode have the same orders, with another name in front. */
+const order = (name, body) => post(`${state.private ? "private" : "talk"}-${name}`, body);
+const TEXTS = /\.(txt|md|csv|tsv|json|jsonl|xml|ya?ml|toml|ini|cfg|log|py|pyw|js|mjs|ts|tsx|jsx|html?|css|java|kt|c|h|cpp|hpp|cs|go|rs|rb|php|sh|bat|ps1|sql|r|lua|swift|tex|srt)$/i;
+
+async function open(id = current) {
+  const turn = ++asked;
+  try {
+    const next = await (state.private ? get("private") : get("talk", id ? { id } : {}));
+    if (turn !== asked) return;                                  // another one was opened meanwhile
+    if (id !== current) editing = -1;
+    [view, current] = [next, state.private ? "private" : id];
+    if (state.private) state.holds = next.holds;
+  } catch (error) { if (turn !== asked) return; if (id && !state.private) { current = ""; return open(""); } return toast(error.message); }
+  if (!view.models.some((m) => m.key === picked && m.ready)) picked = view.models.find((m) => m.ready)?.key || "";
+  draw?.();
+}
+const redraw = onFrame(() => draw?.());
+function hear(message) {
+  if (message.goto) { if (message.problem) toast(message.problem); if (message.id === current) return open(message.goto); return; }
+  if (message.changed) return open();
+  if (message.id !== current || !view.talk) return;
+  const last = view.talk.entries.at(-1);
+  if (message.part && last) last[message.part] = (last[message.part] || "") + message.text;
+  if (message.status) view.status = message.status;
+  if (message.meter) view.meter = message.meter;
+  redraw();
+}
+on("talk", (message) => state.private || hear(message));
+on("private", (message) => state.private && hear(message));
+on("job reload", () => redraw());
+on("private-wiping", () => { files = []; image = draft = ""; editing = -1; if (speaking()) hush(); });
+on("private-mode", () => {                                       // nothing of one side may be seen on the other
+  before = state.private && view.talk?.entries.length ? { id: current, title: view.talk.title } : null;
+  asked++; view = nothing; files = []; image = draft = ""; editing = -1; found = reading = null; searching = spoken = false;
+  current = state.private ? "private" : "";
+  if (!state.private) { picked = kept("model") || ""; thinking = kept("think") === "1"; }
+});
+/** The next time Chat opens it is a new one. */
+export const greet = () => { if (!state.private) current = ""; };
+
+/** Makes a chosen picture small enough to send and for the model to read. */
+async function shrink(file) {
+  const picture = await createImageBitmap(file), scale = Math.min(1, 1024 / Math.max(picture.width, picture.height));
+  const canvas = h("canvas", { width: Math.round(picture.width * scale), height: Math.round(picture.height * scale) });
+  const pen = canvas.getContext("2d");
+  pen.fillStyle = "#fff"; pen.fillRect(0, 0, canvas.width, canvas.height);
+  pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.85);
+}
+
+const online = () => searching && navigator.onLine;
+for (const name of ["online", "offline"]) addEventListener(name, () => draw?.());
+
+const tool = (sign, name, run) => h("button", { class: "icon quiet", title: name, "aria-label": name, onclick: run }, icon(sign));
+
+function editor(e, i) {
+  const box = h("textarea", { value: e.text, "aria-label": "Change this message" });
+  const end = () => { editing = -1; draw(); };
+  const save = async () => { if (await order("edit", { id: current, index: i, text: box.value, model: picked, thinking, search: online() })) { editing = -1; open(); } };
+  box.addEventListener("keydown", (event) => { if (event.key === "Escape") end(); if (event.key === "Enter" && event.ctrlKey) save(); });
+  setTimeout(() => { box.style.height = `${Math.min(box.scrollHeight + 4, 480)}px`; box.focus(); });
+  return h("div", { class: "editor" }, box, h("div", { class: "row" }, h("span", { class: "grow faint small" }, e.summary ? "The model reads this in place of the earlier chat." : e.who === "you" ? "It answers again, and what came after this goes." : "From now on it believes it said this."),
+    h("button", { onclick: end }, "Cancel"), h("button", { class: "main", onclick: save }, e.who === "you" && !e.summary ? "Send" : "Save")));
+}
+
+function remembered(change) {
+  if (!change) return null;
+  if (change.problem) return h("div", { class: "faint small" }, "The memory could not be changed. You can do it yourself with Memory at the bottom left.");
+  return h("div", { class: "noted small" }, icon("note"), h("div", { class: "break" }, [...(change.added || []).map((x) => h("div", {}, `Remembered: ${x}`)), ...(change.removed || []).map((x) => h("div", {}, `Forgotten: ${x}`))]));
+}
+
+function searched(s) {
+  if (!s) return null;
+  if (s.problem) return h("div", { class: "faint small" }, `Searched for ${s.words.join(", ")}: ${s.problem}`);
+  return h("details", { class: "small" }, h("summary", {}, `Searched for ${s.words.join(", ")} · ${s.sources.length} found`), h("ol", { class: "sources" }, s.sources.map((x) => h("li", {}, h("a", { href: x.address, target: "_blank", rel: "noreferrer noopener", title: x.address }, x.title)))));
+}
+
+async function branch(i) {
+  const made = await post("talk-branch", { id: current, index: i });
+  if (made) { toast("This is a copy up to that message."); open(made.id); }
+}
+
+function entry(e, last, i) {
+  if (editing === i) return editor(e, i);
+  const edit = tool("pencil", "Edit", () => { editing = i; draw(); });
+  if (e.summary) return h("div", { class: "summed" }, h("div", { class: "row" }, icon("shrink"), h("b", { class: "grow" }, "Summary of the earlier chat"), !state.private && h("button", { class: "quiet small", onclick: () => open(e.from) }, "Open it"), !view.working && edit), h("details", { open: view.talk.entries.length < 2 }, h("summary", {}, "What it knows"), h("div", { class: "prose" }, markdown(e.text))));
+  if (e.who === "you") return h("div", { class: "mine" }, h("div", { class: "bubble you break" }, e.image && h("img", { src: e.image, alt: "Your picture" }), (e.files || []).map((f) => h("div", { class: "file" }, icon("file"), f.name)), e.text),
+    !view.working && h("div", { class: "row tools" }, tool("copy", "Copy", () => copy(e.text)), edit));
+  const busy = last && view.working;
+  if (busy && !e.text) return live;                               // one block that stays, so that nothing flickers
+  return h("div", { class: "answer" },
+    e.thinking && h("details", {}, h("summary", {}, "Thoughts"), h("div", { class: "break thoughts" }, e.thinking)),
+    e.text && h("div", { class: "prose" }, markdown(e.text)),
+    busy && view.meter?.phase === "memory" && h("div", { class: "faint small typing" }, "Making a note"),
+    searched(e.search),
+    remembered(e.memory),
+    e.note && h("div", { class: "faint small" }, e.note),
+    !busy && h("div", { class: "row tools" },
+      e.text && tool("copy", "Copy", () => copy(e.text)), e.text && edit,
+      last && tool("again", "Answer again, with the model picked below", () => order("again", { id: current, model: picked, thinking, search: online() })),
+      e.text && view.voices?.length > 0 && tool("speaker", "Read aloud, or stop", () => { reading = null; readAloud(e.text); }), !state.private && tool("split", "New chat from here", () => branch(i)),
+      h("span", { class: "faint small" }, [e.model, e.edited ? "edited by you" : e.speed && `${e.speed} tokens/s`].filter(Boolean).join(" · "))));
+}
+
+export function talkRoom() {
+  const bar = roomBar(), side = h("div", { class: "talks" }), list = h("div", { class: "chat", role: "log" }), inner = h("div", { class: "talk-inner" });
+  list.append(inner);
+  const input = h("textarea", { rows: 1, placeholder: state.private ? "Ask anything. Nothing is saved…" : "Ask anything…", "aria-label": "Message", autocomplete: "off", spellcheck: state.private ? "false" : "true", value: draft });      // autocomplete off: or Edge keeps typed text in its session file
+  const grow = () => { input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight, 220)}px`; };
+  const controls = h("div", { class: "row wrap" }), added = h("div", { class: "added" });
+  const file = h("input", { type: "file", multiple: true, hidden: true, onchange: () => { [...file.files].forEach(add); file.value = ""; } });
+  async function add(chosen) {
+    if (!chosen) return;
+    if (!chosen.type.startsWith("image/")) {
+      if (!TEXTS.test(chosen.name) && !chosen.type.startsWith("text/")) return toast(`${chosen.name}: only pictures and text or code files work.`);
+      if (chosen.size > 200000) return toast(`${chosen.name} is too big for the model.`);
+      files.push({ name: chosen.name, text: await chosen.text() });
+      return draw();
+    }
+    if (!view.models.find((m) => m.key === picked)?.sees) { const can = view.models.filter((m) => m.sees && m.ready).map((m) => m.name); return toast(`This model cannot see pictures. ${can.length ? `Pick ${can.join(" or ")}.` : "None of your models can."}`); }
+    try { image = await shrink(chosen); draw(); } catch { toast("That picture cannot be opened."); }
+  }
+  let sending = false;
+  async function send() {
+    const text = input.value.trim();
+    if ((!text && !image && !files.length) || sending) return;
+    sending = true;
+    const aloud = view.voices?.length > 0 && (choice.when === "always" || choice.when === "talk" && spoken);
+    if (speaking()) hush();
+    const done = await order("send", { text, image, files, id: current, model: picked, thinking, notes, search: online() });
+    sending = false;
+    if (!done) return;
+    reading = aloud ? { id: done.id, text, follow: null } : null;
+    spoken = false;
+    input.value = image = draft = "";
+    files = [];
+    grow();
+    sticky = true;
+    await open(done.id);
+  }
+  input.addEventListener("input", () => { draft = input.value; grow(); if (!input.value.trim()) spoken = false; });
+  input.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); } });
+  input.addEventListener("paste", (event) => { const item = [...event.clipboardData.files].find((f) => f.type.startsWith("image/")); if (item) { event.preventDefault(); add(item); } });
+  const drop = (event) => { if (event.dataTransfer?.types.includes("Files")) { event.preventDefault(); if (event.type === "drop") [...event.dataTransfer.files].forEach(add); } };
+  const search = h("input", { type: "text", placeholder: "Search", "aria-label": "Search in chats", autocomplete: "off" });
+  let typing;
+  search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(async () => { const words = search.value.trim(); try { found = words ? (await get("talk-search", { words })).found : null; } catch { found = null; } draw(); }, 200); });
+  const toEnd = h("button", { class: "icon to-end", title: "To the end", "aria-label": "To the end", hidden: true, onclick: () => { sticky = true; list.scrollTop = list.scrollHeight; } }, icon("down2"));
+  const mic = recorder((words) => { input.value = draft = [input.value.trim(), words].filter(Boolean).join(" "); grow(); input.focus(); spoken = true; if (choice.send) send(); }, () => { if (speaking()) hush(); if (choice.when !== "never" && view.voices?.length) warm(); });
+  let sticky = true, shown = "", nodes = [], waits = [];
+  list.addEventListener("scroll", () => { sticky = list.scrollHeight - list.scrollTop - list.clientHeight < 90; toEnd.hidden = sticky; });
+
+  const queuedMessage = (q) => h("div", { class: "mine" }, h("div", { class: "bubble you break queued" }, q.image && h("div", { class: "file" }, icon("file"), "A picture"), q.files.map((name) => h("div", { class: "file" }, icon("file"), name)), q.text),
+    h("div", { class: "row small faint" }, h("span", {}, "Queued"), tool("cross", "Take it back", async () => { if (!await post("talk-unqueue", { key: q.key })) return; if (!input.value.trim()) { input.value = draft = q.text; grow(); } input.focus(); })));
+  const fresh = async () => { image = ""; files = []; await open(""); input.focus(); };
+  function row(talk) {
+    const name = h("button", { class: "clip name", title: talk.title, onclick: () => { sticky = true; open(talk.id); } }, h("span", { class: "clip" }, talk.title), talk.state && h("span", { class: `state ${talk.state}` }, h("i"), talk.state === "running" ? "Answering" : "Queued"), talk.piece && h("span", { class: "clip faint small" }, talk.piece));
+    const rename = () => {
+      const box = h("input", { type: "text", value: talk.title, "aria-label": "Name of this chat" });
+      let over = false;
+      const end = async (save) => { if (over) return; over = true; if (save && box.value.trim() && box.value !== talk.title) await post("talk-rename", { id: talk.id, title: box.value }); open(); };
+      box.addEventListener("keydown", (event) => { if (event.key === "Enter") end(true); if (event.key === "Escape") end(false); });
+      box.addEventListener("blur", () => end(true));
+      name.replaceWith(box); box.focus(); box.select();
+    };
+    const bin = h("button", { class: "icon quiet", title: "Delete", "aria-label": `Delete ${talk.title}`, onclick: async () => {
+      if (!bin.dataset.sure) { bin.dataset.sure = "1"; bin.classList.add("danger"); setTimeout(() => { delete bin.dataset.sure; bin.classList.remove("danger"); }, 4000); return toast("Press the bin again to delete this chat."); }
+      if (await post("talk-delete", { id: talk.id })) open(current === talk.id ? "" : current);
+    } }, icon("bin"));
+    return h("div", { class: `talk ${talk.id === current ? "on" : ""} ${talk.pinned ? "pinned" : ""}` }, name, tool("pin", talk.pinned ? "Unpin" : "Pin to the top", async () => { await post("talk-pin", { id: talk.id, pinned: !talk.pinned }); open(); }), h("button", { class: "icon quiet", title: "Rename", "aria-label": `Rename ${talk.title}`, onclick: rename }, icon("pencil")), bin);
+  }
+
+  /** The chats under the days they belong to, as one looks for them. */
+  function shelves(talks) {
+    if (found) return talks.map(row);
+    const today = new Date().setHours(0, 0, 0, 0) / 1000, day = 86400;
+    const shelf = (t) => (t.pinned ? "Pinned" : t.updated >= today ? "Today" : t.updated >= today - day ? "Yesterday" : t.updated >= today - 7 * day ? "This week" : t.updated >= today - 30 * day ? "This month" : "Older");
+    let last = "";
+    return talks.flatMap((t) => { const name = shelf(t), top = name !== last && h("h2", { class: "slot-title" }, name); last = name; return [top, row(t)].filter(Boolean); });
+  }
+
+  function save() {
+    const text = `# ${view.talk.title}\n\n${view.talk.entries.map((e) => `**${e.who === "you" ? "You" : e.model}:**\n\n${e.text}`).join("\n\n---\n\n")}\n`;
+    const link = h("a", { href: URL.createObjectURL(new Blob([text], { type: "text/markdown" })), download: `${view.talk.title.replace(/[^\w -]/g, "").trim() || "chat"}.md` });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+  }
+  const used = () => {                                           // how much of the model's room this chat takes
+    const u = view.used || { tokens: 0, parts: [] }, model = view.models.find((m) => m.key === picked), room = model?.room || 1;
+    return { ...u, room, kept: model?.kept || 0, part: Math.min(1, u.tokens / room), full: u.tokens >= room * 0.99 };
+  };
+  const compact = async () => { const made = await post("talk-compact", { id: current, model: picked }); if (made) { sticky = true; open(made.id); } };
+  const canCompact = () => !view.busy && (view.talk?.entries || []).filter((e) => e.who === "you").length > 1;
+  function explain() {
+    const u = used(), sheet = document.getElementById("sheet"), end = () => { sheet.hidden = true; sheet.replaceChildren(); };
+    const count = (n) => n.toLocaleString("en"), rows = u.parts.map(([name, n], i) => [name, n, i]);
+    sheet.replaceChildren(h("div", { class: "sheet", role: "dialog", "aria-label": "Room in this chat" }, h("h2", {}, "Room in this chat"),
+      h("p", {}, `${u.counted ? "" : "About "}${count(u.tokens)} of ${count(u.room)} tokens used (${Math.round(u.part * 100)}%). A token is about four letters.`),
+      h("div", { class: "split-bar" }, rows.map(([name, n, i]) => h("i", { class: `kind${i % 8}`, title: name, vars: { "--share": Math.min(1, n / u.room) } }))),
+      h("div", { class: "split-list" }, rows.map(([name, n, i]) => [h("i", { class: `kind${i % 8}` }), h("span", {}, name), h("span", { class: "num" }, count(n)), h("span", { class: "num faint" }, `${(n / u.room * 100).toFixed(1)}%`)]),
+        h("i", { class: "free" }), h("span", {}, "Free"), h("span", { class: "num" }, count(Math.max(0, u.room - u.tokens))), h("span", { class: "num faint" }, `${Math.round((1 - u.part) * 100)}%`)),
+      h("p", { class: "faint small" }, `Another ${count(u.kept)} tokens always stay free for the next answer and for compacting. The split is estimated. At 100% the chat takes no new messages. Compact sums it up and goes on in a new one, and this one stays as it is.`),
+      h("div", { class: "row" }, h("span", { class: "grow" }), h("button", { onclick: end }, "Close"), h("button", { class: "main", disabled: !canCompact(), onclick: () => { end(); compact(); } }, icon("shrink"), "Compact into a new chat"))));
+    sheet.hidden = false;
+  }
+  const ring = h("button", { class: "ring", onclick: explain }, h("i"), h("span", { class: "num" })), full = h("div", { class: "full", hidden: true });
+  const instruct = () => write("Instructions for every chat", "What should the model know about you, and how should it answer?", view.instructions, "For example: keep answers short. I know Python well.", "talk-instructions");
+  const recall = () => write("What it remembers", "One fact on each line. Change or delete whatever you like.", view.memory.join("\n"), "Nothing yet. Say remember that… in a chat, or turn on Memory next to Think.", "talk-memory");
+  function write(name, about, value, placeholder, path) {
+    const sheet = document.getElementById("sheet"), box = h("textarea", { rows: 10, value, placeholder });
+    const end = () => { sheet.hidden = true; sheet.replaceChildren(); };
+    sheet.replaceChildren(h("div", { class: "sheet", role: "dialog", "aria-label": name }, h("h2", {}, name), h("label", {}, about, box),
+      h("div", { class: "row" }, h("span", { class: "grow" }), h("button", { onclick: end }, "Cancel"), h("button", { class: "main", onclick: async () => { if (await post(path, { text: box.value })) { end(); open(); } } }, "Save"))));
+    sheet.hidden = false;
+    box.focus();
+  }
+
+  const moving = () => { const last = view.talk?.entries.at(-1); if (!view.working || !last || last.text) return; flow.set(last.thinking || ""); wait.update(`${current} ${view.talk.entries.length} ${view.talk.updated}`, { ...view.meter, title: last.thinking ? "Thinking it over" : SAY[view.meter?.phase] || "Busy" }); };
+  /** Reads the answer to the last spoken message while it is written. */
+  const listen = () => {
+    if (!reading || reading.id !== current) return;
+    const all = view.talk?.entries || [], i = all.length - 1, last = all[i];
+    if (!last || last.who === "you" || all[i - 1]?.who !== "you" || all[i - 1].text !== reading.text) return;
+    if (!last.text) { if (!view.working) reading = null; return; }
+    reading.follow ||= follower();
+    if (!reading.follow(last.text, !view.working)) reading = null;
+  };
+  const hour = new Date().getHours(), hero = squirrel(76, "hero"), carry = before;
+  const hello = h("div", { class: "hello" }, h("button", { class: "bare", title: "Throw the nut", "aria-label": "The squirrel", onclick: () => hero.toss() }, hero),
+    h("h1", {}, state.private ? "Just between us" : hour < 5 ? "Still up?" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"),
+    state.private && h("p", { class: "muted" }, "Any model, nothing saved. When you leave, it is gone."),
+    state.private && carry && h("button", { class: "chip", onclick: async () => { if (await post("private-carry-on", { id: carry.id })) { before = null; open(); } } }, icon("split"), h("span", { class: "clip" }, `Carry on with “${carry.title}”`)));
+  hero.once();
+  const launch = h("div", { class: "launch" }), move = (to) => { const text = input.value.trim(); if (text) { draft = ""; } tell("go", { to, text: to === "toys" ? "" : text }); };
+  const tile = (sign, name, about, to) => h("button", { onclick: () => move(to) }, icon(sign), h("b", { class: "clip" }, name), h("span", { class: "clip" }, about));
+  let launchKey = "";
+  function drawLaunch(shown) {
+    launch.hidden = !shown;
+    const job = state.job, open = job && OPEN.includes(job.state), key = JSON.stringify([open && job.title, open && job.state]);
+    if (!shown || key === launchKey) return;
+    launchKey = key;
+    launch.replaceChildren(tile("image", "Draw a picture", "Describe it and watch it appear", "image"),
+      open ? tile("hammer", job.title, BUSY.includes(job.state) ? `The agent: ${JOB[job.state][0].toLowerCase()}` : JOB[job.state][0], "agent") : tile("hammer", "Build something", "The agent plans and codes it", "agent"),
+      tile("ball", "Play with a toy", "Marbles, chimes, tiny worlds", "toys"));
+  }
+  onSpeaking(redraw);                                            // later, never in the middle of drawing
+  let sideKey = "", controlsKey = "";
+  draw = () => {
+    if (!room.isConnected && nodes.length) { reading = null; if (speaking()) hush(); return; }
+    const entries = view.talk?.entries || [];
+    moving();
+    listen();
+    if (shown !== current) { nodes = []; shown = current; if (speaking() && reading?.id !== current) hush(); }
+    const next = entries.map((e, i) => {                         // only what changed is drawn again: a long reply would flicker otherwise
+      const last = i === entries.length - 1, key = JSON.stringify([editing === i, editing === i || e.edited, view.working, e.text, e.text || !last || !view.working ? e.thinking : "live", e.note, last, last && view.working, last && view.working && view.meter?.phase === "memory", e.memory, e.search, last && picked, thinking]);
+      if (nodes[i]?.key === key) return nodes[i];
+      const node = entry(e, last, i);
+      if (nodes[i]?.node.querySelector("details[open]")) node.querySelector("details")?.setAttribute("open", "");
+      return { key, node };
+    });
+    nodes = next;
+    waits = (view.queued || []).map((q) => waits.find((w) => w.key === q.key) || { key: q.key, node: queuedMessage(q) });
+    const wanted = nodes.length || waits.length ? [...nodes, ...waits].map((n) => n.node) : [hello];
+    const blank = !nodes.length && !waits.length;
+    room.classList.toggle("fresh", blank);
+    ring.hidden = blank;
+    drawLaunch(blank && !state.private);
+    bar.say(blank ? "" : view.talk?.title || "");
+    while (inner.childNodes.length > wanted.length) inner.lastChild.remove();
+    wanted.forEach((node, i) => { if (inner.childNodes[i] !== node) inner.childNodes[i] ? inner.childNodes[i].replaceWith(node) : inner.append(node); });
+    if (sticky) list.scrollTop = list.scrollHeight;
+
+    const u = used();
+    ring.style.setProperty("--part", u.part);
+    ring.lastChild.textContent = `${Math.round(u.part * 100)}%`;
+    ring.title = `${u.tokens.toLocaleString("en")} of ${u.room.toLocaleString("en")} tokens used. Press for more`;
+    ring.setAttribute("aria-label", ring.title);
+    ring.classList.toggle("high", u.part >= 0.8);
+    const tight = !state.private && u.part >= 0.8 && canCompact();
+    full.hidden = !tight;
+    if (tight) full.replaceChildren(h("span", { class: "grow" }, u.full ? "This chat is full. Compact it to go on." : "This chat is nearly full."), h("button", { class: "small", onclick: compact }, icon("shrink"), "Compact into a new chat"));
+    const newSide = JSON.stringify([state.private, view.talks, current, found]);
+    if (newSide !== sideKey) {
+      sideKey = newSide;
+      if (state.private) side.replaceChildren(privateSide());
+      else side.replaceChildren(h("button", { class: "new", onclick: fresh }, icon("plus"), "New chat"), search, h("div", { class: "talk-list" }, shelves(found || view.talks), found && !found.length && h("div", { class: "empty" }, "Nothing found.")),
+        h("div", { class: "row side-foot" }, h("button", { class: "quiet small", onclick: instruct }, icon("pencil"), "Instructions"), h("button", { class: "quiet small", onclick: recall }, icon("note"), "Memory"), h("button", { class: "quiet small", disabled: !current, title: "Save this chat as a file", "aria-label": "Save this chat as a file", onclick: save }, icon("save"))));
+    }
+    const model = view.models.find((m) => m.key === picked), newControls = JSON.stringify([view.models, picked, view.busy, thinking, notes, view.hears, view.voices?.length, speaking(), searching, navigator.onLine]);
+    if (newControls !== controlsKey) {
+      controlsKey = newControls;
+      controls.replaceChildren(...[
+        h("button", { class: "icon quiet", title: "Add a picture or a text file", "aria-label": "Add a picture or a text file", onclick: () => file.click() }, icon("clip")),
+        picker({ label: "Model", value: picked, pick: (key) => { picked = key; keep("model", key); if (!view.models.find((m) => m.key === key)?.sees) image = ""; draw(); }, options: view.models.map((m) => ({ ...m, off: !m.ready && "Not downloaded yet", group: m.only ? "Only in private mode" : "" })) }),
+        model?.thinks && h("button", { class: `think ${thinking ? "on" : "quiet"}`, "aria-pressed": String(thinking), title: "Slower, but better at hard questions", onclick: () => { thinking = !thinking; keep("think", thinking ? "1" : "0"); draw(); } }, icon("brain"), "Think"),
+        !state.private && h("button", { class: `think ${online() ? "on" : "quiet"}`, disabled: !navigator.onLine, "aria-pressed": String(online()), title: navigator.onLine ? "Looks things up on the internet first. The search words leave this laptop" : "You are offline", onclick: () => { searching = !searching; draw(); } }, icon("globe"), "Search"),
+        !state.private && h("button", { class: `think ${notes ? "on" : "quiet"}`, "aria-pressed": String(notes), title: "On: it adds lasting facts about you to its memory by itself. Remember and forget always work", onclick: () => { notes = !notes; keep("notes", notes ? "1" : "0"); draw(); } }, icon("note"), "Memory"),
+        h("span", { class: "grow" }),
+        !state.private && ring,
+        view.voices?.length > 0 && (speaking() ? h("button", { class: "icon talking", title: "Stop talking", "aria-label": "Stop talking", onclick: () => { reading = null; hush(); } }, icon("speaker")) : h("button", { class: "icon quiet", title: "Voice: when it reads aloud, and how it sounds", "aria-label": "Voice", onclick: () => voiceSheet(view.voices) }, icon("speaker"))),
+        view.hears && mic.node,
+        view.busy && h("button", { class: "icon", title: "Stop", "aria-label": "Stop", onclick: () => { reading = null; if (speaking()) hush(); order("stop"); } }, icon("stop")),
+        h("button", { class: "main icon", title: view.busy && !state.private ? "Send: it waits for its turn" : "Send", "aria-label": "Send", onclick: send }, icon("send")),
+      ].filter(Boolean));
+    }
+    added.replaceChildren(...files.map((f, i) => h("span", { class: "pill" }, icon("file"), f.name, h("button", { class: "icon quiet", "aria-label": `Remove ${f.name}`, onclick: () => { files.splice(i, 1); draw(); } }, icon("cross")))), ...(image ? [h("img", { src: image, alt: "The picture to send" }), h("button", { class: "icon quiet", "aria-label": "Remove the picture", onclick: () => { image = ""; draw(); } }, icon("cross"))] : []));
+  };
+  const room = h("section", { class: "talk-main", ondragover: drop, ondrop: drop }, bar, list, h("div", { class: "talk-box" }, toEnd, full, h("div", { class: "composer" }, added, input, controls), file), launch);
+  const keys = (event) => { if (state.private) return; if (event.ctrlKey && event.key === "k") { event.preventDefault(); search.focus(); } if (event.ctrlKey && event.shiftKey && event.key === "O") { event.preventDefault(); fresh(); } };
+  for (const part of [room, side]) part.addEventListener("keydown", keys);
+  draw();
+  open().then(() => { grow(); input.focus(); });
+  return Object.assign(room, { side });
+}

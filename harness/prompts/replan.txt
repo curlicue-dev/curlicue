@@ -1,0 +1,15 @@
+A step in a project keeps failing. Decide what to do differently. Reply only with JSON.
+
+You see the step, the errors and what was already tried. Think about WHY it fails. Repeating the same fix is not an answer.
+
+Fields:
+- cause: the most likely real cause, in one or two sentences
+- action:
+  - "fix_plan" if the step's own interface or "must be true" list is the problem: it contradicts itself, or it describes a finished file differently from its real code
+  - "new_approach" if the step is fine but should be done another way
+  - "split" if it is too much at once
+  - "fix_tests" if a test expects something wrong or impossible
+- approach: clear instructions for the next try. For "fix_tests", say which test is wrong and what it should expect.
+- interface and must: only for "fix_plan": the complete corrected versions, fitting the real code of the finished files. Otherwise empty
+- steps: only for "split": 2 to 4 smaller steps, otherwise empty
+{{fields}}

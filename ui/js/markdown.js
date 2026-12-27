@@ -1,0 +1,124 @@
+// Turns a model's Markdown into page elements. Text is only ever added as text, so nothing in a reply can run.
+import { h, toast } from "./util.js";
+
+const SIGNS = { times: "×", cdot: "·", div: "÷", pm: "±", mp: "∓", le: "≤", leq: "≤", ge: "≥", geq: "≥", ne: "≠", neq: "≠", approx: "≈", equiv: "≡", sim: "∼", propto: "∝", infty: "∞", to: "→", rightarrow: "→", longrightarrow: "⟶", leftarrow: "←", leftrightarrow: "↔", Rightarrow: "⇒", implies: "⇒", Leftrightarrow: "⇔", iff: "⇔", uparrow: "↑", downarrow: "↓", mapsto: "↦", sum: "∑", prod: "∏", int: "∫", partial: "∂", nabla: "∇", in: "∈", notin: "∉", subset: "⊂", subseteq: "⊆", cup: "∪", cap: "∩", emptyset: "∅", forall: "∀", exists: "∃", neg: "¬", land: "∧", lor: "∨", ldots: "…", dots: "…", cdots: "⋯", degree: "°", circ: "∘", quad: "  ", qquad: "    ", alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", varepsilon: "ε", zeta: "ζ", eta: "η", theta: "θ", iota: "ι", kappa: "κ", lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", pi: "π", rho: "ρ", sigma: "σ", tau: "τ", phi: "φ", varphi: "φ", chi: "χ", psi: "ψ", omega: "ω", Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Xi: "Ξ", Pi: "Π", Sigma: "Σ", Phi: "Φ", Psi: "Ψ", Omega: "Ω" };
+/** Simple formulas: signs, powers, indexes, fractions and roots. What it does not know stays as it was written. */
+function formula(source) {
+  let i = 0;
+  const part = () => {                                           // one letter, one command or one group in braces
+    if (source[i] === "{") { i++; const inside = run("}"); i++; return inside; }
+    if (source[i] !== "\\") return [source[i++] ?? ""];
+    const name = /^\\([a-zA-Z]+|[\s\S]?)/.exec(source.slice(i))[1]; i += name.length + 1;
+    if (/^[dt]?frac$/.test(name)) { const top = part(), low = part(); return [h("span", { class: "frac" }, h("span", {}, top), h("span", {}, low))]; }
+    if (name === "sqrt") return ["√", h("span", { class: "root" }, part())];
+    if (/^(text|mathrm|mathbf|textbf|mathit|operatorname|boxed)$/.test(name)) return [h(/bf|boxed/.test(name) ? "strong" : "span", { class: "upright" }, part())];
+    if (/^(left|right|displaystyle|big|Big|bigg|Bigg|limits)$/.test(name)) return [];
+    if (/^[,;:! ]$/.test(name)) return [name === "!" ? "" : " "];
+    return [SIGNS[name] ?? (/^[a-zA-Z]{2,}$/.test(name) ? (/^(sin|cos|tan|log|ln|exp|min|max|lim|det|gcd|mod)$/.test(name) ? h("span", { class: "upright" }, name) : `\\${name}`) : name)];
+  };
+  const run = (end) => { const out = []; while (i < source.length && source[i] !== end) { if (source[i] === "^" || source[i] === "_") { const tag = source[i++] === "^" ? "sup" : "sub"; out.push(h(tag, {}, part())); } else out.push(...part()); } return out; };
+  return run(null);
+}
+
+const INLINE = /(`+)([\s\S]+?)\1|\$\$([^$]+)\$\$|\\\(([\s\S]+?)\\\)|\$(?![\s\d][^$]*\s\$)([^\s$](?:[^$\n]*[^\s$])?)\$(?!\d)|\*\*\*([^*]+)\*\*\*|\*\*([\s\S]+?)\*\*|__([^_]+?)__|(?<![\w*])\*([^*\s](?:[^*]*[^*\s])?)\*(?![\w*])|~~([^~]+)~~|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/;
+export function inline(text) {
+  const out = [];
+  while (text) {
+    const m = INLINE.exec(text);
+    if (!m) { out.push(text); break; }
+    if (m.index) out.push(text.slice(0, m.index));
+    if (m[2] !== undefined) out.push(h("code", {}, m[2].trim() || m[2]));
+    else if (m[3] ?? m[4]) out.push(h("span", { class: "math" }, formula(m[3] ?? m[4])));
+    else if (m[5]) out.push(/[\\^_={}]|^[a-zA-Z]$/.test(m[5]) ? h("span", { class: "math" }, formula(m[5])) : m[0]);      // "$5 or $6" is money
+    else if (m[6]) out.push(h("strong", {}, h("em", {}, inline(m[6]))));
+    else if (m[7] ?? m[8]) out.push(h("strong", {}, inline(m[7] ?? m[8])));
+    else if (m[9]) out.push(h("em", {}, inline(m[9])));
+    else if (m[10]) out.push(h("s", {}, inline(m[10])));
+    else out.push(h("a", { href: m[12], title: m[12], target: "_blank", rel: "noreferrer noopener" }, m[11]));
+    text = text.slice(m.index + m[0].length);
+  }
+  return out;
+}
+
+export async function copy(text) {
+  try { await navigator.clipboard.writeText(text); toast("Copied."); } catch { toast("Copying did not work. Select the text instead."); }
+}
+
+const TOKENS = /(\/\*[\s\S]*?\*\/|\/\/[^\n]*|(?<![\w"'&])#(?![0-9a-fA-F]{3,8}\b)[^\n]*|<!--[\s\S]*?-->)|("""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|\b(\d[\w.]*)\b|\b(and|as|assert|async|await|break|case|catch|class|const|continue|def|del|do|elif|else|except|export|extends|false|False|finally|fn|for|from|function|if|import|in|int|is|lambda|let|new|None|not|null|or|pass|print|public|private|raise|return|select|self|static|struct|switch|this|throw|true|True|try|type|undefined|var|void|while|with|yield)\b/g;
+/** Colours comments, strings, numbers and common words. Close enough for every usual language. */
+function colour(code, language) {
+  if (/^(text|txt|plain|markdown|md)?$/i.test(language || "") || code.length > 60000) return code;
+  const out = [];
+  let at = 0;
+  for (const m of code.matchAll(TOKENS)) {
+    if (m[1]?.startsWith("//") && code[m.index - 1] === ":") continue;      // an address
+    out.push(code.slice(at, m.index), h("span", { class: m[1] ? "c-note" : m[2] ? "c-text" : m[3] ? "c-number" : "c-word" }, m[0]));
+    at = m.index + m[0].length;
+  }
+  return [...out, code.slice(at)];
+}
+
+const FENCE = /^\s*(```+|~~~+)\s*([\w+#.-]*)/, LIST = /^(\s*)([-*+]|\d+[.)])\s+(.*)/;
+const cells = (row) => row.trim().replace(/^\||(?<!\\)\|$/g, "").split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
+
+function list(lines, start) {
+  const base = LIST.exec(lines[start])[1].length, ordered = /\d/.test(LIST.exec(lines[start])[2]);
+  const items = [];
+  let i = start;
+  while (i < lines.length) {
+    const m = LIST.exec(lines[i]);
+    if (m && m[1].length > base + 1 && items.length) { const [node, next] = list(lines, i); items.at(-1).append(node); i = next; continue; }
+    if (m && m[1].length < base) break;
+    if (m) {
+      if (/\d/.test(m[2]) !== ordered) break;
+      const box = /^\[([ xX])\]\s+(.*)/.exec(m[3]); items.push(box ? h("li", { class: "task" }, h("span", { class: "tick" }, box[1] === " " ? "☐" : "☑"), " ", inline(box[2])) : h("li", {}, inline(m[3])));
+    } else if (lines[i].trim() && /^\s/.test(lines[i]) && items.length) items.at(-1).append(" ", ...inline(lines[i].trim()));
+    else if (!lines[i].trim() && LIST.test(lines[i + 1] || "")) { /* a gap between two items */ }
+    else break;
+    i++;
+  }
+  return [h(ordered ? "ol" : "ul", ordered ? { start: parseInt(LIST.exec(lines[start])[2], 10) } : {}, items), i];
+}
+
+export function markdown(text) {
+  const lines = text.replace(/\r/g, "").split("\n"), out = [];
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i], fence = FENCE.exec(line);
+    if (fence) {
+      const code = [];
+      for (i++; i < lines.length && !lines[i].trim().startsWith(fence[1]); i++) code.push(lines[i]);
+      i++;
+      const whole = code.join("\n");
+      out.push(h("figure", { class: "code" }, h("figcaption", {}, h("span", {}, fence[2] || "text"), h("button", { class: "quiet small", onclick: () => copy(whole) }, "Copy")), h("pre", {}, colour(whole, fence[2]))));
+      continue;
+    }
+    if (!line.trim()) { i++; continue; }
+    const head = /^(#{1,6})\s+(.*?)\s*#*$/.exec(line);
+    if (head) { out.push(h(head[1].length < 3 ? "h2" : "h3", {}, inline(head[2]))); i++; continue; }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { out.push(h("hr")); i++; continue; }
+    if (line.includes("|") && /^\s*\|?\s*:?-+.*\|?/.test(lines[i + 1] || "") && /^[\s|:-]+$/.test(lines[i + 1])) {
+      const rows = [];
+      const top = cells(line), side = cells(lines[i + 1]).map((c) => (/^:-+:$/.test(c) ? "center" : /-:$/.test(c) ? "right" : "")), lean = (n) => (side[n] ? { class: side[n] } : {});
+      for (i += 2; i < lines.length && lines[i].includes("|"); i++) rows.push(cells(lines[i]));
+      out.push(h("div", { class: "table" }, h("table", {}, h("thead", {}, h("tr", {}, top.map((c, n) => h("th", lean(n), inline(c))))), h("tbody", {}, rows.map((r) => h("tr", {}, top.map((_, n) => h("td", lean(n), (r[n] || "").split(/<br\s*\/?>/i).flatMap((x, k) => (k ? [h("br"), ...inline(x)] : inline(x)))))))))));
+      continue;
+    }
+    const big = /^\s*(\$\$|\\\[)/.exec(line);
+    if (big) {                                                   // a formula on its own lines
+      const shut = big[1] === "$$" ? "$$" : "\\]", all = [line.trim().slice(2)]; let end = all[0].indexOf(shut), k = i;
+      while (end < 0 && ++k < lines.length && k < i + 40) { all.push(lines[k]); end = all.join("\n").indexOf(shut); }
+      if (end >= 0) { out.push(h("div", { class: "math wide" }, formula(all.join("\n").slice(0, end).replace(/\s*\n\s*/g, " ").trim()))); i = k + 1; continue; }
+    }
+    if (/^\s*>/.test(line)) {
+      const quote = [];
+      for (; i < lines.length && /^\s*>/.test(lines[i]); i++) quote.push(lines[i].replace(/^\s*>\s?/, ""));
+      out.push(h("blockquote", {}, markdown(quote.join("\n"))));
+      continue;
+    }
+    if (LIST.test(line)) { const [node, next] = list(lines, i); out.push(node); i = Math.max(next, i + 1); continue; }
+    const words = [];
+    do { words.push(lines[i++]); } while (i < lines.length && lines[i].trim() && !/^\s*(\$\$|\\\[)/.test(lines[i]) && !FENCE.test(lines[i]) && !LIST.test(lines[i]) && !/^(#{1,6}\s|\s*>)/.test(lines[i]) && !(lines[i].includes("|") && /^[\s|:-]+$/.test(lines[i + 1] || "") && (lines[i + 1] || "").includes("-")));
+    out.push(h("p", {}, words.flatMap((w, n) => (n ? [h("br"), ...inline(w)] : inline(w)))));
+  }
+  return out;
+}

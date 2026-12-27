@@ -1,0 +1,12 @@
+THIS IS A CHANGE TO A PROJECT THAT ALREADY EXISTS. You see the real code. It wins over the plan.
+- Copy existing names, inputs, starting values and ids from the code exactly as they are. Never invent a tidier version of them.
+- In the interface, describe what this step adds or changes, and the existing names that a test needs. Mark each line "new:", "changed:" or "existing:". One line for each name, never the inside of a function.
+- Work out every value in "must" with the real code, after the change.
+- Ignore the advice above about starting positions and page structure where the project already does it another way.
+- Also look for: other code that uses what this step changes and would break, a name that does not exist in the code, and a step that changes more than was asked for.
+- A plan with no real problem is normal here. Then send empty lists.
+- Take one old test or one place that uses the changed code, and play it through with the new code. If it would now give another result and nobody asked for that, correct the plan (for example a new value that overrides what the caller sets).
+- That the old code is wrong or lacks something is the reason for the plan, not a problem of the plan. Never list it.
+- "must" stays a list of results that can be seen from outside, never a list of what each line of code does.
+- Put every example in "must" through the OLD code first. If the request did not ask for that result to change, the old result is the right one, letter by letter.
+- If the brief says what goes wrong now, follow those steps one by one through the planned new code, with the value of every variable after each step. Do not trust a name: look at when each value is set. If the fault still happens, the plan is wrong: correct the interface and every "must" that forces the wrong way.

@@ -1,0 +1,5 @@
+THIS IS A CHANGE TO A PROJECT THAT ALREADY EXISTS.
+- A test may show that the old code crashes, or does it wrong, for something the request is about. Then the test is RIGHT and the old code must be fixed: leave the test as it is. Never bend a test to an old mistake.
+- A test must follow the request, not the exact words of the plan. If the plan names two kinds of error and a normal user can cause a third, a test for the third is good.
+- Do not ask for tests of old behaviour that this step does not touch. The project's own tests cover that.
+- You see what each test gives with the old code. A test of the new behaviour must fail there, for the right reason. A test of anything that nobody asked to change must pass there. If it fails, its expected value is made up, even if the plan says the same: correct it to what the old code gives. Example: only the date should get a new format, a test expects the price "$5", and the old code gives "$5.00". Then "$5.00" is right.

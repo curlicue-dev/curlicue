@@ -1,0 +1,98 @@
+"""The rules a plan must follow, checked without any model."""
+import json
+import unittest
+from types import SimpleNamespace
+
+from tests.helpers import config                             # noqa: F401  (sets the paths up)
+from harness.engine import complete_part                      # noqa: E402
+from harness.planner import TEXTS, obj, rewritten, Planner, clean_step, faults, is_detailed, problems_with, wants_picture, whole_page
+
+
+def step(**changes):
+    return clean_step({"title": "T", "goal": "Make the rules of the game.", "files": ["rules.js"], "depends": [], "role": "code", "test": "none",
+                       "interface": "", "must": ["add(2, 3) is 5"], "big": False, **changes})
+
+
+class Plans(unittest.TestCase):
+    def test_code_is_never_left_untested(self):
+        for files, test in ((["rules.js"], "page"), (["index.html", "style.css"], "page"), (["calc.py"], "python")):
+            for role in ("code", "write"):
+                made = step(files=files, role=role)
+                self.assertEqual((made["role"], made["test"]), ("code", test), files)
+
+    def test_texts_and_pictures_have_no_tests(self):
+        self.assertEqual((step(files=["story.txt"], role="write", test="page")["test"]), "none")
+        self.assertEqual((step(files=["fox.png"], role="image", test="page")["test"]), "none")
+
+    def test_names_are_tidied(self):
+        self.assertEqual(step(files=["`./a.js`", "a.js", "tests/x.js", "css\\b.css"])["files"], ["a.js", "css/b.css"])
+
+    def test_stubs_never_replace_details(self):
+        group = [{"interface": "game.js defines class Game(width, height) with step(), turn(dx, dy), snake, food, score and over. " * 3}]
+        full = {"number": 1, "interface": group[0]["interface"] + " More.", "must": ["With the head at x 5, step() moves it to x 6.", "Eating food makes score 1 and the snake longer."]}
+        self.assertTrue(is_detailed(full, group))
+        for change in ({"interface": "class Game with some methods"}, {"must": ["start", "turn", "step"]}, {"must": []}, {"number": 2}):
+            self.assertFalse(is_detailed({**full, **change}, group), change)
+
+    def test_plans_that_cannot_work_are_refused(self):
+        rules = "rules.js defines class Rules(width, height). move(dx, dy): moves the head one square. snake is an array of {x, y}, head first."
+        page = "Elements: canvas #board, #score, #start (a button). game is a global that holds the Rules. tick(): makes one move and draws it."
+        group = [{"interface": rules, "files": ["rules.js"]}, {"interface": page, "files": ["index.html", "game.js"]}]
+        good = {"number": 1, "interface": rules, "must": ["With the head at x 3, move(1, 0) puts the head at x 4.", "In new Rules(20, 20), snake has Math.floor(3.5) cells."]}
+        self.assertEqual(faults(good, group), [])
+        self.assertIn("spawnFood", faults({**good, "must": good["must"] + ["With a full board, spawnFood() changes nothing."]}, group)[0])
+        self.assertIn("thinking", faults({**good, "must": good["must"] + ["The head is at y 4. Wait, y grows downwards, so it is y 6."]}, group)[0])
+        self.assertEqual(len(faults({**good, "number": 2}, group)), 3)      # the rules again, no elements and no globals
+        self.assertIn("repeats", faults({**good, "interface": rules + "\nMust be true:\n- It works."}, group)[0])
+        self.assertEqual(faults({**good, "number": 2, "interface": page, "must": ["After clicking #start, tick() moves the snake.", "move(1, 0) moves game.snake one square."]}, group, rules), [])
+
+    def test_a_game_of_the_play_kit_needs_no_elements(self):
+        interface = "The page loads lib/play.js. game is a global Play.Game instance. g.bubbles is an array of {x, y, r}. tap(g, x, y) removes the bubble there."
+        group = [{"interface": interface, "files": ["index.html", "game.js"], "goal": "A game"}]
+        item = {"number": 1, "interface": interface, "must": ["In a new game, g.bubbles is an empty array.", "With a bubble at 100, 100, tap(g, 100, 100) removes it."]}
+        self.assertEqual(faults(item, group), [])
+        self.assertIn("names no elements", faults({**item, "interface": interface.replace("lib/play.js", "game.js").replace("Play.Game", "Game")}, group)[0])
+
+    def test_the_best_version_is_used_when_none_is_perfect(self):
+        page = "game.js defines game, a global object. bubbles is an array of {x, y, r}. tap(x, y) removes the bubble there. Version %d."
+        must = ["In a new game, game.bubbles is an empty array.", "With a bubble at 100, 100, tap(100, 100) removes it."]
+        for versions, used in (([page % n for n in range(4)], page % 0),                                        # each names no elements
+                               ([page % 0 + " Wait, that is wrong."] * 4, "A page")):                               # thinking is never used
+            steps = {"a": {"id": "a", "interface": "A page", "files": ["index.html", "game.js"], "title": "T", "goal": "G", "must": [], "role": "code", "test": "page", "depends": []}}
+            replies = iter(versions)
+            store = SimpleNamespace(step=lambda i: steps[i], event=lambda *_: None, update_step=lambda i, **new: steps[i].update(new))
+            engine = SimpleNamespace(store=store, ask_json=lambda *_, **__: {"steps": [{"number": 1, "interface": next(replies), "must": must}]})
+            Planner(engine)._make_exact({"id": "j"}, [steps["a"]], "")
+            self.assertEqual(steps["a"]["interface"], used)
+
+    def test_the_whole_part_of_a_broken_reply_is_used(self):
+        schema = obj(problems=TEXTS, steps=rewritten(2))
+        full = {"problems": ["one [\"}", "two"], "steps": [{"number": 1, "interface": "a {b}", "must": ["x", "y"]}, {"number": 2, "interface": "c", "must": ["z", "never ends"]}]}
+        text = json.dumps(full, indent=1)
+        self.assertEqual(complete_part(text, schema), full)
+        self.assertEqual(complete_part(text[:text.index("never")], schema), {**full, "steps": full["steps"][:1]})            # half a step is no step
+        self.assertEqual(complete_part(text[:text.index('"steps"')], schema), {"problems": full["problems"], "steps": []})
+        self.assertEqual(complete_part(text[:text.index("two")], schema), {"problems": full["problems"][:1], "steps": []})
+        for broken in ("", "{", '{"problems": ["on', "Sorry, no."):
+            self.assertIsNone(complete_part(broken, schema), broken)
+
+    def test_a_page_beside_its_rules_stays_whole(self):
+        rules, page = {"id": 1, "files": ["rules.js"]}, {"id": 2, "files": ["index.html", "style.css", "game.js"]}
+        self.assertTrue(whole_page(page, [rules, page]))
+        self.assertFalse(whole_page(page, [page]))                # everything in one step may be split
+        self.assertFalse(whole_page(rules, [rules, page]))
+
+    def test_pictures_are_not_forgotten(self):
+        self.assertTrue(wants_picture("a page with a big picture of bread"))
+        self.assertTrue(wants_picture("Two PHOTOS, please"))
+        self.assertFalse(wants_picture("make me a Snake game"))
+
+    def test_vague_steps_are_refused(self):
+        self.assertEqual(problems_with(step()), [])
+        self.assertTrue(problems_with(step(goal="Do it")))
+        self.assertTrue(problems_with(step(files=[])))
+        self.assertTrue(problems_with(step(must=[])))
+
+
+if __name__ == "__main__":
+    unittest.main()

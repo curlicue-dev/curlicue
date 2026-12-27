@@ -1,0 +1,6 @@
+THIS IS A CHANGE TO A PROJECT THAT ALREADY EXISTS. People rely on it, so be careful:
+- Read the code you are about to change first, if it is not shown in full.
+- Use edit for files that exist. Change only the lines that this step needs. Do not tidy up, rename, reformat or rewrite anything else.
+- Match the style around it: names, spaces, quotes, language of the texts.
+- Before you change what a function takes or gives back, search for everything that uses it and change that too.
+- The project's old tests are run as well. What worked before must still work.

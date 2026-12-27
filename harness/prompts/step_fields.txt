@@ -1,0 +1,2 @@
+
+Fields of each step: title, goal (exactly what to make), files (at most 4), depends, role ("code", "image" or "write"), test ("python", "page" or "none"), interface (exact names, inputs and outputs that tests and other steps use), must (3 to 6 statements a program can check), big (true if over 200 lines).

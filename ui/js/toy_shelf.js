@@ -1,0 +1,47 @@
+// How the toys are sorted in the Toys section: groups, favourites, and a search that also knows other words for a toy.
+import { TOYS } from "./toys.js";
+
+export const GROUPS = {
+  Games: "coins tetris sandtetris snake bricks space swing hole katamari pegs pool stack merge slice marblerace fight dungeon",
+  Puzzles: "parking cube maze life opening unwrap border guess",
+  Physics: "rings marbles trampoline dominoes cradle pendulums chaos chain press jelly cloth gears magnet ferro",
+  Calm: "clocks snow rain mirror gold zen lava pond tree swirl water sand wrap popcorn fireworks spiro",
+  Music: "hop walls marimba harp plate",
+  Living: "creature octopus flock slime foodweb",
+  Worlds: "airport train planets planetmaker galaxy pipes",
+  "Learning & sorting": "flap cars sort race pie puzzle words",
+};
+// Other words that somebody may look for
+const ALSO = {
+  mirror: "glass pattern colours symmetry gems",
+  coins: "arcade money gold machine penny",
+  rain: "window drops water weather night fog glass city",
+  snow: "snowflake ice winter frost crystal",
+  clocks: "clock time watch hands",
+  gold: "kintsugi vase pot pottery break shatter smash",
+  plate: "chladni sand vibration cymatics sound",
+  katamari: "katamari damacy roll", hole: "hole.io city", swing: "stickman hook rope", parking: "unblock me rush hour cars parking lot escape", foodweb: "bacteria mould train tokyo network", airport: "planes atc tower", magnet: "paperclips metal", ferro: "ferrofluid spikes",
+  opening: "doors layers open", unwrap: "presents gifts wrapping", flap: "flappy bird ai learn", cars: "ai learn race track", guess: "prediction ai", pegs: "plinko pachinko", cube: "rubik", space: "invaders", bricks: "breakout arkanoid", merge: "suika 2048 melon", slice: "fruit ninja", wrap: "bubbles pop",
+  hop: "song ball notes", walls: "song ball notes diagonal", fight: "balls weapons battle", press: "crush clone multiply", life: "conway cells", pendulums: "waves", chaos: "double pendulum", galaxy: "stars space black hole", planets: "stars space orbit gravity", swirl: "ink fluid", creature: "dots", train: "landscape", dungeon: "hero roguelike", rings: "escape balls",
+};
+const read = (key, usual) => { try { return JSON.parse(localStorage.getItem(key)) ?? usual; } catch { return usual; } }, keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* then only until the page is closed */ } };
+const byName = (a, b) => TOYS[a].name.localeCompare(TOYS[b].name), sorted = {};
+for (const [group, list] of Object.entries(GROUPS)) sorted[group] = list.split(" ").filter((n) => TOYS[n]).sort(byName);
+const placed = new Set(Object.values(sorted).flat());
+export const homeless = Object.keys(TOYS).filter((n) => !placed.has(n));       // a new toy that nobody sorted yet still shows up
+if (homeless.length) sorted.Other = homeless.sort(byName);
+
+let loved = read("toys-loved", []).filter((n) => TOYS[n]);
+export const isLoved = (name) => loved.includes(name);
+export function love(name) { loved = isLoved(name) ? loved.filter((n) => n !== name) : [...loved, name]; keep("toys-loved", loved); }
+export const groups = () => ["All", "Favourites", ...Object.keys(sorted)];
+export const inGroup = (group) => (group === "All" ? Object.keys(TOYS).sort(byName) : group === "Favourites" ? [...loved].sort(byName) : sorted[group] || []);
+export const groupOf = (name) => Object.keys(sorted).find((g) => sorted[g].includes(name));
+export const lastGroup = () => { const g = read("toys-group", "All"); return groups().includes(g) ? g : "All"; };
+export const keepGroup = (group) => keep("toys-group", group);
+/** The best matches first: the name begins with it, a word in it does, or it stands anywhere. */
+export function find(text) {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  const worth = (n) => { const name = TOYS[n].name.toLowerCase(), all = `${name} ${ALSO[n] || ""} ${groupOf(n).toLowerCase()}`, more = `${all} ${TOYS[n].hint.toLowerCase()}`; let sum = 0; for (const w of words) { const v = name.startsWith(w) ? 4 : ` ${all}`.includes(` ${w}`) ? 3 : all.includes(w) ? 2 : ` ${more}`.includes(` ${w}`) ? 1 : 0; if (!v) return 0; sum += v; } return sum; };
+  return Object.keys(TOYS).map((n) => [n, worth(n)]).filter(([, v]) => v).sort((a, b) => b[1] - a[1] || byName(a[0], b[0])).map(([n]) => n);
+}

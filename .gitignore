@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+.idea/
+
+# only for this computer: models, folders, notes
+machine.toml
+LAPTOP-NOTES.md
+HANDOFF.md
+MODELS-PLAN.md
+NEXT.md
+PLAN.md
+tests/voice_options.py
+ui/cinder.ico

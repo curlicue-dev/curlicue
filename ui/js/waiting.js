@@ -1,0 +1,142 @@
+// What you see while a model works: the squirrel that draws itself, or something nice to play with, such as rings to break out of, marbles over pegs, or dots that gather into a creature.
+// The mouse pushes and a click bursts. The numbers under it are real, only the words are silly.
+import { h, icon } from "./util.js";
+import { sound, soundChoice } from "./sound.js";
+import { squirrel } from "./squirrel.js";
+import { hurry, pace, SPEEDS } from "./toybox.js";
+import { lucky, pick, TOYS } from "./toys.js";
+
+const WORDS = {
+  loading: ["Digging that one up", "Waking it up with a gentle poke", "Carrying seven gigabytes upstairs", "Looking for its glasses", "Making it a tiny cup of coffee", "Untangling some neurons", "Reminding it what words are", "Warming up the fan"],
+  drawing: ["Shaking the noise until it looks like something", "Mixing the colours", "Arguing about the light", "Counting fingers, to be safe", "Stepping back to squint at it", "Painting the happy little details", "Blowing on it so it dries"],
+  search: ["Asking the outside world", "Flipping through the encyclopedia", "Following a trail of links", "Sending out a pigeon"],
+  compact: ["Folding it up neatly", "Sitting on the suitcase to close it", "Keeping the good bits"],
+  memory: ["Tying a knot in its handkerchief", "Writing it on a sticky note", "Looking for the notebook"],
+  writing: ["Finding the right words", "Reading it all once more", "Clearing its throat", "Sharpening a pencil", "Asking the rubber duck"],
+};
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+
+/** Thoughts that flow by while they are being thought. set(text) may be called for every word: the words come in at an even pace and the page is never rebuilt. */
+export function stream() {
+  const text = h("div", { class: "flow-text" }), node = h("div", { class: "flow", "aria-label": "Thoughts" }, text);
+  let whole = "", shown = 0, running = false, carry = 0, last = 0;
+  function frame(time) {
+    if (!node.isConnected || shown >= whole.length) { running = false; return; }
+    requestAnimationFrame(frame);
+    const behind = whole.length - shown;
+    carry += Math.min(0.1, (time - last) / 1000) * Math.max(45, behind * 1.6);       // letters a second: a bit faster when it falls behind
+    last = time;
+    let to = shown + Math.floor(carry);
+    if (to <= shown) return;
+    const gap = whole.slice(to).search(/\s/);                    // whole words only
+    if (gap < 0 && behind < 40 && to < whole.length) return;
+    to = Math.min(whole.length, gap < 0 ? whole.length : to + gap + 1);
+    carry = 0;
+    text.append(h("span", {}, whole.slice(shown, to).replace(/\n{2,}/g, "\n").replace(/[*_#`]{1,3}/g, "")));
+    shown = to;
+    while (text.childElementCount > 160) text.firstChild.remove();
+    node.scrollTop = node.scrollHeight;
+  }
+  return {
+    node,
+    set(next) {
+      if (!next.startsWith(whole.slice(0, 200)) || next.length < shown) { whole = ""; shown = 0; text.replaceChildren(); }      // another answer
+      whole = next;
+      if (!running && shown < whole.length) requestAnimationFrame((time) => { if (running || !node.isConnected) return; running = true; last = time - 16; frame(time); });
+    },
+  };
+}
+
+let lastToy = "";
+const wantsToys = () => { try { return localStorage.getItem("wait-toys") === "1"; } catch { return false; } }, keepToys = (yes) => { try { localStorage.setItem("wait-toys", yes ? "1" : "0"); } catch { /* it is only a habit */ } };
+const may = soundChoice("wait-sound", false);                     // quiet unless the user turns it on
+
+export function waiting({ small = false } = {}) {
+  const canvas = h("canvas", { class: "wait-dots", role: "img", "aria-label": "A moving toy to watch while you wait" }), pen = canvas.getContext("2d");
+  const title = h("div", { class: "wait-title grow" }), words = h("div", { class: "wait-words faint small" }), fill = h("i"), bar = h("div", { class: "bar wait-bar", vars: { "--part": 0 } }, fill), left = h("span", { class: "faint small num" });
+  const other = h("button", { class: "quiet small", title: "A random toy", onclick: () => { choose(lucky(name)); } }, icon("dice"), "Random toy");
+  // A chat waits with the squirrel, unless toys were asked for. A picture takes minutes: always a toy
+  const mark = small && squirrel(54, "wait-mark"), swap = small && h("button", { class: "quiet small", onclick: () => { toys = !toys; keepToys(toys); dress(); start(); } });
+  let toys = !small || wantsToys();
+  let times = 1;
+  const fast = h("button", { class: "quiet small", title: "Fast forward the toy", "aria-label": "Fast forward the toy", onclick: () => { times = SPEEDS[(SPEEDS.indexOf(times) + 1) % SPEEDS.length]; fast.replaceChildren(icon("fast"), times > 1 ? `${times}×` : ""); } }, icon("fast"));
+  const voice = h("button", { class: "quiet small", onclick: () => { may.flip(); label(); } }), label = () => { const text = may.on ? "Turn the toy's sound off" : "Turn the toy's sound on"; voice.replaceChildren(icon(may.on ? "speaker" : "mute")); voice.title = text; voice.setAttribute("aria-label", text); };
+  label();
+  const node = h("div", { class: `wait ${small ? "small-wait" : ""}` }, mark || "", canvas, h("div", { class: "wait-side" }, h("div", { class: "row" }, title, fast, voice, other, swap || ""), bar, h("div", { class: "row" }, h("div", { class: "grow" }, words), left)));
+  function dress() {
+    node.classList.toggle("calm", !toys);
+    for (const part of [canvas, fast, voice, other]) part.hidden = !toys;
+    if (!small) return;
+    mark.style.display = toys ? "none" : "";
+    swap.replaceChildren(icon(toys ? "cross" : "ball"), toys ? "Hide the toy" : "Play while you wait");
+    if (toys) mark.rest(); else mark.play();
+  }
+  let fine = pace(), toy = null, name = "", shape = 0, running = false, mouse = null, spoken = -1e9, last = 0, now = { phase: "", part: 0 }, begun = 0, stepAt = 0, stepTime = 0, seen = -1, wide = 0;
+
+  function choose(next) { name = lastToy = next; toy = null; fine = pace(); }   // it is built at the next frame, when the size is known
+  /** How far the work is, moving on between two steps at the speed of the steps so far. Never says more than is true by a full step. */
+  function part(time) {
+    if (!now.steps) return now.part || 0;
+    const inside = stepTime ? Math.max(0, Math.min(0.92, (time - stepAt) / stepTime)) : 0;
+    return Math.min(0.99, ((now.step || 0) + inside) / now.steps);
+  }
+  function frame(time) {
+    if (!node.isConnected || document.hidden) { running = false; sound(false); return; }
+    sound(toys && may.on);
+    requestAnimationFrame(frame);
+    if (!toys) { if (time - last < 60) return; last = time; tellTime(time, part(time)); return; }
+    if (time - last < (toy?.slow ? 30 : 14)) return;                                // 60 pictures a second are enough on a faster screen
+    const dt = Math.max(0.001, Math.min(0.034, (time - last) / 1000 || 0.016)), w = canvas.clientWidth, tall = canvas.clientHeight, ratio = Math.min(w * tall < 2e5 ? 2 : 1.25, fine(time, w, tall, toy));
+    last = time;
+    if (!w || !tall) return;
+    if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(tall * ratio)) { canvas.width = Math.round(w * ratio); canvas.height = Math.round(tall * ratio); }
+    if (!toy || Math.abs(wide - w) > 60) { toy = TOYS[name].make(w, tall); wide = w; }
+    const goal = part(time);
+    shape += ((now.steps || now.part ? goal : 0.35 + 0.35 * Math.sin((time - begun) / 5000 - 1.5)) - shape) * Math.min(1, dt * 2);
+    pen.setTransform(ratio, 0, 0, ratio, w / 2 * ratio, tall / 2 * ratio);
+    pen.clearRect(-w / 2, -tall / 2, w, tall);
+    hurry(toy, times, dt, { time, shape, mouse });
+    toy.frame(pen, dt, { time, shape, mouse });
+    tellTime(time, goal);
+  }
+  function tellTime(time, goal) {
+    if (time - spoken > 4200) { spoken = time; words.textContent = pick(WORDS[now.phase] || WORDS.writing, words.textContent); }
+    bar.style.setProperty("--part", goal);
+    const rest = now.steps && stepTime ? Math.max(1, Math.round((now.steps - (now.step || 0)) * stepTime / 1000 - (time - stepAt) / 1000)) : 0, text = rest ? `about ${rest} s left` : begun ? `${Math.max(0, Math.round((time - begun) / 1000))} s` : "";
+    if (left.textContent !== text) left.textContent = text;
+  }
+  const place = (event) => { const box = canvas.getBoundingClientRect(); return { x: event.clientX - box.left - box.width / 2, y: event.clientY - box.top - box.height / 2 }; };
+  canvas.addEventListener("pointermove", (event) => { mouse = { ...place(event), down: event.buttons > 0 }; });
+  canvas.addEventListener("pointerleave", () => { mouse = null; });
+  canvas.addEventListener("pointerdown", (event) => { const at = place(event); mouse = { ...at, down: true }; toy?.poke?.(at.x, at.y); });
+  canvas.addEventListener("pointerup", () => { if (mouse) mouse.down = false; });
+
+  function start() {
+    if (running || still.matches) return;
+    running = true;
+    last = performance.now() - 16;
+    requestAnimationFrame(frame);
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && node.isConnected) start(); });
+
+  return {
+    node,
+    /** Tells it what is happening: {phase: loading | drawing | writing, title, part: 0 to 1, step, steps}. run is a name for this piece of work: a new one gets a new toy. */
+    update(run, next) {
+      const time = performance.now();
+      if (small && toys !== wantsToys()) toys = !toys;
+      dress();
+      if (run !== node.dataset.run) { node.dataset.run = run; begun = time; stepTime = 0; seen = -1; shape = 0; choose(pick(Object.keys(TOYS), lastToy)); }
+      if (next.phase !== now.phase) { spoken = -1e9; seen = -1; stepTime = 0; }
+      if (next.steps && next.step !== seen) {
+        if (seen >= 0 && next.step > seen) { const took = Math.max(50, (time - stepAt) / (next.step - seen)); stepTime = stepTime ? stepTime * 0.5 + took * 0.5 : took; }
+        seen = next.step; stepAt = time;
+      }
+      now = next;
+      if (title.textContent !== (next.title || "Busy")) title.textContent = next.title || "Busy";
+      bar.classList.toggle("unknown", !next.steps && !next.part);
+      if (still.matches) { bar.style.setProperty("--part", part(time)); words.textContent ||= pick(WORDS[next.phase] || WORDS.writing); }
+      requestAnimationFrame(() => node.isConnected && start());
+    },
+  };
+}

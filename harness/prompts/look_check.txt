@@ -1,0 +1,8 @@
+Somebody looked at a small screenshot of a web page and complained. Small screenshots are easy to misread. Decide for each complaint whether it is true. Reply only with JSON.
+
+You get facts that a program measured in the real page: the visible text, and for each element its place, size, colours and text. The facts are always right. A complaint that contradicts them is wrong. For example: "the list is empty" is wrong if the facts show text in that list.
+
+Fields:
+- checked: one item for each complaint, in the same order:
+  - fact: what the measured facts say about it
+  - true: true only if the facts or the screenshot clearly show that it is a real problem that a user would notice

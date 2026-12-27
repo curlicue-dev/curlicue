@@ -1,0 +1,6 @@
+THIS IS A CHANGE TO A PROJECT THAT ALREADY EXISTS. You see WHAT CHANGED: lines with - were taken out, lines with + are new.
+- Report only bugs that these changes cause, or parts of the step that are still missing. Bugs that were there before do not count.
+- Check that nothing was lost by accident: every line with - must be replaced, or not be needed any more.
+- Check every other place that uses a changed function or value.
+- If the request is about something that can be wrong, missing or unreadable, name each way that can happen for a normal user: empty, a missing value (often None), the wrong type, too long. Follow each one through the new code. If one of them still crashes, that is a bug to report, even if the old code crashed on it too.
+- If the brief says what goes wrong now, follow those steps one by one through the new code, with the value of every variable after each step. If it still goes wrong, that is the first problem to report.

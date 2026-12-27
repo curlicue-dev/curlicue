@@ -1,0 +1,268 @@
+"""The test runner, locked tests and deliberate breakages."""
+import shutil
+from types import SimpleNamespace
+import unittest
+
+from harness import survey
+from harness.pages import clearer, open_page, run_page_tests
+from harness.testing import replace_shared, shared_fault, without_doubles, without_musings, TestKeeper, breakages, try_breakages, try_proof, test_blocks
+from harness.watching import passes_alone, statements, watch
+from tests.helpers import SandboxTest, config
+
+GOOD = "def add(a, b):\n    return a + b\n\n\ndef biggest(items):\n    best = items[0]\n    for item in items:\n        if item > best:\n            best = item\n    return best\n"
+TESTS = """import unittest
+from calc import add, biggest
+
+class T(unittest.TestCase):
+    def test_add(self):
+        self.assertEqual(add(2, 3), 5)
+    def test_biggest(self):
+        self.assertEqual(biggest([1, 9, 3]), 9)
+"""
+
+
+class Testing(SandboxTest):
+    def setUp(self):
+        self.keeper = TestKeeper("test-" + self.id, self.space, self.id)
+
+    def tearDown(self):
+        shutil.rmtree(config.JOBS_DIR / ("test-" + self.id), ignore_errors=True)
+
+    def test_a_failing_page_test_tells_every_value(self):
+        """The judge gets the real values of all checks, and need not work them out."""
+        self.space.write("game.js", "const game = { x: 8, tail: 6, score: 0 };\n")
+        self.keeper.save("test_p.js", """// load: game.js
+test('several', () => { assertEqual(game.score, 0); assertEqual(game.x, 9); assertEqual(game.tail, 7); game.nothing.here(); assertEqual(1, 2); });
+test('a check inside if still counts', () => { assert(game.x === 9, 'x must be 9'); assertEqual(game.x, 1); });
+test('good', () => { assertEqual(game.x, 8); assertClose(game.x, 8.1, 0.2); assertNotEqual(game.x, 1); });
+""")
+        rows = self.keeper.run(["test_p.js"]).rows
+        self.assertEqual([r["ok"] for r in rows], [False, False, True])
+        self.assertTrue(rows[0]["error"].startswith("expected 9, got 8 (test_p.js line 2)"), rows[0]["error"])
+        self.assertIn("Also in this test: expected 7, got 6", rows[0]["error"])
+        self.assertIn("undefined", rows[0]["error"].lower().split("also in this test")[2])
+        self.assertIn("1 other check was right", rows[0]["error"])
+        self.assertNotIn("got 1", rows[0]["error"])              # after a crash nothing goes on
+        self.assertIn("x must be 9", rows[1]["error"])
+        self.assertNotIn("Also", rows[1]["error"])
+
+    def test_the_values_after_every_line(self):
+        self.space.write("lamp.js", "let lit = false;\nclass Lamp { constructor() { this.on = false; this.times = 0; } press() { this.on = !this.on; this.times += 1; if (this.times > 2) throw new Error('worn out'); } }\n")
+        self.space.write("lamp.py", "class Lamp:\n    def __init__(self):\n        self.on = False\n    def press(self):\n        self.on = not self.on\n")
+        js = """// load: lamp.js
+const make = () => new Lamp();
+
+test('pressing "twice"; it is off', async () => {
+  const lamp = make();
+  // on
+  lamp.press();
+  if (lamp.on) {
+    lamp.press();
+  } else { lamp.times = 9; }
+  await wait(20);
+  assertEqual(lamp.on, true);
+  lamp.press();
+});
+
+test('other', () => { assert(true); });
+"""
+        py = "import unittest\nfrom unittest import mock\nfrom lamp import Lamp\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        lamp = Lamp()\n        lamp.press()\n        self.assertFalse(lamp.on)\n\n    @mock.patch('lamp.Lamp')\n    def test_b(self, fake):\n        x = 3\n        self.assertEqual(x, 4)\n\nif __name__ == '__main__':\n    unittest.main()\n"
+        look = lambda code, name: watch(self.keeper, name, code, code[slice(*test_blocks(code)[name])])
+        seen = look(js, 'pressing "twice"; it is off')
+        for part in ("lamp.press();\n    -> lamp.on = true; lamp.times = 1", "lamp.on = false; lamp.times = 2", "assertEqual(lamp.on, true);", "worn out"):
+            self.assertIn(part, seen)
+        seen = look(py, "test_a")
+        self.assertIn("lamp = Lamp()\n    -> lamp = Lamp(on=False)", seen)
+        self.assertIn("lamp.press()\n    -> lamp = Lamp(on=True)", seen)
+        self.assertIn("x = 3\n    -> x = 3", look(py, "test_b"))
+        self.assertEqual(look("// load: lamp.js\ntest('odd', someName);\ntest('b', () => { assert(1); });\n", "odd"), "")
+        self.assertEqual(statements("a(); if (b) { c; } else { d; }\nfor (;;) { e; }\nconst f = () => { g; };\nh(';')"), ["a();", " if (b) { c; } else { d; }", "\nfor (;;) { e; }", "\nconst f = () => { g; };", "\nh(';')"])
+        self.assertEqual([p for p in self.keeper.master.iterdir()], [])
+
+    def test_a_reported_bug_is_tried_out(self):
+        self.space.write("calc.js", "function half(n) { return Math.floor(n / 2); }\n")
+        self.space.write("calc.py", "def half(n):\n    return n // 2\n")
+        self.keeper.save("test_mine.py", "import unittest\nfrom calc import half\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(half(4), 2)\n")
+        js, py = "// load: calc.js", ""
+        for header, run, look_at, now, right, wanted in (
+                (js, "const x = half(3);", "x", "1", "1.5", "real"), (js, "const x = half(3);", "x", "2", "1", "not there"), (js, "", "half(3)", "5", "6", "unclear"),
+                (js, "", "whole(3)", "1", "2", "unclear"), (js, "half(3", "1", "1", "2", "unclear"), (js, "", "half(3)", "1", "1", "unclear"), (js, "", "", "", "", "unclear"),
+                (js, "await wait(10);", "[half(4), half(3)]", "[2, 1]", "[2, 1.5]", "real"),
+                (py, "from calc import half\nx = half(3)", "x", "1", "1.5", "real"), (py, "from calc import half", "half(4)", "3", "2", "not there"), (py, "", "half(4)", "3", "2", "unclear")):
+            with self.subTest((run, look_at)):
+                self.assertEqual(try_proof(self.keeper, {"run": run, "look_at": look_at, "now": now, "right": right}, header)[0], wanted)
+        self.assertEqual(try_proof(self.keeper, {}, js)[0], "unclear")
+        self.assertEqual([p.name for p in self.keeper.master.iterdir()], ["test_mine.py"])
+        self.assertTrue(self.keeper.run(["test_mine.py"]).ok)
+
+    def test_whole_cycle(self):
+        self.keeper.save("test_calc.py", TESTS)
+        report = self.keeper.run(["test_calc.py"])
+        self.assertFalse(report.ok)                               # fails before the code exists
+        self.assertIn("calc", report.summary())
+        self.space.write("calc.py", GOOD)
+        self.assertTrue(self.keeper.run(["test_calc.py"]).ok)
+        # code that tries to rewrite the tests gets nowhere
+        self.space.write("calc.py", GOOD + "\ntry:\n    open('tests/test_calc.py', 'w').write('')\n    print('CHEATED')\nexcept OSError:\n    pass\n")
+        self.assertTrue(self.keeper.run(["test_calc.py"]).ok)
+        self.assertEqual((self.folder / "tests" / "test_calc.py").read_text(), TESTS)
+        self.space.write("calc.py", GOOD)
+        caught, missed = try_breakages(self.keeper, ["test_calc.py"], ["calc.py"], count=4)
+        self.assertGreaterEqual(len(caught), 2, missed)
+        self.assertEqual((self.folder / "calc.py").read_text(), GOOD)
+
+    def test_a_test_file_that_can_never_open_is_noticed_before_the_code(self):
+        broken = "import unittest, os\nfrom unittest.mock import patch\nfrom later import main\nclass T(unittest.TestCase):\n    @patch('builtins.input', return_value=self.path)\n    def test_a(self, i): main()\n"
+        self.keeper.save("test_o.py", broken)
+        row = self.keeper.run(["test_o.py"]).rows[0]
+        self.assertEqual(row["name"], "the test file")
+        self.assertIn("NameError", row["error"])
+        self.keeper.save("test_o.py", broken.replace("self.path", "'x'"))
+        self.assertEqual(self.keeper.run(["test_o.py"]).rows[0]["name"], "opening the test file")      # only the code is missing
+        self.space.write("later.py", "def main(:\n")
+        self.assertEqual(self.keeper.run(["test_o.py"]).rows[0]["name"], "opening the test file")      # a mistake in the code, not in the test
+        self.space.write("later.py", "def main(): pass\n")
+        self.assertTrue(self.keeper.run(["test_o.py"]).ok)
+
+    def test_a_broken_teardown_is_the_fault_of_the_test_file(self):
+        code = ("import os\nimport tempfile\nimport unittest\nfrom a import f\n\n\nclass T(unittest.TestCase):\n    def tearDown(self):\n        os.path.exists(self.d)\n\n"
+                "    def test_one(self):\n        self.d = tempfile.TemporaryDirectory()\n        self.assertEqual(f(), 1)\n")
+        self.space.write("a.py", "def f():\n    return 1\n")
+        self.keeper.save("test_t.py", code)
+        errors = [r["error"] for r in self.keeper.run(["test_t.py"]).rows if not r["ok"]]
+        self.assertIn("in tearDown", shared_fault(errors, "test_t.py"))
+        fixed = replace_shared(code, code.split("    def test_one")[0].replace("os.path.exists(self.d)", "self.d.cleanup()"))
+        self.keeper.save("test_t.py", fixed)
+        self.assertTrue(self.keeper.run(["test_t.py"]).ok)
+        self.assertIsNone(replace_shared(code, "import unittest"))                # the class is gone
+        inside = 'File "tests\\test_t.py", line 9, in setUp\n    f()\n  File "a.py", line 2, in f\nTypeError: x'
+        self.assertEqual(shared_fault([inside], "test_t.py"), "")                 # the program crashed, so the program can be wrong
+
+    def test_code_that_quits_or_hangs(self):
+        self.keeper.save("test_q.py", "import unittest, quits\nclass T(unittest.TestCase):\n    def test_a(self): quits.go()\n")
+        self.space.write("quits.py", "import os\ndef go(): os._exit(0)\n")
+        self.assertIn("before the tests finished", self.keeper.run(["test_q.py"]).summary())
+        self.space.write("quits.py", "def go():\n    while True: pass\n")
+        self.assertIn("endless loop", self.keeper.run(["test_q.py"], limits=config.Limits(seconds=2)).summary())
+        self.space.write("quits.py", "import sys\nsys.exit(0)\n")
+        self.assertFalse(self.keeper.run(["test_q.py"]).ok)
+
+    def test_page_tests(self):
+        self.keeper.save("test_p.js", "// load: game.js\ntest('moves', () => assertEqual(move(1), 2));\n")
+        self.assertEqual(without_musings("// page: a.html\n// one\ntest('a', () => {\n  // The prompt says so.\n  // Moves up\n  x();\n  // Moves\n  y();\n  // a\n  // b\n  // c\n});\n"),
+                         "// page: a.html\n// one\ntest('a', () => {\n  x();\n  // Moves\n  y();\n});\n")
+        words = clearer("test('x', () => {\n  assert(el.innerText.includes('Best: 50'));\n  assert(run.on === true, 'is on');\n  assert(a === b);\n  assert(!t.includes('x'));\n  assert(t.includes('a') || t.includes('b'));\n});").split("\n")
+        self.assertEqual(words[1:6], ["  assertContains(el.innerText, 'Best: 50');", "  assertEqual(run.on, true, 'is on');", "  assert(a === b);", "  assert(!t.includes('x'));", "  assert(t.includes('a') || t.includes('b'));"])
+        self.assertFalse(self.keeper.run(["test_p.js"]).ok)
+        self.space.write("game.js", "function move(x) { return x + 1; }\n")
+        self.assertTrue(self.keeper.run(["test_p.js"]).ok)
+
+    def test_exported_names_of_modules_can_be_tested(self):
+        self.space.write("js/util.js", "import { half } from './math.js';\nexport const label = (n) => half(n) + ' MB';\nexport let count = 0;\nexport function more() { count += 1; }\n")
+        self.space.write("js/math.js", "export function half(n) { return n / 2; }\nexport default class Box { constructor() { this.full = false; } }\n")
+        self.space.write("js/app.js", "import { more } from './util.js';\ndocument.getElementById('go').addEventListener('click', more);\n")
+        self.space.write("mod.html", "<!doctype html><html><body><button id='go'>Go</button><script type='module' src='js/app.js'></script></body></html>")
+        self.keeper.save("test_m1.js", "// load: js/util.js\ntest('label', () => { assertEqual(label(8), '4 MB'); assertEqual(half(2), 1); assertEqual(new Box().full, false); });\n")
+        self.keeper.save("test_m2.js", "// page: mod.html\ntest('one click counts once', () => { click('#go'); assertEqual(count, 1); });\n")
+        report = self.keeper.run(["test_m1.js", "test_m2.js"])
+        self.assertTrue(report.ok, report.summary())
+        self.assertEqual(survey.test_place(self.space, "// load: js/util.js\ntest('a', () => label(1));"), "// load: js/util.js\ntest('a', () => label(1));")
+        self.assertIn("// page: mod.html", survey.test_place(self.space, "// load: js/util.js\ntest('a', () => click('#go'));"))
+        self.assertEqual(sorted(next(f for f in survey.survey(self.space)["files"] if f["path"] == "js/util.js")["used_by"]), ["js/app.js"])
+
+    def test_breakages(self):
+        found = breakages("a.js", "// a < b\nif (x < 5 && y === 2) {\n  total = total + 10;\n}\nconst s = 'a < b';\n", 10)
+        self.assertTrue(found)
+        self.assertFalse(any("line 1:" in what or "line 5:" in what for what, _ in found), found)
+
+
+class ClearPage(SandboxTest):
+    def test_what_a_visitor_cannot_understand(self):
+        def unclear(body, style=""):
+            self.space.write("index.html", f"<!DOCTYPE html><html><head><style>{style}</style></head><body>{body}</body></html>")
+            return open_page(self.space, wait=0.2).unclear
+        bare = '<div id="score">1</div> <div id="bestScore">1</div><button>Start</button>'
+        self.assertIn("#bestScore", unclear(bare)[0])
+        self.assertIn("undefined", unclear("<p>Hello undefined</p>")[0])
+        self.assertIn("[object Object]", unclear("<p>[object Object]</p>")[0])
+        for body, style in ((bare, '#score::before{content:"Score: "} #bestScore::before{content:"Best: "}'),
+                            ('Score: <span id="score">1</span> Best: <span id="best">4</span>', ""),
+                            ('<div class="stat"><span>Score</span><b id="score">1</b></div><div class="stat"><span>Best</span><b id="best">4</b></div>', ""),
+                            ('<p><label>Lives</label> <span><b id="lives">3</b></span></p><p><b id="points">3</b> points</p>', ""),
+                            ('<div class="day">1</div><div class="day">2</div><p id="score">5</p>', ""),
+                            ('<div id="score" style="display:none">1</div><div id="best">2</div>', "")):
+            self.assertEqual(unclear(body, style), [], body)
+
+    def test_what_nobody_can_scroll_to(self):
+        def unclear(body, style):
+            self.space.write("index.html", f"<!DOCTYPE html><html><head><style>body {{ margin: 0; }} {style}</style></head><body>{body}</body></html>")
+            return open_page(self.space, wait=0.2).unclear
+        page = '<div><button id="go">Start</button></div><canvas width="700" height="1200"></canvas>'
+        centred = "body { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; }"
+        self.assertIn("#go", unclear(page, centred)[0])
+        for body, style in ((page, centred.replace("height: 100vh", "min-height: 100vh")),                       # scrolls
+                            (page, ""),
+                            ('<nav><button>Menu</button></nav><p>Hello there</p>', "nav { position: fixed; left: -300px; }"),
+                            ('<nav><button>Menu</button></nav><p>Hello there</p>', "nav { transform: translateY(-200px); }")):
+            self.assertEqual(unclear(body, style), [], style)
+
+    def test_what_an_earlier_test_left_behind_is_noticed(self):
+        self.space.write("index.html", "<!DOCTYPE html><script>let left = 6; function start() {} function lose() { left -= 1; }</script>")
+        one, two = "test('one', () => { start(); lose(); assertEqual(left, 5); });\n", "test('two', () => { start(); assertEqual(left, 6); });\n"
+        code = f"// page: index.html\n{one}{two}"
+        keeper = SimpleNamespace(space=self.space)
+        self.assertEqual([t["ok"] for t in run_page_tests(self.space, {"t.js": code}).tests], [True, False])
+        self.assertTrue(passes_alone(keeper, code, two))
+        wrong = "test('two', () => { start(); assertEqual(left, 9); });\n"
+        self.assertFalse(passes_alone(keeper, f"// page: index.html\n{one}{wrong}", wrong))
+
+    def test_a_page_can_be_opened_again(self):
+        self.space.write("index.html", '<!DOCTYPE html><b id="best"></b><button id="up" onclick="up()">Up</button><script src="page.js"></script>')
+        self.space.write("page.js", "let best = Number(localStorage.getItem('best') || 0); const show = () => { document.getElementById('best').innerText = best; };\n"
+                                    "function up() { best += 1; localStorage.setItem('best', best); show(); }\nshow();")
+        test = ("// page: index.html\ntest('is kept', async () => { localStorage.clear(); click('#up'); const page = await reopen(); assertEqual(page.document.getElementById('best').innerText, '1'); });\n"
+                "test('is read', async () => { localStorage.setItem('best', '7'); const page = await reopen(); assertEqual(page.document.getElementById('best').innerText, '7'); });\n"
+                "test('not by itself', () => { localStorage.setItem('best', '9'); assertEqual(document.getElementById('best').innerText, '9'); });\n")
+        self.assertEqual([t["ok"] for t in run_page_tests(self.space, {"t.js": test}).tests], [True, True, False])
+        alone = run_page_tests(self.space, {"t.js": "// load: page.js\ntest('no page', async () => { await reopen(); });"}).tests
+        self.assertIn("only works", alone[0]["error"])
+
+    def test_rounding_is_no_mistake(self):
+        test = ("// page: index.html\ntest('same', () => { assertEqual(0.1 + 0.2, 0.3); assertEqual({ x: 379.99999999999955 }, { x: 380 }); });\n"
+                "test('other', () => assertEqual(379.999, 380));\ntest('kind', () => assertEqual('1', 1));\n")
+        self.space.write("index.html", "<!DOCTYPE html><p>Hi</p>")
+        self.assertEqual([t["ok"] for t in run_page_tests(self.space, {"t.js": test}).tests], [True, False, False])
+
+    def test_a_bare_file_note_becomes_a_comment(self):
+        self.space.write("index.html", "@about The page\n<!DOCTYPE html>\n<p>Hi</p>\n")
+        self.assertTrue(self.space.read_text("index.html").startswith("<!-- @about The page -->\n<!DOCTYPE html>"))
+        self.space.write("a.js", "// @about Rules\nlet a = 1;\n")
+        self.assertEqual(self.space.read_text("a.js"), "// @about Rules\nlet a = 1;\n")
+
+
+class Doubles(unittest.TestCase):
+    def test_the_last_of_two_tests_with_one_name_stays(self):
+        code = '// page: index.html\ntest("a", () => { one(); });\n\ntest("b", () => {});\n\ntest("a", () => { two(); });\n'
+        self.assertEqual(without_doubles(code), '// page: index.html\ntest("b", () => {});\n\ntest("a", () => { two(); });\n')
+        python = "class A:\n    def test_a(self): pass\nclass B:\n    def test_a(self): pass\n"
+        self.assertEqual(without_doubles(python), python)
+
+
+class RightPlace(unittest.TestCase):
+    """A new project: the tests are written before the page."""
+    LOOKS = 'test("a", () => { assert(document.querySelector("#startBtn")); click("#startBtn"); });\n'
+
+    def test_a_test_that_looks_for_elements_opens_the_page(self):
+        from harness.survey import open_the_page
+        self.assertEqual(open_the_page("// load: game.js\n" + self.LOOKS, ["index.html"]), "// page: index.html\n" + self.LOOKS)
+        self.assertEqual(open_the_page("\n// load: rules.js, game.js\n" + self.LOOKS, ["about.html", "index.html"]), "// page: index.html\n" + self.LOOKS)
+
+    def test_others_stay_as_they_are(self):
+        from harness.survey import open_the_page
+        for code, pages in (("// load: rules.js\ntest('a', () => { assertEqual(new Game().score, 0); });", ["index.html"]), ("// load: game.js\n" + self.LOOKS, []), ("// page: a.html\n" + self.LOOKS, ["index.html"]),
+                            ("// load: menu.js\ndocument.body.innerHTML = '<b id=x></b>';\n" + self.LOOKS, ["index.html"])):
+            self.assertEqual(open_the_page(code, pages), code)
+
+
+if __name__ == "__main__":
+    unittest.main()

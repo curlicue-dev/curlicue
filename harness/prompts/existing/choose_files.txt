@@ -1,0 +1,6 @@
+You prepare a change to an existing project. You see its map: every code file with its parts. Choose what must be read before planning the change.
+Reply only with JSON.
+
+Fields:
+- files: the paths to read, exactly as in the map, the most important first. At most 8. Include the files that will change, and files that use the parts that will change. Leave out tests.
+- search: up to 4 exact words or names to look for in the code, if the map does not show where something happens. Otherwise empty.

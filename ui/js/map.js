@@ -1,0 +1,125 @@
+// The plan as a map, left to right. Steps light up as they run.
+import { h, icon, svg } from "./util.js";
+import { state } from "./state.js";
+import { modelName, modelTag, PHASE, STEP } from "./words.js";
+import { openStep } from "./step.js";
+
+const WIDE = 206, HIGH = 92, ENDS = 142, DOWN = 26, EDGE = 26;
+export const leaves = (steps) => { const parents = new Set(steps.map((s) => s.parent)); return steps.filter((s) => !parents.has(s.id)); };
+
+// What a step really waits for, once groups are replaced by the steps inside them.
+function links(steps) {
+  const byId = new Map(steps.map((s) => [s.id, s])), inside = (id) => steps.filter((s) => s.parent === id);
+  const lasts = (id) => { const parts = inside(id); if (!parts.length) return [id]; const used = new Set(parts.flatMap((p) => p.depends)); return parts.filter((p) => !used.has(p.id)).flatMap((p) => lasts(p.id)); };
+  const result = new Map();
+  for (const step of leaves(steps)) {
+    let at = step, waits = [];
+    while (at) { if (at.depends.length) { waits = at.depends; break; } at = byId.get(at.parent); }
+    result.set(step.id, [...new Set(waits.filter((d) => byId.has(d)).flatMap(lasts))]);
+  }
+  return result;
+}
+
+function phases(step) {
+  if (step.role !== "code") return null;
+  const all = step.test === "none" ? ["code"] : ["tests", "audit", "code"], at = step.state === "passed" ? all.length : all.indexOf(["look", "review"].includes(step.phase) ? "code" : step.phase);
+  return h("span", { class: "track", title: all.map((p) => PHASE[p]).join(", then ") }, all.map((p, i) => h("i", { class: i < at ? "did" : i === at && ["running", "testing"].includes(step.state) ? "now" : "" })));
+}
+
+// Step states as they were at a moment in the past, worked out from the events.
+export function statesAt(time) {
+  const then = {};
+  for (const e of state.events) {
+    if (e.time > time) break;
+    if (e.kind === "step_started") then[e.step] = "running";
+    else if (e.kind === "step_passed") then[e.step] = "passed";
+    else if (e.kind === "step_failed") then[e.step] = "failed";
+    else if (e.kind === "step_skipped") then[e.step] = "skipped";
+    else if (e.kind === "attempt_failed") then[e.step] = "queued";
+  }
+  return then;
+}
+
+export function map(view) {
+  const edges = svg("svg", { class: "edges" }), field = h("div", { class: "map" }, edges), nodes = new Map();
+  let focused = null;
+  view.replaceChildren(field);
+
+  render();
+  return render;
+
+  function render() {
+    const past = state.scrub ? statesAt(state.scrub) : null;
+    const steps = leaves(state.steps).map((s) => (past ? { ...s, state: past[s.id] || "queued" } : s));
+    const waits = links(state.steps), byId = new Map(steps.map((s) => [s.id, s])), level = new Map();
+    const levelOf = (id, seen = new Set()) => {
+      if (level.has(id)) return level.get(id);
+      if (seen.has(id)) return 0;
+      seen.add(id);
+      const value = Math.max(-1, ...(waits.get(id) || []).map((d) => levelOf(d, seen))) + 1;
+      level.set(id, value);
+      return value;
+    };
+    steps.forEach((s) => levelOf(s.id));
+    const columns = [];
+    for (const step of steps) (columns[level.get(step.id)] ||= []).push(step);
+    const gaps = columns.length + 1, solid = EDGE * 2 + ENDS * (steps.length ? 2 : 1) + WIDE * columns.length;
+    const ACROSS = Math.max(44, Math.min(76, (view.clientWidth - 6 - solid) / gaps)), zoom = Math.max(0.8, Math.min(1, (view.clientWidth - 6) / (solid + ACROSS * gaps)));   // squeeze the gaps first, then the cards
+    const tallest = Math.max(1, ...columns.map((c) => c?.length || 0)), height = Math.max(view.clientHeight / zoom - 4, tallest * (HIGH + DOWN) + EDGE * 2), middle = height / 2, spots = new Map();
+    let x = EDGE;
+    spots.set("start", { x, y: middle - 28, w: ENDS, h: 56 });
+    x += ENDS + ACROSS;
+    for (const column of columns) {
+      const top = middle - (column.length * (HIGH + DOWN) - DOWN) / 2;
+      column.forEach((step, i) => spots.set(step.id, { x, y: top + i * (HIGH + DOWN), w: WIDE, h: HIGH }));
+      x += WIDE + ACROSS;
+    }
+    if (steps.length) { spots.set("end", { x, y: middle - 28, w: ENDS, h: 56 }); x += ENDS; }
+    field.style.width = `${x + EDGE}px`;
+    field.style.height = `${height - 2}px`;
+    field.style.zoom = zoom;
+    edges.setAttribute("width", x + EDGE);
+    edges.setAttribute("height", height - 2);
+
+    const curve = (from, to, kind) => {
+      const a = spots.get(from), b = spots.get(to), x1 = a.x + a.w, y1 = a.y + a.h / 2, y2 = b.y + b.h / 2, bend = Math.max(34, (b.x - x1) / 2);
+      return svg("path", { d: `M${x1} ${y1}C${x1 + bend} ${y1} ${b.x - bend} ${y2} ${b.x} ${y2}`, class: kind });
+    };
+    const lines = [], used = new Set();
+    const now = (s) => ["running", "testing", "replanning"].includes(s.state);
+    for (const step of steps) {
+      const from = (waits.get(step.id) || []).filter((d) => byId.has(d));
+      from.forEach((d) => used.add(d));
+      for (const d of from.length ? from : ["start"]) lines.push(curve(d, step.id, now(step) ? "flowing" : step.state === "passed" ? "done" : ""));
+    }
+    const finished = state.job.state === "finished" && !past;
+    steps.filter((s) => !used.has(s.id)).forEach((s) => lines.push(curve(s.id, "end", state.job.state === "finishing" ? "flowing" : finished ? "done" : "")));
+    edges.replaceChildren(...lines);
+
+    const wanted = new Map([["start", null], ...steps.map((s) => [s.id, s]), ...(steps.length ? [["end", null]] : [])]);
+    for (const [id, node] of nodes) if (!wanted.has(id)) { node.remove(); nodes.delete(id); }
+    let number = 0;
+    for (const [id, step] of wanted) {
+      const spot = spots.get(id);
+      let node = nodes.get(id);
+      if (!node) { node = h("button", { class: "node fresh", onclick: () => step && openStep(id) }); nodes.set(id, node); field.append(node); }
+      node.style.left = `${spot.x}px`;
+      node.style.top = `${spot.y}px`;
+      if (!step) {
+        const thinking = id === "start" && ["understanding", "planning"].includes(state.job.state);
+        node.className = `node end ${thinking || (id === "end" && state.job.state === "finishing") ? "running" : id === "start" || finished ? "passed" : ""}`;
+        node.replaceChildren(h("span", { class: "badge" }, icon(id === "start" ? "chat" : "flag")), h("span", { class: "name" }, id === "start" ? (state.job.state === "planning" ? "Planning" : "Your request") : "Finished"));
+        continue;
+      }
+      number += 1;
+      const model = step.phase === "code" && step.attempts >= state.secondFrom ? state.second : state.phases?.[step.phase];
+      const mark = { passed: "check", failed: "cross", skipped: "alert" }[step.state], busy = now(step), parent = state.steps.find((s) => s.id === step.parent);
+      node.className = `node ${step.state} ${state.picked === id ? "picked" : ""}`;
+      node.title = parent ? `Part of “${parent.title}”` : "";
+      if (busy && !past && focused !== id) { focused = id; node.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" }); }
+      node.replaceChildren(h("span", { class: "badge" }, mark ? icon(mark) : String(number)), h("span", { class: "name" }, step.title),
+        h("span", { class: "under" }, h("span", { class: "clip" }, busy && !past ? (step.state === "testing" ? "Testing" : PHASE[step.phase] || STEP[step.state]) : STEP[step.state], step.attempts > 1 && !past ? `, try ${step.attempts}` : ""),
+          busy && !past && model ? modelTag(model, modelName(model).split(" ")[0]) : phases(step) || ""));
+    }
+  }
+}

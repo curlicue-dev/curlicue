@@ -1,0 +1,4 @@
+THIS IS A CHANGE TO A PAGE THAT ALREADY EXISTS. The first screenshot shows the page before any change, the second shows it now.
+- Compare them. Report only what this step made worse, or what this step should show and does not.
+- How the page looked before is what its owner wants. Never report something that is the same in the first screenshot.
+- What later steps will add is not missing.

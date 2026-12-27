@@ -1,0 +1,61 @@
+// Settings, Python environments and other full-size boxes.
+import { h, icon, size, toast } from "./util.js";
+import { get, on, post, state } from "./state.js";
+import { persistencePicker } from "./home.js";
+
+const holder = document.getElementById("sheet");
+export function showSheet(title, content, wide = false) {
+  const close = () => { holder.hidden = true; holder.replaceChildren(); };
+  const box = h("div", { class: `sheet ${wide ? "wide" : ""}`, role: "dialog", "aria-modal": "true", "aria-label": title }, h("div", { class: "row" }, h("h2", { class: "grow" }, title), h("button", { class: "icon quiet", "aria-label": "Close", onclick: close }, icon("cross"))), ...[content].flat().filter(Boolean));
+  holder.replaceChildren(box);
+  holder.hidden = false;
+  holder.onclick = (event) => event.target === holder && close();
+  box.querySelector("button, input")?.focus({ preventScroll: true });
+  return { close, box };
+}
+
+export function addStepSheet() {
+  const title = h("input", { type: "text", placeholder: "Sound effects" }), goal = h("textarea", { rows: 4, placeholder: "Play a short sound when the snake eats, and another when the game ends." });
+  const sheet = showSheet("Add a step", [h("label", {}, "Name", title), h("label", {}, "What should it do?", goal), h("p", { class: "faint small" }, "It goes at the end of the plan. Click it on the map to set its files and checks."),
+    h("div", { class: "row" }, h("button", { class: "main", onclick: async () => { if (await post("add-step", { title: title.value, goal: goal.value })) sheet.close(); } }, "Add step"))]);
+  title.focus();
+}
+
+export function settingsSheet() {
+  const s = state.settings;
+  const row = (title, about, control) => h("div", { class: "setting" }, h("div", {}, h("b", {}, title), h("div", { class: "muted small" }, about)), control);
+  const toggle = (key, title, about) => row(title, about, h("input", { type: "checkbox", role: "switch", class: "switch", checked: s[key], "aria-label": title, onchange: (e) => post("settings", { [key]: e.target.checked }) }));
+  const number = (key, title, about, options) => row(title, about, h("select", { "aria-label": title, vars: { width: "130px" }, onchange: (e) => post("settings", { [key]: Number(e.target.value) }) }, options.map(([value, name]) => h("option", { value, selected: value === s[key] }, name))));
+  const folders = h("div"), path = h("input", { type: "text", placeholder: "C:\\path\\to\\folder" }), mode = h("select", { vars: { width: "150px" } }, h("option", { value: "read" }, "Read only"), h("option", { value: "edit" }, "Read and change"));
+  const save = async (projects) => { if (await post("settings", { projects })) { state.settings.projects = projects; drawFolders(); return true; } return false; };
+  function drawFolders() {
+    folders.replaceChildren(...state.settings.projects.map((p, i) => h("div", { class: "row" }, icon("file"), h("span", { class: "grow mono clip", title: p.path }, p.path), h("span", { class: "pill" }, p.mode === "edit" ? "Read and change" : "Read only"), h("button", { class: "icon quiet", "aria-label": "Remove", onclick: () => save(state.settings.projects.filter((_, n) => n !== i)) }, icon("bin")))));
+  }
+  drawFolders();
+  const persistence = persistencePicker(state.job?.persistence || s.persistence, (value) => { post("settings", { persistence: value }); if (state.job) post("persistence", { value }); });
+  showSheet("Settings", [
+    row("Persistence", "How many times a step is tried before it is given up", persistence),
+    toggle("thinking", "Let models think", "Better plans and fixes, but slower"),
+    toggle("web", "Web access", "Models may search and read web pages. Scripts they write never get internet access."),
+    toggle("notes", "Leave notes in projects", "Short descriptions in the scripts, and a map and a change log in the agent-notes folder. They help the next change."),
+    number("step_seconds", "Time limit for a script", "Longer runs are stopped", [[30, "30 seconds"], [60, "1 minute"], [120, "2 minutes"], [300, "5 minutes"]]),
+    number("memory_mb", "Memory limit for a script", "Bigger ones are stopped", [[1024, "1 GB"], [2048, "2 GB"], [3072, "3 GB"]]),
+    h("div", { class: "setting", vars: { display: "grid" } }, h("div", {}, h("b", {}, "Other folders"), h("div", { class: "muted small" }, "The project folder is always allowed. Add others here. Everything else on your computer is off limits. Changes apply to the next job.")), folders,
+      h("div", { class: "row" }, path, mode, h("button", { onclick: async () => { if (path.value.trim() && (await save([...state.settings.projects, { path: path.value.trim(), mode: mode.value }]))) path.value = ""; } }, "Add"))),
+  ]);
+}
+
+export async function environmentSheet() {
+  let data;
+  try { data = await get("packs"); } catch (error) { return toast(error.message); }
+  const chosen = new Set(), about = h("p", { class: "muted" }), name = h("input", { type: "text", placeholder: "A name, such as Games" });
+  const chosenPacks = () => data.packs.filter((p) => chosen.has(p.name));
+  const check = h("button", { onclick: async () => { check.disabled = true; about.textContent = "Looking up the sizes online. This downloads no packages."; const found = await post("measure-packs", { packs: [...chosen] }); if (found) about.textContent = `${found.files.length} packages, ${size(found.bytes)} to download. ${data.disk_free} GB of disk is free.`; else about.textContent = ""; download.disabled = !found; check.disabled = false; } }, "Check the size");
+  const download = h("button", { disabled: true, onclick: async () => { if (await post("download-packs", { packs: [...chosen] })) { about.textContent = "Downloading. You can close this box."; download.disabled = true; } } }, "Download");
+  const make = h("button", { class: "main", onclick: async () => { make.disabled = true; about.textContent = "Making the environment. This can take a minute."; const done = await post("environment", { name: name.value, packs: [...chosen] }); make.disabled = false; about.textContent = ""; if (done) { state.environments = done.environments; environmentSheet(); toast("The environment is ready."); } } }, "Make environment");
+  const update = () => { const picked = chosenPacks(), missing = picked.filter((p) => !p.ready); check.hidden = download.hidden = !missing.length; download.disabled = true; make.disabled = missing.length > 0; about.textContent = missing.length ? `Not downloaded yet: ${missing.map((p) => p.name).join(", ")}. This is the only part that needs internet.` : picked.length ? "Everything chosen is on this computer." : "Choose packs, or none for a plain environment."; };
+  const packs = h("div", { class: "packs" }, data.packs.map((p) => h("label", { class: "pack" }, h("input", { type: "checkbox", onchange: (e) => { if (e.target.checked) chosen.add(p.name); else chosen.delete(p.name); update(); } }), h("span", { class: "row" }, h("b", { class: "grow" }, p.name), p.ready && h("span", { class: "pill good" }, "On this computer")), h("span"), h("span", { class: "small muted" }, p.packages.join(", ")))));
+  update();
+  showSheet("Python environments", [data.environments.length > 0 && h("div", {}, h("h3", {}, "Yours"), data.environments.map((e) => h("p", {}, h("b", {}, e.name), h("span", { class: "muted" }, e.packages.length ? `: ${e.packages.join(", ")}` : ": no extra packages")))), h("h3", {}, "New environment"), packs, about, h("div", { class: "row" }, name, check, download, make)], true);
+}
+on("download", (m) => toast(m.state === "done" ? "The packages are downloaded." : m.state === "failed" ? `The download failed: ${m.error}` : "Downloading…"));

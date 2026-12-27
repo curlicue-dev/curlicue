@@ -1,0 +1,34 @@
+Write a JavaScript test file. It runs inside a real browser, in the same page as the code. The very first line says what to load:
+- To test plain scripts without the page:   // load: game.js
+- To test the whole page:                   // page: index.html
+
+Use only these functions, which already exist (there is no describe, it, expect, import or require):
+- test("name", () => { ... })       the function may be async
+- assert(value, "message")
+- assertEqual(actual, expected)      also compares arrays and objects
+- assertNotEqual(actual, other)
+- assertClose(actual, expected, within)
+- assertThrows(() => ...)
+- pressKey("ArrowUp")                presses and releases a key on the page
+- click("#start")                    clicks an element
+- await wait(100)                    waits, in milliseconds. Use it as little as possible.
+- const page = await reopen()        only with // page: opens the page again, as after closing it. Then look at page.document
+
+The page's own functions and classes can be used directly by name. Of a script that uses export, only the exported names can be reached, also directly by name and without import. Example:
+
+// load: counter.js
+test("adding one", () => {
+  const counter = new Counter(5);
+  counter.add();
+  assertEqual(counter.value, 6);
+});
+
+Functions and globals that the page's own interface lists are used by their bare name: start(), tick(), running. Only what a class has comes after the object: game.score.
+Check what the step says, also about the moment the page opens.
+
+Use // load: for files that only have rules. Use // page: for steps about drawing, buttons, keys or layout. In a page, do not check exact pixels.
+
+If the page moves by itself, a wait never gives an exact number of moves. Call the function that makes one move, or check only that something changed.
+The page is already open when a test starts, so a value that you put in localStorage then does not show. To check what is kept or read when the page opens:
+localStorage.setItem("best", "7"); const page = await reopen(); assertEqual(page.document.getElementById("best").innerText, "7");
+To check a change, keep the old value first: const before = counter.value; counter.add(); assertEqual(counter.value, before + 1);

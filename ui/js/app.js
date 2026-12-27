@@ -1,0 +1,159 @@
+// Puts the page together: the sidebar, the four sections, and the studio of the agent.
+import { gigabytes, h, icon, onFrame, toast } from "./util.js";
+import { connect, load, on, post, state, tell } from "./state.js";
+import { BUSY, JOB, modelName, OPEN } from "./words.js";
+import { home, jobsSide } from "./home.js";
+import { chat } from "./chat.js";
+import { map } from "./map.js";
+import { side } from "./side.js";
+import { activity, files, gallery, timeline } from "./tabs.js";
+import { enter } from "./private.js";
+import { greet, talkRoom } from "./talk.js";
+import { describe, easelRoom } from "./easel.js";
+import { toyRoom } from "./playground.js";
+import { fullButton } from "./full.js";
+import { closeDrawer } from "./step.js";
+import { squirrel } from "./squirrel.js";
+import { addStepSheet, environmentSheet, settingsSheet } from "./sheets.js";
+
+const TABS = { map: ["Map", map], activity: ["Activity", activity], files: ["Files", files], gallery: ["Gallery", gallery], timeline: ["Timeline", timeline] };
+const SECTIONS = { chat: ["Chat", "chat"], image: ["Image", "image"], agent: ["Agent", "hammer"], toys: ["Toys", "ball"] };
+const root = document.documentElement, nav = document.getElementById("nav"), top = document.getElementById("top"), main = document.getElementById("main");
+let pausing = false, section = "chat";
+
+function go(there, text = "") {
+  if (there === "image") describe(text);
+  if (there === "agent" && text) home.text = text;
+  section = there;
+  drawAll();
+}
+on("go", ({ to, text }) => go(to, text));
+
+// ---------------------------------------------------------------- the sidebar
+const studio = () => section === "agent" && Boolean(state.job);
+const remember = (key, value) => { try { localStorage.setItem(key, value); } catch { /* it is only a habit */ } }, recall = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+// The studio has columns of its own, so the sidebar starts out narrow there. Both choices are remembered
+const slim = () => (recall(studio() ? "slim-studio" : "slim") ?? (studio() ? "1" : "0")) === "1";
+const fold = () => { remember(studio() ? "slim-studio" : "slim", slim() ? "0" : "1"); drawNav(); };
+
+const mark = squirrel(30, "logo"), slot = h("div", { class: "slot" }), links = h("div", { class: "links" }), about = h("div", { class: "nav-about" }), tools = h("div", { class: "nav-tools" });
+const folder = h("button", { class: "icon quiet fold", onclick: fold }, icon("panel"));
+nav.append(h("div", { class: "nav-top" }, h("button", { class: "brand", title: "Curlicue: start a new chat", onclick: () => { greet(); go("chat"); } }, mark, h("span", {}, "Curlicue")), folder), links, slot, h("div", { class: "nav-foot" }, about, tools));
+
+function drawNav() {
+  const job = state.job, busy = Boolean(job && BUSY.includes(job.state) && state.online), light = root.dataset.theme === "light", narrow = slim();
+  root.classList.toggle("slim", narrow);
+  folder.title = narrow ? "Open the sidebar (Ctrl+B)" : "Fold the sidebar (Ctrl+B)";
+  folder.setAttribute("aria-label", folder.title);
+  if (busy) mark.play(7); else mark.rest();      // a job takes hours: it moves now and then, and leaves the chip to the model
+  const [words, tone] = JOB[job?.state] || [];
+  links.replaceChildren(...Object.entries(SECTIONS).map(([key, [name, sign]]) => h("button", { class: "link", title: narrow ? name : null, "aria-label": name, "aria-current": section === key ? "page" : null, onclick: () => go(key) }, icon(sign), h("span", { class: "grow" }, name),
+    key === "agent" && job && OPEN.includes(job.state) && h("i", { class: `live-dot ${tone}`, title: words }))));
+  tools.replaceChildren(h("button", { class: "icon quiet", title: light ? "Dark theme" : "Light theme", "aria-label": "Change theme", onclick: () => post("settings", { theme: light ? "dark" : "light" }) }, icon(light ? "moon" : "sun")),
+    fullButton(), h("button", { class: "icon quiet", title: "Settings", "aria-label": "Settings", onclick: settingsSheet }, icon("gear")));
+  drawAbout();
+}
+
+/** How full the memory is: that decides which model fits, in every section. */
+function drawAbout() {
+  if (!state.online) return about.replaceChildren(h("div", { class: "line bad small" }, icon("alert"), h("span", {}, "The app's engine is not running. Start Curlicue again.")));
+  const g = state.gauges, model = state.latest.model, loaded = model?.model && model.state !== "empty" ? model.model : null;
+  if (!g) return about.replaceChildren();
+  const used = g.ram_total - g.ram_free, part = used / g.ram_total;
+  about.replaceChildren(...[loaded && h("div", { class: "small clip" }, modelName(loaded)),
+    h("div", { class: "row small faint num", title: `In use by everything: ${gigabytes(used)} of ${gigabytes(g.ram_total)}` }, h("span", { class: "grow" }, "RAM"), h("span", {}, `${gigabytes(g.ram_free)} free`)),
+    h("div", { class: "bar", vars: { "--part": Math.min(1, part), "--tone": part > 0.95 ? "var(--bad)" : part > 0.88 ? "var(--warn)" : "var(--ink-3)" } }, h("i"))].filter(Boolean));
+}
+
+// ---------------------------------------------------------------- the top of a job
+function drawTop() {
+  const job = state.job;
+  top.hidden = !studio();
+  if (top.hidden) return;
+  const [text, tone] = JOB[job.state] || [], busy = BUSY.includes(job.state);
+  top.replaceChildren(...[
+    h("h1", { class: "title clip", title: job.title }, job.title),
+    h("span", { class: `pill ${tone}` }, pausing && busy ? "Pausing after this action" : text),
+    h("span", { class: "grow" }),
+    busy && h("button", { onclick: () => post("pause"), disabled: pausing }, icon("pause"), "Pause"),
+    ["paused", "waiting", "stopped"].includes(job.state) && h("button", { class: "main", onclick: () => post("resume") }, icon("play"), "Resume"),
+    busy && h("button", { class: "danger", onclick: () => post("stop") }, icon("stop"), "Stop"),
+    !busy && h("button", { onclick: closeJob }, OPEN.includes(job.state) ? "Close job" : [icon("plus"), "New job"]),
+    h("button", { class: "icon quiet", title: "Python environments", "aria-label": "Python environments", onclick: environmentSheet }, icon("box")),
+  ].filter(Boolean));
+}
+
+async function closeJob() {
+  if (OPEN.includes(state.job.state)) {
+    const unfinished = state.steps.some((s) => ["passed", "running", "testing"].includes(s.state));
+    if (unfinished && !closeJob.sure) {
+      closeJob.sure = true;
+      setTimeout(() => { closeJob.sure = false; }, 6000);
+      return toast("This job is not finished. Press Close job again to end it. Its files stay.");
+    }
+  }
+  closeJob.sure = false;
+  await post("close");
+}
+
+function banner() {
+  const job = state.job;
+  if (job.state === "approval") return h("div", { class: "banner" }, h("div", { class: "grow" }, h("b", {}, "Here is the plan. "), "Click a step to read or change it. Nothing runs until you approve."), h("button", { onclick: addStepSheet }, icon("plus"), "Add step"), h("button", { class: "main", onclick: () => post("approve") }, icon("check"), "Approve"));
+  if (job.state === "waiting") return h("div", { class: "banner bad" }, icon("alert"), h("div", { class: "grow break" }, job.waiting_for), h("button", { onclick: () => post("resume") }, "Resume"));
+  if (job.state === "asking") return h("div", { class: "banner warn" }, icon("chat"), "There are questions for you in the chat.");
+  if (["paused", "stopped"].includes(job.state)) return h("div", { class: "banner warn" }, h("div", { class: "grow" }, "Paused. You can change steps that have not started, or undo from the timeline."), h("button", { onclick: addStepSheet }, icon("plus"), "Add step"));
+  return null;
+}
+
+// ---------------------------------------------------------------- the middle
+let view, tabBar, bannerSpot, current;
+function showTab(name) {
+  state.tab = name;
+  for (const button of tabBar.children) button.setAttribute("aria-selected", button.dataset.tab === name);
+  current = TABS[name][1](view);
+}
+const drawBanner = () => bannerSpot?.replaceChildren(...[banner()].filter(Boolean));
+
+function drawMain() {
+  closeDrawer();
+  root.classList.toggle("private", state.private && ["chat", "image"].includes(section));
+  bannerSpot = current = null;
+  if (section !== "agent") {
+    const room = ({ chat: talkRoom, image: easelRoom, toys: toyRoom })[section]();
+    slot.replaceChildren(room.side);
+    return main.replaceChildren(room);
+  }
+  slot.replaceChildren(jobsSide(closeJob));
+  if (!state.job) return main.replaceChildren(home());
+  tabBar = h("div", { class: "tabs", role: "tablist" }, Object.entries(TABS).map(([name, [label]]) => h("button", { role: "tab", "data-tab": name, onclick: () => showTab(name) }, label)));
+  view = h("div", { class: "view" });
+  bannerSpot = h("div");
+  main.replaceChildren(h("div", { class: "studio" }, chat(), h("section", { class: "column" }, tabBar, bannerSpot, view), side()));
+  drawBanner();
+  showTab(state.tab);
+}
+const drawAll = () => { drawNav(); drawTop(); drawMain(); };
+
+const refreshTop = onFrame(() => { drawNav(); drawTop(); }), refreshTab = onFrame(() => current?.()), refreshAbout = onFrame(drawAbout);
+let opened = false;
+// A change of the job must not tear down a chat that is being written, so the other sections stay as they are
+on("reload", () => { pausing = false; drawNav(); drawTop(); if (section === "agent" || !opened) drawMain(); opened = true; });
+on("job", (before) => { if (before !== state.job.state) { pausing = false; drawBanner(); } refreshTop(); refreshTab(); });
+on("model online settings jobs", refreshTop);
+on("gauges", refreshAbout);
+on("pausing", () => { pausing = true; refreshTop(); });
+on("steps event queue", refreshTab);
+on("show-tab", (name) => studio() && showTab(name));
+on("private-mode", () => { if (["chat", "image"].includes(section)) drawMain(); });
+
+document.addEventListener("visibilitychange", () => root.classList.toggle("asleep", document.hidden));
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") { const sheet = document.getElementById("sheet"); if (!sheet.hidden) { sheet.hidden = true; sheet.replaceChildren(); } else closeDrawer(); }
+  if (!event.ctrlKey || event.altKey) return;
+  const key = event.key.toLowerCase();
+  if (key === "b" && !event.shiftKey) { event.preventDefault(); fold(); }
+  if (key === "p" && event.shiftKey && !state.private && ["chat", "image"].includes(section)) { event.preventDefault(); enter(); }
+  if ("1234".includes(event.key) && !event.shiftKey) { event.preventDefault(); go(Object.keys(SECTIONS)[Number(event.key) - 1]); }
+});
+
+load().then(connect).catch(() => { document.body.textContent = "The app's engine is not answering. Start Curlicue again."; });

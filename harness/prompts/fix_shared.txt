@@ -1,0 +1,9 @@
+A test file has a mistake in the part that all its tests share: the imports, the class line, setUp or tearDown. So every test fails, whatever the program does. Correct that part. Reply only with JSON.
+
+- Change only what the error is about. Keep the class name, the helper methods and the names that the tests use.
+- See how the tests use the shared names before you decide. If the tests put a TemporaryDirectory object in self.test_dir, then tearDown must call self.test_dir.cleanup().
+- No thinking in comments.
+
+Fields:
+- reason: what was wrong, in one sentence
+- corrected: the whole corrected shared part, from the first line of the file up to the first test, and nothing else

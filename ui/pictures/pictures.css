@@ -1,0 +1,15 @@
+/* Only what the picture maker adds to the shared styles */
+body.maker { display: block; overflow-y: auto; }
+.maker main { max-width: 1080px; margin: 0 auto; padding: 44px 24px 60px; display: grid; gap: 26px; }
+.maker h1 { font-size: 36px; }
+.easel { display: grid; gap: 14px; justify-items: center; }
+.canvas { width: min(100%, 520px); border-radius: 18px; overflow: hidden; background: var(--sunken); border: 1px solid var(--line-soft); display: grid; place-items: center; position: relative; }
+.canvas.square, .canvas.large { aspect-ratio: 1; } .canvas.wide { aspect-ratio: 3 / 2; width: min(100%, 680px); } .canvas.tall { aspect-ratio: 2 / 3; width: min(100%, 400px); }
+.canvas img { width: 100%; height: 100%; object-fit: contain; display: block; cursor: zoom-in; }
+.canvas.drawing::before { content: ""; position: absolute; inset: 0; opacity: .5; background: linear-gradient(110deg, transparent 30%, var(--accent-soft) 50%, transparent 70%) 0 0 / 250% 100%; animation: sweep 3.2s linear infinite; }
+@keyframes sweep { from { background-position: 125% 0; } to { background-position: -125% 0; } }
+.canvas .status { display: grid; gap: 10px; width: 62%; text-align: center; z-index: 1; }
+.shot.picked { outline: 2px solid var(--accent); outline-offset: 2px; }
+.maker .gallery { padding: 0; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.maker .shot img { aspect-ratio: 1; object-position: center; }
+@media (prefers-reduced-motion: reduce) { .canvas.drawing::before { animation: none; } }

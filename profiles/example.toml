@@ -1,0 +1,104 @@
+# Copy this file to machine.toml, next to config.py, and fill in your own models. Git ignores machine.toml, so your models stay your business.
+# All names here are made up. The app starts without machine.toml too, only without models.
+#
+# Models are GGUF files that llama-server (llama.cpp) runs. {models} and {apps} stand for the folders below.
+# Write Windows paths in 'single quotes'.
+
+[folders]
+home = 'C:\AI'                       # projects, pictures and chats go here
+# models = 'D:\models'               # usually home\models
+# apps = 'D:\apps'                   # usually home\apps
+
+[programs]                           # only what is not in its usual place
+# llama_server = '{apps}\llama.cpp\llama-server.exe'
+# sd_cli = '{apps}\stable-diffusion.cpp\sd-cli.exe'
+# whisper = '{apps}\whisper.cpp\Release\whisper-cli.exe'
+# speech_engine = '{apps}\speech\engine'
+
+[limits]
+min_free_mb = 300                    # a model is stopped when less memory than this stays free...
+low_seconds = 12                     # ...for this long
+# gpu_mb = 16000                     # graphics memory that models may use, for the gauge
+
+[roles]                              # who does what. The same model may do everything
+planner = "big"                      # plans, asks, checks the work, looks at pictures: give it one that can see
+coder = "big"
+second_coder = "second"              # takes over when a step keeps failing
+second_coder_from = 4                # from this try on
+helper = "small"                     # small and quick: decides which questions are worth asking
+pictures = "painter"
+
+# ------------------------------------------------------------ a model with every field that there is
+[models.big]
+name = "Big model"                   # what you see in the app
+path = '{models}\big\big-Q4.gguf'
+mmproj = '{models}\big\mmproj.gguf'  # with this file it can see pictures
+context = 32768                      # tokens it can remember in one conversation
+flags = ["-ngl", "all", "-np", "1"]  # for llama-server. Measure what is fastest on your computer with tests/flag_trial.py
+needs_free_mb = 7600                 # free memory wanted before it loads
+temperature = 0.6
+about = "Plans, writes code and checks the work"
+chat_about = "Best answers, sees pictures"      # leave this out to keep it out of Chat
+can_think = true
+thinks = 1500                        # thinking tokens
+keep_thinking_on = true              # if it reads a long conversation again whenever thinking is switched on or off
+code_chars = 48000                   # longer coding tasks go to the second coder. 0: no limit
+comfort = 14000                      # tokens it works best with in other jobs than coding. 0: all that fit
+reply_room = 4096                    # tokens kept free for the reply
+
+[models.big.light]                   # used instead when AGENT_LIGHT=1 is set, to leave memory for other programs
+context = 16384
+
+[models.small]
+name = "Small model"
+path = '{models}\small\small-Q4.gguf'
+context = 8192
+flags = ["-ngl", "all", "-np", "1"]
+needs_free_mb = 3800
+temperature = 0.2
+about = "Decides which questions are worth asking"
+chat_about = "Small and quick to load"
+can_think = false
+reply_room = 1024
+
+[models.second]
+name = "Second model"
+path = '{models}\second\second-Q3.gguf'
+context = 49152
+flags = ["-ngl", "all", "-np", "1"]
+needs_free_mb = 8000
+temperature = 1.0
+about = "Takes over when a step keeps failing"
+chat_about = "Thinks well, but slow"
+thinks = 3000
+wrap_up = true                       # tell it to stop when its thinking tokens are used up
+native = true                        # it was trained to call tools as <function=...>
+effort = "medium"                    # for a model that can be asked how hard to think
+program = '{apps}\other-build\llama-server.exe'      # its own llama-server
+sampling = { min_p = 0.0, top_k = 20 }               # what its maker recommends
+environment = { EXAMPLE_SWITCH = "1" }               # switches that its llama-server reads
+# always_thinks = true               # it thinks even when it is told not to
+# trial = true                       # being tried out: no job uses it and the window does not show it
+
+# ------------------------------------------------------------ offered in private mode only. The same fields
+[private.quiet]
+name = "Quiet model"
+path = '{models}\quiet\quiet-Q4.gguf'
+context = 16384
+about = "Only offered in private mode"
+
+# ------------------------------------------------------------ picture models, for sd-cli (stable-diffusion.cpp)
+[pictures.painter]
+name = "Painter"
+about = "Fast pictures"
+steps = 8
+needs_free_mb = 7000
+files = [["--diffusion-model", '{models}\painter\painter-Q8.gguf'], ["--vae", '{models}\painter\vae.safetensors']]
+flags = ["--cfg-scale", "1.0"]
+
+# ------------------------------------------------------------ voice, all optional
+[voice]
+# listen = '{models}\listen\words.bin'         # speech to text, for whisper.cpp
+# speak = '{models}\speak'                     # text to speech, for sherpa-onnx
+# speak_light = '{models}\speak-light'         # a smaller voice, for when memory is short
+# voices = [["anna", 3, "Anna (warm)"]]        # key, number in the voice file, what you see

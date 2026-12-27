@@ -1,0 +1,7 @@
+THIS IS A CHANGE TO A PROJECT THAT ALREADY EXISTS. You see its code as it is now, before the change.
+- Test the behaviour after the change. These tests must fail with the code as it is now. That is checked.
+- If the request says that something goes wrong, the first test makes exactly that happen: the same actions, in the same order and just as fast, with nothing in between. Then it checks that it goes well.
+- Use the real names, inputs and starting values that you see in the code. Lines marked "new:" or "changed:" in the interface are not made yet.
+- Add one or two tests for nearby behaviour that must stay the same. Those pass already. Put the word "still" in their names, for example "wall still ends the game" or test_total_still_adds_tax.
+- Python: import the way the project's own files import each other, from the project folder.
+- Pages whose scripts are modules (type="module") keep their names to themselves. Reach them with: const m = await import("/file.js");

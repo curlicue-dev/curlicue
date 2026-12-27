@@ -1,0 +1,65 @@
+// Voice input. The recording goes to the speech model on this computer, never over the internet.
+import { h, icon, toast } from "./util.js";
+import { post } from "./state.js";
+
+/** 16,000 samples a second, one channel, as a WAV file in base64. */
+async function wav(blob) {
+  const context = new OfflineAudioContext(1, 1, 16000), sound = await context.decodeAudioData(await blob.arrayBuffer());
+  const maker = new OfflineAudioContext(1, Math.max(1, Math.ceil(sound.duration * 16000)), 16000), source = maker.createBufferSource();
+  source.buffer = sound; source.connect(maker.destination); source.start();
+  const samples = (await maker.startRendering()).getChannelData(0), bytes = new DataView(new ArrayBuffer(44 + samples.length * 2));
+  const word = (at, text) => [...text].forEach((c, i) => bytes.setUint8(at + i, c.charCodeAt(0)));
+  word(0, "RIFF"); bytes.setUint32(4, 36 + samples.length * 2, true); word(8, "WAVEfmt "); bytes.setUint32(16, 16, true); bytes.setUint16(20, 1, true); bytes.setUint16(22, 1, true);
+  bytes.setUint32(24, 16000, true); bytes.setUint32(28, 32000, true); bytes.setUint16(32, 2, true); bytes.setUint16(34, 16, true); word(36, "data"); bytes.setUint32(40, samples.length * 2, true);
+  samples.forEach((s, i) => bytes.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 32767, true));
+  const raw = new Uint8Array(bytes.buffer);
+  let text = "";
+  for (let i = 0; i < raw.length; i += 32768) text += String.fromCharCode(...raw.subarray(i, i + 32768));
+  return btoa(text);
+}
+
+/** A microphone button: press to talk, press again to put the words in the box. */
+export function recorder(onWords, onStart = () => {}) {
+  let recording = null, starting = false;
+  const node = h("button", { class: "icon quiet mic", title: "Talk instead of typing", "aria-label": "Talk instead of typing", onclick: press }, icon("mic"));
+  async function press() {
+    if (recording) return recording.stop();
+    if (starting || node.classList.contains("busy")) return;
+    starting = true;
+    let sound;
+    try { sound = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, noiseSuppression: true, echoCancellation: true } }); }
+    catch (error) { return toast(error.name === "NotAllowedError" ? "The microphone is not allowed. Allow it when the window asks, or in Windows: Privacy, Microphone." : "No microphone was found."); }
+    finally { starting = false; }
+    const pieces = [], context = new AudioContext(), meter = context.createAnalyser(), levels = new Uint8Array(meter.fftSize);
+    context.createMediaStreamSource(sound).connect(meter);
+    recording = new MediaRecorder(sound);
+    const limit = setTimeout(() => recording?.stop(), 240000);
+    const watch = () => {
+      if (!recording) return;
+      if (!node.isConnected) return recording.stop();            // another section was opened
+      meter.getByteTimeDomainData(levels);
+      node.style.setProperty("--loud", Math.min(1, Math.max(...levels.map((v) => Math.abs(v - 128))) / 70));
+      requestAnimationFrame(watch);
+    };
+    recording.ondataavailable = (event) => pieces.push(event.data);
+    recording.onstop = async () => {
+      clearTimeout(limit);
+      recording = null;
+      sound.getTracks().forEach((track) => track.stop());
+      context.close();
+      node.classList.remove("on");
+      if (!node.isConnected) return;
+      node.classList.add("busy");
+      try {
+        const done = await post("talk-voice", { sound: await wav(new Blob(pieces)) });
+        if (done) done.text ? onWords(done.text) : toast("I heard no words.");
+      } catch { toast("That recording was too short."); }
+      node.classList.remove("busy");
+    };
+    recording.start();
+    onStart();
+    node.classList.add("on");
+    watch();
+  }
+  return { node };
+}

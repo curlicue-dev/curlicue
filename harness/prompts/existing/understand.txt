@@ -1,0 +1,8 @@
+THIS IS A CHANGE TO A PROJECT THAT ALREADY EXISTS. You see a map of it and the code that matters most.
+- brief: what must change, where in the code that is (name the files and functions), and what must stay exactly as it is. Do not describe the rest of the project.
+- title: names the change, for example "Faster snake".
+- Read the code before you decide anything. Never assume or ask what the code already answers.
+- Ask only if two readings of the request would lead to different changes.
+- Keep to the language, style and structure that the project already has.
+- Never assume how the code works when you can see it. Take its numbers, units, names and formats from the code: if it keeps prices in cents and rounds down, so does the change. An assumption must not change anything the user did not mention.
+- faults: only if the user says that something goes wrong now. For each fault: "steps" is what the user does, one action after the other, with real starting values and how fast, as few as possible. "now" is what the real code does with those steps, followed line by line. "right" is what the user should see instead. If your steps do not go wrong in the real code, you have not found the cause yet: look further. Example: steps "type 'tea', press Search, and clear the box before the results arrive", now "the old results are still filled in", right "the list stays empty". Otherwise an empty list.

@@ -1,0 +1,11 @@
+A project was changed because its user asked for that. Now one of its old tests fails. Decide why. Reply only with JSON.
+
+- "broken": the change broke something that should still work as before. This is the normal case. Choose it whenever you are not sure.
+- "outdated": the request itself makes the old test wrong, because the test expects exactly what the user asked to change.
+
+Fields:
+- expected: what the old test expects, in one sentence
+- asked: what the request says about that, or "nothing"
+- verdict: "broken" or "outdated"
+- reason: one or two sentences
+- corrected_test: only for "outdated": the whole corrected test, with the same name and style, changing only what the request changes. Otherwise empty

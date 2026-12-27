@@ -1,0 +1,68 @@
+"""The code names no models and nobody: those belong in machine.toml. What to look for is in there too, so that this file gives nothing away."""
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+from pathlib import Path
+
+import config
+
+HOME = Path(__file__).resolve().parent.parent
+KINDS = (".py", ".js", ".css", ".html", ".txt", ".toml", ".svg", ".md")
+
+
+class Names(unittest.TestCase):
+    def test_no_model_is_named_in_the_code(self):
+        file = HOME / "machine.toml"
+        if not file.exists() or not (HOME / ".git").exists():
+            self.skipTest("needs machine.toml and git")
+        machine = tomllib.loads(file.read_text("utf-8"))
+        words = list(machine.get("never_in_code", []))
+        for section in ("models", "private", "pictures"):
+            words += [table["name"] for table in machine.get(section, {}).values()]
+        look = re.compile("|".join(rf"(?<![a-z]){re.escape(w)}(?![a-z])" for w in words), re.I)
+        found = []
+        listed = subprocess.run([config.GIT, "ls-files", "-co", "--exclude-standard"], cwd=HOME, capture_output=True, text=True, encoding="utf-8")      # what git has or would take
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertNotIn("machine.toml", listed.stdout.splitlines())
+        for name in listed.stdout.splitlines():
+            if name.endswith(KINDS):
+                found += [f"{name}:{n}: {m[0]}" for n, line in enumerate((HOME / name).read_text("utf-8", "replace").splitlines(), 1) for m in look.finditer(line)]
+        self.assertEqual(found, [])
+
+    def config(self, text, *show):
+        """What config.py makes of a machine.toml, in a fresh Python."""
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "machine.toml"
+            if text is not None:
+                file.write_text(text.replace("HOME", folder), "utf-8")
+            environment = {k: v for k, v in os.environ.items() if k != "CURLICUE_MODELS" and not k.startswith("AGENT_")}
+            code = "import config, json; print(json.dumps([" + ", ".join(show) + "], default=str))"
+            done = subprocess.run([sys.executable, "-c", code], cwd=HOME, env={**environment, "CURLICUE_MACHINE": str(file)}, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        import json
+        return json.loads(done.stdout)
+
+    def test_a_new_computer_without_machine_toml(self):
+        none, problem, planner, ready = self.config(None, "config.NO_MODELS", "config.PROBLEM", "config.PLANNER in config.MODELS", "any(m.path.exists() for m in config.MODELS.values())")
+        self.assertEqual((none, problem, planner, ready), (True, "", True, False))
+
+    def test_one_model_does_everything(self):
+        roles = self.config("[folders]\nhome = 'HOME'\n[models.only]\nname = 'Only'\npath = '{models}/a.gguf'\ncontext = 4096\n",
+                            "config.PLANNER", "config.CODER", "config.SECOND_CODER", "config.HELPER", "config.PICTURES", "config.PROBLEM", "config.NO_MODELS")
+        self.assertEqual(roles, ["only"] * 4 + ["", "", False])
+
+    def test_mistakes_are_explained(self):
+        start = "[folders]\nhome = 'HOME'\n"
+        for text, words in (("[models.a\n", "cannot be read"),
+                            ("[models.a]\nname = 'A'\npath = 'a'\ncontext = 1\ntemprature = 1\n", "unknown field temprature"),
+                            ("[models.a]\nname = 'A'\n", "path"),
+                            ("[roles]\ncoder = 'b'\n[models.a]\nname = 'A'\npath = 'a'\ncontext = 1\n", "no such model")):
+            self.assertIn(words, self.config(start + text, "config.PROBLEM")[0])
+
+
+if __name__ == "__main__":
+    unittest.main()
