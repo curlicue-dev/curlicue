@@ -55,6 +55,18 @@ function drawNav() {
   drawAbout();
 }
 
+const TONES = ["var(--tone0)", "var(--tone2)", "var(--tone4)", "var(--tone1)"], toneOf = new Map();
+/** Who fills the memory: the model by its name, the big programs, and everything small together. A program keeps its colour, in both bars. */
+function parts(used, total, who, loaded) {
+  const isModel = (name) => ["The model", "The picture model"].includes(name);
+  const big = (who || []).filter(([name, mb]) => isModel(name) || mb >= total * 0.04).slice(0, 4), sum = big.reduce((all, [, mb]) => all + mb, 0), shrink = Math.min(1, used / (sum || 1));
+  const rows = big.map(([name, mb]) => {
+    if (!isModel(name) && !toneOf.has(name)) toneOf.set(name, TONES[toneOf.size % TONES.length]);
+    return { name: isModel(name) && loaded ? modelName(loaded) : name, mb: mb * shrink, tone: isModel(name) ? "var(--accent)" : toneOf.get(name) };
+  });
+  return used - sum > 50 ? [...rows, { name: rows.length ? "Other" : "Windows and programs", mb: used - sum, tone: "var(--ink-3)" }] : rows;
+}
+
 /** How full the memory is: that decides which model fits, in every section. */
 function drawAbout() {
   if (!state.online) return about.replaceChildren(h("div", { class: "line bad small" }, icon("alert"), h("span", {}, "The app's engine is not running. Start Curlicue again.")));
@@ -62,11 +74,14 @@ function drawAbout() {
   if (!g) return about.replaceChildren();
   const closed = recall("memory-list") === "0";
   // A graphics card has memory of its own, and that is where models go. Other chips use the computer's memory, so there is only one bar
-  const full = (name, used, total, who) => { const part = used / (total || 1); return h("button", { class: "memory", title: `${gigabytes(used)} of ${gigabytes(total)} in use${(who || []).map(([program, mb]) => `\n${program}: ${gigabytes(mb)}`).join("")}\nPress to ${closed ? "show" : "hide"} the programs`, "aria-expanded": String(!closed), onclick: () => { remember("memory-list", closed ? "1" : "0"); drawAbout(); } },
-    h("span", { class: "row small faint num" }, h("span", { class: "grow" }, name), h("span", {}, `${gigabytes(Math.max(0, total - used))} free`)),
-    h("span", { class: "bar", vars: { "--part": Math.min(1, part), "--tone": part > 0.95 ? "var(--bad)" : part > 0.88 ? "var(--warn)" : "var(--ink-3)" } }, h("i")),
-    !closed && who?.map(([program, mb]) => h("span", { class: "row faint num who" }, h("span", { class: "grow clip" }, program), h("span", {}, gigabytes(mb))))); };
-  about.replaceChildren(...[state.update?.state === "ready" && h("button", { class: "small update", title: state.update.news.join("\n") || null, onclick: () => post("open-again") }, icon("again"), h("span", {}, "Update ready: restart")), loaded && h("div", { class: "small clip" }, modelName(loaded)),
+  const full = (name, used, total, who) => {
+    const part = used / (total || 1), rows = parts(used, total, who, loaded);
+    return h("button", { class: "memory", title: `${gigabytes(used)} of ${gigabytes(total)} in use${rows.map((r) => `\n${r.name}: ${gigabytes(r.mb)}`).join("")}\nPress to ${closed ? "show" : "hide"} the programs`, "aria-expanded": String(!closed), onclick: () => { remember("memory-list", closed ? "1" : "0"); drawAbout(); } },
+      h("span", { class: "row small faint num" }, h("span", { class: "grow" }, name), h("span", { class: part > 0.95 ? "bad" : part > 0.88 ? "warn" : "" }, `${gigabytes(Math.max(0, total - used))} free`)),
+      h("span", { class: "split" }, rows.map((r) => h("i", { vars: { "--share": `${100 * r.mb / (total || 1)}%`, "--tone": r.tone } }))),
+      !closed && rows.map((r) => h("span", { class: "row faint num who" }, h("i", { class: "dot", vars: { "--tone": r.tone } }), h("span", { class: "grow clip" }, r.name), h("span", {}, gigabytes(r.mb)))));
+  };
+  about.replaceChildren(...[state.update?.state === "ready" && h("button", { class: "small update", title: state.update.news.join("\n") || null, onclick: () => post("open-again") }, icon("again"), h("span", {}, "Update ready: restart")), loaded && h("div", { class: `small clip now-model ${closed ? "" : "listed"}` }, modelName(loaded)),
     g.gpu_own && g.gpu_used !== null && full("VRAM", g.gpu_used, g.gpu_total, g.users?.gpu), full("RAM", g.ram_total - g.ram_free, g.ram_total, g.users?.ram)].filter(Boolean));
 }
 

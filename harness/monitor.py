@@ -149,6 +149,7 @@ def graphics():
 
 
 _card, _by_program = _Counter(r"\GPU Adapter Memory(*)\Dedicated Usage"), _Counter(r"\GPU Process Memory(*)\Dedicated Usage")
+_shared = _Counter(r"\GPU Process Memory(*)\Shared Usage")
 CARD_MB = 3500                       # a chip with this much memory of its own is a graphics card; others use the computer's memory
 NAMES = {"llama-server.exe": "The model", "sd-cli.exe": "The picture model", "msedge.exe": "Edge and Curlicue", "msedgewebview2.exe": "Edge parts in apps", "chrome.exe": "Chrome", "explorer.exe": "Windows Explorer", "dwm.exe": "Windows desktop",
          "msmpeng.exe": "Windows Defender", "vmmem": "Linux (WSL)", "vmmemwsl": "Linux (WSL)", "code.exe": "VS Code", "pycharm64.exe": "PyCharm", "svchost.exe": "Windows services", "pythonw.exe": "Python"}
@@ -161,9 +162,16 @@ def own_card():
     return most if most >= CARD_MB else 0
 
 
-def users(many=3):
+def _per_program(counter):
+    """[(process number, bytes)]"""
+    return [(int(what.split("_")[1]), size) for what, size in counter.each() or [] if what.startswith("pid_")]
+
+
+def users(many=5):
     """Which programs use the most memory: {"ram": [[name, MB]], "gpu": [...]}. gpu only for a card with memory of its own."""
     names, ram, card = {pid: name for pid, _, name in processes()}, {}, {}
+    # Without a card of its own a chip borrows RAM, and Windows does not count that as the program's
+    lent = {} if own_card() else dict(_per_program(_shared))
     called = lambda pid: NAMES.get(names[pid].lower(), names[pid].removesuffix(".exe").capitalize())
     for pid, name in names.items():
         handle = k32.OpenProcess(0x1000, False, pid) if pid else None
@@ -173,10 +181,9 @@ def users(many=3):
         psapi.GetProcessMemoryInfo(handle, C.byref(counters), C.sizeof(counters))
         k32.CloseHandle(handle)
         # What several copies of a program share would count for each of them. A model's file does count, because it fills memory
-        size = counters.ws if name.lower() in MODEL_PROGRAMS else min(counters.ws, counters.private)
+        size = max(counters.ws, lent.get(pid, 0)) if name.lower() in MODEL_PROGRAMS else min(counters.ws, counters.private)
         ram[called(pid)] = ram.get(called(pid), 0) + size / 2**20
-    for what, size in (_by_program.each() or []) if own_card() else []:
-        pid = int(what.split("_")[1]) if what.startswith("pid_") else 0
+    for pid, size in _per_program(_by_program) if own_card() else []:
         if pid in names:
             card[called(pid)] = card.get(called(pid), 0) + size / 2**20
     top = lambda found: [[name, round(mb)] for name, mb in sorted(found.items(), key=lambda row: -row[1])[:many] if mb >= 50]
