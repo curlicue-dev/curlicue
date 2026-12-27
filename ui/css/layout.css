@@ -100,3 +100,4 @@ button.new { justify-content: flex-start; padding: 8px 11px; background: var(--p
 @media (max-width: 1080px) { .studio { grid-template-columns: 270px minmax(0, 1fr) 270px; } #top .title { max-width: 26vw; } #nav { width: 220px; } }
 @media (max-width: 860px) { #main:has(.studio) { overflow: auto; } .studio { grid-template-columns: 1fr; height: auto; } .column { min-height: 60vh; } .column + .column { border-left: 0; border-top: 1px solid var(--line-soft); }
   #nav { width: 60px; } #nav :is(.brand span, .link span, .slot > *, .nav-about, .fold) { display: none; } .nav-top { justify-content: center; padding: 0; } .link { justify-content: center; padding: 10px 0; } .nav-tools { flex-direction: column; align-items: center; } }
+button.update { color: var(--accent-strong); border-color: var(--accent); background: var(--accent-soft); }

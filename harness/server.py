@@ -14,12 +14,16 @@ from harness.easel import ImageRoom
 from harness.files import CommandError, Workspace, check_project_folder, inside, real
 from harness.local_site import LocalHandler, LocalSite
 from harness.private import PrivateRoom
+from harness.room import AGENT_BUSY
 from harness.sandbox import NO_WINDOW
 from harness.talk import TalkRoom
+from harness.shop import Shop
 from harness.snapshots import Snapshots
+from harness.updater import Updater
+from harness.workshop import Workshop
 
 # Runs as its own small program, because such a box would stop the server while it is open.
-PICK_FOLDER = """import sys, tkinter
+PICK = """import sys, tkinter
 from tkinter import filedialog
 sys.stdout.reconfigure(encoding="utf-8")
 try:
@@ -30,12 +34,15 @@ except OSError:
 root = tkinter.Tk()
 root.withdraw()
 root.attributes("-topmost", True)
-print(filedialog.askdirectory(parent=root, title="Choose the project folder", mustexist=True))
+if sys.argv[1] == "model":
+    print(filedialog.askopenfilename(parent=root, title="Choose a model", initialdir=sys.argv[2], filetypes=[("Models", "*.gguf")]))
+else:
+    print(filedialog.askdirectory(parent=root, title="Choose the project folder", mustexist=True))
 """
 
 
 class ControlCentre(LocalSite):
-    def __init__(self, store, engine, open_window=lambda: None, port=config.GUI_PORT):
+    def __init__(self, store, engine, open_window=lambda: None, port=config.GUI_PORT, open_again=lambda: None):
         super().__init__(Handler, port)
         self.store, self.engine, self.open_window = store, engine, open_window
         self.latest = {}                                     # last model, speed, queue... for new windows
@@ -48,10 +55,13 @@ class ControlCentre(LocalSite):
         self.talk = TalkRoom(store.broadcast, engine)
         self.speaker = speech.Speaker()
         self.easel = ImageRoom(store.broadcast, engine)
-        self.rooms = [self.private, self.talk, self.easel]
+        self.workshop, self.shop = Workshop(store.broadcast, engine), Shop(store.broadcast)
+        self.rooms = [self.private, self.talk, self.easel, self.workshop]
         for room in self.rooms:
             room.others = [r for r in self.rooms if r is not room]
         engine.real_models.make_room = lambda: [room.release() for room in self.rooms]
+        self.open_again = open_again                         # closes the app and starts it once more
+        self.updater = Updater(tell=store.broadcast)
         store.on_broadcast = self._remember
         threading.Thread(target=self._gauges, daemon=True).start()
 
@@ -92,6 +102,7 @@ class ControlCentre(LocalSite):
             "queue": self.queue(), "latest": self.latest, "stream": self.stream, "gauges": monitor.reading(), "speeds": self.speeds,
             "models": {**{k: {"name": m.name, "about": m.about, "context": m.context, "ready": m.path.exists()} for k, m in config.MODELS.items() if not m.trial},
                        **{k: {"name": p.name, "about": "Makes pictures", "context": 0, "ready": p.ready()} for k, p in config.PICTURE_MODELS.items()}},
+            "update": self.updater.state,
             "unlinked": config.LINK_ONE if config.NO_MODELS else "", "phases": {**scheduler.PHASE_MODEL, "image": config.PICTURES}, "second": config.SECOND_CODER, "second_from": config.SECOND_CODER_FROM, "projects_folder": str(config.PROJECTS_DIR), "environments": environments.environments(),
         }
 
@@ -373,7 +384,7 @@ class Handler(LocalHandler):
         self.server.engine.undo(d["id"])
 
     def post_settings(self, d):
-        choices = {"persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "thinking": (True, False), "web": (True, False), "notes": (True, False)}
+        choices = {"persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "thinking": (True, False), "web": (True, False), "notes": (True, False), "toys": (True, False), "updates": (True, False)}
         for name, value in d.items():
             if name not in config.DEFAULT_SETTINGS or (name in choices and value not in choices[name]):
                 raise CommandError("Unknown setting.")
@@ -388,6 +399,82 @@ class Handler(LocalHandler):
                     raise CommandError(f"There is no folder {p['path']}.")
         self.server.store.set_settings(d)
 
+    # ------------------------------------------------------------ models
+    def get_shop(self, query):
+        view = self.server.shop.view(self.server.workshop.results)
+        bench = self.server.workshop.view()
+        if not query.get("private"):                             # those are nobody's business outside private mode
+            view["models"] = [m for m in view["models"] if not m["private"]]
+        return {**view, "bench": bench if query.get("private") or bench.get("key") not in config.PRIVATE_MODELS else {"working": bench["working"]}}
+
+    def post_shop_search(self, d):
+        """Goes online. Started only by the user's click, like the next two."""
+        return self.server.shop.search(d.get("words", ""), d.get("kind", "chat"), d.get("order", "trendingScore"))
+
+    def post_shop_files(self, d):
+        return self.server.shop.files(d["repo"])
+
+    def post_shop_download(self, d):
+        self.server.shop.download(d["repo"], d["files"])
+
+    def post_shop_cancel(self, _):
+        self.server.shop.cancel()
+
+    def post_shop_link(self, d):
+        return {"key": self.server.shop.link(d["path"])}
+
+    def post_shop_unlink(self, d):
+        self._idle(d["key"])
+        self.server.shop.unlink(d["key"])
+
+    def post_shop_rename(self, d):
+        self.server.shop.rename(d["key"], d["name"])
+
+    def post_shop_role(self, d):
+        self.server.shop.give_role(d["role"], d["key"])
+
+    def post_shop_keep(self, d):
+        """The settings that tuning found, or the ones from before."""
+        self._idle(d["key"])
+        found = (self.server.workshop.results.get(d["key"], {}).get("tuned") or {}).get("better")
+        if d.get("better") and not found:
+            raise CommandError("Tuning has found nothing better for this model.")
+        self.server.shop.keep(d["key"], found if d.get("better") else None)
+
+    def _idle(self, key):
+        if any(room.working for room in self.server.rooms):
+            raise CommandError("A model is still busy. Wait for it, or press Stop first.")
+        for room in self.server.rooms:                           # it is loaded again with what is new
+            if room.models.key == key:
+                room.models.unload()
+
+    def post_bench_start(self, d):
+        self.server.workshop.start(d["key"], "tune" if d.get("mode") == "tune" else "quick")
+
+    def post_bench_stop(self, _):
+        self.server.workshop.halt()
+
+    # ------------------------------------------------------------ new versions
+    def get_update(self, _):
+        return self.server.updater.view()
+
+    def post_update_check(self, _):
+        self.server.updater.check()
+        return self.server.updater.view()
+
+    def post_open_again(self, _):
+        """Closes the app and opens it again, with the new version if there is one."""
+        job = self.server.engine.current()
+        if job and job["state"] in AGENT_BUSY:
+            raise CommandError("The agent is working on a job. Pause it first, or let it finish.")
+        if any(room.working for room in self.server.rooms):
+            raise CommandError("A model is still busy. Wait for it, or press Stop first.")
+        if self.server.shop.load["state"] in ("running", "checking"):
+            raise CommandError("A model is still being downloaded. Wait for it, or stop it: it goes on from there later.")
+        if self.server.private.entries or self.server.private.pictures:
+            raise CommandError("There is something in private mode, and opening the app again wipes it. Leave private mode first.")
+        self.server.open_again()
+
     def post_check_folder(self, d):
         """What is in a folder, shown before a job starts there."""
         folder = check_project_folder(d["folder"])
@@ -398,12 +485,12 @@ class Handler(LocalHandler):
         return {"folder": str(folder), "exists": True, "code": len(found["files"]), "words": survey.in_words(found), "tests": len(found["tests"]), "missing": missing[:8],
                 "notes": (folder / notes.LOG).is_file()}
 
-    def post_browse(self, _):
+    def post_browse(self, d):
         """Opens the normal Windows box for choosing a folder. Only ever started by the user's click."""
         if not self.server.browsing.acquire(blocking=False):
             raise CommandError("The box for choosing a folder is already open. It may be behind this window.")
         try:
-            done = subprocess.run([sys.executable, "-c", PICK_FOLDER], capture_output=True, text=True, encoding="utf-8", creationflags=NO_WINDOW, timeout=600)
+            done = subprocess.run([sys.executable, "-c", PICK, "model" if d.get("model") else "folder", str(config.MODELS_DIR)], capture_output=True, text=True, encoding="utf-8", creationflags=NO_WINDOW, timeout=600)
             return {"folder": done.stdout.strip().replace("/", "\\")}
         except subprocess.TimeoutExpired:
             return {"folder": ""}

@@ -5,9 +5,11 @@ Running it again while it is already open brings up its window instead of starti
 import json
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
+from pathlib import Path
 
 import config
 from harness import taskbar
@@ -16,6 +18,7 @@ from harness.fake_model import FakeModels
 from harness.models import ModelManager
 from harness.server import ControlCentre
 from harness.store import Store
+from harness.updater import Updater
 
 RUNNING_FILE = config.DATA_DIR / "running.json"
 EDGE_FLAGS = ["--window-size=1440,900", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync",
@@ -45,7 +48,8 @@ class Harness:
         self.store, self.window, self.centre = Store(database), None, None
         self.models = ModelManager(self._live)
         self.engine = Engine(self.store, self.models, FakeModels(self._live, delay=demo_delay))
-        self.centre = ControlCentre(self.store, self.engine, self.show_window, port)
+        self.again = threading.Event()                   # set when the app must close and open again, for a new version or new models
+        self.centre = ControlCentre(self.store, self.engine, self.show_window, port, self.again.set)
 
     def _live(self, kind, data):
         if self.centre:
@@ -65,15 +69,49 @@ class Harness:
         self.centre.private.fire()
         self.centre.talk.close()
         self.centre.easel.close()
+        self.centre.shop.cancel()
+        self.centre.workshop.release()
         self.models.unload()
         self.centre.shutdown()
         self.store.close()
 
 
+def check():
+    """Does this version open? Asked by the version before it, see harness/updater.py. Shows no window, uses a data file of its own and loads no model."""
+    if config.PROBLEM:
+        print(f"Note: {config.PROBLEM}")                     # that is about this computer, not about this version
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        harness = Harness(Path(folder) / "check.db", port=0)
+        harness.start()
+        try:
+            address = f"http://{harness.centre.address}"
+            for path in ("/", "/js/app.js", "/api/everything", "/api/talk", "/api/easel", "/api/shop"):
+                with urllib.request.urlopen(urllib.request.Request(address + path, headers={"Cookie": f"harness={harness.centre.cookie}"}), timeout=20) as answer:
+                    if answer.status != 200 or not answer.read():
+                        sys.exit(f"{path} does not answer")
+        finally:
+            harness.stop()
+    print("This version starts.")
+
+
+def close_window(window):
+    """Asks the window to close, as if its cross was pressed."""
+    if window.poll() is None:
+        subprocess.run(["taskkill", "/PID", str(window.pid)], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        try:
+            window.wait(6)
+        except subprocess.TimeoutExpired:
+            window.terminate()
+
+
 def main():
+    if "--check" in sys.argv:
+        return check()
     if already_running():
         print("Curlicue is already open. Its window has been brought up.")
         return
+    if Updater().install():                                  # tried out while the app was open before
+        return start_again()
     if config.PROBLEM:
         if sys.stdout is None:          # started from the shortcut
             taskbar.say(config.PROBLEM, "Curlicue cannot start")
@@ -87,11 +125,14 @@ def main():
         sys.exit(problem)
     RUNNING_FILE.write_text(json.dumps({"address": harness.centre.address, "cookie": harness.centre.cookie, "token": harness.centre.token}), "utf-8")
     harness.start()
+    harness.centre.updater.watch(lambda: harness.store.settings()["updates"])
     harness.show_window()
     print("Curlicue is open. Close its window when no job is running, or press Stop here, to end it.")
     try:
         while True:
-            time.sleep(1)
+            if harness.again.wait(1):
+                close_window(harness.window)
+                break
             if harness.window.poll() is not None:
                 job = harness.engine.current()
                 if job is None or job["state"] not in ACTIVE:
@@ -107,6 +148,14 @@ def main():
     print("Closing...")
     harness.stop()
     RUNNING_FILE.unlink(missing_ok=True)
+    if harness.again.is_set():
+        start_again()
+
+
+
+def start_again():
+    """The files may be new, so a new Python reads them. This one waits, for when somebody looks at its terminal."""
+    sys.exit(subprocess.call([sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]], cwd=config.PROJECT_DIR))
 
 
 if __name__ == "__main__":

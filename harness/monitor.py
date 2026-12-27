@@ -3,6 +3,7 @@ import ctypes as C
 import shutil
 import threading
 import time
+import winreg
 from ctypes import wintypes as W
 
 import config
@@ -119,6 +120,35 @@ _gpu = _Counter(r"\GPU Adapter Memory(*)\Total Committed")
 def gpu_mb():
     value = _gpu.read()
     return None if value is None else round(value / 2**20)
+
+
+def graphics():
+    """[(name, MB of its own memory)] of the graphics chips, from the registry. A chip that shares the computer's memory has little or none of its own."""
+    found, place = [], r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+    for number in range(12):
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, f"{place}\\{number:04}") as key:
+                name = str(winreg.QueryValueEx(key, "DriverDesc")[0])
+                try:
+                    size = winreg.QueryValueEx(key, "HardwareInformation.qwMemorySize")[0]
+                    size = int.from_bytes(size, "little") if isinstance(size, bytes) else int(size)
+                except (OSError, ValueError):
+                    size = 0
+                if "Basic Display" not in name and "Virtual" not in name:
+                    found.append((name, size // 2**20))
+        except OSError:
+            continue
+    return found
+
+
+def model_room():
+    """MB that a model may take on this computer, and whether the graphics chip has memory of its own."""
+    memory = _Memory(C.sizeof(_Memory))
+    k32.GlobalMemoryStatusEx(C.byref(memory))
+    total, own = memory.total // 2**20, max((mb for _, mb in graphics()), default=0)
+    if own >= 3500:
+        return own - 900, True                               # the screen needs some
+    return min(config.GPU_LIMIT_MB or total * 0.57, total * 0.7), False      # 57%: what Windows lets such a chip have
 
 
 def reading():

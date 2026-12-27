@@ -7,6 +7,7 @@ fire() forgets everything. Leaving private mode and closing the app do the same.
 import random
 import secrets
 import time
+from collections import ChainMap
 
 import config
 from harness.easel import check_picture, painters, size_of
@@ -21,7 +22,7 @@ class PrivateRoom(Room):
     kind = "private"
 
     def __init__(self, tell=lambda message: None, agent=None):
-        super().__init__(tell, agent, {**config.MODELS, **config.PRIVATE_MODELS})
+        super().__init__(tell, agent, ChainMap(config.MODELS, config.PRIVATE_MODELS))
         self.pictures, self.data = [], {}                        # what is known about each picture, newest first, and the pictures themselves
         self.drawing, self.now, self.problem = False, {}, ""
         self._empty_folder()                                     # left behind if the computer went off in the middle of a picture

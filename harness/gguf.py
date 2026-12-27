@@ -1,0 +1,81 @@
+"""Reads the first part of a model file (GGUF): what kind of model it is, without loading it."""
+import struct
+from pathlib import Path
+
+_SIZES = {0: "B", 1: "b", 2: "H", 3: "h", 4: "I", 5: "i", 6: "f", 7: "?", 10: "Q", 11: "q", 12: "d"}
+_KEPT = 200_000                      # letters of one value. Lists of words are skipped, they can be 10 MB
+
+
+class NotAModel(ValueError):
+    """The file is no GGUF file, or not a whole one."""
+
+
+class _Reader:
+    def __init__(self, file):
+        self.file = file
+
+    def take(self, count):
+        data = self.file.read(count)
+        if len(data) != count:
+            raise NotAModel("The file ends too early. It may not be downloaded completely.")
+        return data
+
+    def number(self, letter):
+        return struct.unpack("<" + letter, self.take(struct.calcsize("<" + letter)))[0]
+
+    def text(self):
+        size = self.number("Q")
+        if size > 64 * 2**20:
+            raise NotAModel("This is not a model file that can be read.")
+        data = self.take(size)
+        return data[:_KEPT].decode("utf-8", "replace")
+
+    def value(self, kind):
+        if kind in _SIZES:
+            return self.number(_SIZES[kind])
+        if kind == 8:
+            return self.text()
+        if kind != 9:
+            raise NotAModel("This is not a model file that can be read.")
+        inner, count = self.number("I"), self.number("Q")
+        if count > 50_000_000:
+            raise NotAModel("This is not a model file that can be read.")
+        if inner in _SIZES:
+            size = struct.calcsize("<" + _SIZES[inner]) * count
+            if count <= 64:
+                return [self.number(_SIZES[inner]) for _ in range(count)]
+            self.file.seek(size, 1)
+            return None
+        if inner == 8:
+            for _ in range(count):
+                size = self.number("Q")
+                if size > 64 * 2**20:
+                    raise NotAModel("This is not a model file that can be read.")
+                self.file.seek(size, 1)
+            return None
+        return [self.value(inner) for _ in range(count)]
+
+
+def facts(path):
+    """{name, kind, context, layers, experts, predicts, template...} of a model file."""
+    found = {}
+    with open(path, "rb", buffering=2**20) as file:
+        read = _Reader(file)
+        if file.read(4) != b"GGUF":
+            raise NotAModel("This is not a GGUF file. Curlicue uses models in that format.")
+        if read.number("I") < 2:
+            raise NotAModel("This GGUF file is too old.")
+        read.number("Q")
+        for _ in range(min(read.number("Q"), 4000)):
+            key = read.text()
+            found[key] = read.value(read.number("I"))
+    kind = str(found.get("general.architecture", ""))
+    number = lambda name: found.get(f"{kind}.{name}") if isinstance(found.get(f"{kind}.{name}"), int) else 0
+    template = str(found.get("tokenizer.chat_template") or "")
+    return {
+        "name": str(found.get("general.name") or Path(path).stem)[:80], "kind": kind, "type": str(found.get("general.type") or "model"),
+        "context": number("context_length"), "layers": number("block_count"), "experts": number("expert_count"),
+        "predicts": number("nextn_predict_layers"),          # layers that guess the next words, built into the file
+        "talks": bool(template), "thinks": any(word in template for word in ("enable_thinking", "<think", "reasoning_effort", "reasoning_content")),
+        "temperature": found.get("general.sampling.temp"), "top_k": found.get("general.sampling.top_k"), "min_p": found.get("general.sampling.min_p"),
+    }

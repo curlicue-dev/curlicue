@@ -1,4 +1,4 @@
-// Puts the page together: the sidebar, the four sections, and the studio of the agent.
+// Puts the page together: the sidebar, the five sections, and the studio of the agent.
 import { gigabytes, h, icon, onFrame, toast } from "./util.js";
 import { connect, load, on, post, state, tell } from "./state.js";
 import { BUSY, JOB, modelName, OPEN } from "./words.js";
@@ -11,13 +11,14 @@ import { enter } from "./private.js";
 import { greet, talkRoom } from "./talk.js";
 import { describe, easelRoom } from "./easel.js";
 import { toyRoom } from "./playground.js";
+import { modelRoom } from "./models.js";
 import { fullButton } from "./full.js";
 import { closeDrawer } from "./step.js";
 import { squirrel } from "./squirrel.js";
 import { addStepSheet, environmentSheet, settingsSheet } from "./sheets.js";
 
 const TABS = { map: ["Map", map], activity: ["Activity", activity], files: ["Files", files], gallery: ["Gallery", gallery], timeline: ["Timeline", timeline] };
-const SECTIONS = { chat: ["Chat", "chat"], image: ["Image", "image"], agent: ["Agent", "hammer"], toys: ["Toys", "ball"] };
+const SECTIONS = { chat: ["Chat", "chat"], image: ["Image", "image"], agent: ["Agent", "hammer"], toys: ["Toys", "ball"], models: ["Models", "box"] };
 const root = document.documentElement, nav = document.getElementById("nav"), top = document.getElementById("top"), main = document.getElementById("main");
 let pausing = false, section = "chat";
 
@@ -49,7 +50,7 @@ function drawNav() {
   const [words, tone] = JOB[job?.state] || [];
   links.replaceChildren(...Object.entries(SECTIONS).map(([key, [name, sign]]) => h("button", { class: "link", title: narrow ? name : null, "aria-label": name, "aria-current": section === key ? "page" : null, onclick: () => go(key) }, icon(sign), h("span", { class: "grow" }, name),
     key === "agent" && job && OPEN.includes(job.state) && h("i", { class: `live-dot ${tone}`, title: words }))));
-  tools.replaceChildren(h("button", { class: "icon quiet", title: light ? "Dark theme" : "Light theme", "aria-label": "Change theme", onclick: () => post("settings", { theme: light ? "dark" : "light" }) }, icon(light ? "moon" : "sun")),
+  tools.replaceChildren(...(narrow && state.update?.state === "ready" ? [h("button", { class: "icon quiet update", title: "Update ready: restart", "aria-label": "Update ready: restart", onclick: () => post("open-again") }, icon("again"))] : []), h("button", { class: "icon quiet", title: light ? "Dark theme" : "Light theme", "aria-label": "Change theme", onclick: () => post("settings", { theme: light ? "dark" : "light" }) }, icon(light ? "moon" : "sun")),
     fullButton(), h("button", { class: "icon quiet", title: "Settings", "aria-label": "Settings", onclick: settingsSheet }, icon("gear")));
   drawAbout();
 }
@@ -60,7 +61,7 @@ function drawAbout() {
   const g = state.gauges, model = state.latest.model, loaded = model?.model && model.state !== "empty" ? model.model : null;
   if (!g) return about.replaceChildren();
   const used = g.ram_total - g.ram_free, part = used / g.ram_total;
-  about.replaceChildren(...[loaded && h("div", { class: "small clip" }, modelName(loaded)),
+  about.replaceChildren(...[state.update?.state === "ready" && h("button", { class: "small update", title: state.update.news.join("\n") || null, onclick: () => post("open-again") }, icon("again"), h("span", {}, "Update ready: restart")), loaded && h("div", { class: "small clip" }, modelName(loaded)),
     h("div", { class: "row small faint num", title: `In use by everything: ${gigabytes(used)} of ${gigabytes(g.ram_total)}` }, h("span", { class: "grow" }, "RAM"), h("span", {}, `${gigabytes(g.ram_free)} free`)),
     h("div", { class: "bar", vars: { "--part": Math.min(1, part), "--tone": part > 0.95 ? "var(--bad)" : part > 0.88 ? "var(--warn)" : "var(--ink-3)" } }, h("i"))].filter(Boolean));
 }
@@ -119,7 +120,7 @@ function drawMain() {
   root.classList.toggle("private", state.private && ["chat", "image"].includes(section));
   bannerSpot = current = null;
   if (section !== "agent") {
-    const room = ({ chat: talkRoom, image: easelRoom, toys: toyRoom })[section]();
+    const room = ({ chat: talkRoom, image: easelRoom, toys: toyRoom, models: modelRoom })[section]();
     slot.replaceChildren(room.side);
     return main.replaceChildren(room);
   }
@@ -139,7 +140,7 @@ let opened = false;
 // A change of the job must not tear down a chat that is being written, so the other sections stay as they are
 on("reload", () => { pausing = false; drawNav(); drawTop(); if (section === "agent" || !opened) drawMain(); opened = true; });
 on("job", (before) => { if (before !== state.job.state) { pausing = false; drawBanner(); } refreshTop(); refreshTab(); });
-on("model online settings jobs", refreshTop);
+on("model online settings jobs update", refreshTop);
 on("gauges", refreshAbout);
 on("pausing", () => { pausing = true; refreshTop(); });
 on("steps event queue", refreshTab);
@@ -153,7 +154,7 @@ document.addEventListener("keydown", (event) => {
   const key = event.key.toLowerCase();
   if (key === "b" && !event.shiftKey) { event.preventDefault(); fold(); }
   if (key === "p" && event.shiftKey && !state.private && ["chat", "image"].includes(section)) { event.preventDefault(); enter(); }
-  if ("1234".includes(event.key) && !event.shiftKey) { event.preventDefault(); go(Object.keys(SECTIONS)[Number(event.key) - 1]); }
+  if ("12345".includes(event.key) && !event.shiftKey) { event.preventDefault(); go(Object.keys(SECTIONS)[Number(event.key) - 1]); }
 });
 
 load().then(connect).catch(() => { document.body.textContent = "The app's engine is not answering. Start Curlicue again."; });

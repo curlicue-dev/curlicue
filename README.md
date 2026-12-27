@@ -2,7 +2,7 @@
 
 Your own AI, on your own Windows PC. Chat, make pictures, and let an agent plan, write and test small projects, all with models that run on your computer.
 
-It brings no models with it. You link your own, and the app never sends anything out unless you switch that on.
+It brings no models with it. You link your own, and your chats and pictures never leave your computer.
 
 ## What is in it
 
@@ -12,6 +12,7 @@ It brings no models with it. You link your own, and the app never sends anything
 | **Image** | Pictures in three shapes and three sizes |
 | **Agent** | You describe a program or web page. It asks what it needs to know, shows you a plan, writes tests, writes the code and fixes it until the tests pass. It can also change a project you already have, and undo everything |
 | **Toys** | 78 little things to play with, also while you wait |
+| **Models** | Find models on Hugging Face and download them, or link files you have. It says what fits on your computer, tests a model, and tunes it: it tries helpers that guess ahead and other settings, and keeps what is really faster |
 
 **Private mode** is a switch in the corner of Chat and Image. It works with every model. Nothing is saved or logged, your memory and instructions stay out of it, and leaving wipes it. Windows' own swap file is out of its reach.
 
@@ -24,12 +25,16 @@ py -3.13 -m venv .venv
 .venv\Scripts\python main.py
 ```
 
-It opens without any models, so you can look around: **Agent > Watch a demo** plays a scripted model through the real engine. To link your models, see [docs/SETUP.md](docs/SETUP.md).
+It opens without any models, so you can look around: **Agent > Watch a demo** plays a scripted model through the real engine. Then open **Models** to get one. [docs/SETUP.md](docs/SETUP.md) says which programs go where.
+
+## New versions
+
+A copy that was cloned with git updates itself from the branch `stable`. It downloads a new version, starts it out of sight to see that it works, and installs it the next time you open the app. A version that does not start is skipped. Files you changed yourself are never touched. The switch for this is in the settings.
 
 ## Good to know
 
 - One model is loaded at a time. A job of the agent can take from 20 minutes to a few hours, depending on your computer.
-- Two switches go online, and both start off: Search in Chat, and web access for the agent.
+- What goes online: the look for new versions (it can be switched off), the Models section when you search or download, and two switches that start off: Search in Chat, and web access for the agent.
 - Finished work can still have mistakes. Try it out, and read code before you run it outside the app.
 
 ## Safety

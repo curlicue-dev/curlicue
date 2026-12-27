@@ -1,0 +1,12 @@
+/* The Models section */
+.shop-room { height: 100%; overflow-y: auto; padding: 34px 28px 60px; } .shop-inner { width: min(980px, 100%); margin: 0 auto; display: grid; gap: 34px; } .shop-inner h1 { font-size: 40px; } .shop-inner h2 { font-size: 24px; }
+.shop-part { display: grid; gap: 14px; min-width: 0; } .shop-part:empty { display: none; } .shop-part > .banner { border-radius: 14px; border: 1px solid var(--line-soft); } .sheet a:not(.button) { color: var(--accent-strong); }
+.shop-now { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 18px 20px; display: grid; gap: 11px; } .shop-now h3 { font-size: 19px; } .shop-now .bar { height: 7px; }
+.model-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr)); gap: 14px; }
+.model-card { background: var(--panel); border: 1px solid var(--line-soft); border-radius: 18px; padding: 16px 18px 13px; display: flex; flex-direction: column; gap: 9px; min-width: 0; } .model-card h3 { font-size: 20px; } .card-foot { margin-top: auto; padding-top: 5px; }
+.loose { display: grid; gap: 2px; } .size-row { display: flex; align-items: center; gap: 11px; padding: 8px 4px; border-bottom: 1px solid var(--line-soft); } .size-row:last-child { border-bottom: 0; } .size-row input { accent-color: var(--accent); flex: none; } label.size-row { cursor: pointer; } .size-of { min-width: 64px; text-align: right; }
+.shop-search input { font-size: 15px; padding: 10px 14px; } .shop-search button { padding: 10px 20px; }
+.found { display: grid; } button.found-row { display: grid; gap: 1px; justify-items: start; justify-content: start; text-align: left; white-space: normal; border: 0; border-bottom: 1px solid var(--line-soft); border-radius: 0; background: none; padding: 11px 8px; } button.found-row:hover { background: var(--panel); border-radius: 10px; }
+.trials { display: grid; gap: 11px; } .trial { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: baseline; } .trial .bar { grid-column: 1 / -1; height: 5px; } .trial.won > span:first-child { color: var(--accent-strong); font-weight: 600; } .trial svg { vertical-align: -3px; margin-right: 5px; }
+button.chip[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); opacity: 1; }
+@media (max-width: 700px) { .trial { grid-template-columns: minmax(0, 1fr); } .shop-room { padding: 22px 16px 40px; } }

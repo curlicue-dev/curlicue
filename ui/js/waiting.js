@@ -2,6 +2,7 @@
 // The mouse pushes and a click bursts. The numbers under it are real, only the words are silly.
 import { h, icon } from "./util.js";
 import { sound, soundChoice } from "./sound.js";
+import { post, state } from "./state.js";
 import { squirrel } from "./squirrel.js";
 import { hurry, pace, SPEEDS } from "./toybox.js";
 import { lucky, pick, TOYS } from "./toys.js";
@@ -48,15 +49,15 @@ export function stream() {
 }
 
 let lastToy = "";
-const wantsToys = () => { try { return localStorage.getItem("wait-toys") === "1"; } catch { return false; } }, keepToys = (yes) => { try { localStorage.setItem("wait-toys", yes ? "1" : "0"); } catch { /* it is only a habit */ } };
+const wantsToys = () => state.settings.toys !== false;           // Settings, and the button beside the toy
 const may = soundChoice("wait-sound", false);                     // quiet unless the user turns it on
 
 export function waiting({ small = false } = {}) {
   const canvas = h("canvas", { class: "wait-dots", role: "img", "aria-label": "A moving toy to watch while you wait" }), pen = canvas.getContext("2d");
   const title = h("div", { class: "wait-title grow" }), words = h("div", { class: "wait-words faint small" }), fill = h("i"), bar = h("div", { class: "bar wait-bar", vars: { "--part": 0 } }, fill), left = h("span", { class: "faint small num" });
   const other = h("button", { class: "quiet small", title: "A random toy", onclick: () => { choose(lucky(name)); } }, icon("dice"), "Random toy");
-  // A chat waits with the squirrel, unless toys were asked for. A picture takes minutes: always a toy
-  const mark = small && squirrel(54, "wait-mark"), swap = small && h("button", { class: "quiet small", onclick: () => { toys = !toys; keepToys(toys); dress(); start(); } });
+  // A chat waits with a toy, or with the squirrel if toys are off in the settings. A picture takes minutes: always a toy
+  const mark = small && squirrel(54, "wait-mark"), swap = small && h("button", { class: "quiet small", onclick: () => { toys = !toys; state.settings.toys = toys; post("settings", { toys }); dress(); start(); } });
   let toys = !small || wantsToys();
   let times = 1;
   const fast = h("button", { class: "quiet small", title: "Fast forward the toy", "aria-label": "Fast forward the toy", onclick: () => { times = SPEEDS[(SPEEDS.indexOf(times) + 1) % SPEEDS.length]; fast.replaceChildren(icon("fast"), times > 1 ? `${times}×` : ""); } }, icon("fast"));

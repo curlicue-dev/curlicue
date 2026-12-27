@@ -1,6 +1,12 @@
 # Setting up Curlicue
 
-Everything about your computer goes in one file, `machine.toml`, next to `config.py`. Git ignores it, so your models and folders stay private.
+Clone it with git, so that it can update itself:
+
+```
+git clone -b stable <address of the repository>
+```
+
+What belongs to your computer is kept in two files next to `config.py`, and git ignores both: `linked.json`, which the Models section writes, and `machine.toml`, which only you write. You need the second one only for other folders, picture models, voices and special flags.
 
 ## 1. A folder for everything
 
@@ -27,6 +33,10 @@ Only the first one is needed for chatting. If something is missing, that part of
 
 ## 3. Link your models
 
+Open **Models** in the app. Search, pick the size marked “Best for this computer”, and it is downloaded, checked and linked. Files you already have can be linked there too. Then press **Test**, and **Tune** to find the fastest settings. Tuning changes nothing until you press **Use them**, and you can undo it.
+
+By hand, for everything the window does not offer:
+
 1. Copy `profiles\example.toml` to `machine.toml`.
 2. Take out the models you do not have and fill in your own. A chat model is a GGUF file, and only `name`, `path` and `context` are required.
 3. Under `[roles]`, say who does what. One model may do everything.
@@ -34,9 +44,9 @@ Only the first one is needed for chatting. If something is missing, that part of
 
 The planner looks at screenshots of the pages it makes, so give that job to a model that can see pictures, with its `mmproj` file.
 
-## 4. Make it fast
+## 4. Make it fast by hand
 
-Start with `flags = ["-ngl", "all", "-np", "1"]`, which puts the whole model on the graphics card. Then measure:
+**Tune** in the Models section does most of this. By hand: start with `flags = ["-ngl", "all", "-np", "1"]`, which puts the whole model on the graphics card. Then measure:
 
 | Command | What it shows |
 |---|---|

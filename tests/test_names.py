@@ -27,7 +27,7 @@ class Names(unittest.TestCase):
         found = []
         listed = subprocess.run([config.GIT, "ls-files", "-co", "--exclude-standard"], cwd=HOME, capture_output=True, text=True, encoding="utf-8")      # what git has or would take
         self.assertEqual(listed.returncode, 0, listed.stderr)
-        self.assertNotIn("machine.toml", listed.stdout.splitlines())
+        self.assertFalse({"machine.toml", "linked.json"} & set(listed.stdout.splitlines()))
         for name in listed.stdout.splitlines():
             if name.endswith(KINDS):
                 found += [f"{name}:{n}: {m[0]}" for n, line in enumerate((HOME / name).read_text("utf-8", "replace").splitlines(), 1) for m in look.finditer(line)]

@@ -190,7 +190,7 @@ function pendulumToy(w, tall) {
 
 /** Newton's cradle. Pull a ball aside and let go. */
 function cradleToy(w, tall) {
-  const n = 7, r = tall * 0.068, long = tall * 0.62, top = -tall * 0.36, bits = sparks(), balls = Array.from({ length: n }, (_, i) => ({ home: (i - (n - 1) / 2) * r * 2, a: i < 2 ? -0.95 : 0, v: 0, hot: 0, colour: COLOURS[i % COLOURS.length] }));
+  const n = 7, room = Math.min(tall, w * 0.46), r = room * 0.068, long = room * 0.62, top = -tall * 0.36, bits = sparks(), balls = Array.from({ length: n }, (_, i) => ({ home: (i - (n - 1) / 2) * r * 2, a: i < 2 ? -0.95 : 0, v: 0, hot: 0, colour: COLOURS[i % COLOURS.length] }));
   let held = -1;
   const at = (b) => ({ x: b.home + Math.sin(b.a) * long, y: top + Math.cos(b.a) * long });
   return {

@@ -5,6 +5,7 @@ __pycache__/
 
 # only for this computer: models, folders, notes
 machine.toml
+linked.json
 LAPTOP-NOTES.md
 HANDOFF.md
 MODELS-PLAN.md

@@ -33,8 +33,15 @@ export function settingsSheet() {
   }
   drawFolders();
   const persistence = persistencePicker(state.job?.persistence || s.persistence, (value) => { post("settings", { persistence: value }); if (state.job) post("persistence", { value }); });
+  const version = h("div", { class: "muted small" }, "Looking which version this is…"), look = h("button", { onclick: async () => { look.disabled = true; version.textContent = "Looking for a new version…"; const now = await post("update-check"); look.disabled = false; if (now) tellVersion(now); } }, "Look now");
+  const SAID = { current: "This is the newest.", ready: "A new version is ready. It is installed when you open the app again.", off: "This copy was not cloned with git, so it cannot update itself." };
+  function tellVersion(now) { look.hidden = !now.possible; version.textContent = [now.version && `Version of ${now.version}.`, now.problem || SAID[now.possible ? now.state : "off"]].filter(Boolean).join(" "); }
+  get("update").then(tellVersion).catch(() => {});
   showSheet("Settings", [
+    row("New versions", version, look),
+    toggle("updates", "Look for new versions by itself", "Now and then, online. A new version is tried out first and installed when you open the app."),
     row("Persistence", "How many times a step is tried before it is given up", persistence),
+    toggle("toys", "Toys while you wait", "A chat shows a toy while the model works. Off, the squirrel draws itself."),
     toggle("thinking", "Let models think", "Better plans and fixes, but slower"),
     toggle("web", "Web access", "Models may search and read web pages. Scripts they write never get internet access."),
     toggle("notes", "Leave notes in projects", "Short descriptions in the scripts, and a map and a change log in the agent-notes folder. They help the next change."),

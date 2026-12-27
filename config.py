@@ -3,6 +3,7 @@
 What differs from one computer to the next (folders, models, their flags, who does what) is in machine.toml, which git
 ignores. profiles/example.toml shows every field. Nothing here needs the internet. Change a value, restart main.py, done.
 """
+import json
 import os
 import tomllib
 from dataclasses import dataclass, field, fields, replace
@@ -29,10 +30,32 @@ def _read(file):
 _MACHINE = _read(MACHINE_FILE)
 if os.environ.get("CURLICUE_MODELS"):                   # the tests bring their own made-up models, and keep this computer's folders
     _MACHINE = {**_MACHINE, **{k: v for k, v in _read(Path(os.environ["CURLICUE_MODELS"])).items() if k in ("roles", "models", "private", "pictures")}}
+LINKED_FILE = MACHINE_FILE.with_name("linked.json")      # what the Models section linked and tuned. Git ignores it too. It goes over machine.toml, which only you write
+
+
+def linked():
+    try:
+        return json.loads(LINKED_FILE.read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _with_linked(machine, added):
+    """Models that were linked in the window, and better settings for those of machine.toml."""
+    models = dict(machine.get("models", {}))
+    for key, table in added.get("models", {}).items():
+        models[key] = {**models.get(key, {}), **table}
+    private = {k: {**t, **added.get("tuned", {}).get(k, {})} for k, t in machine.get("private", {}).items()}
+    models = {k: {**t, **added.get("tuned", {}).get(k, {})} for k, t in models.items()}
+    return {**machine, "models": models, "private": private, "roles": {**machine.get("roles", {}), **added.get("roles", {})}}
+
+
+if not os.environ.get("CURLICUE_MODELS"):
+    _MACHINE = _with_linked(_MACHINE, linked())
 NO_MODELS = not _MACHINE.get("models")                  # nothing linked yet: the made-up ones take their places, so that the window and the demo work
 if NO_MODELS:
     _MACHINE = {**_MACHINE, **{k: v for k, v in _read(PROJECT_DIR / "profiles" / "example.toml").items() if k in ("roles", "models", "pictures")}}
-LINK_ONE = "No model is linked yet. Copy profiles/example.toml to machine.toml, fill in your own and start the app again."
+LINK_ONE = "No model is linked yet. Open Models in the sidebar to find one, or to link a file that you have."
 _FOLDERS, _PROGRAMS, _VOICE, _LIMITS, _ROLES = (_MACHINE.get(k, {}) for k in ("folders", "programs", "voice", "limits", "roles"))
 
 # ---------------------------------------------------------------- folders
@@ -50,7 +73,7 @@ def _place(table, key, usual):
     return Path(_full(table[key])) if table.get(key) else usual
 
 
-DATA_DIR = AI_DIR / "harness-data"                      # everything the harness saves
+DATA_DIR = Path(os.environ.get("CURLICUE_DATA") or AI_DIR / "harness-data")      # everything the harness saves. A new version that is tried out gets a folder of its own
 PROJECTS_DIR = AI_DIR / "projects"                      # default home for new projects
 JOBS_DIR = DATA_DIR / "jobs"                            # locked tests, screenshots, logs, per job
 PICTURES_DIR = AI_DIR / "pictures"                      # made with the picture maker
@@ -146,6 +169,7 @@ def _build(kind, key, table):
     """A table of machine.toml as a Model or PictureModel. A field that does not exist is a typing mistake, so it is not skipped in silence."""
     table, light = dict(table), table.get("light")
     table.pop("light", None)
+    table.pop("before", None)                           # the settings before tuning, see harness/shop.py
     if light and os.environ.get("AGENT_LIGHT"):         # for runs beside other programs: slower, but more memory stays free
         table |= light
     unknown = set(table) - {f.name for f in fields(kind)}
@@ -177,6 +201,22 @@ def _all(kind, section):
 MODELS = _all(Model, "models")
 PRIVATE_MODELS = _all(Model, "private")                 # offered in private mode only (harness/private.py)
 PICTURE_MODELS = _all(PictureModel, "pictures")
+
+
+
+def put(key, table):
+    """Links a model while the app runs. With no model linked before, the made-up ones hold the places until the next start."""
+    if not NO_MODELS:
+        MODELS[key] = _build(Model, key, table)
+        REPLY_ROOM[key] = MODELS[key].reply_room
+
+
+def change(key, **settings):
+    """Other settings for a linked model, from the next time that it is loaded."""
+    group = PRIVATE_MODELS if key in PRIVATE_MODELS else MODELS
+    settings.pop("before", None)
+    if key in group:
+        group[key] = replace(group[key], **{**settings, "flags": tuple(settings.get("flags", group[key].flags))})
 
 
 # ---------------------------------------------------------------- who does what
@@ -242,9 +282,11 @@ DEFAULT_SETTINGS = {
     "thinking": True,
     "web": False,
     "theme": "dark",
+    "toys": True,                    # a toy to play with while a chat waits, or else the squirrel
     "step_seconds": LIMITS.seconds,
     "memory_mb": LIMITS.memory_mb,
     "notes": True,                   # leave a map, a log and short descriptions in the project
+    "updates": True,                 # look for new versions of the app
     "projects": [],                  # extra folders: {"path": ..., "mode": "edit" | "read"}
 }
 

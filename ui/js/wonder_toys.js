@@ -272,7 +272,7 @@ function snowToy(w, tall) {
     frame(pen, dt) {
       clock += dt; turn += dt * 0.035;
       if (far < R - 2) { const until = far < 12 ? 2 : 4; for (let k = 0; k < until && far < R - 2; k++) grow(); } else if ((rest += dt) > 5) let_go();
-      const sky = pen.createLinearGradient(0, -tall / 2, 0, tall / 2); sky.addColorStop(0, "#0c1730"); sky.addColorStop(1, "#25406b"); pen.fillStyle = sky; pen.beginPath(); pen.roundRect(-w / 2, -tall / 2, w, tall, 14); pen.fill();
+      const sky = pen.createLinearGradient(0, -tall / 2, 0, tall / 2); sky.addColorStop(0, "#0c1730"); sky.addColorStop(1, "#25406b"); pen.fillStyle = sky; pen.beginPath(); pen.rect(-w / 2, -tall / 2, w, tall); pen.fill();
       pen.fillStyle = "#cfe3f7"; for (const f of flakes) { f.y += dt * f.r * 0.016; if (f.y > 1) { f.y = 0; f.x = Math.random(); } pen.globalAlpha = 0.12 + f.r * 0.13; disc(pen, (f.x - 0.5 + Math.sin(clock * 0.4 + f.sway) * 0.012) * w, (f.y - 0.5) * tall, f.r); }
       for (const o of old) { o.y += o.fall * dt; o.turn += o.spin * dt; if (o.y > tall * 0.62) { o.y = -tall * 0.62; o.x = between(-0.46, 0.46) * w; } pen.save(); pen.globalAlpha = 0.5; pen.translate(o.x + Math.sin(clock * 0.5 + o.sway) * 16, o.y); pen.rotate(o.turn); pen.drawImage(o.picture, -o.big / 2, -o.big / 2, o.big, o.big); pen.restore(); }
       const out = rest > 4 ? rest - 4 : 0, side = canvas.width / S; pen.save(); pen.globalAlpha = 1 - out; pen.rotate(turn); pen.scale(1 - out * 0.25, 1 - out * 0.25); pen.drawImage(canvas, -side / 2, -side / 2, side, side);
@@ -334,7 +334,7 @@ function rainToy(w, tall) {
       }
       for (const o of drops) if (o.v > 5 && !o.gone) for (const q of drops) if (q !== o && !q.gone && Math.abs(q.x - o.x) < o.r + q.r * 0.7 && q.y > o.y - o.r && q.y < o.y + o.r + q.r) { q.gone = true; o.x += (q.x - o.x) * 0.25 * q.r / o.r; o.r = Math.min(15, Math.sqrt(o.r * o.r + q.r * q.r * 0.8)); if (q.r > 2.6) sfx.note(88 + any([0, 2, 4, 7, 9]), 0.05); }
       drops = drops.filter((o) => !o.gone);
-      pen.save(); pen.translate(-w / 2, -tall / 2); pen.beginPath(); pen.roundRect(0, 0, w, tall, 14); pen.clip(); pen.drawImage(view, 0, 0, w, tall); pen.drawImage(glass, 0, 0, w, tall); for (const o of drops) show(pen, o); pen.restore();
+      pen.save(); pen.translate(-w / 2, -tall / 2); pen.beginPath(); pen.rect(0, 0, w, tall); pen.clip(); pen.drawImage(view, 0, 0, w, tall); pen.drawImage(glass, 0, 0, w, tall); for (const o of drops) show(pen, o); pen.restore();
     },
     /** A tap on the glass: the drops around it let go. */
     poke(x, y) { x += w / 2; y += tall / 2; sfx.note(50, 0.3); let hit = 0; for (const o of drops) if (Math.hypot(o.x - x, o.y - y) < 120) { o.r = Math.max(o.r, between(6.8, 9.5)); o.wait = 0; if (++hit > 14) break; } if (hit < 3) for (let k = 0; k < 5; k++) land(x + between(-50, 50), y + between(-20, 20), between(6.8, 9.5)); },
