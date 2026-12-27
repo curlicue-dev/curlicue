@@ -12,6 +12,7 @@ const WORDS = {
   drawing: ["Shaking the noise until it looks like something", "Mixing the colours", "Arguing about the light", "Counting fingers, to be safe", "Stepping back to squint at it", "Painting the happy little details", "Blowing on it so it dries"],
   search: ["Asking the outside world", "Flipping through the encyclopedia", "Following a trail of links", "Sending out a pigeon"],
   compact: ["Folding it up neatly", "Sitting on the suitcase to close it", "Keeping the good bits"],
+  room: ["Looking under the cushions", "Checking who is hogging the sofa", "Counting tabs, and there are many", "Clearing a corner of the desk"],
   memory: ["Tying a knot in its handkerchief", "Writing it on a sticky note", "Looking for the notebook"],
   writing: ["Finding the right words", "Reading it all once more", "Clearing its throat", "Sharpening a pencil", "Asking the rubber duck"],
 };

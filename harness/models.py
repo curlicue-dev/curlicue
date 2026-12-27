@@ -25,6 +25,10 @@ class ModelError(Exception):
 class LowMemory(ModelError):
     """There is not enough free memory now. It may pass by itself."""
 
+    def __init__(self, text, name="", needs=0):
+        super().__init__(text)
+        self.name, self.needs = name, needs                      # which model it was, and how many MB it wants free
+
 
 class NeedsUser(ModelError):
     """Only the user can fix this, for example by closing a program."""
@@ -96,13 +100,18 @@ class ModelManager:
     def _wait_for_memory(self, needed_mb, name, stop=None):
         """Windows takes a moment to hand memory back after a model closes."""
         deadline = time.monotonic() + 25
-        while monitor.free_mb() < needed_mb and time.monotonic() < deadline:
+        most, risen = monitor.free_mb(), time.monotonic()
+        while (free := monitor.free_mb()) < needed_mb and time.monotonic() < deadline:
             self._stop_check(stop)
+            if free > most + 100:
+                most, risen = free, time.monotonic()
+            elif time.monotonic() - risen > 8:                   # nothing comes back any more: say so now
+                break
             time.sleep(0.5)
         free = monitor.free_mb()
         if free < needed_mb * 0.85:
             raise LowMemory(f"{name} needs about {needed_mb / 1024:.1f} GB of free memory and only {free / 1024:.1f} GB is free. "
-                            "Close Chrome, PyCharm or other big apps, then press Resume.")
+                            "Close Chrome, PyCharm or other big apps, then press Resume.", name, needed_mb)
 
     @staticmethod
     def _stop_check(stop):
@@ -148,16 +157,19 @@ class ModelManager:
             self.job, self.name = Job(), model.name
             self.process = self.job.popen(command, stdout=self.log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                           env=environment, creationflags=NO_WINDOW)
-            size = model.path.stat().st_size
+            size, least = model.path.stat().st_size, monitor.free_mb()
             try:
                 while not self._healthy():
                     self._stop_check(stop)
+                    least = min(least, monitor.free_mb())
                     if self.process.poll() is not None:
+                        if least < config.MIN_FREE_MB + 400:     # it went down because there was nothing left
+                            raise LowMemory(f"Memory ran out while loading {model.name}. Close other apps, then press Resume.", model.name, model.needs_free_mb)
                         raise ModelError(f"{model.name} stopped while loading. {self._log_tail(key)}")
                     if time.monotonic() - started > config.MODEL_LOAD_TIMEOUT:
                         raise ModelError(f"{model.name} did not load in {config.MODEL_LOAD_TIMEOUT} seconds.")
                     if monitor.free_mb() < config.MIN_FREE_MB:
-                        raise LowMemory(f"Memory ran out while loading {model.name}. Close other apps, then press Resume.")
+                        raise LowMemory(f"Memory ran out while loading {model.name}. Close other apps, then press Resume.", model.name, model.needs_free_mb)
                     loaded = monitor.process_mb(self.process.pid) * 2**20
                     self.on_event("model", {"state": "loading", "model": key, "progress": min(0.99, loaded / size),
                                             "seconds": round(time.monotonic() - started, 1)})
@@ -345,7 +357,7 @@ class ModelManager:
                 free = monitor.free_mb()
                 low_since = (low_since or time.monotonic()) if free < config.MIN_FREE_MB else None
                 if low_since and (free < config.MIN_FREE_MB / 2 or time.monotonic() - low_since > config.LOW_SECONDS):
-                    raise LowMemory("Memory is nearly full. Close other apps, then press Resume.")
+                    raise LowMemory("Memory is nearly full. Close other apps, then press Resume.", model.name, model.needs_free_mb)
                 line = response.readline()
                 if not line:
                     raise ModelError(f"{model.name} stopped in the middle of a reply. {self._log_tail(self.key)}")
@@ -459,7 +471,7 @@ class ModelManager:
                     if time.monotonic() - started > limit:
                         raise ModelError(f"The {what} took too long.")
                     if monitor.free_mb() < config.MIN_FREE_MB:
-                        raise LowMemory(f"Memory ran out while making a {what}. Close other apps, then try again.")
+                        raise LowMemory(f"Memory ran out while making a {what}. Close other apps, then try again.", kind.name, kind.needs_free_mb)
                     time.sleep(0.25)
                 reader.join(3)
                 if self.process.returncode or not output.exists():

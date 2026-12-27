@@ -171,6 +171,9 @@ class Workshop(Room):
     def _note(self, text):
         self.now["problem"] = text
 
+    def _clear(self, work):
+        self.now.update(problem="", begun=time.time())
+
     def _finished(self):
         try:
             self.models.unload()

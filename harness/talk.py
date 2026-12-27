@@ -434,6 +434,15 @@ class TalkRoom(Room):
     def _show(self, **data):
         super()._show(id=self.open["id"] if self.open else "", **data)
 
+    def _clear(self, work):
+        if not self.open:                                        # a chat that was being summed up is as it was before
+            raise CommandError("There is room now. Press Compact once more.")
+        talk = self._load(self.open["id"])                       # it may have been renamed, changed or deleted meanwhile
+        if len(talk["entries"]) != len(self.entries):
+            raise CommandError("The chat went on meanwhile. Send it once more.")
+        self.open, self.entries = talk, talk["entries"]
+        super()._clear(work)
+
     def _finished(self):
         if self.open:
             self._save(self.open)

@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 import config
-from harness import documents, environments, extras, ideas, monitor, notes, scheduler, speech, survey, taskbar, voice
+from harness import documents, environments, extras, ideas, make_room, monitor, notes, scheduler, speech, survey, taskbar, voice
 from harness.easel import KINDS, ImageRoom
 from harness.files import CommandError, Workspace, check_project_folder, inside, real
 from harness.local_site import LocalHandler, LocalSite
@@ -562,6 +562,19 @@ class Handler(LocalHandler):
     def post_update_check(self, _):
         self.server.updater.check()
         return self.server.updater.view()
+
+    # ------------------------------------------------------------ a model ran out of memory
+    def post_memory_apps(self, _):
+        return {"apps": make_room.apps(), "free": monitor.free_mb()}
+
+    def post_memory_free(self, d):
+        done = make_room.close(d.get("keys", ()))
+        return {**done, "free": monitor.free_mb()}
+
+    def post_memory_again(self, d):
+        room = next((r for r in self.server.rooms if r.kind == d.get("room")), None)
+        if room:                                                 # the agent goes on by itself
+            room.try_again()
 
     def post_full_screen(self, _):
         return {"done": taskbar.full_screen("Curlicue")}

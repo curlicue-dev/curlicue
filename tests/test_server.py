@@ -203,6 +203,32 @@ class LoadedModel(ServerCase, unittest.TestCase):
         self.assertEqual(self.centre.loaded(), "")
 
 
+class RanOutOfMemory(ServerCase, unittest.TestCase):
+    setUpClass = classmethod(lambda cls: cls.begin())
+    tearDownClass = classmethod(lambda cls: cls.end())
+
+    def test_the_window_can_list_and_close_apps_and_try_again(self):
+        from harness import make_room
+        ask = lambda path, body: getattr(server_handler(self.centre), "post_" + path)(body)
+        app, closed = {"key": "game.exe", "name": "Game", "mb": 900}, []
+        with mock.patch.object(make_room, "apps", lambda: [app]), mock.patch.object(make_room, "close", lambda keys: closed.extend(keys) or {"freed": 900, "left": []}):
+            self.assertEqual(ask("memory_apps", {})["apps"], [app])
+            done = ask("memory_free", {"keys": ["game.exe"]})
+        self.assertEqual((closed, done["freed"], done["left"]), (["game.exe"], 900, []))
+        self.assertGreater(done["free"], 0)
+        with mock.patch.object(self.centre.talk, "try_again") as again:
+            ask("memory_again", {"room": "talk"})
+            ask("memory_again", {"room": "agent"})               # that one goes on by itself
+        again.assert_called_once_with()
+
+
+def server_handler(centre):
+    """The answers of the server, without a connection."""
+    handler = object.__new__(centre.RequestHandlerClass)
+    handler.server = centre
+    return handler
+
+
 class ServerFromSandboxTests(ServerCase, SandboxTest):
     @classmethod
     def setUpClass(cls):

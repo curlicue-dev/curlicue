@@ -5,7 +5,7 @@ import time
 import config
 from harness import effort, extras, speeds
 from harness.files import CommandError
-from harness.models import ModelError, ModelManager, Stopped
+from harness.models import LowMemory, ModelError, ModelManager, Stopped
 
 AGENT_BUSY = ("understanding", "planning", "working", "finishing")
 
@@ -51,6 +51,7 @@ class Room:
         self.meter = {"phase": "loading", "part": 0}             # how far the work is, for the picture that the window shows meanwhile
         self.working, self.status, self.visit = False, "", 0     # visit goes up when the conversation is wiped, so that late answers are dropped
         self.stop, self.lock, self.thread = threading.Event(), threading.RLock(), None
+        self.short = None                                        # the work that ran out of memory, to do it again when there is room: (work, details)
 
     def _show(self, **data):
         self.tell({"type": self.kind, **data})
@@ -80,12 +81,12 @@ class Room:
 
     def _begin(self, work, *details):
         """Call this with the lock held, after adding the user's words and an empty answer to entries."""
-        self.working, self.status, self.stop, self.meter = True, "Starting", threading.Event(), {"phase": "loading", "part": 0}
+        self.working, self.status, self.stop, self.meter, self.short = True, "Starting", threading.Event(), {"phase": "loading", "part": 0}, None
         self.thread = threading.Thread(target=self._run, args=(self.visit, self.stop, work, details), daemon=True)
         self.thread.start()
 
     def _run(self, visit, stop, work, details):
-        note = ""
+        note, full = "", None
         try:
             for room in self.others:
                 room.models.unload()                             # only one model fits
@@ -94,6 +95,8 @@ class Room:
             work(visit, stop, *details)
         except Stopped:
             note = "Stopped."
+        except LowMemory as error:
+            note, full = str(error), error
         except (ModelError, OSError) as error:
             note = str(error)
         finally:
@@ -103,7 +106,31 @@ class Room:
                     if note:
                         self._note(note)
                     self._finished()
+                    self.short = (work, details) if full else None
+                else:
+                    full = None
             self._show(changed=True)
+            if full and full.name:                               # the window offers to close some apps
+                self.tell({"type": "low-memory", "model": full.name, "needs": full.needs, "room": self.kind})
+
+    def try_again(self):
+        """Does the work once more that ran out of memory."""
+        with self.lock:
+            if not self.short:
+                raise CommandError("There is room now. Send it once more.")
+            self.check_free()
+            work, details = self.short
+            self._clear(work)
+            self._begin(work, *details)
+        self._show(changed=True)
+
+    def _clear(self, work):
+        """Takes away what the failed try left behind."""
+        last = self.entries[-1] if self.entries else {}
+        last.pop("note", None)
+        if work in (getattr(self, "_reply", None), self._talk) and last.get("who") == "model":
+            last["text"] = ""
+            last.pop("thinking", None)
 
     def _finished(self):
         pass

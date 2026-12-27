@@ -10,7 +10,7 @@ from unittest import mock
 
 import config
 from harness import voice, web_search
-from harness.models import ModelError, ModelManager, Reply
+from harness.models import LowMemory, ModelError, ModelManager, Reply
 from harness.files import CommandError
 from harness.easel import ImageRoom
 from harness.private import PrivateRoom
@@ -54,6 +54,41 @@ class Talking(unittest.TestCase):
         other = TalkRoom()                                       # as after a restart
         self.assertEqual([e["text"] for e in other.view(name)["talk"]["entries"]], ["Hello there", "answer 1", "And again", "answer 2"])
         self.assertEqual([t["title"] for t in other.list()], ["Hello there"])
+
+    def test_a_model_without_room_can_be_tried_again(self):
+        """The window hears which model it was, and the same question is answered once there is room."""
+        told, full = [], [True]
+        def load(*_, **__):
+            if full[0]:
+                raise LowMemory("Too little memory.", "Big one", 9000)
+        for room in (self.room, PrivateRoom()):
+            told.clear(); self.asked.clear(); full[0] = True
+            self.room, room.tell, room.models.load, room.models.chat = room, told.append, load, self.reply
+            name = self.say("Hello there")
+            self.assertEqual([m for m in told if m["type"] == "low-memory"], [{"type": "low-memory", "model": "Big one", "needs": 9000, "room": room.kind}])
+            self.assertEqual(room.entries[-1]["note"], "Too little memory.")
+            full[0] = False
+            room.try_again()
+            room.thread.join(10)
+            self.assertEqual([(e["text"], e.get("note")) for e in room.entries], [("Hello there", None), ("answer 1", None)])
+            with self.assertRaises(CommandError):
+                room.try_again()                                 # once is enough
+        full[0] = True
+        self.say("A secret")
+        room.fire()
+        with self.assertRaises(CommandError):                    # what was wiped does not come back
+            room.try_again()
+        self.assertEqual(room.entries, [])
+
+    def test_a_deleted_chat_is_not_tried_again(self):
+        def load(*_, **__):
+            raise LowMemory("Too little memory.", "Big one", 9000)
+        self.room.models.load = load
+        name = self.say("Hello there")
+        self.room.delete(name)
+        with self.assertRaises(CommandError):
+            self.room.try_again()
+        self.assertEqual(self.room.list(), [])
 
     def test_two_conversations_stay_apart(self):
         first, second = self.say("One"), self.say("Two")

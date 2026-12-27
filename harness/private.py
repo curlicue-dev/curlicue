@@ -172,11 +172,19 @@ class PrivateRoom(Room):
         else:
             super()._note(text)
 
+    def _clear(self, work):
+        if self.drawing:
+            self.problem = ""
+            self.now.update(number=1, started=time.time())
+        else:
+            super()._clear(work)
+
     def fire(self):
         """Forgets everything and closes the model, so that its memory is gone too. Says honestly if something is left."""
         with self.lock:
             self.visit += 1
             self.stop.set()
+            self.short = None
             self.entries, self.pictures, self.data, self.now = [], [], {}, {}
             self.working, self.drawing, self.status, self.problem = False, False, "", ""
         ended = self._join()

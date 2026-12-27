@@ -153,6 +153,10 @@ class ImageRoom(Room):
     def _note(self, text):
         self.problem = "" if text == "Stopped." else text
 
+    def _clear(self, work):
+        self.problem = ""
+        self.now.update(number=1, started=time.time())
+
     def _file(self, name):
         file = real(config.PICTURES_DIR / str(name))
         if file.suffix not in KINDS or not inside(file, real(config.PICTURES_DIR)) or not file.is_file():

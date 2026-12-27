@@ -13,6 +13,7 @@ import { describe, easelRoom } from "./easel.js";
 import { toyRoom } from "./playground.js";
 import { modelRoom } from "./models.js";
 import { fullButton } from "./full.js";
+import "./room.js";
 import { closeDrawer } from "./step.js";
 import { squirrel } from "./squirrel.js";
 import { addStepSheet, environmentSheet, settingsSheet } from "./sheets.js";
