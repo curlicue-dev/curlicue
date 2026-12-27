@@ -124,6 +124,50 @@ class ServerTests(ServerCase, unittest.TestCase):
         self.assertIsNone(reply.headers["Access-Control-Allow-Origin"])
 
 
+class Restarting(unittest.TestCase):
+    def test_the_port_is_free_while_the_old_copy_still_runs(self):
+        """After "Update now" the old program waits for the new one, which needs the same port."""
+        import main
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            old = main.Harness(Path(folder) / "a.db", port=0)
+            old.start()
+            port = old.centre.server_address[1]
+            old.stop()
+            new = main.Harness(Path(folder) / "b.db", port=port)
+            new.start()
+            new.stop()
+
+    def test_waits_until_the_old_copy_has_closed(self):
+        import socket
+        import threading
+        import time
+        import main
+        held = socket.socket()
+        held.bind((config.HOST, 0))
+        held.listen()
+        threading.Timer(0.8, held.close).start()
+        begun = time.monotonic()
+        main.wait_for_port(held.getsockname()[1])
+        self.assertGreater(time.monotonic() - begun, 0.5)
+        self.assertLess(time.monotonic() - begun, 6)
+
+
+class Memory(unittest.TestCase):
+    def test_a_graphics_card_is_shown_with_its_own_memory(self):
+        import os
+        from unittest import mock
+        from harness import monitor
+        card = mock.Mock(each=lambda: [("big", 9000 * 2**20), ("small", 200 * 2**20)])
+        programs = mock.Mock(each=lambda: [(f"pid_{os.getpid()}_luid_0x1_phys_0", 8000 * 2**20), ("pid_4294960000_luid", 5 * 2**30)])
+        with mock.patch.object(monitor, "own_card", lambda: 16000), mock.patch.object(monitor, "_card", card), mock.patch.object(monitor, "_by_program", programs):
+            now, who = monitor.reading(), monitor.users()
+        self.assertEqual((now["gpu_own"], now["gpu_used"], now["gpu_total"]), (True, 9000, 16000))
+        self.assertEqual(who["gpu"], [["Python", 8000]])
+        self.assertTrue(who["ram"])
+        with mock.patch.object(monitor, "own_card", lambda: 0):
+            self.assertEqual((monitor.reading()["gpu_own"], monitor.users()["gpu"]), (False, []))
+
+
 class ServerFromSandboxTests(ServerCase, SandboxTest):
     @classmethod
     def setUpClass(cls):

@@ -83,7 +83,7 @@ export function side() {
     const g = state.gauges;
     if (!g) return;
     const about = h("p", { class: "faint small" }, `${g.disk_free} GB of disk free. `, g.plugged_in ? "Plugged in." : `On battery${g.battery === null ? "" : `, ${g.battery}%`}. Long jobs run faster on mains power.`);
-    gauges.replaceChildren(gauge("Memory", g.ram_total - g.ram_free, g.ram_total, [0.88, 0.95], "RAM in use by everything"), g.gpu_used !== null ? gauge("Graphics memory", g.gpu_used, g.gpu_total, [0.95, 0.99], "The part of RAM that models run in") : "", gauge("Memory plus pagefile", g.commit_used, g.commit_total, [0.8, 0.92], "Everything Windows has promised to programs"), about);
+    gauges.replaceChildren(gauge("Memory", g.ram_total - g.ram_free, g.ram_total, [0.88, 0.95], "RAM in use by everything"), g.gpu_used !== null ? gauge("Graphics memory", g.gpu_used, g.gpu_total, [0.95, 0.99], g.gpu_own ? "The graphics card's own memory, where models run" : "The part of RAM that models run in") : "", gauge("Memory plus pagefile", g.commit_used, g.commit_total, [0.8, 0.92], "Everything Windows has promised to programs"), about);
   });
   side.drawNow = onFrame(() => { const s = state.latest.speed; now.textContent = s?.speed ? `${s.speed} tokens a second` : ""; });
   side.drawQueue = onFrame(() => {

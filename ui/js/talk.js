@@ -161,7 +161,7 @@ export function talkRoom() {
   input.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); } });
   input.addEventListener("paste", (event) => { const item = [...event.clipboardData.files].find((f) => f.type.startsWith("image/")); if (item) { event.preventDefault(); add(item); } });
   const drop = (event) => { if (event.dataTransfer?.types.includes("Files")) { event.preventDefault(); if (event.type === "drop") [...event.dataTransfer.files].forEach(add); } };
-  const search = h("input", { type: "text", placeholder: "Search", "aria-label": "Search in chats", autocomplete: "off" });
+  const search = h("input", { type: "text", placeholder: "Search", "aria-label": "Search in chats", autocomplete: "off" }), shelf = h("div", { class: "talk-list" }), foot = h("div", { class: "row side-foot" });
   let typing;
   search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(async () => { const words = search.value.trim(); try { found = words ? (await get("talk-search", { words })).found : null; } catch { found = null; } draw(); }, 200); });
   const toEnd = h("button", { class: "icon to-end", title: "To the end", "aria-label": "To the end", hidden: true, onclick: () => { sticky = true; list.scrollTop = list.scrollHeight; } }, icon("down2"));
@@ -303,8 +303,11 @@ export function talkRoom() {
     if (newSide !== sideKey) {
       sideKey = newSide;
       if (state.private) side.replaceChildren(privateSide());
-      else side.replaceChildren(h("button", { class: "new", onclick: fresh }, icon("plus"), "New chat"), search, h("div", { class: "talk-list" }, shelves(found || view.talks), found && !found.length && h("div", { class: "empty" }, "Nothing found.")),
-        h("div", { class: "row side-foot" }, h("button", { class: "quiet small", onclick: instruct }, icon("pencil"), "Instructions"), h("button", { class: "quiet small", onclick: recall }, icon("note"), "Memory"), h("button", { class: "quiet small", disabled: !current, title: "Save this chat as a file", "aria-label": "Save this chat as a file", onclick: save }, icon("save"))));
+      else {
+        if (search.parentNode !== side) side.replaceChildren(h("button", { class: "new", onclick: fresh }, icon("plus"), "New chat"), search, shelf, foot);      // the search box stays where it is, or it would lose the cursor while you type
+        shelf.replaceChildren(...[shelves(found || view.talks), found && !found.length && h("div", { class: "empty" }, "Nothing found.")].flat(Infinity).filter(Boolean));
+        foot.replaceChildren(h("button", { class: "quiet small", onclick: instruct }, icon("pencil"), "Instructions"), h("button", { class: "quiet small", onclick: recall }, icon("note"), "Memory"), h("button", { class: "quiet small", disabled: !current, title: "Save this chat as a file", "aria-label": "Save this chat as a file", onclick: save }, icon("save")));
+      }
     }
     const model = view.models.find((m) => m.key === picked), newControls = JSON.stringify([view.models, picked, view.busy, thinking, notes, view.hears, view.voices?.length, speaking(), searching, navigator.onLine]);
     if (newControls !== controlsKey) {

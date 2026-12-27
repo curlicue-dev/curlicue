@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 import config
-from harness import environments, ideas, monitor, notes, scheduler, speech, survey, voice
+from harness import environments, ideas, monitor, notes, scheduler, speech, survey, taskbar, voice
 from harness.easel import ImageRoom
 from harness.files import CommandError, Workspace, check_project_folder, inside, real
 from harness.local_site import LocalHandler, LocalSite
@@ -50,6 +50,7 @@ class ControlCentre(LocalSite):
         self.stream = {"thinking": "", "reply": ""}
         self.speeds = []
         self.stopping = False
+        self.users = {"ram": [], "gpu": []}                  # which programs use the most memory
         self.download = {"state": "idle"}
         self.browsing = threading.Lock()
         self.private = PrivateRoom(store.broadcast, engine)
@@ -89,9 +90,13 @@ class ControlCentre(LocalSite):
             self.stream = {"thinking": "", "reply": ""}
 
     def _gauges(self):
+        turn = 0
         while not self.stopping:
             if self.store.listeners:
-                self.store.broadcast({"type": "gauges", **monitor.reading()})
+                if turn % 4 == 0:
+                    self.users = monitor.users()
+                turn += 1
+                self.store.broadcast({"type": "gauges", **monitor.reading(), "users": self.users})
             time.sleep(1.5)
 
     # ------------------------------------------------------------ what a new window needs
@@ -101,7 +106,7 @@ class ControlCentre(LocalSite):
             "private": bool(self.private.entries or self.private.pictures or self.private.working),
             "token": self.token, "settings": self.store.settings(), "job": job, "jobs": self.job_list(),
             "steps": self.store.steps(job["id"]) if job else [], "events": self.light(self.store.events(job["id"], limit=1500)) if job else [],
-            "queue": self.queue(), "latest": self.latest, "stream": self.stream, "gauges": monitor.reading(), "speeds": self.speeds,
+            "queue": self.queue(), "latest": self.latest, "stream": self.stream, "gauges": {**monitor.reading(), "users": self.users}, "speeds": self.speeds,
             "models": {**{k: {"name": m.name, "about": m.about, "context": m.context, "ready": m.path.exists()} for k, m in config.MODELS.items() if not m.trial},
                        **{k: {"name": p.name, "about": "Makes pictures", "context": 0, "ready": p.ready()} for k, p in config.PICTURE_MODELS.items()}},
             "update": self.updater.state, "sync": self.sync.view(),
@@ -484,6 +489,9 @@ class Handler(LocalHandler):
     def post_update_check(self, _):
         self.server.updater.check()
         return self.server.updater.view()
+
+    def post_full_screen(self, _):
+        return {"done": taskbar.full_screen("Curlicue")}
 
     def post_open_again(self, _):
         """Closes the app and opens it again, with the new version if there is one."""

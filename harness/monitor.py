@@ -1,5 +1,6 @@
 """Live readings for the gauges: RAM, GPU memory, pagefile, power, disk, and which model programs are running."""
 import ctypes as C
+import functools
 import shutil
 import threading
 import time
@@ -99,6 +100,12 @@ class _Counter:
                    pdh.PdhAddEnglishCounterW(self.query, path, 0, C.byref(self.counter)) == 0)
 
     def read(self):
+        """The sum, or None when Windows does not say."""
+        rows = self.each()
+        return sum(value for _, value in rows) if rows else None
+
+    def each(self):
+        """[(what, value)]"""
         if not self.ok:
             return None
         with self.lock:
@@ -111,7 +118,7 @@ class _Counter:
             if pdh.PdhGetFormattedCounterArrayW(self.counter, 0x200, C.byref(size), C.byref(count), buffer):
                 return None
             items = C.cast(buffer, C.POINTER(_Item))
-            return sum(items[i].value.value for i in range(count.value))
+            return [(items[i].name, items[i].value.value) for i in range(count.value)]
 
 
 _gpu = _Counter(r"\GPU Adapter Memory(*)\Total Committed")
@@ -141,12 +148,52 @@ def graphics():
     return found
 
 
+_card, _by_program = _Counter(r"\GPU Adapter Memory(*)\Dedicated Usage"), _Counter(r"\GPU Process Memory(*)\Dedicated Usage")
+CARD_MB = 3500                       # a chip with this much memory of its own is a graphics card; others use the computer's memory
+NAMES = {"llama-server.exe": "The model", "sd-cli.exe": "The picture model", "msedge.exe": "Edge and Curlicue", "msedgewebview2.exe": "Edge parts in apps", "chrome.exe": "Chrome", "explorer.exe": "Windows Explorer", "dwm.exe": "Windows desktop",
+         "msmpeng.exe": "Windows Defender", "vmmem": "Linux (WSL)", "vmmemwsl": "Linux (WSL)", "code.exe": "VS Code", "pycharm64.exe": "PyCharm", "svchost.exe": "Windows services", "pythonw.exe": "Python"}
+
+
+@functools.cache
+def own_card():
+    """MB of the biggest graphics card, or 0 when the chip shares the computer's memory."""
+    most = max((mb for _, mb in graphics()), default=0)
+    return most if most >= CARD_MB else 0
+
+
+def users(many=3):
+    """Which programs use the most memory: {"ram": [[name, MB]], "gpu": [...]}. gpu only for a card with memory of its own."""
+    names, ram, card = {pid: name for pid, _, name in processes()}, {}, {}
+    called = lambda pid: NAMES.get(names[pid].lower(), names[pid].removesuffix(".exe").capitalize())
+    for pid, name in names.items():
+        handle = k32.OpenProcess(0x1000, False, pid) if pid else None
+        if not handle:
+            continue
+        counters = _Counters(C.sizeof(_Counters))
+        psapi.GetProcessMemoryInfo(handle, C.byref(counters), C.sizeof(counters))
+        k32.CloseHandle(handle)
+        # What several copies of a program share would count for each of them. A model's file does count, because it fills memory
+        size = counters.ws if name.lower() in MODEL_PROGRAMS else min(counters.ws, counters.private)
+        ram[called(pid)] = ram.get(called(pid), 0) + size / 2**20
+    for what, size in (_by_program.each() or []) if own_card() else []:
+        pid = int(what.split("_")[1]) if what.startswith("pid_") else 0
+        if pid in names:
+            card[called(pid)] = card.get(called(pid), 0) + size / 2**20
+    top = lambda found: [[name, round(mb)] for name, mb in sorted(found.items(), key=lambda row: -row[1])[:many] if mb >= 50]
+    return {"ram": top(ram), "gpu": top(card)}
+
+
+def _card_used():
+    rows = _card.each()
+    return round(max(value for _, value in rows) / 2**20) if rows else None
+
+
 def model_room():
     """MB that a model may take on this computer, and whether the graphics chip has memory of its own."""
     memory = _Memory(C.sizeof(_Memory))
     k32.GlobalMemoryStatusEx(C.byref(memory))
     total, own = memory.total // 2**20, max((mb for _, mb in graphics()), default=0)
-    if own >= 3500:
+    if own >= CARD_MB:
         return own - 900, True                               # the screen needs some
     return min(config.GPU_LIMIT_MB or total * 0.57, total * 0.7), False      # 57%: what Windows lets such a chip have
 
@@ -160,8 +207,9 @@ def reading():
         "time": time.time(),
         "ram_total": memory.total // 2**20,
         "ram_free": memory.available // 2**20,
-        "gpu_used": gpu_mb(),
-        "gpu_total": config.GPU_LIMIT_MB,
+        "gpu_used": _card_used() if own_card() else gpu_mb(),
+        "gpu_total": own_card() or config.GPU_LIMIT_MB,
+        "gpu_own": bool(own_card()),
         "commit_used": (memory.total_commit - memory.available_commit) // 2**20,
         "commit_total": memory.total_commit // 2**20,
         "disk_free": round(shutil.disk_usage(config.AI_DIR).free / 2**30, 1),

@@ -11,7 +11,10 @@
 .slot-title { font: 600 12px/1.4 var(--sans); letter-spacing: 0; color: var(--ink-3); padding: 12px 11px 5px; }
 .slot-row { justify-content: flex-start; border: 0; background: none; color: var(--ink-2); padding: 6px 11px; text-align: left; min-width: 0; font-size: 13.5px; } .slot-row:hover { background: var(--panel); color: var(--ink); } .slot-row:is([aria-current=true], [aria-pressed=true]) { background: var(--raised); color: var(--ink); }
 button.new { justify-content: flex-start; padding: 8px 11px; background: var(--panel); border-color: var(--line-soft); } button.new:hover { border-color: var(--accent); } button.new svg { color: var(--accent); }
-.nav-foot { display: grid; gap: 10px; border-top: 1px solid var(--line-soft); padding-top: 12px; } .nav-about { padding: 0 11px; display: grid; gap: 5px; } .nav-about .bar { height: 3px; } .nav-tools { display: flex; justify-content: space-between; padding: 0 4px; }
+.nav-foot { display: grid; gap: 10px; border-top: 1px solid var(--line-soft); padding-top: 12px; } .nav-about { padding: 0 11px; display: grid; gap: 5px; } .nav-about .bar { height: 3px; } .memory { display: grid; justify-content: stretch; justify-items: stretch; width: 100%; font-weight: inherit; gap: 4px; padding: 3px 0; border: 0; background: none; text-align: left; border-radius: 6px; } .memory .bar { display: block; } .memory .who { font-size: 11.5px; line-height: 1.35; gap: 8px; }
+/* A low window keeps its room for the chats: the programs are still in the tooltip */
+@media (max-height: 880px) { .memory + .memory .who { display: none; } } @media (max-height: 740px) { .memory .who { display: none; } }
+ .nav-tools { display: flex; justify-content: space-between; padding: 0 4px; }
 .slim #nav { width: 60px; align-items: stretch; } .slim .nav-top { flex-direction: column; gap: 10px; padding: 0; } .slim :is(.brand span, .link span, .slot > *, .nav-about) { display: none; } .slim .link { justify-content: center; padding: 10px 0; position: relative; } .slim .live-dot { position: absolute; right: 7px; top: 7px; } .slim .nav-tools { flex-direction: column; align-items: center; gap: 4px; }
 
 #top { display: flex; align-items: center; gap: 10px; padding: 10px 16px; min-height: 54px; border-bottom: 1px solid var(--line-soft); }

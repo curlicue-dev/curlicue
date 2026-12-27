@@ -3,6 +3,7 @@
 Running it again while it is already open brings up its window instead of starting a second copy.
 """
 import json
+import socket
 import subprocess
 import sys
 import tempfile
@@ -57,7 +58,7 @@ class Harness:
 
     def show_window(self):
         self.window = open_edge(self.centre.launch_address())
-        taskbar.mark_soon("Curlicue")
+        taskbar.mark_soon("Curlicue", self.window.pid)
 
     def start(self):
         threading.Thread(target=self.centre.serve_forever, args=(0.2,), daemon=True).start()
@@ -74,7 +75,19 @@ class Harness:
         self.centre.workshop.release()
         self.models.unload()
         self.centre.shutdown()
+        self.centre.server_close()                       # gives the port back: this program may wait for the next copy, which needs it
         self.store.close()
+
+
+def wait_for_port(port, seconds=12):
+    """The copy before this one may still be closing."""
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        with socket.socket() as trial:
+            try:
+                return trial.bind((config.HOST, port))
+            except OSError:
+                time.sleep(0.3)
 
 
 def check():
@@ -117,10 +130,11 @@ def main():
         if sys.stdout is None:          # started from the shortcut
             taskbar.say(config.PROBLEM, "Curlicue cannot start")
         sys.exit(config.PROBLEM)
+    wait_for_port(config.GUI_PORT)
     try:
         harness = Harness()
     except OSError as error:
-        problem = f"Port {config.GUI_PORT} is in use by something else ({error}). Change GUI_PORT in config.py."
+        problem = f"Port {config.GUI_PORT} is in use ({error}). Another Curlicue may still be closing: wait a moment and open it again. If that does not help, change GUI_PORT in config.py."
         if sys.stdout is None:          # started from the shortcut
             taskbar.say(problem, "Curlicue cannot start")
         sys.exit(problem)

@@ -69,7 +69,8 @@ def make_shortcut(file, program, arguments, folder, icon):
         _call(thing, 2)
 
 
-def _windows(title):
+def _windows(title="", process=0):
+    """Windows of Edge with this title, or of this process, also those that are not shown yet."""
     user, found = ctypes.WinDLL("user32"), []
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -77,7 +78,9 @@ def _windows(title):
         name, kind = ctypes.create_unicode_buffer(200), ctypes.create_unicode_buffer(60)
         user.GetWindowTextW(wintypes.HWND(window), name, 200)
         user.GetClassNameW(wintypes.HWND(window), kind, 60)
-        if name.value == title and kind.value.startswith("Chrome_WidgetWin"):
+        owner = wintypes.DWORD()
+        user.GetWindowThreadProcessId(wintypes.HWND(window), ctypes.byref(owner))
+        if (name.value == title if title else owner.value == process and name.value) and kind.value.startswith("Chrome_WidgetWin"):
             found.append(window)
         return True
 
@@ -85,29 +88,56 @@ def _windows(title):
     return found
 
 
-def mark_window(title):
-    """Gives our id to the open window with this title. Returns how many there were."""
+def full_screen(title):
+    """Presses F11 in the window with this title, the one in front if there are more. False if there is none."""
+    user, windows = ctypes.WinDLL("user32"), _windows(title)
+    if not windows:
+        return False
+    user.GetForegroundWindow.restype = wintypes.HWND
+    front = user.GetForegroundWindow()
+    window = wintypes.HWND(front if front in windows else windows[0])
+    for message, more in ((0x100, 0x00570001), (0x101, 0xC0570001)):      # F11 goes down and up
+        user.PostMessageW(window, message, wintypes.WPARAM(0x7A), wintypes.LPARAM(more))
+    return True
+
+
+def _read_id(store):
+    key, value = _Key(_guid("{9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}"), 5), _Value()
+    _call(store, 5, ctypes.pointer(key), ctypes.pointer(value))
+    text = value.text if value.kind == 31 else ""
+    ctypes.WinDLL("ole32").PropVariantClear(ctypes.byref(value))
+    return text
+
+
+def mark_window(title="", process=0):
+    """Gives our id to these windows, if they have another one. Returns how many there are."""
     ctypes.OleDLL("ole32").CoInitialize(None)
-    windows = _windows(title)
+    windows = _windows(title, process)
     for window in windows:
         store, kind = ctypes.c_void_p(), _guid(_STORE)
         ctypes.OleDLL("shell32").SHGetPropertyStoreForWindow(wintypes.HWND(window), ctypes.byref(kind), ctypes.byref(store))
-        _write_id(store)
-        _call(store, 2)
+        try:
+            if _read_id(store) != APP_ID:
+                _write_id(store)
+        finally:
+            _call(store, 2)
     return len(windows)
 
 
-def mark_soon(title, seconds=20):
-    """The window takes a moment to appear. Only looks suffer if this fails, so it never stops the app."""
+def mark_soon(title, process=0, seconds=20):
+    """Edge gives a new window its own id. Ours has to be there before the window is shown, or Edge appears on the taskbar for a moment.
+    So this looks often at first, and goes on for a while after the window is there. Only looks suffer if it fails, so it never stops the app."""
     def wait():
-        end = time.time() + seconds
-        while time.time() < end:
+        end, seen = time.monotonic() + seconds, 0
+        while time.monotonic() < end:
             try:
-                if mark_window(title):
-                    return
-            except OSError:
+                there = (process and mark_window(process=process)) or mark_window(title)
+            except OSError:                                      # the window was just closed, or is not ready
+                there = 0
+            seen = seen or (time.monotonic() if there else 0)
+            if seen and time.monotonic() - seen > 4:
                 return
-            time.sleep(0.25)
+            time.sleep(0.008 if not seen or time.monotonic() - seen < 1.5 else 0.1)
     threading.Thread(target=wait, daemon=True).start()
 
 

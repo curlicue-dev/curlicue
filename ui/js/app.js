@@ -60,10 +60,14 @@ function drawAbout() {
   if (!state.online) return about.replaceChildren(h("div", { class: "line bad small" }, icon("alert"), h("span", {}, "The app's engine is not running. Start Curlicue again.")));
   const g = state.gauges, model = state.latest.model, loaded = model?.model && model.state !== "empty" ? model.model : null;
   if (!g) return about.replaceChildren();
-  const used = g.ram_total - g.ram_free, part = used / g.ram_total;
+  const closed = recall("memory-list") === "0";
+  // A graphics card has memory of its own, and that is where models go. Other chips use the computer's memory, so there is only one bar
+  const full = (name, used, total, who) => { const part = used / (total || 1); return h("button", { class: "memory", title: `${gigabytes(used)} of ${gigabytes(total)} in use${(who || []).map(([program, mb]) => `\n${program}: ${gigabytes(mb)}`).join("")}\nPress to ${closed ? "show" : "hide"} the programs`, "aria-expanded": String(!closed), onclick: () => { remember("memory-list", closed ? "1" : "0"); drawAbout(); } },
+    h("span", { class: "row small faint num" }, h("span", { class: "grow" }, name), h("span", {}, `${gigabytes(Math.max(0, total - used))} free`)),
+    h("span", { class: "bar", vars: { "--part": Math.min(1, part), "--tone": part > 0.95 ? "var(--bad)" : part > 0.88 ? "var(--warn)" : "var(--ink-3)" } }, h("i")),
+    !closed && who?.map(([program, mb]) => h("span", { class: "row faint num who" }, h("span", { class: "grow clip" }, program), h("span", {}, gigabytes(mb))))); };
   about.replaceChildren(...[state.update?.state === "ready" && h("button", { class: "small update", title: state.update.news.join("\n") || null, onclick: () => post("open-again") }, icon("again"), h("span", {}, "Update ready: restart")), loaded && h("div", { class: "small clip" }, modelName(loaded)),
-    h("div", { class: "row small faint num", title: `In use by everything: ${gigabytes(used)} of ${gigabytes(g.ram_total)}` }, h("span", { class: "grow" }, "RAM"), h("span", {}, `${gigabytes(g.ram_free)} free`)),
-    h("div", { class: "bar", vars: { "--part": Math.min(1, part), "--tone": part > 0.95 ? "var(--bad)" : part > 0.88 ? "var(--warn)" : "var(--ink-3)" } }, h("i"))].filter(Boolean));
+    g.gpu_own && g.gpu_used !== null && full("VRAM", g.gpu_used, g.gpu_total, g.users?.gpu), full("RAM", g.ram_total - g.ram_free, g.ram_total, g.users?.ram)].filter(Boolean));
 }
 
 // ---------------------------------------------------------------- the top of a job
