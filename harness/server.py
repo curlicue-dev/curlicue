@@ -89,6 +89,11 @@ class ControlCentre(LocalSite):
             self.latest["working-on"] = message
             self.stream = {"thinking": "", "reply": ""}
 
+    def loaded(self):
+        """The name of the model in memory, whichever section runs it."""
+        managers = [self.engine.real_models, *(room.models for room in self.rooms)]
+        return next((m.name for m in managers if getattr(m, "process", None)), "")       # the demo has no program
+
     def _gauges(self):
         turn = 0
         while not self.stopping:
@@ -96,7 +101,7 @@ class ControlCentre(LocalSite):
                 if turn % 4 == 0:
                     self.users = monitor.users()
                 turn += 1
-                self.store.broadcast({"type": "gauges", **monitor.reading(), "users": self.users})
+                self.store.broadcast({"type": "gauges", **monitor.reading(), "users": self.users, "loaded": self.loaded()})
             time.sleep(1.5)
 
     # ------------------------------------------------------------ what a new window needs
@@ -106,7 +111,7 @@ class ControlCentre(LocalSite):
             "private": bool(self.private.entries or self.private.pictures or self.private.working),
             "token": self.token, "settings": self.store.settings(), "job": job, "jobs": self.job_list(),
             "steps": self.store.steps(job["id"]) if job else [], "events": self.light(self.store.events(job["id"], limit=1500)) if job else [],
-            "queue": self.queue(), "latest": self.latest, "stream": self.stream, "gauges": {**monitor.reading(), "users": self.users}, "speeds": self.speeds,
+            "queue": self.queue(), "latest": self.latest, "stream": self.stream, "gauges": {**monitor.reading(), "users": self.users, "loaded": self.loaded()}, "speeds": self.speeds,
             "models": {**{k: {"name": m.name, "about": m.about, "context": m.context, "ready": m.path.exists()} for k, m in config.MODELS.items() if not m.trial},
                        **{k: {"name": p.name, "about": "Makes pictures", "context": 0, "ready": p.ready()} for k, p in config.PICTURE_MODELS.items()}},
             "update": self.updater.state, "sync": self.sync.view(),

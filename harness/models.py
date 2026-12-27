@@ -70,6 +70,7 @@ class ModelManager:
     def __init__(self, on_event=lambda kind, data: None):
         self.on_event = on_event     # called with ("model", {...}) and ("stream", {...})
         self.key = None              # which model is loaded
+        self.name = ""               # what the running program is called for people, also while it loads or draws
         self.process = self.job = self.api_key = None
         self.lock = threading.RLock()
         self.swaps = 0
@@ -143,7 +144,7 @@ class ModelManager:
                 except OSError:
                     pass
             self.log = open(log, "wb")
-            self.job = Job()
+            self.job, self.name = Job(), model.name
             self.process = self.job.popen(command, stdout=self.log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                           env=environment, creationflags=NO_WINDOW)
             size = model.path.stat().st_size
@@ -434,7 +435,7 @@ class ModelManager:
                        "-W", str(width), "-H", str(height), "-s", str(seed), "-o", str(output),
                        "--params-backend", "disk", "--disable-image-metadata", *extra]
             started, job = time.monotonic(), Job()
-            self.job, lines = job, []
+            self.job, self.name, lines = job, kind.name, []
             self.process = job.popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                      creationflags=NO_WINDOW)
             try:

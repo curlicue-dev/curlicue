@@ -168,6 +168,22 @@ class Memory(unittest.TestCase):
             self.assertEqual((monitor.reading()["gpu_own"], monitor.users()["gpu"]), (False, []))
 
 
+class LoadedModel(ServerCase, unittest.TestCase):
+    setUpClass = classmethod(lambda cls: cls.begin())
+    tearDownClass = classmethod(lambda cls: cls.end())
+
+    def test_every_section_says_which_model_it_runs(self):
+        """The memory bars name the model. Chat, pictures, private mode and the Models page run their own, not the agent's."""
+        self.assertEqual(self.centre.loaded(), "")
+        for number, room in enumerate(self.centre.rooms):
+            room.models.name, room.models.process = f"Model {number}", object()
+            try:
+                self.assertEqual(json.loads(self.ask("GET", "/api/everything").body)["gauges"]["loaded"], f"Model {number}")
+            finally:
+                room.models.process = None
+        self.assertEqual(self.centre.loaded(), "")
+
+
 class ServerFromSandboxTests(ServerCase, SandboxTest):
     @classmethod
     def setUpClass(cls):

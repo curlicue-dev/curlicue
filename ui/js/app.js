@@ -1,7 +1,7 @@
 // Puts the page together: the sidebar, the five sections, and the studio of the agent.
 import { gigabytes, h, icon, onFrame, toast } from "./util.js";
 import { connect, load, on, post, state, tell } from "./state.js";
-import { BUSY, JOB, modelName, OPEN } from "./words.js";
+import { BUSY, JOB, OPEN } from "./words.js";
 import { home, jobsSide } from "./home.js";
 import { chat } from "./chat.js";
 import { map } from "./map.js";
@@ -62,7 +62,7 @@ function parts(used, total, who, loaded) {
   const big = (who || []).filter(([name, mb]) => isModel(name) || mb >= total * 0.04).slice(0, 4), sum = big.reduce((all, [, mb]) => all + mb, 0), shrink = Math.min(1, used / (sum || 1));
   const rows = big.map(([name, mb]) => {
     if (!isModel(name) && !toneOf.has(name)) toneOf.set(name, TONES[toneOf.size % TONES.length]);
-    return { name: isModel(name) && loaded ? modelName(loaded) : name, mb: mb * shrink, tone: isModel(name) ? "var(--accent)" : toneOf.get(name) };
+    return { name: isModel(name) && loaded ? loaded : name, mb: mb * shrink, tone: isModel(name) ? "var(--accent)" : toneOf.get(name) };
   });
   return used - sum > 50 ? [...rows, { name: rows.length ? "Other" : "Windows and programs", mb: used - sum, tone: "var(--ink-3)" }] : rows;
 }
@@ -70,7 +70,7 @@ function parts(used, total, who, loaded) {
 /** How full the memory is: that decides which model fits, in every section. */
 function drawAbout() {
   if (!state.online) return about.replaceChildren(h("div", { class: "line bad small" }, icon("alert"), h("span", {}, "The app's engine is not running. Start Curlicue again.")));
-  const g = state.gauges, model = state.latest.model, loaded = model?.model && model.state !== "empty" ? model.model : null;
+  const g = state.gauges, loaded = g?.loaded;
   if (!g) return about.replaceChildren();
   const closed = recall("memory-list") === "0";
   // A graphics card has memory of its own, and that is where models go. Other chips use the computer's memory, so there is only one bar
@@ -81,7 +81,7 @@ function drawAbout() {
       h("span", { class: "split" }, rows.map((r) => h("i", { vars: { "--share": `${100 * r.mb / (total || 1)}%`, "--tone": r.tone } }))),
       !closed && rows.map((r) => h("span", { class: "row faint num who" }, h("i", { class: "dot", vars: { "--tone": r.tone } }), h("span", { class: "grow clip" }, r.name), h("span", {}, gigabytes(r.mb)))));
   };
-  about.replaceChildren(...[state.update?.state === "ready" && h("button", { class: "small update", title: state.update.news.join("\n") || null, onclick: () => post("open-again") }, icon("again"), h("span", {}, "Update ready: restart")), loaded && h("div", { class: `small clip now-model ${closed ? "" : "listed"}` }, modelName(loaded)),
+  about.replaceChildren(...[state.update?.state === "ready" && h("button", { class: "small update", title: state.update.news.join("\n") || null, onclick: () => post("open-again") }, icon("again"), h("span", {}, "Update ready: restart")), loaded && h("div", { class: `small clip now-model ${closed ? "" : "listed"}` }, loaded),
     g.gpu_own && g.gpu_used !== null && full("VRAM", g.gpu_used, g.gpu_total, g.users?.gpu), full("RAM", g.ram_total - g.ram_free, g.ram_total, g.users?.ram)].filter(Boolean));
 }
 
