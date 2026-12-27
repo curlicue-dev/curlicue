@@ -50,6 +50,7 @@ k32.OpenProcess.restype = W.HANDLE
 for _f in (k32.Process32FirstW, k32.Process32NextW):
     _f.argtypes = [W.HANDLE, C.POINTER(_Process)]
 k32.CloseHandle.argtypes = [W.HANDLE]
+k32.QueryFullProcessImageNameW.argtypes = [W.HANDLE, W.DWORD, W.LPWSTR, C.POINTER(W.DWORD)]
 psapi.GetProcessMemoryInfo.argtypes = [W.HANDLE, C.c_void_p, W.DWORD]
 pdh.PdhOpenQueryW.argtypes = [W.LPCWSTR, C.c_size_t, C.POINTER(W.HANDLE)]
 pdh.PdhAddEnglishCounterW.argtypes = [W.HANDLE, W.LPCWSTR, C.c_size_t, C.POINTER(W.HANDLE)]
@@ -151,8 +152,8 @@ def graphics():
 _card, _by_program = _Counter(r"\GPU Adapter Memory(*)\Dedicated Usage"), _Counter(r"\GPU Process Memory(*)\Dedicated Usage")
 _shared = _Counter(r"\GPU Process Memory(*)\Shared Usage")
 CARD_MB = 3500                       # a chip with this much memory of its own is a graphics card; others use the computer's memory
-NAMES = {"llama-server.exe": "The model", "sd-cli.exe": "The picture model", "msedge.exe": "Edge and Curlicue", "msedgewebview2.exe": "Edge parts in apps", "chrome.exe": "Chrome", "explorer.exe": "Windows Explorer", "dwm.exe": "Windows desktop",
-         "msmpeng.exe": "Windows Defender", "vmmem": "Linux (WSL)", "vmmemwsl": "Linux (WSL)", "code.exe": "VS Code", "pycharm64.exe": "PyCharm", "svchost.exe": "Windows services", "pythonw.exe": "Python"}
+NAMES = {"llama-server.exe": "The model", "sd-cli.exe": "The picture model", "msedge.exe": "Edge and Curlicue", "msedgewebview2.exe": "Edge parts in apps", "chrome.exe": "Chrome", 
+         "vmmem": "Linux (WSL)", "vmmemwsl": "Linux (WSL)", "code.exe": "VS Code", "pycharm64.exe": "PyCharm", "pythonw.exe": "Python"}
 
 
 @functools.cache
@@ -167,9 +168,23 @@ def _per_program(counter):
     return [(int(what.split("_")[1]), size) for what, size in counter.each() or [] if what.startswith("pid_")]
 
 
+def _of_windows(handle, name):
+    """Is this program a part of Windows? Those are not counted one by one: the window shows them, and what Windows itself keeps, as Windows."""
+    if name.lower() in NAMES or name.lower() in MODEL_PROGRAMS:
+        return False
+    if name.lower() in ("msmpeng.exe", "nissrv.exe", "securityhealthservice.exe"):
+        return True
+    path, size = C.create_unicode_buffer(1024), W.DWORD(1024)
+    if not k32.QueryFullProcessImageNameW(handle, 0, path, C.byref(size)):
+        return True                                              # only parts of Windows are closed to us in this way
+    return path.value.lower().startswith(str(config.SYSTEM_ROOT).lower() + "\\")
+
+
 def users(many=5):
-    """Which programs use the most memory: {"ram": [[name, MB]], "gpu": [...]}. gpu only for a card with memory of its own."""
+    """Which programs use the most memory: {"ram": [[name, MB]], "gpu": [...]}, the small ones together as Other. What is missing from the total is Windows.
+    gpu only for a card with memory of its own."""
     names, ram, card = {pid: name for pid, _, name in processes()}, {}, {}
+    apps = set()
     # Without a card of its own a chip borrows RAM, and Windows does not count that as the program's
     lent = {} if own_card() else dict(_per_program(_shared))
     called = lambda pid: NAMES.get(names[pid].lower(), names[pid].removesuffix(".exe").capitalize())
@@ -179,14 +194,22 @@ def users(many=5):
             continue
         counters = _Counters(C.sizeof(_Counters))
         psapi.GetProcessMemoryInfo(handle, C.byref(counters), C.sizeof(counters))
+        windows = _of_windows(handle, name)
         k32.CloseHandle(handle)
+        if windows:
+            continue
+        apps.add(pid)
         # What several copies of a program share would count for each of them. A model's file does count, because it fills memory
         size = max(counters.ws, lent.get(pid, 0)) if name.lower() in MODEL_PROGRAMS else min(counters.ws, counters.private)
         ram[called(pid)] = ram.get(called(pid), 0) + size / 2**20
     for pid, size in _per_program(_by_program) if own_card() else []:
-        if pid in names:
+        if pid in apps:
             card[called(pid)] = card.get(called(pid), 0) + size / 2**20
-    top = lambda found: [[name, round(mb)] for name, mb in sorted(found.items(), key=lambda row: -row[1])[:many] if mb >= 50]
+    def top(found):
+        rows = sorted(([name, round(mb)] for name, mb in found.items()), key=lambda row: -row[1])
+        rest = sum(mb for _, mb in rows[many:])
+        return rows[:many] + ([["Other", rest]] if rest else [])
+
     return {"ram": top(ram), "gpu": top(card)}
 
 

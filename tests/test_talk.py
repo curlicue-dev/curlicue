@@ -1,4 +1,5 @@
 """The Chat section: conversations are saved, can be answered again, renamed and deleted."""
+import os
 import base64
 import tempfile
 import threading
@@ -263,7 +264,13 @@ class Talking(unittest.TestCase):
         self.room.rename(name, "  My   chat ")
         self.assertEqual(self.room.list()[0]["title"], "My chat")
         self.room.delete(name)
-        self.assertEqual((self.room.list(), list(config.TALKS_DIR.glob("*"))), ([], []))
+        self.assertEqual((self.room.list(), [r["title"] for r in self.room.deleted()]), ([], ["My chat"]))
+        self.room.restore(name)
+        self.assertEqual(([r["title"] for r in self.room.list()], self.room.deleted()), (["My chat"], []))
+        self.room.delete(name)
+        gone = config.TALKS_DIR / "deleted" / f"{name}.json"
+        os.utime(gone, (0, 0))
+        self.assertEqual((self.room.deleted(), gone.exists()), ([], False))      # for good after 30 days
         for bad in (name, "../../config", "..\\x"):
             with self.assertRaises(CommandError):
                 self.room.view(bad)

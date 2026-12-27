@@ -47,6 +47,8 @@ function hear(message) {
 on("talk", (message) => state.private || hear(message));
 on("private", (message) => state.private && hear(message));
 on("job reload", () => redraw());
+let syncing = "";
+on("sync", () => { const now = `${state.sync?.state}${state.sync?.last}`; if (now !== syncing && state.sync?.state !== "working" && draw && !state.private) open(); syncing = now; });      // the signs beside the chats
 on("private-wiping", () => { files = []; image = draft = ""; editing = -1; if (speaking()) hush(); });
 on("private-mode", () => {                                       // nothing of one side may be seen on the other
   before = state.private && view.talk?.entries.length ? { id: current, title: view.talk.title } : null;
@@ -162,6 +164,7 @@ export function talkRoom() {
   input.addEventListener("paste", (event) => { const item = [...event.clipboardData.files].find((f) => f.type.startsWith("image/")); if (item) { event.preventDefault(); add(item); } });
   const drop = (event) => { if (event.dataTransfer?.types.includes("Files")) { event.preventDefault(); if (event.type === "drop") [...event.dataTransfer.files].forEach(add); } };
   const search = h("input", { type: "text", placeholder: "Search", "aria-label": "Search in chats", autocomplete: "off" }), shelf = h("div", { class: "talk-list" }), foot = h("div", { class: "row side-foot" });
+  const several = h("button", { class: "icon quiet", title: "Choose several chats", "aria-label": "Choose several chats", onclick: () => choose(chosen ? null : new Set()) }, icon("choose")), finder = h("div", { class: "row finder" }, search, several);
   let typing;
   search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(async () => { const words = search.value.trim(); try { found = words ? (await get("talk-search", { words })).found : null; } catch { found = null; } draw(); }, 200); });
   const toEnd = h("button", { class: "icon to-end", title: "To the end", "aria-label": "To the end", hidden: true, onclick: () => { sticky = true; list.scrollTop = list.scrollHeight; } }, icon("down2"));
@@ -182,12 +185,67 @@ export function talkRoom() {
       box.addEventListener("blur", () => end(true));
       name.replaceWith(box); box.focus(); box.select();
     };
-    const bin = h("button", { class: "icon quiet", title: "Delete", "aria-label": `Delete ${talk.title}`, onclick: async () => {
-      if (!bin.dataset.sure) { bin.dataset.sure = "1"; bin.classList.add("danger"); setTimeout(() => { delete bin.dataset.sure; bin.classList.remove("danger"); }, 4000); return toast("Press the bin again to delete this chat."); }
-      if (await post("talk-delete", { id: talk.id })) open(current === talk.id ? "" : current);
-    } }, icon("bin"));
-    return h("div", { class: `talk ${talk.id === current ? "on" : ""} ${talk.pinned ? "pinned" : ""}` }, name, tool("pin", talk.pinned ? "Unpin" : "Pin to the top", async () => { await post("talk-pin", { id: talk.id, pinned: !talk.pinned }); open(); }),
-      (talk.here || state.sync?.address) && tool("lock", talk.here ? "Only on this PC. Press to sync it" : "Keep on this PC only", async () => { await post("talk-here", { id: talk.id, here: !talk.here }); open(); }), h("button", { class: "icon quiet", title: "Rename", "aria-label": `Rename ${talk.title}`, onclick: rename }, icon("pencil")), bin);
+    const box = chosen && h("input", { type: "checkbox", checked: chosen.has(talk.id), tabindex: "-1", "aria-hidden": "true" });
+    name.addEventListener("click", (event) => { if (!chosen && (event.ctrlKey || event.shiftKey)) choose(new Set()); if (chosen) { event.stopImmediatePropagation(); mark(talk, event.shiftKey); } }, true);
+    if (chosen) { name.setAttribute("aria-pressed", String(chosen.has(talk.id))); name.prepend(box); }
+    return h("div", { class: `talk ${talk.id === current ? "on" : ""} ${talk.pinned ? "pinned" : ""} ${chosen?.has(talk.id) ? "chosen" : ""}` }, name,
+      !chosen && [tool("pin", talk.pinned ? "Unpin" : "Pin to the top", async () => { await post("talk-pin", { id: talk.id, pinned: !talk.pinned }); open(); }), h("button", { class: "icon quiet", title: "Rename", "aria-label": `Rename ${talk.title}`, onclick: rename }, icon("pencil")),
+        h("button", { class: "icon quiet", title: "Delete", "aria-label": `Delete ${talk.title}`, onclick: () => remove([talk.id]) }, icon("bin"))], where(talk));
+  }
+
+  /** The sign that says where a chat is: in the cloud too, on its way there, or only here. Pressing it changes that. */
+  function where(talk) {
+    if (!talk.here && !view.synced) return null;                 // nothing is synced, so there is nothing to tell
+    const [sign, words] = talk.here ? ["pc", view.synced ? "Only on this PC. Press to sync it" : "Only on this PC, also when you turn on sync"] : view.synced.includes(talk.id) ? ["cloud", "Synced. Press to keep it on this PC only"] : ["cloudup", "Not in the cloud yet: it goes there by itself. Press to keep it on this PC only"];
+    return h("button", { class: `icon quiet where ${sign}`, title: words, "aria-label": `${talk.title}: ${words}`, onclick: () => settle([talk.id], !talk.here) }, icon(sign));
+  }
+  async function settle(ids, here) {
+    const changing = view.talks.filter((t) => ids.includes(t.id) && t.here !== here).map((t) => t.id), many = changing.length > 1, there = changing.some((id) => view.synced?.includes(id));
+    if (!changing.length) return toast(here ? "Already only on this PC." : "Already set to sync.");
+    await post("talk-here", { ids: changing, here });
+    open();
+    toast(here ? `${many ? `${changing.length} chats stay` : "This chat stays"} on this PC only${there ? ", and will be removed from the cloud and your other computers" : ""}.` : `${many ? `${changing.length} chats` : "This chat"} will sync.`, async () => { await post("talk-here", { ids: changing, here: !here }); open(); });
+  }
+
+  async function remove(ids) {
+    const done = await post("talk-delete", { ids });             // one that is still being answered stays, and then a message says so
+    const next = ids.includes(current) && done ? "" : current;
+    choose(null);
+    await open(next);
+    const gone = ids.filter((id) => !view.talks.some((t) => t.id === id));
+    if (gone.length) toast(gone.length > 1 ? `${gone.length} chats deleted.` : "Chat deleted.", async () => { await post("talk-restore", { ids: gone }); open(); });
+  }
+
+  async function bins() {
+    let rows;
+    try { rows = (await get("talk-deleted")).deleted; } catch (error) { return toast(error.message); }
+    const sheet = document.getElementById("sheet"), end = () => { sheet.hidden = true; sheet.replaceChildren(); }, days = (when) => Math.max(1, 30 - Math.floor((Date.now() / 1000 - when) / 86400));
+    const act = (path, ids) => async () => { await post(path, { ids }); await open(); bins(); };
+    let sure = false;
+    const empty = h("button", { class: "danger", onclick: () => { if (sure) return act("talk-forget", rows.map((r) => r.id))(); sure = true; empty.textContent = "Press again: this cannot be undone"; } }, "Delete all for good");
+    sheet.replaceChildren(h("div", { class: "sheet", role: "dialog", "aria-label": "Deleted chats" }, h("h2", {}, "Deleted chats"), h("p", { class: "muted small" }, "They stay on this computer for 30 days, in case it was a mistake."),
+      rows.length ? h("div", { class: "bins" }, rows.map((r) => h("div", { class: "row" }, h("span", { class: "grow clip", title: r.title }, r.title), h("span", { class: "faint small" }, `${days(r.when)} days left`), h("button", { class: "small", onclick: act("talk-restore", [r.id]) }, "Bring back")))) : h("p", { class: "faint" }, "Nothing here."),
+      h("div", { class: "row" }, rows.length > 0 && empty, h("span", { class: "grow" }), h("button", { class: "main", onclick: end }, "Close"))));
+    sheet.hidden = false;
+  }
+
+  // Choosing several chats at once: the button beside the search box, or Ctrl and a click
+  let chosen = null, lastMark = "";
+  const seen = () => found || view.talks;
+  function choose(set) { chosen = set; lastMark = ""; draw(); }
+  function mark(talk, range) {
+    const ids = seen().map((t) => t.id), from = ids.indexOf(lastMark), to = ids.indexOf(talk.id);
+    if (range && from >= 0) for (const id of ids.slice(Math.min(from, to), Math.max(from, to) + 1)) chosen.add(id);
+    else if (!chosen.delete(talk.id)) chosen.add(talk.id);
+    lastMark = talk.id;
+    draw();
+  }
+  function choosing() {
+    const ids = [...chosen], none = !ids.length, all = seen().length > 0 && seen().every((t) => chosen.has(t.id));
+    return h("div", { class: "choosing" }, h("div", { class: "row small" }, h("span", { class: "grow" }, none ? "Choose chats" : `${ids.length} chosen`), h("button", { class: "quiet small", onclick: () => { chosen = new Set(all ? [] : seen().map((t) => t.id)); draw(); } }, all ? "None" : "All"), h("button", { class: "quiet small", onclick: () => choose(null) }, "Done")),
+      h("div", { class: "row" }, h("button", { class: "small danger grow", disabled: none, onclick: () => remove(ids) }, icon("bin"), "Delete"),
+        view.synced && h("button", { class: "icon small", disabled: none, title: "Sync these", "aria-label": "Sync these", onclick: () => settle(ids, false) }, icon("cloudup")), view.synced && h("button", { class: "icon small", disabled: none, title: "Keep these on this PC only", "aria-label": "Keep these on this PC only", onclick: () => settle(ids, true) }, icon("pc")),
+        h("button", { class: "icon small", title: "Deleted chats", "aria-label": "Deleted chats", onclick: bins }, icon("back"))));
   }
 
   /** The chats under the days they belong to, as one looks for them. */
@@ -261,7 +319,7 @@ export function talkRoom() {
     launchKey = key;
     launch.replaceChildren(tile("image", "Draw a picture", "Describe it and watch it appear", "image"),
       open ? tile("hammer", job.title, BUSY.includes(job.state) ? `The agent: ${JOB[job.state][0].toLowerCase()}` : JOB[job.state][0], "agent") : tile("hammer", "Build something", "The agent plans and codes it", "agent"),
-      tile("ball", "Play with a toy", "Marbles, chimes, tiny worlds", "toys"));
+      tile("ball", "Take a break", "Marbles, chimes, tiny worlds", "toys"));
   }
   onSpeaking(redraw);                                            // later, never in the middle of drawing
   let sideKey = "", controlsKey = "";
@@ -299,14 +357,17 @@ export function talkRoom() {
     const tight = !state.private && u.part >= 0.8 && canCompact();
     full.hidden = !tight;
     if (tight) full.replaceChildren(h("span", { class: "grow" }, u.full ? "This chat is full. Compact it to go on." : "This chat is nearly full."), h("button", { class: "small", onclick: compact }, icon("shrink"), "Compact into a new chat"));
-    const newSide = JSON.stringify([state.private, view.talks, current, found]);
+    const newSide = JSON.stringify([state.private, view.talks, view.synced, current, found, chosen && [...chosen]]);
     if (newSide !== sideKey) {
       sideKey = newSide;
       if (state.private) side.replaceChildren(privateSide());
       else {
-        if (search.parentNode !== side) side.replaceChildren(h("button", { class: "new", onclick: fresh }, icon("plus"), "New chat"), search, shelf, foot);      // the search box stays where it is, or it would lose the cursor while you type
+        if (finder.parentNode !== side) side.replaceChildren(h("button", { class: "new", onclick: fresh }, icon("plus"), "New chat"), finder, shelf, foot);      // the search box stays where it is, or it would lose the cursor while you type
         shelf.replaceChildren(...[shelves(found || view.talks), found && !found.length && h("div", { class: "empty" }, "Nothing found.")].flat(Infinity).filter(Boolean));
-        foot.replaceChildren(h("button", { class: "quiet small", onclick: instruct }, icon("pencil"), "Instructions"), h("button", { class: "quiet small", onclick: recall }, icon("note"), "Memory"), h("button", { class: "quiet small", disabled: !current, title: "Save this chat as a file", "aria-label": "Save this chat as a file", onclick: save }, icon("save")));
+        several.setAttribute("aria-pressed", String(Boolean(chosen)));
+        foot.classList.toggle("row", !chosen);
+        if (chosen) foot.replaceChildren(choosing());
+        else foot.replaceChildren(h("button", { class: "quiet small", onclick: instruct }, icon("pencil"), "Instructions"), h("button", { class: "quiet small", onclick: recall }, icon("note"), "Memory"), h("button", { class: "quiet small", disabled: !current, title: "Save this chat as a file", "aria-label": "Save this chat as a file", onclick: save }, icon("save")));
       }
     }
     const model = view.models.find((m) => m.key === picked), newControls = JSON.stringify([view.models, picked, view.busy, thinking, notes, view.hears, view.voices?.length, speaking(), searching, navigator.onLine]);
@@ -329,7 +390,7 @@ export function talkRoom() {
     added.replaceChildren(...files.map((f, i) => h("span", { class: "pill" }, icon("file"), f.name, h("button", { class: "icon quiet", "aria-label": `Remove ${f.name}`, onclick: () => { files.splice(i, 1); draw(); } }, icon("cross")))), ...(image ? [h("img", { src: image, alt: "The picture to send" }), h("button", { class: "icon quiet", "aria-label": "Remove the picture", onclick: () => { image = ""; draw(); } }, icon("cross"))] : []));
   };
   const room = h("section", { class: "talk-main", ondragover: drop, ondrop: drop }, bar, list, h("div", { class: "talk-box" }, toEnd, full, h("div", { class: "composer" }, added, input, controls), file), launch);
-  const keys = (event) => { if (state.private) return; if (event.ctrlKey && event.key === "k") { event.preventDefault(); search.focus(); } if (event.ctrlKey && event.shiftKey && event.key === "O") { event.preventDefault(); fresh(); } };
+  const keys = (event) => { if (state.private) return; if (event.key === "Escape" && chosen) choose(null); if (event.ctrlKey && event.key === "k") { event.preventDefault(); search.focus(); } if (event.ctrlKey && event.shiftKey && event.key === "O") { event.preventDefault(); fresh(); } };
   for (const part of [room, side]) part.addEventListener("keydown", keys);
   draw();
   open().then(() => { grow(); input.focus(); });

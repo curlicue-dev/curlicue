@@ -5,6 +5,11 @@
 .talk:hover, .talk:focus-within { background: var(--panel); } .talk.on { background: var(--raised); }
 .talk .name { flex: 1; min-width: 0; justify-content: flex-start; border: 0; background: none; padding: 6px 11px; color: var(--ink-2); } :is(.talk.on, .talk:hover) .name { color: var(--ink); }
 .talk .icon { display: none; width: 26px; height: 26px; padding: 5px; } .talk:hover .icon, .talk:focus-within .icon { display: inline-flex; }
+.talk .where { display: inline-flex; color: var(--ink-3); opacity: .7; } .talk .where.pc { color: var(--warn); opacity: 1; } .talk .where:hover { opacity: 1; color: var(--ink); }
+.talk .name:has(input) { display: flex; flex-flow: row nowrap; align-items: center; } .talk.chosen { background: var(--accent-soft); } .talk .name input { width: auto; flex: none; margin: 0 8px 0 0; pointer-events: none; accent-color: var(--accent); }
+.finder { gap: 4px; flex-wrap: nowrap; } .finder input { flex: 1; min-width: 0; } .finder .icon { flex: none; } .finder .icon[aria-pressed=true] { color: var(--accent-strong); background: var(--accent-soft); }
+.choosing { display: grid; gap: 7px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); } .choosing .row { flex-wrap: nowrap; gap: 5px; }
+.bins { display: grid; gap: 7px; max-height: 46vh; overflow-y: auto; } .toast button { margin-left: 12px; background: none; color: inherit; border-color: currentColor; }
 .talk-main { height: 100%; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 /* an empty chat is the home screen: the greeting, the box in the middle, and the ways to the rest */
 .talk-main.fresh .chat { flex: none; overflow: visible; margin-top: auto; padding-bottom: 14px; } .talk-main.fresh .talk-box { padding-bottom: 0; } .talk-main.fresh .talk-box textarea { min-height: 62px; }

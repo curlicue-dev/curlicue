@@ -175,7 +175,7 @@ class Handler(LocalHandler):
         self._send(200, data, "image/png") if data else self._send(404, b"not found", "text/plain")
 
     def get_talk(self, query):
-        return {**self.server.talk.view(query.get("id", "")), "hears": voice.ready(), "voices": speech.voices()}
+        return {**self.server.talk.view(query.get("id", "")), "synced": self.server.sync.synced(), "hears": voice.ready(), "voices": speech.voices()}
 
     def post_talk_send(self, d):
         return self.server.talk.send(d.get("text", ""), d["model"], d.get("id", ""), d.get("thinking", False), d.get("image", ""), d.get("files", ()), d.get("notes", False), d.get("search", False))
@@ -205,7 +205,27 @@ class Handler(LocalHandler):
         self.server.talk.pin(d["id"], d["pinned"])
 
     def post_talk_here(self, d):
-        self.server.talk.keep_here(d["id"], d["here"])
+        self._each(d, lambda name: self.server.talk.keep_here(name, d["here"]))
+
+    def _each(self, d, work):
+        """The same for one chat or for several. One that cannot be done does not stop the others."""
+        problem = None
+        for name in [str(n) for n in d.get("ids") or [d["id"]]][:5000]:
+            try:
+                work(name)
+            except CommandError as error:
+                problem = error
+        if problem:
+            raise problem
+
+    def get_talk_deleted(self, _):
+        return {"deleted": self.server.talk.deleted()}
+
+    def post_talk_restore(self, d):
+        self._each(d, self.server.talk.restore)
+
+    def post_talk_forget(self, d):
+        self._each(d, self.server.talk.forget)
 
     def post_talk_memory(self, d):
         self.server.talk.set_memory(str(d["text"]).splitlines())
@@ -245,7 +265,7 @@ class Handler(LocalHandler):
         self.server.talk.rename(d["id"], d["title"])
 
     def post_talk_delete(self, d):
-        self.server.talk.delete(d["id"])
+        self._each(d, self.server.talk.delete)
 
     # private mode: nothing of this is saved (harness/private.py)
     def get_private(self, _):

@@ -1,5 +1,6 @@
 """The Chat section: ordinary conversations with a local model. Each one is a small JSON file in TALKS_DIR."""
 import json
+import os
 import re
 import secrets
 import threading
@@ -22,6 +23,9 @@ CHANGES = {"type": "object", "properties": {"add": {"type": "array", "maxItems":
 SEARCHES = {"type": "object", "properties": {"searches": {"type": "array", "maxItems": 3, "items": {"type": "object", "properties": {
     "where": {"enum": ["news", "facts", "code"]}, "words": {"type": "string", "maxLength": 120}}, "required": ["where", "words"], "additionalProperties": False}}}, "required": ["searches"], "additionalProperties": False}
 ADDRESS = re.compile(r"https?://[^\s<>()\"']+")
+
+
+BIN_DAYS = 30                        # so long a deleted chat can be brought back
 
 
 class TalkRoom(Room):
@@ -495,7 +499,48 @@ class TalkRoom(Room):
                     raise CommandError("It is still answering. Press Stop first.")
                 self.open, self.entries = None, []
             self.queue = [q for q in self.queue if q["id"] != name]
-            self._file(name).unlink(missing_ok=True)
+            self.throw(self._file(name))
+
+    # ------------------------------------------------------------ deleted chats: kept for a while, in case it was a mistake
+    @staticmethod
+    def throw(file):
+        if file.exists():
+            folder = config.TALKS_DIR / "deleted"
+            folder.mkdir(exist_ok=True)
+            os.utime(file)                                       # the 30 days start now
+            file.replace(folder / file.name)
+
+    def _thrown(self, name):
+        return config.TALKS_DIR / "deleted" / self._file(name).name
+
+    @staticmethod
+    def deleted():
+        """The deleted chats, the last one first. What is older than 30 days goes for good here."""
+        rows = []
+        for file in (config.TALKS_DIR / "deleted").glob("*.json"):
+            try:
+                when = file.stat().st_mtime
+                if time.time() - when > BIN_DAYS * 86400:
+                    file.unlink()
+                    continue
+                rows.append({"id": file.stem, "title": str(json.loads(file.read_text("utf-8"))["title"]), "when": when})
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        return sorted(rows, key=lambda r: -r["when"])
+
+    def restore(self, name):
+        with self.lock:
+            file = self._thrown(name)
+            if not file.exists():
+                raise CommandError("That chat is not there any more.")
+            if not self._file(name).exists():                    # it may have come back from another computer
+                file.replace(self._file(name))
+            else:
+                file.unlink()
+
+    def forget(self, name):
+        with self.lock:
+            self._thrown(name).unlink(missing_ok=True)
 
     def close(self):
         self.closing = True

@@ -55,16 +55,19 @@ function drawNav() {
   drawAbout();
 }
 
-const TONES = ["var(--tone0)", "var(--tone2)", "var(--tone4)", "var(--tone1)"], toneOf = new Map();
-/** Who fills the memory: the model by its name, the big programs, and everything small together. A program keeps its colour, in both bars. */
+const TONES = ["var(--tone2)", "var(--tone4)", "var(--tone1)"], toneOf = new Map();
+/** Who fills the memory: the model by its name, the big programs, Windows, and everything small together. A program keeps its colour, in both bars. */
 function parts(used, total, who, loaded) {
-  const isModel = (name) => ["The model", "The picture model"].includes(name);
-  const big = (who || []).filter(([name, mb]) => isModel(name) || mb >= total * 0.04).slice(0, 4), sum = big.reduce((all, [, mb]) => all + mb, 0), shrink = Math.min(1, used / (sum || 1));
+  if (!who) return [{ name: "In use", mb: used, tone: "var(--ink-3)" }];
+  const isModel = (name) => ["The model", "The picture model"].includes(name), sum = who.reduce((all, [, mb]) => all + mb, 0), shrink = Math.min(1, used / (sum || 1));
+  const big = who.filter(([name, mb]) => isModel(name) || (name !== "Other" && mb >= total * 0.04)).slice(0, 4), other = sum - big.reduce((all, [, mb]) => all + mb, 0);
   const rows = big.map(([name, mb]) => {
     if (!isModel(name) && !toneOf.has(name)) toneOf.set(name, TONES[toneOf.size % TONES.length]);
-    return { name: isModel(name) && loaded ? loaded : name, mb: mb * shrink, tone: isModel(name) ? "var(--accent)" : toneOf.get(name) };
+    return { name: isModel(name) && loaded ? loaded : name, mb, tone: isModel(name) ? "var(--accent)" : toneOf.get(name) };
   });
-  return used - sum > 50 ? [...rows, { name: rows.length ? "Other" : "Windows and programs", mb: used - sum, tone: "var(--ink-3)" }] : rows;
+  // What no program holds is the system's: its own parts, its drivers and what it keeps ready
+  rows.push({ name: "Windows", mb: used - sum, tone: "var(--tone0)" }, { name: "Other apps", mb: other, tone: "var(--ink-3)" });
+  return rows.map((r) => ({ ...r, mb: r.name === "Windows" ? r.mb : r.mb * shrink })).filter((r) => r.mb > 50);
 }
 
 /** How full the memory is: that decides which model fits, in every section. */

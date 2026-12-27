@@ -114,7 +114,7 @@ class TwoComputers(Pair):
         (self.b.home / "pictures" / "x.png").unlink()
         self.b.go(), self.a.go()
         self.assertEqual((set(self.a.chats()), self.a.drawn()), ({"b"}, []))
-        self.assertTrue((self.a.home / "sync" / "removed" / ("a" * 16 + ".json")).exists())      # for a mistake
+        self.assertTrue((self.a.home / "talks" / "deleted" / ("a" * 16 + ".json")).exists())      # for a mistake
         self.b.go()
         self.assertEqual(set(self.b.chats()), {"b"})
 
@@ -169,6 +169,41 @@ class LostAndFound(Pair):
         self.b.go(), self.a.go()
         self.assertEqual((len(self.a.chats()), len(self.b.chats())), (12, 12))
 
+    def test_many_deleted_on_purpose_stay_deleted(self):
+        for n in range(12):
+            self.a.chat("0123456789ab"[n], f"Chat {n}")
+        self.a.go(), self.b.go()
+        with self.b:
+            for n in range(11):
+                self.b.room.delete("0123456789ab"[n] * 16)
+        self.b.go(), self.a.go(), self.b.go(), self.a.go()
+        self.assertEqual((set(self.a.chats()), set(self.b.chats())), ({"b"}, {"b"}))
+        with self.b:
+            self.b.room.restore("3" * 16)
+        self.b.go(), self.a.go(), self.b.go()
+        self.assertEqual((set(self.a.chats()), set(self.b.chats())), ({"3", "b"}, {"3", "b"}))
+
+    def test_many_kept_on_one_pc(self):
+        for n in range(12):
+            self.a.chat("0123456789ab"[n], f"Chat {n}")
+        self.a.go(), self.b.go()
+        with self.a:
+            for n in range(11):
+                self.a.room.keep_here("0123456789ab"[n] * 16, True)
+        self.a.go(), self.b.go(), self.a.go(), self.b.go()
+        self.assertEqual((len(self.a.chats()), set(self.b.chats())), (12, {"b"}))
+
+    def test_the_sign_beside_a_chat(self):
+        self.a.chat("a", "One"), self.a.chat("c", "Mine alone", here_only=True)
+        with self.a:
+            self.assertIsNone(self.a.sync.synced())
+        self.a.go()
+        with self.a:
+            self.a.sync.collect()
+            self.assertEqual(self.a.sync.synced(), ["a" * 16])
+            self.a.room.rename("a" * 16, "Another name")
+            self.assertEqual(self.a.sync.synced(), [])
+
     def test_only_what_is_allowed_is_sent(self):
         self.a.chat("a", "One"), self.a.chat("c", "Mine alone", here_only=True)
         for place in ("private/p.png", "jobs/j.json", "logs/l.log", "talks/other.json", "talks/notes.txt", "pictures/run.exe", "sync/x.json", "harness.db", "machine.toml"):
@@ -184,7 +219,7 @@ class LostAndFound(Pair):
             self.a.room.keep_here("a" * 16, True)
         self.b.chat("a", "One", "Changed there meanwhile")
         self.b.go(), self.a.go(), self.b.go(), self.a.go()
-        self.assertEqual((self.a.texts("a"), set(self.b.chats()), self.files()), (["One"], set(), ["README.md"]))
+        self.assertEqual((self.a.texts("a"), set(self.b.chats()), self.files()), (["One"], set(), ["README.md", "deleted.json"]))      # only its number is in there
 
     def test_a_chat_that_cannot_be_read_is_not_a_deleted_one(self):
         self.a.chat("a", "One")

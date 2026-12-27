@@ -102,6 +102,22 @@ class Sync:
     def view(self):
         return {**self.state, "state": self.state["state"] if self.address() else "off", "address": re.sub(r"//[^/@]+@", "//", self.address()), "name": self.name}
 
+    def synced(self):
+        """The chats that are the same in the cloud as here, or None when nothing is synced. For the sign beside each chat."""
+        agreed, found = self._agreed(), []
+        if not agreed["address"]:
+            return None
+        for file in config.TALKS_DIR.glob("*.json") if config.TALKS_DIR.exists() else ():
+            sent = agreed["items"].get(f"chats/{file.name}")
+            try:
+                info = file.stat()
+            except OSError:
+                continue
+            stamp, packed = self.known.get(file.name, (None, None))
+            if sent and packed and stamp == (info.st_mtime_ns, info.st_size) and digest(packed[0]) == sent:
+                found.append(file.stem)
+        return found
+
     # ------------------------------------------------------------ what is here
     def collect(self):
         """{name in the cloud: contents} of everything that may be sent. Nothing else in this file reads the user's things."""
@@ -228,7 +244,7 @@ class Sync:
                 key = Path(name).stem
                 file = config.TALKS_DIR / f"{key}.json"
                 if data is None:
-                    self._throw(file)
+                    self.talk.throw(file)                        # it can be brought back in the Chat section
                 else:
                     talk = self.unpack(key, data)
                     file.parent.mkdir(parents=True, exist_ok=True)
@@ -315,7 +331,8 @@ class Sync:
         for name in self.kept & set(cloud):                      # "keep on this PC only" takes it out of the cloud, and leaves it here
             self._put(name, None)
         blocked |= self.kept
-        gone = lambda side: sum(name not in side and name not in blocked for name in old)
+        meant = {**self._meant(here), **{n: round(time.time()) for n in self.kept & set(old)}}
+        gone = lambda side: sum(name not in side and name not in blocked and name not in meant for name in old)
         # Half of everything vanished at once: that is a lost folder or a new repository, not somebody cleaning up. Then it is brought back
         if old and gone(here) > max(8, len(old) / 2):
             old = {n: s for n, s in old.items() if n in here}
@@ -367,6 +384,11 @@ class Sync:
             if result:
                 new[name] = result
         self._sweep()
+        meant = {n: t for n, t in meant.items() if n not in new}
+        if meant:
+            (self.mirror / "deleted.json").write_text(json.dumps(meant, sort_keys=True, indent=0), "utf-8")
+        else:
+            (self.mirror / "deleted.json").unlink(missing_ok=True)
         (self.mirror / "README.md").write_text(ABOUT, "utf-8")
         self.git("add", "-A", seconds=300)
         if self.git("status", "--porcelain"):
@@ -376,6 +398,18 @@ class Sync:
             self.git("push", "-q", address, "main:main", ask=ask, seconds=1800)
         self._agree(address, new)
         return changed
+
+    def _meant(self, here):
+        """{chat: when} of those that somebody deleted on purpose. Many at once would otherwise look like a lost folder, here and on the other computers."""
+        try:
+            found = json.loads((self.mirror / "deleted.json").read_text("utf-8"))
+            found = {str(n): float(t) for n, t in found.items() if re.fullmatch(r"chats/[0-9a-f]{16}\.json", str(n)) and time.time() - float(t) < 90 * 86400}
+        except (OSError, ValueError, TypeError, AttributeError):
+            found = {}
+        for row in self.talk.deleted():
+            if f"chats/{row['id']}.json" not in here:
+                found.setdefault(f"chats/{row['id']}.json", round(row["when"]))
+        return found
 
     def _sweep(self):
         """Pictures that belong to no chat any more."""

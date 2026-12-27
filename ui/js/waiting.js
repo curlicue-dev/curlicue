@@ -69,7 +69,7 @@ export function waiting({ small = false } = {}) {
     for (const part of [canvas, fast, voice, other]) part.hidden = !toys;
     if (!small) return;
     mark.style.display = toys ? "none" : "";
-    swap.replaceChildren(icon(toys ? "cross" : "ball"), toys ? "Hide the toy" : "Play while you wait");
+    swap.replaceChildren(icon(toys ? "cross" : "ball"), toys ? "Hide" : "Something to watch");
     if (toys) mark.rest(); else mark.play();
   }
   let fine = pace(), toy = null, name = "", shape = 0, running = false, mouse = null, spoken = -1e9, last = 0, now = { phase: "", part: 0 }, begun = 0, stepAt = 0, stepTime = 0, seen = -1, wide = 0;
