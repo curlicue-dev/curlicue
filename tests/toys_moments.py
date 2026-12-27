@@ -1,6 +1,6 @@
 """One toy at six moments: python tests/toys_moments.py toy out.png 100,400,900,1500,2500,4000 [WxH]"""
 import subprocess,sys,tempfile,threading,functools,http.server,shutil,base64
-sys.path.insert(0,'.'); import config
+sys.path.insert(0,'.'); import config; from harness.sandbox import Unseen
 toy,out,at=sys.argv[1:4]; size=(sys.argv[4] if len(sys.argv)>4 else '900x570').split('x'); d=tempfile.mkdtemp(); done=threading.Event()
 page=("""<body><script type=module>
 let msg=''; try { const { TOYS } = await import('/js/toys.js'); const W=%s,T=%s,at=[%s]; const big=document.createElement('canvas'); big.width=2*W*.75; big.height=Math.ceil(at.length/2)*T*.75; const b=big.getContext('2d');
@@ -18,6 +18,6 @@ class H(http.server.SimpleHTTPRequestHandler):
     def log_message(self,*a): pass
 H.extensions_map={**H.extensions_map,'.js':'text/javascript'}
 s=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(H,directory='ui')); threading.Thread(target=s.serve_forever,daemon=True).start()
-e=subprocess.Popen([str(config.EDGE),'--headless=new','--no-first-run','--remote-debugging-port=0',f'--user-data-dir={d}',f'http://127.0.0.1:{s.server_port}/t'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+e=Unseen([str(config.EDGE),'--headless=new','--no-first-run','--remote-debugging-port=0',f'--user-data-dir={d}',f'http://127.0.0.1:{s.server_port}/t'])
 if not done.wait(50): print('NO ANSWER')
 e.terminate(); e.wait(10); __import__('time').sleep(.5); shutil.rmtree(d,ignore_errors=True)

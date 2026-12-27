@@ -3,6 +3,7 @@ import functools, http.server, json, shutil, subprocess, sys, tempfile, threadin
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import config                                               # noqa: E402
+from harness.sandbox import Unseen                         # noqa: E402
 PAGE = r"""<!doctype html><meta charset=utf-8><script type=module>
 let out = []; try { const { ripe } = await import("/js/speech.js");
 const cut = (text, by) => { const parts = []; let from = 0; for (let n = by; ; n += by) { const done = n >= text.length, now = text.slice(0, n); for (let k; from < now.length && (k = ripe(now.slice(from), done, !from));) { parts.push(now.slice(from, from + k)); from += k; } if (done) return parts; } };
@@ -21,6 +22,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if self.path != "/": done.set()
         else: super().do_GET()
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(config.UI_DIR))); threading.Thread(target=server.serve_forever, daemon=True).start()
-folder = tempfile.mkdtemp(); edge = subprocess.Popen([str(config.EDGE), "--headless=new", "--no-first-run", "--disable-gpu", "--remote-debugging-port=0", f"--user-data-dir={folder}", f"http://127.0.0.1:{server.server_port}/"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+folder = tempfile.mkdtemp(); edge = Unseen([str(config.EDGE), "--headless=new", "--no-first-run", "--disable-gpu", "--remote-debugging-port=0", f"--user-data-dir={folder}", f"http://127.0.0.1:{server.server_port}/"])
 print("" if done.wait(30) else "PROBLEM: no answer", *[repr(x) for x in got], sep="\n"); edge.terminate(); edge.wait(10); time.sleep(.5); shutil.rmtree(folder, ignore_errors=True)
 sys.exit(1 if not got or any("PROBLEM" in x for x in got) else 0)

@@ -109,6 +109,9 @@ for _dll, _name, _res, _args in (
     (kernelbase, "CreateAppContainerToken", W.BOOL, [W.HANDLE, C.POINTER(SECURITY_CAPABILITIES), C.POINTER(W.HANDLE)]),
     (adv, "CreateProcessAsUserW", W.BOOL,
      [W.HANDLE, W.LPCWSTR, W.LPWSTR, C.c_void_p, C.c_void_p, W.BOOL, W.DWORD, C.c_void_p, W.LPCWSTR, C.c_void_p, C.c_void_p]),
+    (k32, "CreateProcessW", W.BOOL,
+     [W.LPCWSTR, W.LPWSTR, C.c_void_p, C.c_void_p, W.BOOL, W.DWORD, C.c_void_p, W.LPCWSTR, C.c_void_p, C.c_void_p]),
+    (k32, "TerminateProcess", W.BOOL, [W.HANDLE, C.c_uint]),
     (k32, "LocalFree", C.c_void_p, [C.c_void_p]),
     (adv, "FreeSid", C.c_void_p, [C.c_void_p]),
     (adv, "ConvertSidToStringSidW", W.BOOL, [C.c_void_p, C.POINTER(W.LPWSTR)]),
@@ -387,6 +390,67 @@ def _hidden_desktop():
             k32.LocalFree(descriptor)
             _desktop = (name, handle)
         return _desktop[0]
+
+
+_browser_desktop = None
+
+
+class Unseen:
+    """A hidden browser of our own, on a desktop of its own that nothing in the sandbox can open. Behaves like subprocess.Popen.
+
+    MEASURED: also with --headless Edge tells Windows about its tabs, and every one that was stopped left an empty card
+    in Alt+Tab until the next sign-in. On another desktop it cannot tell."""
+
+    def __init__(self, command, handles=(), job=None):
+        global _browser_desktop
+        with _desktop_lock:
+            if _browser_desktop is None:
+                name = f"curlicue-pages-{os.getpid()}"
+                _browser_desktop = (name, _check(user.CreateDesktopW(name, None, None, 0, 0x10000000, None), "CreateDesktop"))
+        startup, info, flags, keep = STARTUPINFOEX(), PROCESS_INFORMATION(), 0x4 | NO_WINDOW, []      # 0x4: starts suspended
+        startup.StartupInfo.lpDesktop = "WinSta0\\" + _browser_desktop[0]
+        startup.StartupInfo.cb = C.sizeof(startup)
+        size = C.c_size_t()
+        if handles:                                              # it gets these handles and no others
+            k32.InitializeProcThreadAttributeList(None, 1, 0, C.byref(size))
+            keep = [C.create_string_buffer(size.value), (W.HANDLE * len(handles))(*handles)]
+            _check(k32.InitializeProcThreadAttributeList(keep[0], 1, 0, C.byref(size)), "attribute list")
+            _check(k32.UpdateProcThreadAttribute(keep[0], 0, 0x20002, C.byref(keep[1]), C.sizeof(keep[1]), None, None), "process attribute")
+            startup.lpAttributeList = C.cast(keep[0], C.c_void_p)
+        line = C.create_unicode_buffer(subprocess.list2cmdline([str(part) for part in command]))
+        try:
+            _check(k32.CreateProcessW(None, line, None, None, bool(handles), flags | 0x80000, None, None, C.byref(startup), C.byref(info)), "Starting the hidden browser")
+        finally:
+            if handles:
+                k32.DeleteProcThreadAttributeList(keep[0])
+        k32.CloseHandle(info.hThread)
+        self.pid, self._handle = info.dwProcessId, info.hProcess
+        try:
+            if job:
+                job.add(self)
+        except OSError:
+            self.terminate()
+            raise
+        ntdll.NtResumeProcess(W.HANDLE(self._handle))
+
+    def poll(self):
+        code = W.DWORD()
+        if self._handle is None or k32.WaitForSingleObject(self._handle, 0) == 0x102:
+            return None
+        k32.GetExitCodeProcess(self._handle, C.byref(code))
+        return code.value
+
+    def wait(self, timeout=None):
+        if k32.WaitForSingleObject(self._handle, 0xFFFFFFFF if timeout is None else int(timeout * 1000)) == 0x102:
+            raise subprocess.TimeoutExpired("hidden browser", timeout)
+        return self.poll()
+
+    def terminate(self):
+        k32.TerminateProcess(self._handle, 1)
+
+    def __del__(self):
+        if getattr(self, "_handle", None):
+            k32.CloseHandle(self._handle)
 
 
 def clean_environment(temp, extra=None):

@@ -16,7 +16,6 @@ import posixpath
 import re
 import secrets
 import shutil
-import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
@@ -26,7 +25,7 @@ from urllib.parse import unquote, urlsplit
 import config
 from harness import library, survey
 from harness.files import CommandError, Refused, Workspace
-from harness.sandbox import NO_WINDOW, Job
+from harness.sandbox import Job, Unseen
 
 TOOLS = Path(__file__).parent / "page_tools"
 POLICY = ("default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; frame-ancestors 'self'; "
@@ -193,10 +192,9 @@ class _Browser:
         handles = [msvcrt.get_osfhandle(theirs_in), msvcrt.get_osfhandle(theirs_out)]
         for handle in handles:
             os.set_handle_inheritable(handle, True)
-        startup = subprocess.STARTUPINFO(lpAttributeList={"handle_list": handles})
         port = origin.rsplit(":", 1)[1]
         try:
-            self.process = self.job.popen([
+            self.process = Unseen([
                 str(config.EDGE), "--headless=new", f"--user-data-dir={self.profile}",
                 "--remote-debugging-pipe", f"--remote-debugging-io-pipes={handles[0]},{handles[1]}",
                 f"--window-size={size[0]},{size[1]}", "--hide-scrollbars", "--mute-audio",
@@ -209,7 +207,7 @@ class _Browser:
                 "--disable-client-side-phishing-detection", "--disable-domain-reliability", "--no-pings",
                 "--disable-gpu", "--autoplay-policy=no-user-gesture-required", "--disable-features=msEdgeSidebarV2,Translate,OptimizationHints,MediaRouter",
                 "about:blank",
-            ], startupinfo=startup, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            ], handles, self.job)
         except BaseException:
             os.close(ours_out), os.close(ours_in), self.job.close()
             raise

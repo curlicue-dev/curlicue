@@ -4,6 +4,7 @@ STRESS = "stress" in __import__("sys").argv and not __import__("sys").argv.remov
 import ctypes, functools, glob, http.server, json, shutil, subprocess, sys, tempfile, threading, time, urllib.parse
 from ctypes import wintypes as wt
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent)); from harness.sandbox import Unseen
 UI = Path(__file__).resolve().parent.parent / "ui"
 MODE, ONLY = (sys.argv[1] if len(sys.argv) > 1 else "soft"), (sys.argv[2] if len(sys.argv) > 2 else "")
 (W, H), FPS, SHARP, SECONDS = map(int, (sys.argv[3] if len(sys.argv) > 3 else "1200x760").split("x")), int(sys.argv[4]) if len(sys.argv) > 4 else 60, sys.argv[5] if len(sys.argv) > 5 else "1.5", 2.6
@@ -45,7 +46,7 @@ def read(pids):
     return max(by.values(), default=0)
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(UI))); threading.Thread(target=server.serve_forever, daemon=True).start()
 edge = next(p for p in (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe") if glob.glob(p)); folder = tempfile.mkdtemp(prefix="toysgpu")
-browser = subprocess.Popen([edge, "--headless=new", "--no-first-run", "--enable-gpu", "--ignore-gpu-blocklist", "--user-data-dir=" + folder, f"--window-size={W},{H}", "--remote-debugging-port=0", f"http://127.0.0.1:{server.server_port}/"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+browser = Unseen([edge, "--headless=new", "--no-first-run", "--enable-gpu", "--ignore-gpu-blocklist", "--user-data-dir=" + folder, f"--window-size={W},{H}", "--remote-debugging-port=0", f"http://127.0.0.1:{server.server_port}/"])
 try:
     until = time.time() + 20
     while now[0] == "-start" and time.time() < until: time.sleep(0.2)

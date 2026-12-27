@@ -1,6 +1,6 @@
 """Plays every toy for 25 seconds with a stand-in for the speakers: python tests/toys_check.py 0 (then 1, 2 and 3). Prints wrong numbers and errors."""
 import subprocess,sys,tempfile,threading,functools,http.server,re,shutil
-sys.path.insert(0,'.'); import config
+sys.path.insert(0,'.'); import config; from harness.sandbox import Unseen
 d=tempfile.mkdtemp(); done=threading.Event()
 page=b"""<body><script type=module>
 import { TOYS } from '/js/toys.js'; import { hurry } from '/js/toybox.js'; import { sound, useContext } from '/js/sound.js'; const out=[]; let clock=0, sounds=0, bad=new Set(), now='';
@@ -25,6 +25,6 @@ from pathlib import Path
 import re, collections                                      # two toys with one key: the later one would silently replace the first
 for key, times in collections.Counter(k for f in Path('ui/js').glob('*toys.js') for k in re.findall(r'^  (\w+): \{ name: "', f.read_text('utf-8'), re.M)).items():
     if times > 1: print('PROBLEMS: TWICE', key)
-edge=subprocess.Popen([str(config.EDGE),'--headless=new','--no-first-run','--remote-debugging-port=0',f'--user-data-dir={d}',f'http://127.0.0.1:{s.server_port}/t'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+edge=Unseen([str(config.EDGE),'--headless=new','--no-first-run','--remote-debugging-port=0',f'--user-data-dir={d}',f'http://127.0.0.1:{s.server_port}/t'])
 if not done.wait(80): print('NO ANSWER within 80 s')
 edge.terminate(); edge.wait(10); __import__('time').sleep(.5); shutil.rmtree(d,ignore_errors=True)
