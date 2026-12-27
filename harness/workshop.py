@@ -6,12 +6,14 @@ until the user keeps it (Shop.keep).
 import functools
 import json
 import re
+import shutil
 import subprocess
 import time
 from dataclasses import replace
+from pathlib import Path
 
 import config
-from harness import gguf, monitor
+from harness import exercises, gguf, languages, monitor, sandbox
 from harness.files import CommandError
 from harness.models import LowMemory, ModelError
 from harness.room import Room
@@ -32,6 +34,14 @@ CODE = "import json\n\n\nclass Shelf:\n    def __init__(self, name, size):\n    
     for verb, thing, how in (("add", "books", "min(self.size, now + amount)"), ("take", "boxes", "max(0, now - amount)"), ("count", "jars", "now + len(str(amount))"))) + "\n\ndef load(path):\n    return [Shelf(**row) for row in json.load(open(path))]\n"
 SAME = {"-fa": ("--flash-attn",), "-ctk": ("--cache-type-k",), "-ctv": ("--cache-type-v",), "-ub": ("--ubatch-size",), "--spec-draft-model": ("-md", "--model-draft"), "--spec-draft-ngl": ("-ngld", "--gpu-layers-draft"),
         "--spec-type": (), "--spec-draft-n-max": (), "--spec-draft-p-min": ()}
+LENGTHS = ("short", "medium", "long")
+WRITING = {"Python": "Write a Python class LRUCache with get and put, without imports. Only code.", "JavaScript": "Write a JavaScript class TodoList with add, remove, toggle, count and saving to localStorage. Only code.",
+           "C++": "Write a C++ class Matrix with add, multiply, transpose and print. Only code."}       # how well words can be guessed ahead differs from language to language
+CHIPS = (("cuda", "NVIDIA"), ("hip", "AMD ROCm"), ("sycl", "Intel SYCL"), ("vulkan", "Vulkan"))      # the part of llama.cpp that a build has for a graphics chip: ggml-<this>.dll
+MIX = {"short": (("python", ("versions", "brackets")), ("js", ("run length", "editor"))),
+       "medium": (("python", ("brackets", "calculator", "maze", "free time")), ("js", ("run length", "word wrap", "spiral", "editor")), ("cpp", ("versions",)), ("rust", ("versions",)), ("csharp", ("versions",))),
+       "long": (*((name, ("versions", "brackets", "calculator", "maze", "word wrap", "spiral", "snake", "free time", "editor", "league")) for name in ("python", "js")), *((name, ("versions", "brackets")) for name in ("cpp", "rust", "csharp")))}
+FACTS = (("harbour", "4817"), ("violin", "2093"), ("glacier", "7756"), ("lantern", "3368"))
 GUESSING = ("--spec-type", "--spec-draft-model", "--spec-draft-ngl", "--spec-draft-n-max", "--spec-draft-p-min")
 
 
@@ -62,6 +72,41 @@ def guessers(program):
         return ()
     found = re.search(r"--spec-type\s+(\S+)", text)
     return tuple(found[1].strip("[]").replace("|", ",").split(",")) if found else ()
+
+
+@functools.cache
+def _version(program):
+    try:
+        ran = subprocess.run([str(program), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, creationflags=NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
+        return 0
+    found = re.search(r"build:?\s+(\d+)", ran.stdout + ran.stderr) or re.search(r"version:\s+(\d+)", ran.stdout + ran.stderr)
+    return int(found[1]) if found else 0
+
+
+def builds():
+    """[(name for the user, its chip, number, llama-server)] of every llama.cpp on this computer. The same model can be three times as fast with another one."""
+    programs = {config.LLAMA_SERVER, *(m.program for m in (*config.MODELS.values(), *config.PRIVATE_MODELS.values()) if m.program), *config.APPS_DIR.glob("*/llama-server.exe")}
+    found = []
+    for program in sorted(p for p in programs if p.exists()):
+        chip = next((name for word, name in CHIPS if (program.parent / f"ggml-{word}.dll").exists()), "processor")
+        found.append((f"{chip} (build {_version(program)}, {program.parent.name})", chip, _version(program), program))
+    return found
+
+
+def fitting(flags, program):
+    """The same flags without ways of guessing ahead that this llama-server does not know, because then it would not start."""
+    way = value(flags, "--spec-type")
+    if not way:
+        return tuple(flags)
+    kept = [w for w in way.split(",") if w in guessers(program)]
+    if any(w.startswith("draft-") for w in kept):
+        return with_flags(flags, spec_type=",".join(kept))
+    return with_flags(flags, spec_type=",".join(kept) or None, spec_draft_model=None, spec_draft_ngl=None, spec_draft_n_max=None, spec_draft_p_min=None)
+
+
+class MuchSlower(Exception):
+    """This try can no longer win."""
 
 
 def helpers(model):
@@ -99,7 +144,7 @@ class Workshop(Room):
     def view(self):
         return {"working": self.working, "status": self.status, "meter": self.meter, **self.now}
 
-    def start(self, key, mode="quick"):
+    def start(self, key, mode="quick", length="medium"):
         model = config.MODELS.get(key) if not config.NO_MODELS else None
         model = model or config.PRIVATE_MODELS.get(key)
         if config.NO_MODELS and key in config.linked().get("models", {}):
@@ -111,8 +156,8 @@ class Workshop(Room):
         with self.lock:
             self.check_free()
             self.models.quiet = key in config.PRIVATE_MODELS     # otherwise the log says why a setting did not work
-            self.now = {"key": key, "name": model.name, "mode": mode, "trials": [], "problem": "", "better": None}
-            self._begin(self._quick if mode == "quick" else self._tune, model)
+            self.now = {"key": key, "name": model.name, "mode": mode, "length": length if length in LENGTHS else "medium", "begun": time.time(), "battery": not monitor.reading()["plugged_in"], "rows": [], "trials": [], "problem": "", "better": None}
+            self._begin({"tune": self._tune, "code": self._code}.get(mode, self._quick), model)
 
     def _note(self, text):
         self.now["problem"] = text
@@ -156,22 +201,38 @@ class Workshop(Room):
         self._keep(model.key, quick=self.now["quick"])
 
     # ------------------------------------------------------------ the speed of one set of settings
-    def _measure(self, stop, model, short=False):
-        """Reads, writes, thinks and edits a little. seconds is what a usual piece of work would take: 2,000 tokens read and 400 written of each kind."""
+    def _measure(self, stop, model, length="short", rival=None):
+        """Reads, writes, thinks and edits a little, more of it in a longer test. seconds is what a usual piece of work would take: 2,000 tokens read and 400 written of each kind.
+        Stops early when it is much slower than rival, the best time so far."""
+        def write(text, tokens, **options):
+            begun = time.monotonic()
+            return self._ask(stop, text, tokens, temperature=0.2, on_text=lambda _: time.monotonic() - begun > 75, **options)
+
         self._ask(stop, "Say hi.", 8)                            # the first one builds the programs of the graphics chip
         begun = time.monotonic()
         found = self._ask(stop, SHELVES, 6, temperature=0)
         reading = found.prompt_tokens / max(0.1, time.monotonic() - begun)
-        write = self._ask(stop, "Write a Python class LRUCache with get and put, without imports. Only code.", 150, temperature=0.2)
-        slow = write.speed < 6                                   # then shorter pieces, or one try takes ten minutes
-        think = self._ask(stop, PUZZLE, 30, thinking=True, budget=150 if slow else 400) if model.can_think or model.always_thinks else None
-        edit = self._ask(stop, f"Here is a file:\n```python\n{CODE}\n```\nRename the class Shelf to Rack everywhere and send the whole file back. Only code.", 160 if slow else 420, temperature=0.2)
-        speeds = [s for s in (write.speed, edit.speed, think and think.speed) if s is not None]
-        good = "loop" not in (write.finish, edit.finish, think and think.finish) and bool(re.search(r"class\s+Rack", edit.text)) and "def " in write.text
+        if length != "short" and model.context >= 8192:          # longer texts are read at another speed
+            begun, many = time.monotonic(), 170 if length == "medium" or model.context < 16384 else 400
+            long = self._ask(stop, "A list of parcels.\n" + "\n".join(f"Parcel {i}: street {i * 11 % 97}, weight {i * 17 % 60} kg." for i in range(many)) + "\n\nSay ok.", 4, temperature=0)
+            reading = long.prompt_tokens / max(0.1, time.monotonic() - begun)
+        pieces, spoiled, slow = {}, [], False
+        for name in list(WRITING)[:LENGTHS.index(length) + 1]:
+            reply = write(WRITING[name], 80 if slow else 150)
+            slow = slow or reply.speed < 6                       # then shorter pieces, or one try takes ten minutes
+            pieces[name] = reply.speed
+            spoiled.append(reply.finish == "loop" or len(reply.text) < 5)
+            if rival and 2000 / max(1, reading) + 400 / max(0.1, reply.speed) > rival * 1.3:
+                raise MuchSlower
+        writing = round(len(pieces) / sum(1 / max(0.1, s) for s in pieces.values()), 1)
+        think = self._ask(stop, PUZZLE, 30, thinking=True, budget=150 if slow or length == "short" else 400) if model.can_think or model.always_thinks else None
+        edit = write(f"Here is a file:\n```python\n{CODE}\n```\nRename the class Shelf to Rack everywhere and send the whole file back. Only code.", 160 if slow else 420)
+        speeds = [s for s in (writing, edit.speed, think and think.speed) if s is not None]
+        good = not any(spoiled) and "loop" not in (edit.finish, think and think.finish) and bool(re.search(r"class\s+Rack", edit.text))
         seconds = 2000 / max(1, reading) + sum(400 / max(0.1, s) for s in speeds) * 3 / len(speeds)
-        return {"reading": round(reading), "writing": write.speed, "thinking": think.speed if think else None, "editing": edit.speed, "free": monitor.free_mb(), "seconds": round(seconds, 1), "good": good, "shelf": "31" in found.text}
+        return {"reading": round(reading), "writing": writing, "thinking": think.speed if think else None, "editing": edit.speed, "languages": pieces, "free": monitor.free_mb(), "seconds": round(seconds, 1), "good": good, "shelf": "31" in found.text}
 
-    def _try(self, stop, model, name):
+    def _try(self, stop, model, name, rival=None):
         """One set of settings. Answers its row; seconds is None if it did not work."""
         self.now["doing"] = f"Trying: {name}"
         self._say(self.now["doing"], phase="loading", part=min(0.97, len(self.now["trials"]) / self.now["plan"]))
@@ -182,10 +243,12 @@ class Workshop(Room):
         try:
             self.models.load(model.key, stop)
             self._say(self.now["doing"], phase="writing")
-            row.update(self._measure(stop, model))
+            row.update(self._measure(stop, model, self.now["length"], rival))
             row["state"] = "done"
             if not row["good"]:
                 row.update(note="The answers went wrong with this", seconds=None, state="failed")
+        except MuchSlower:
+            row.update(note="Much slower, so it was stopped early", state="failed")
         except LowMemory:
             row.update(note="Not enough memory for this", state="failed")
         except ModelError as error:
@@ -195,8 +258,12 @@ class Workshop(Room):
 
     # ------------------------------------------------------------ looking for the fastest settings
     def _tune(self, visit, stop, model):
-        ways, known = helpers(model), guessers(model.program or config.LLAMA_SERVER)
-        self.now["plan"] = 10 + len(ways) * 3
+        length = self.now["length"]
+        others = [b for b in builds() if b[3] != (model.program or config.LLAMA_SERVER)]
+        if length == "short":                                    # the newest one for each kind of chip, and none that is only an older version of its own
+            mine = next(((c, n) for _, c, n, p in builds() if p == (model.program or config.LLAMA_SERVER)), ("", 0))
+            others = [b for b in others if b[2] == max(n for _, c, n, _ in others if c == b[1]) and (b[1] != mine[0] or b[2] > mine[1])]
+        self.now["plan"] = len(others) + len(helpers(model)) + {"short": 6, "medium": 14, "long": 20}[length]
         first = start = self._try(stop, model, "As it is now")
         if start["seconds"] is None:                             # it does not even run: ask less of the computer
             for name, other in (("A shorter memory", replace(model, context=4096)), ("Part of it on the processor", replace(model, context=4096, flags=("-np", "1", "--cache-ram", "0")))):
@@ -209,8 +276,11 @@ class Workshop(Room):
         best, pace = {"model": model, "row": start}, {"since": 0}
 
         def attempt(name, needed=BETTER, **changes):
-            other = replace(best["model"], context=changes.pop("context", best["model"].context), flags=with_flags(best["model"].flags, **changes))
-            row = self._try(stop, other, name)
+            program = changes.pop("program", best["model"].program)
+            other = replace(best["model"], program=program, context=changes.pop("context", best["model"].context), flags=with_flags(best["model"].flags, **changes))
+            if program != best["model"].program:
+                other = replace(other, flags=fitting(other.flags, program or config.LLAMA_SERVER))
+            row = self._try(stop, other, name, best["row"]["seconds"])
             pace["since"] += 1
             rival = best["row"]["seconds"]
             # A computer gets slower as it warms up, or when other programs work. MEASURED: 40% in three minutes. So the best is measured again now and then, for a fair race
@@ -227,6 +297,11 @@ class Workshop(Room):
             return False
 
         flags = model.flags
+        for name, _, _, program in others:                       # first, because the other settings depend on it
+            attempt(name, program=program)
+        ways, known = helpers(best["model"]), guessers(best["model"].program or config.LLAMA_SERVER)
+        if length == "short":
+            ways = ways[:2]
         if value(flags, "-ctk") is None:                         # half the memory for the same conversation. As fast is good enough
             attempt("Conversation in half the memory", 1.02, fa="on", ctk="q8_0", ctv="q8_0")
         now = value(flags, "--spec-type")
@@ -239,25 +314,104 @@ class Workshop(Room):
             attempt("Also guessing from words it saw before" if chosen else "Guessing from words it saw before", spec_type=f"{chosen},ngram-mod" if chosen else "ngram-mod")
         if "draft-" in (value(best["model"].flags, "--spec-type") or ""):
             have = int(value(best["model"].flags, "--spec-draft-n-max") or 3)
-            for ahead in sorted({2, 5, 8} - {have}, key=lambda n: abs(n - have)):
+            for ahead in sorted({"short": {5}, "medium": {2, 5, 8}, "long": {1, 2, 4, 5, 8, 12}}[length] - {have}, key=lambda n: abs(n - have)):
                 attempt(f"Guessing {ahead} words ahead", spec_draft_n_max=ahead)
+            if length != "short":                                # MEASURED: far ahead only pays when it stops at the first doubt
+                have = int(value(best["model"].flags, "--spec-draft-n-max") or 3)
+                attempt("Guessing further, but only when sure", spec_draft_n_max=max(8, have), spec_draft_p_min=0.8)
         have = int(value(best["model"].flags, "-ub") or 512)
-        for batch in (n for n in (256, 1024) if n != have):
+        for batch in (n for n in {"short": (), "medium": (256, 1024), "long": (128, 256, 1024, 2048)}[length] if n != have):
             attempt(f"Reading in pieces of {batch}", ub=batch)
         try:
             most = min(65536, gguf.facts(model.path)["context"] or 0)
         except (OSError, ValueError):
             most = 0
-        while best["model"].context * 2 <= most and attempt(f"Remembering {best['model'].context * 2 // 1024}k tokens", 1.04, context=best["model"].context * 2):
+        while length != "short" and best["model"].context * 2 <= most and attempt(f"Remembering {best['model'].context * 2 // 1024}k tokens", 1.04, context=best["model"].context * 2):
             pass                                                 # a longer memory for nearly the same speed is a win too
         row = best["row"]
-        changed = best["model"].flags != flags or best["model"].context != first["context"] or first["seconds"] is None
+        changed = best["model"].flags != flags or best["model"].program != model.program or best["model"].context != first["context"] or first["seconds"] is None
         if changed and first["seconds"] is not None:             # once more, so that a lucky try does not win
             row = self._try(stop, best["model"], "The best of these once more")
             old = self._try(stop, model, "The old settings once more")      # right after each other: this pair decides
             usual = old["seconds"] or first["seconds"]
             changed = row["seconds"] is not None and (row["seconds"] <= usual * BETTER or best["model"].context > first["context"] and row["seconds"] <= usual * 1.04)
+        if length == "long" or changed and length == "medium":
+            final = best["model"] if changed else model
+            held = self._fill(stop, final)
+            if not held and final.context > first["context"]:    # the longer memory is what does not fit
+                final = best["model"] = replace(final, context=first["context"])
+                held = self._fill(stop, final)
+            if not held and changed:
+                changed = False
+                self.now["problem"] = "The faster settings ran out of memory in a long conversation, so nothing is changed."
         if changed:
-            self.now["better"] = {"flags": list(best["model"].flags), "context": best["model"].context}
+            self.now["better"] = {"program": str(best["model"].program or config.LLAMA_SERVER), "flags": list(best["model"].flags), "context": best["model"].context}
             self.now["gain"] = round(usual / row["seconds"], 2) if first["seconds"] else None
-        self._keep(model.key, tuned={"trials": self.now["trials"], "better": self.now["better"], "gain": self.now.get("gain")})
+        self._keep(model.key, tuned={"trials": self.now["trials"], "better": self.now["better"], "gain": self.now.get("gain"), "length": length, "held": self.now.get("held")})
+
+    def _fill(self, stop, model):
+        """Does it still work when its memory is nearly full? Settings that are fast and then stop in the middle of a long job are useless."""
+        self.now["doing"] = "Filling its memory with a long text"
+        self._say(self.now["doing"], phase="loading", part=0.97)
+        row = {"name": f"A long text, {model.context * 85 // 100 // 1024}k tokens", "context": model.context, "seconds": None, "note": "", "state": "running"}
+        self.now["trials"].append(row)
+        self.models.unload()
+        self.models.catalogue = {model.key: model}
+        lines = [f"Letter {i}: box {i * 31 % 997}, sent on day {i * 7 % 365}, {['paper', 'glass', 'wool', 'copper', 'salt'][i % 5]} for house {i * 53 % 811}." for i in range(model.context // 8)]
+        try:
+            self.models.load(model.key, stop)
+            each = self.models.count_tokens([{"role": "user", "content": "\n".join(lines[:200])}]) / 200
+            lines = lines[:max(20, int((model.context * 0.85 - 200) / each))]
+            for n, (word, number) in enumerate(FACTS):           # at 5, 35, 65 and 95 percent
+                lines.insert(int(len(lines) * (0.05 + 0.3 * n)), f"The secret number of the {word} is {number}.")
+            self._say(self.now["doing"], phase="writing")
+            begun = time.monotonic()
+            reply = self._ask(stop, "\n".join(lines) + "\n\nHidden above are the secret numbers of four things. List each thing with its number.", 120, temperature=0)
+            held = {"tokens": reply.prompt_tokens, "seconds": round(time.monotonic() - begun), "found": sum(number in reply.text for _, number in FACTS), "free": monitor.free_mb()}
+            row.update(state="done", won=False, note=f"Held: read in {held['seconds']} s, {held['found']} of 4 hidden facts found, {held['free'] / 1024:.1f} GB still free")
+            self.now["held"] = held
+        except (LowMemory, ModelError) as error:
+            row.update(state="failed", note="It ran out of memory" if isinstance(error, LowMemory) else f"It stopped: {str(error)[:120]}")
+        self._show()
+        return row["state"] == "done"
+
+    # ------------------------------------------------------------ programming tasks with known answers
+    def _code(self, visit, stop, model):
+        """Every task gets one try, and one more with the error message, as in a real job."""
+        here = languages.available()
+        tasks = [(language, name) for language, names in MIX[self.now["length"]] if ("page" if language == "js" else language) in here for name in names if language != "python" or config.SANDBOX_PYTHON.exists()]
+        if not tasks:
+            raise ModelError("The programs that run the code are not on this computer. docs/SETUP.md says where they go.")
+        self.now["doing"] = "Loading the model"
+        self.models.catalogue = {model.key: model}
+        project = "model-test"
+        folder = Path(config.PROJECTS_DIR / "_model-test")
+        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            sandbox.share(folder, sandbox.sid_text(project), "edit")
+            self.models.load(model.key, stop)
+            for number, (language, name) in enumerate(tasks):
+                self._say(f"{exercises.NAMES[language][0]}: {name}", phase="writing", part=number / len(tasks))
+                self.now["rows"].append(self._solve(stop, model, language, name, folder, project))
+                self._show()
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+        self._keep(model.key, code={"length": self.now["length"], "rows": self.now["rows"]})
+
+    def _solve(self, stop, model, language, name, folder, project):
+        solve, text, cases = {**exercises.TASKS, **exercises.HARD}[name]
+        answers, begun = [solve(c) for c in cases], time.monotonic()
+        messages = [{"role": "system", "content": exercises.instructions(language)}, {"role": "user", "content": f"{text}\n\nExample: the text {cases[0]!r} gives {answers[0]!r}"}]
+        row = {"language": exercises.NAMES[language][0], "task": name, "passed_on": 0, "problem": "", "speed": 0, "code": ""}
+        for number in (1, 2):
+            reply = self.models.chat(messages, thinking=model.always_thinks or number == 2 and model.can_think, budget=2000, max_tokens=min(3000, model.context // 3), stop=stop)
+            code = exercises.code_in(reply.text)
+            row.update(speed=reply.speed, code=code[:6000])
+            passed, problem = exercises.try_out(language, code, cases, answers, folder, project)
+            if passed == len(cases):
+                row.update(passed_on=number, problem="")
+                break
+            row["problem"] = str(problem)[:400]
+            messages += [{"role": "assistant", "content": reply.text or "(nothing)"}, {"role": "user", "content": f"That is not right. {problem}\nSend the whole corrected file."}]
+        row["seconds"] = round(time.monotonic() - begun)
+        return row

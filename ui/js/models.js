@@ -6,7 +6,7 @@ import { showSheet } from "./sheets.js";
 const KINDS = { chat: "Chat", code: "Code", sees: "Sees pictures" }, ORDERS = { trendingScore: "Popular now", downloads: "Most downloaded", createdAt: "Newest" };
 const ROLES = { planner: ["Planner", "Plans, asks, and checks the work"], coder: ["Coder", "Writes tests and code"], second_coder: ["Second coder", "Takes over when a step keeps failing"], helper: ["Helper", "Small, quick questions"] };
 const FITS = { good: ["Fits well", "good"], tight: ["Tight", "warn"], big: ["Too big to be quick", "bad"] };
-let view = { models: [], loose: [], load: { state: "idle" }, bench: {}, room: 0, chips: [] }, known = false, draw = null, found = null, looking = false, words = "", kind = "chat", order = "trendingScore", problem = "";
+let view = { models: [], loose: [], load: { state: "idle" }, bench: {}, room: 0, chips: [] }, known = false, draw = null, found = null, looking = false, words = "", kind = "chat", order = "trendingScore", problem = "", comparing = false;
 
 async function refresh() {
   try { view = await get("shop", state.private ? { private: 1 } : {}); known = true; } catch (error) { toast(error.message); }
@@ -28,7 +28,7 @@ const gb = (mb) => `${(mb / 1024).toFixed(1)} GB`, many = (n) => (n >= 1e6 ? `${
 const speeds = (r) => [["reads", r.reading], ["writes", r.writing], ["thinks", r.thinking], ["edits", r.editing]].filter(([, v]) => v).map(([name, v]) => `${name} ${Math.round(v)}`).join(" · ") + " tokens a second";
 const progress = (part) => h("div", { class: "bar", role: "progressbar", "aria-valuenow": Math.round(part * 100), "aria-valuemin": 0, "aria-valuemax": 100, vars: { "--part": part } }, h("i"));
 
-async function start(key, mode) { if (await post("bench-start", { key, mode })) { document.querySelector(".shop-room")?.scrollTo({ top: 0, behavior: "smooth" }); refresh(); } }
+async function start(key, mode, length = "medium") { if (await post("bench-start", { key, mode, length })) { document.querySelector(".shop-room")?.scrollTo({ top: 0, behavior: "smooth" }); refresh(); } }
 async function link(path) { const done = await post("shop-link", { path }); if (done) { toast("Linked. Press Test to see how it does here."); refresh(); } }
 async function browse() { const picked = await post("browse", { model: true }); if (picked?.folder) link(picked.folder); }
 
@@ -62,6 +62,41 @@ function tried(trials) {
   return h("div", { class: "trials" }, trials.map((t) => h("div", { class: `trial ${t.won ? "won" : ""}` }, h("span", { class: "break" }, t.won && icon("check"), t.name), h("span", { class: "small faint num" }, t.seconds ? `${speeds(t)} · ${gb(t.free)} free` : t.note || "Trying…"), h("div", { class: "bar", vars: { "--part": t.seconds ? best / t.seconds : 0, "--tone": t.won ? "var(--accent)" : "var(--ink-3)" } }, h("i")))));
 }
 
+/** The programming tasks, a row for each language. A square is a task: full when it was right at once, half after a second try. */
+function solved(rows, open = false) {
+  const names = [...new Set(rows.map((r) => r.language))], words = ["Not solved", "Right after a second try", "Right at once"];
+  return h("div", { class: "solved" }, names.map((language) => {
+    const own = rows.filter((r) => r.language === language), speed = own.reduce((sum, r) => sum + r.speed, 0) / own.length;
+    return h("div", { class: "solved-row" }, h("b", {}, language), h("span", { class: "squares" }, own.map((r) => h("i", { class: ["no", "once", "again"][r.passed_on], title: `${r.task}: ${words[r.passed_on ? 3 - r.passed_on : 0]}`, role: "img", "aria-label": `${r.task}: ${words[r.passed_on ? 3 - r.passed_on : 0]}` }))),
+      h("span", { class: "small faint num" }, `${own.filter((r) => r.passed_on).length} of ${own.length} · ${Math.round(speed)} tokens a second`));
+  }), open && rows.map((r) => h("details", {}, h("summary", { class: "small" }, `${r.language}, ${r.task}: ${words[r.passed_on ? 3 - r.passed_on : 0].toLowerCase()}, ${r.seconds} s`), r.problem && h("p", { class: "small muted break" }, r.problem), h("pre", { class: "small code-answer" }, r.code || "No code"))));
+}
+
+const LENGTHS = { short: "Short", medium: "Medium", long: "Long" };
+const PLANS = {
+  tune: { title: "Tune", about: "Tries one setting at a time and measures it, always on the same work: reading, writing code in a few languages, thinking and editing. The winner runs against your old settings once more. Nothing changes until you say so.",
+    short: ["The other llama.cpp builds you have, the best helper, and guessing from words it saw before.", 7, 700], medium: ["Also every helper, how far to guess ahead, how much to read at once, and a longer memory. Then one long text, to see that it holds.", 19, 1100], long: ["Also more steps in between, three languages, and longer texts. Best while you do something else.", 28, 1300] },
+  code: { title: "Coding test", about: "Small programs with known right answers. What it writes runs in the sandbox, and it gets one second try with the error message.",
+    short: ["4 tasks in Python and JavaScript.", 4, 900], medium: ["8 tasks in Python and JavaScript, and one each in C++, Rust and C# if their tools are here.", 11, 900], long: ["20 tasks in Python and JavaScript, the hard ones too, and two in each other language.", 26, 1100] },
+};
+/** How long, before it starts. */
+function plan(m, mode) {
+  const p = PLANS[mode], speed = m.results?.quick?.writing || 0;
+  const minutes = ([, times, words]) => { const n = times * (words / speed + (mode === "tune" ? 8 : 5)) / 60; return n < 1.5 ? "about a minute" : n < 90 ? `about ${Math.round(n < 10 ? n : n / 5) * (n < 10 ? 1 : 5)} minutes` : `about ${Math.round(n / 60)} hours`; };
+  const sheet = showSheet(`${p.title}: ${m.name}`, [h("p", { class: "muted small" }, p.about), h("div", { class: "lengths" }, Object.entries(LENGTHS).map(([key, name]) => h("button", { class: "length", onclick: () => { sheet.close(); start(m.key, mode, key); } }, h("b", {}, name), h("span", { class: "small muted" }, p[key][0]), h("span", { class: "small faint num" }, speed ? minutes(p[key]) : "Press Test first to see how long")))),
+    h("p", { class: "faint small" }, "Plug a laptop in first: on its battery it is slower, and less even. You can stop at any time.")], true);
+}
+
+/** Which model is best at what, side by side. */
+function compared(models) {
+  const rows = models.filter((m) => m.results?.quick);
+  if (rows.length < 2) return null;
+  const code = (m) => m.results.code?.rows, best = (f) => Math.max(...rows.map((m) => f(m) || 0)), cell = (f, show) => (m) => h("td", { class: f(m) && f(m) === best(f) ? "num best" : "num" }, f(m) ? show(f(m), m) : "–");
+  const columns = [["Questions", cell((m) => m.results.quick.right, (v, m) => `${v} of ${m.results.quick.of}`)], ["Coding", cell((m) => code(m) && code(m).filter((r) => r.passed_on).length / code(m).length, (v, m) => `${code(m).filter((r) => r.passed_on).length} of ${code(m).length}`)],
+    ["Reads", cell((m) => m.results.quick.reading, Math.round)], ["Writes", cell((m) => m.results.quick.writing, Math.round)], ["Edits", cell((m) => m.results.quick.editing, Math.round)], ["Remembers", cell((m) => m.context, tokens)], ["Memory left", cell((m) => m.results.quick.free, gb)]];
+  return h("details", { class: "compare", open: comparing }, h("summary", { onclick: () => { comparing = !comparing; } }, "Compare them"), h("div", { class: "table-box" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Model"), columns.map(([name]) => h("th", { class: "num" }, name)))), h("tbody", {}, rows.map((m) => h("tr", {}, h("td", {}, m.name), columns.map(([, show]) => show(m))))))), h("p", { class: "faint small" }, "Speeds are tokens a second, from the last Test. Coding counts only compare when both tests were the same length."));
+}
+
 function details(m) {
   const quick = m.results?.quick, tuned = m.results?.tuned, name = h("input", { type: "text", value: m.name, "aria-label": "Name" }), run = async (path, body) => { if (await post(path, body)) { sheet.close(); refresh(); } };
   const roles = h("div", { class: "row wrap" }, Object.entries(ROLES).map(([key, [title, about]]) => h("button", { class: "chip", title: about, "aria-pressed": String(m.roles.includes(key)), disabled: m.roles.includes(key), onclick: () => run("shop-role", { role: key, key: m.key }) }, m.roles.includes(key) && icon("check"), title)));
@@ -69,8 +104,9 @@ function details(m) {
     m.mine && h("div", { class: "row" }, name, h("button", { onclick: () => run("shop-rename", { key: m.key, name: name.value }) }, "Rename")),
     !m.private && h("div", {}, h("h3", {}, "What it does for the agent"), h("p", { class: "muted small" }, "Press a job to give it to this model. In a chat you can pick any model."), roles),
     quick && h("div", {}, h("h3", {}, `Test: ${quick.right} of ${quick.of} right`), h("p", { class: "muted small" }, `${speeds(quick)}. It loaded in ${Math.round(quick.loading)} s and left ${gb(quick.free)} of memory free.`), h("div", { class: "checks" }, quick.answers.map((a) => h("div", { class: a.right ? "yes" : "no" }, icon(a.right ? "check" : "cross"), h("div", { class: "small break" }, a.question, h("div", { class: "faint" }, a.answer || "No answer")))))),
+    m.results?.code && h("div", {}, h("h3", {}, "Coding test"), solved(m.results.code.rows, true)),
     tuned && h("div", {}, h("h3", {}, "Tuning"), tried(tuned.trials)),
-    h("div", {}, h("h3", {}, "Settings"), h("p", { class: "mono small break muted" }, `${m.file}\n${m.flags.join(" ")}`)),
+    h("div", {}, h("h3", {}, "Settings"), h("p", { class: "mono small break muted" }, `${m.file}\n${m.program}\n${m.flags.join(" ")}`)),
     h("div", { class: "row wrap" }, m.tuned && h("button", { onclick: () => run("shop-keep", { key: m.key, better: false }) }, icon("back"), "Undo the tuning"), m.mine && h("button", { class: "danger", title: "The file stays on your disk", onclick: () => run("shop-unlink", { key: m.key }) }, icon("cross"), "Unlink")),
   ], true);
 }
@@ -82,15 +118,17 @@ function card(m, busy) {
     h("div", { class: "small muted num" }, m.ready ? [gb(m.mb), `remembers ${tokens(m.context)} tokens`, m.sees && "sees pictures"].filter(Boolean).join(" · ") : "Its file is missing."),
     m.roles.length > 0 && h("div", { class: "row wrap" }, m.roles.map((r) => h("span", { class: "pill", title: ROLES[r][1] }, ROLES[r][0]))),
     h("div", { class: "small faint num" }, quick ? `${quick.right} of ${quick.of} right · ${speeds(quick)}` : "Not tested yet"),
-    better && h("div", { class: "line good small" }, icon("fast"), h("span", { class: "grow" }, gain && gain > 1.03 ? `Tuning found settings that are ${gain}× as fast.` : `Tuning found that it can remember ${tokens(m.results.tuned.better.context)} tokens at the same speed.`), h("button", { class: "small main", disabled: busy, onclick: async () => { if (await post("shop-keep", { key: m.key, better: true })) refresh(); } }, "Use them")),
-    h("div", { class: "row card-foot" }, h("button", { disabled: busy || !m.ready, title: "Eight questions and its speed, in a minute or two", onclick: () => start(m.key, "quick") }, icon("flask"), "Test"), h("button", { disabled: busy || !m.ready, title: "Tries helpers that guess ahead and other settings, and shows what is fastest here. Often 5 to 20 minutes", onclick: () => start(m.key, "tune") }, icon("fast"), "Tune"), h("span", { class: "grow" }), h("button", { class: "quiet", onclick: () => details(m) }, "Details")));
+    better && h("div", { class: "line good small" }, icon("fast"), h("span", { class: "grow" }, gain && gain > 1.03 ? `Tuning found settings that are ${gain}× as fast.` : `Tuning found that it can remember ${tokens(m.results.tuned.better.context)} tokens at about the same speed.`), h("button", { class: "small main", disabled: busy, onclick: async () => { if (await post("shop-keep", { key: m.key, better: true })) refresh(); } }, "Use them")),
+    h("div", { class: "row card-foot" }, h("button", { disabled: busy || !m.ready, title: "Eight questions and its speed, in a minute or two", onclick: () => start(m.key, "quick") }, icon("flask"), "Test"), h("button", { disabled: busy || !m.ready, title: "Small programs with known right answers, in up to five languages", onclick: () => plan(m, "code") }, icon("code"), "Coding"), h("button", { disabled: busy || !m.ready, title: "Finds the fastest settings on this computer", onclick: () => plan(m, "tune") }, icon("fast"), "Tune"), h("span", { class: "grow" }), h("button", { class: "quiet", onclick: () => details(m) }, "Details")));
 }
 
 function benchCard() {
   const b = view.bench;
-  if (!b.key || (!b.working && !b.problem && !b.trials?.length)) return null;
-  return h("section", { class: "shop-now" }, h("div", { class: "row" }, h("h3", { class: "grow" }, b.working ? `${b.mode === "tune" ? "Tuning" : "Testing"} ${b.name}` : `${b.name}: ${b.problem ? "not finished" : b.better ? "found better settings" : "its settings are the best already"}`), b.working && h("button", { class: "danger", onclick: () => post("bench-stop") }, icon("stop"), "Stop")),
-    b.working && h("div", { class: "small muted" }, b.status || "Starting"), b.working && progress(b.meter?.part || 0), b.problem && h("div", { class: "line warn small" }, icon("alert"), b.problem), b.trials?.length > 0 && tried(b.trials),
+  if (!b.key || (!b.working && !b.problem && !b.trials?.length && !b.rows?.length)) return null;
+  const part = b.meter?.part || 0, left = part > 0.12 ? (Date.now() / 1000 - b.begun) * (1 - part) / part : 0, doing = { tune: "Tuning", code: "Coding test for" }[b.mode] || "Testing";
+  const over = b.problem ? "not finished" : b.mode === "code" ? `${b.rows.filter((r) => r.passed_on).length} of ${b.rows.length} tasks solved` : b.better ? "found better settings" : "its settings are the best already";
+  return h("section", { class: "shop-now" }, h("div", { class: "row" }, h("h3", { class: "grow" }, b.working ? `${doing} ${b.name}` : `${b.name}: ${over}`), b.working && h("button", { class: "danger", onclick: () => post("bench-stop") }, icon("stop"), "Stop")),
+    b.working && h("div", { class: "small muted" }, `${b.status || "Starting"}${left > 90 ? `. About ${Math.round(left / 60)} min left` : ""}`), b.working && progress(part), b.working && b.battery && b.mode !== "code" && h("div", { class: "line warn small" }, icon("alert"), "This computer runs on its battery, so speeds are lower and less even. Plug it in for a fair result."), b.problem && h("div", { class: "line warn small" }, icon("alert"), b.problem), b.trials?.length > 0 && tried(b.trials), b.rows?.length > 0 && solved(b.rows),
     b.working && h("p", { class: "faint small" }, "You can go to other sections, but only one model fits in memory, so chats wait until this is done."));
 }
 
@@ -117,7 +155,7 @@ export function modelRoom() {
     now.replaceChildren(...[!view.program && known && h("div", { class: "banner warn" }, icon("alert"), h("div", { class: "grow" }, "The program that runs models, llama-server, is not on this computer yet. docs/SETUP.md says where to get it.")),
       view.restart && h("div", { class: "banner" }, h("div", { class: "grow" }, "Curlicue has to open again before the changes count."), h("button", { class: "main", onclick: () => post("open-again") }, icon("again"), "Open again")), loadCard(), benchCard()].filter(Boolean));
     yours.replaceChildren(...[h("h2", {}, "Yours"), view.models.length ? h("div", { class: "model-cards" }, view.models.map((m) => card(m, busy))) : !known ? h("p", { class: "faint" }, "Looking at your models…") : h("p", { class: "muted" }, "Nothing is linked yet. Find one below: “Best for this computer” is a good first choice."),
-      view.loose.length > 0 && h("div", { class: "loose" }, h("p", { class: "muted small" }, "Also in your models folder:"), view.loose.map((f) => h("div", { class: "size-row" }, h("span", { class: "grow break small" }, f.name), h("span", { class: "num small faint" }, gb(f.mb)), h("button", { class: "small", onclick: () => link(f.path) }, "Link"))))].filter(Boolean));
+      compared(view.models), view.loose.length > 0 && h("div", { class: "loose" }, h("p", { class: "muted small" }, "Also in your models folder:"), view.loose.map((f) => h("div", { class: "size-row" }, h("span", { class: "grow break small" }, f.name), h("span", { class: "num small faint" }, gb(f.mb)), h("button", { class: "small", onclick: () => link(f.path) }, "Link"))))].filter(Boolean));
     kinds.replaceChildren(segments("Kind", KINDS, kind, (v) => { kind = v; }), segments("Order", ORDERS, order, (v) => { order = v; }));
     results.replaceChildren(...(looking ? [h("p", { class: "muted" }, "Asking Hugging Face…")] : !found ? [h("p", { class: "faint small" }, "Searching asks huggingface.co, and only then goes online. Anyone can put models there, so look at who made one.")] : !found.length ? [h("p", { class: "muted" }, "Nothing found.")]
       : found.map((r) => { const [maker, name] = r.repo.split("/"); return h("button", { class: "found-row", onclick: () => repository(r.repo) }, h("span", { class: "break" }, h("b", {}, name), h("span", { class: "faint small" }, ` by ${maker}`)), h("span", { class: "faint small num" }, [`${many(r.downloads)} downloads`, `${many(r.likes)} likes`, r.context && `${tokens(r.context)} tokens`, r.licence, r.gated && "asks for a sign-in"].filter(Boolean).join(" · "))); })));

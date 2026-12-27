@@ -215,6 +215,8 @@ def change(key, **settings):
     """Other settings for a linked model, from the next time that it is loaded."""
     group = PRIVATE_MODELS if key in PRIVATE_MODELS else MODELS
     settings.pop("before", None)
+    if settings.get("program"):
+        settings["program"] = Path(_full(settings["program"]))
     if key in group:
         group[key] = replace(group[key], **{**settings, "flags": tuple(settings.get("flags", group[key].flags))})
 

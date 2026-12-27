@@ -1,5 +1,5 @@
 // Toys that put things in order, each with the real sorting method that it names. How a toy works is told at the top of toys.js.
-import { any, between, COLOURS, sparks } from "./toybox.js";
+import { any, between, COLOURS, sparks, ink } from "./toybox.js";
 import { sfx } from "./sound.js";
 
 /** Every method is a generator: it changes the list a and says after each step which places it touched. */
@@ -37,14 +37,14 @@ function sorter(n, seconds, names) {
   };
   return it;
 }
-const write = (pen, text, x, y, size, align = "left", alpha = 0.75, colour = "#8a8780") => { pen.globalAlpha = alpha; pen.fillStyle = colour; pen.font = `600 ${size}px "Segoe UI", sans-serif`; pen.textAlign = align; pen.textBaseline = "middle"; pen.fillText(text, x, y); pen.globalAlpha = 1; }, letters = (tall) => Math.max(12, tall * 0.045);
+const write = (pen, text, x, y, size, align = "left", alpha = 0.75, colour = "#858b92") => { pen.globalAlpha = alpha; pen.fillStyle = colour; pen.font = `600 ${size}px "Segoe UI", sans-serif`; pen.textAlign = align; pen.textBaseline = "middle"; pen.fillText(text, x, y); pen.globalAlpha = 1; }, letters = (tall) => Math.max(12, tall * 0.045);
 
 /** Bars. */
 function barToy(w, tall) {
   const n = Math.round(Math.max(40, Math.min(110, w / 9))), wide = w * 0.96 / n, it = sorter(n, 9, BRISK);
   return {
     frame(pen, dt) {
-      it.step(dt); const low = tall * 0.47, high = tall * 0.84; for (let i = 0; i < n; i++) { const v = (it.a[i] + 1) / n, lift = Math.min(1, it.hot[i]), h = v * high + lift * tall * 0.012, x = (i - n / 2) * wide; pen.fillStyle = lift > 0.45 ? "#fff" : `hsl(${v * 300} 62% ${60 + lift * 50}%)`; pen.fillRect(x + wide * 0.08, low - h, wide * 0.84, h); }
+      it.step(dt); const low = tall * 0.47, high = tall * 0.84; for (let i = 0; i < n; i++) { const v = (it.a[i] + 1) / n, lift = Math.min(1, it.hot[i]), h = v * high + lift * tall * 0.012, x = (i - n / 2) * wide; pen.fillStyle = lift > 0.45 ? "#fff" : ink(v * 300, 60 + lift * 50, 62); pen.fillRect(x + wide * 0.08, low - h, wide * 0.84, h); }
       write(pen, it.label, -w * 0.48, -tall * 0.44, letters(tall));
     },
     poke(x) { it.mess(x / wide + n / 2, Math.ceil(n * 0.12)); },
@@ -60,7 +60,7 @@ function raceToy(w, tall) {
       clock += dt; const cool = Math.exp(-dt * 12); for (const l of lanes) { l.glow *= Math.exp(-dt * 2); for (let i = 0; i < n; i++) l.hot[i] *= cool; }
       if (clock > 1) due += dt * 62; while (due >= 1) { due--; lanes.forEach((l, k) => { if (l.place) return; const s = l.job.next(); if (s.done) { l.place = ++place; l.glow = 1; l.hot.fill(1.4); bits.add((k % cols - (cols - 1) / 2) * bw, (Math.floor(k / cols) - (rows - 1) / 2) * bh, l.place === 1 ? "#ffd166" : any(COLOURS), l.place === 1 ? 40 : 12, tall * 0.6); for (let c = 0; c < 4; c++) sfx.chime(14 - l.place * 2 - c, 0.2, c * 0.06); } else { l.steps++; for (const i of s.value) l.hot[i] = 1; if (k === Math.floor(clock * 7) % 6) sfx.tick(Math.floor(l.a[s.value[0]] / n * 14) - 4, 0.07); } }); }
       if (place === 6 && (over += dt) > 3) start();
-      lanes.forEach((l, k) => { const x0 = (k % cols - cols / 2) * bw + bw * 0.04, low = (Math.floor(k / cols) - rows / 2 + 1) * bh - bh * 0.05, inside = bw * 0.92, thick = inside / n, high = bh * 0.7; if (l.glow > 0.02) { pen.globalAlpha = l.glow * 0.2; pen.fillStyle = "#ffd166"; pen.fillRect(x0 - bw * 0.02, low - bh * 0.92, inside + bw * 0.04, bh * 0.94); } pen.globalAlpha = 1; for (let i = 0; i < n; i++) { const v = (l.a[i] + 1) / n, hot = l.hot[i]; pen.fillStyle = hot > 0.45 ? "#fff" : `hsl(${v * 300} 62% 60%)`; pen.fillRect(x0 + i * thick, low - v * high, thick * 0.84, v * high); } const size = Math.min(bh * 0.085, bw * 0.062); write(pen, l.name, x0, low - bh * 0.84, size); write(pen, l.place ? `${["1st", "2nd", "3rd", "4th", "5th", "6th"][l.place - 1]} · ${l.steps} steps` : `${l.steps}`, x0 + inside, low - bh * 0.84, size, "right", 0.85, l.place === 1 ? "#ffd166" : "#8a8780"); }); bits.draw(pen, dt);
+      lanes.forEach((l, k) => { const x0 = (k % cols - cols / 2) * bw + bw * 0.04, low = (Math.floor(k / cols) - rows / 2 + 1) * bh - bh * 0.05, inside = bw * 0.92, thick = inside / n, high = bh * 0.7; if (l.glow > 0.02) { pen.globalAlpha = l.glow * 0.2; pen.fillStyle = "#ffd166"; pen.fillRect(x0 - bw * 0.02, low - bh * 0.92, inside + bw * 0.04, bh * 0.94); } pen.globalAlpha = 1; for (let i = 0; i < n; i++) { const v = (l.a[i] + 1) / n, hot = l.hot[i]; pen.fillStyle = hot > 0.45 ? "#fff" : ink(v * 300, 60, 62); pen.fillRect(x0 + i * thick, low - v * high, thick * 0.84, v * high); } const size = Math.min(bh * 0.085, bw * 0.062); write(pen, l.name, x0, low - bh * 0.84, size); write(pen, l.place ? `${["1st", "2nd", "3rd", "4th", "5th", "6th"][l.place - 1]} · ${l.steps} steps` : `${l.steps}`, x0 + inside, low - bh * 0.84, size, "right", 0.85, l.place === 1 ? "#ffd166" : "#858b92"); }); bits.draw(pen, dt);
     },
     poke() { start(); sfx.whoosh(0.4); },
   };
@@ -71,8 +71,8 @@ function pieToy(w, tall) {
   const n = 120, R = Math.min(tall * 0.43, w * 0.43), it = sorter(n, 10, BRISK), bits = sparks(); let turn = 0, was = "";
   return {
     frame(pen, dt) {
-      it.step(dt); turn += dt * (it.state === "sweep" ? 0.9 : 0.06); if (it.state === "sweep" && was !== "sweep") for (let k = 0; k < 24; k++) { const a = k / 24 * 6.2832; bits.add(Math.cos(a) * R, Math.sin(a) * R, `hsl(${k * 15} 75% 62%)`, 4, tall * 0.4); } was = it.state;
-      const shell = it.round % 2, step = 6.2832 / n, hole = R * 0.2; for (let i = 0; i < n; i++) { const v = it.a[i] / n, hot = Math.min(1, it.hot[i]), out = R * (shell ? 0.34 + 0.66 * v : 0.93) + hot * R * 0.07, a = turn - 1.5708 + i * step, b = a + step * 1.04; pen.fillStyle = hot > 0.55 ? "#fff" : `hsl(${v * 360} 68% ${58 + hot * 45}%)`; pen.beginPath(); pen.moveTo(Math.cos(a) * hole, Math.sin(a) * hole); pen.lineTo(Math.cos(a) * out, Math.sin(a) * out); pen.lineTo(Math.cos(b) * out, Math.sin(b) * out); pen.lineTo(Math.cos(b) * hole, Math.sin(b) * hole); pen.fill(); }
+      it.step(dt); turn += dt * (it.state === "sweep" ? 0.9 : 0.06); if (it.state === "sweep" && was !== "sweep") for (let k = 0; k < 24; k++) { const a = k / 24 * 6.2832; bits.add(Math.cos(a) * R, Math.sin(a) * R, ink(k * 15, 62, 75), 4, tall * 0.4); } was = it.state;
+      const shell = it.round % 2, step = 6.2832 / n, hole = R * 0.2; for (let i = 0; i < n; i++) { const v = it.a[i] / n, hot = Math.min(1, it.hot[i]), out = R * (shell ? 0.34 + 0.66 * v : 0.93) + hot * R * 0.07, a = turn - 1.5708 + i * step, b = a + step * 1.04; pen.fillStyle = hot > 0.55 ? "#fff" : ink(v * 360, 58 + hot * 45, 68); pen.beginPath(); pen.moveTo(Math.cos(a) * hole, Math.sin(a) * hole); pen.lineTo(Math.cos(a) * out, Math.sin(a) * out); pen.lineTo(Math.cos(b) * out, Math.sin(b) * out); pen.lineTo(Math.cos(b) * hole, Math.sin(b) * hole); pen.fill(); }
       bits.draw(pen, dt); write(pen, it.label, w > tall * 1.3 ? -w * 0.48 : 0, -tall * 0.455, letters(tall), w > tall * 1.3 ? "left" : "center");
     },
     poke(x, y) { it.mess((Math.atan2(y, x) - turn + 1.5708 + 12.5664) / 6.2832 * n, Math.ceil(n * 0.1)); },
@@ -110,7 +110,7 @@ function wordToy(w, tall) {
   return {
     frame(pen, dt) {
       if (drawn !== it.round) deal(); it.step(dt); const ease = 1 - Math.exp(-dt * 13); it.a.forEach((v, i) => { const t = tiles[v], [x, y] = slot(i); t.x += (x - t.x) * ease; t.y += (y - t.y) * ease; t.hot = Math.max(it.hot[i], t.hot * Math.exp(-dt * 8)); t.far = Math.abs(x - t.x) + Math.abs(y - t.y); }); if (it.state === "sweep" && was !== "sweep") for (let k = 0; k < 5; k++) bits.add(between(-0.4, 0.4) * w, between(-0.3, 0.3) * tall, any(COLOURS), 14, tall * 0.6); was = it.state;
-      const size = Math.min(bh * 0.42, bw * 0.17), order = tiles.map((_, v) => v).sort((a, b) => tiles[a].far - tiles[b].far); for (const v of order) { const t = tiles[v], hot = Math.min(1, t.hot), grow = 1 + Math.min(0.12, t.far / bw * 0.1); pen.fillStyle = `hsl(${v / n * 300} ${46 + hot * 20}% ${42 + hot * 22}%)`; pen.beginPath(); pen.roundRect(t.x - bw * 0.46 * grow, t.y - bh * 0.42 * grow, bw * 0.92 * grow, bh * 0.84 * grow, bh * 0.16); pen.fill(); write(pen, texts[v], t.x, t.y + size * 0.04, size * grow, "center", 1, "#fff"); }
+      const size = Math.min(bh * 0.42, bw * 0.17), order = tiles.map((_, v) => v).sort((a, b) => tiles[a].far - tiles[b].far); for (const v of order) { const t = tiles[v], hot = Math.min(1, t.hot), grow = 1 + Math.min(0.12, t.far / bw * 0.1); pen.fillStyle = ink(v / n * 300, 42 + hot * 22, 46 + hot * 20); pen.beginPath(); pen.roundRect(t.x - bw * 0.46 * grow, t.y - bh * 0.42 * grow, bw * 0.92 * grow, bh * 0.84 * grow, bh * 0.16); pen.fill(); write(pen, texts[v], t.x, t.y + size * 0.04, size * grow, "center", 1, "#fff"); }
       bits.draw(pen, dt); write(pen, it.label, -w * 0.48, -tall * 0.455, letters(tall)); write(pen, it.round % 2 ? "Numbers, small to big" : "Words, A to Z", w * 0.48, -tall * 0.455, letters(tall) * 0.85, "right", 0.55);
     },
     poke(x, y) { it.mess(Math.max(0, Math.min(rows - 1, Math.round((y - tall * 0.045) / bh + (rows - 1) / 2))) * cols + Math.max(0, Math.min(cols - 1, Math.round(x / bw + (cols - 1) / 2))), 3); },

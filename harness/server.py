@@ -454,7 +454,7 @@ class Handler(LocalHandler):
                 room.models.unload()
 
     def post_bench_start(self, d):
-        self.server.workshop.start(d["key"], "tune" if d.get("mode") == "tune" else "quick")
+        self.server.workshop.start(d["key"], d.get("mode", "quick"), d.get("length", "medium"))
 
     def post_bench_stop(self, _):
         self.server.workshop.halt()

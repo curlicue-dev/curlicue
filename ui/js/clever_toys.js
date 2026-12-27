@@ -1,5 +1,5 @@
 // Ten toys that play by themselves: games, puzzles and music. How a toy works is told at the top of toys.js.
-import { any, between, cells, COLOURS, disc, rgb, sparks } from "./toybox.js";
+import { any, between, cells, COLOURS, disc, rgb, sparks, ball, ink, streak } from "./toybox.js";
 import { sfx } from "./sound.js";
 
 const PIECES = [[[0, 0], [1, 0], [2, 0], [3, 0]], [[0, 0], [1, 0], [0, 1], [1, 1]], [[0, 0], [1, 0], [2, 0], [1, 1]], [[1, 0], [2, 0], [0, 1], [1, 1]], [[0, 0], [1, 0], [1, 1], [2, 1]], [[0, 0], [1, 0], [2, 0], [0, 1]], [[0, 0], [1, 0], [2, 0], [2, 1]]];
@@ -38,10 +38,10 @@ function tetrisToy(w, tall) {
           if (now.y >= end && ready) { const hard = now.v > 15; now.shape.forEach(([a, b]) => { if (end + b >= 0) grid[end + b][now.x + a] = COLOURS[now.kind]; if (hard) bits.add(cx + left + (now.x + a + 0.5) * size, top + (end + b + 1) * size, COLOURS[now.kind], 1, tall * 0.18, tall * 0.005); }); sfx.tock(now.kind - 4, 0.3); const rows = grid.map((row, r) => row.every(Boolean) ? r : -1).filter((r) => r >= 0); now = null;
             if (rows.length) { clearing = { rows, time: 0 }; rows.forEach((r, k) => { sfx.chime(5 + k * 2, 0.3, k * 0.05); grid[r].forEach((c, x) => bits.add(cx + left + (x + 0.5) * size, top + (r + 0.5) * size, c, rows.length === 4 ? 6 : 3, tall * 0.55, tall * 0.008)); }); if (rows.length === 4) sfx.party(); } else spawn(); }
         }
-        pen.globalAlpha = 0.5; pen.fillStyle = "#0000002e"; pen.fillRect(cx + left, top, C * size, R * size); pen.strokeStyle = "#8a8780"; pen.lineWidth = 2; pen.strokeRect(cx + left - 2, top - 2, C * size + 4, R * size + 4);
+        pen.globalAlpha = 0.5; pen.fillStyle = "#0000002e"; pen.fillRect(cx + left, top, C * size, R * size); pen.strokeStyle = "#858b92"; pen.lineWidth = 2; pen.strokeRect(cx + left - 2, top - 2, C * size + 4, R * size + 4);
         grid.forEach((row, r) => { sink[r] = Math.max(0, sink[r] - dt * 22); const flash = clearing?.rows.includes(r); row.forEach((c, x) => { if (!c) return; if (flash) { const t = clearing.time / 0.26, s = size * (1 - Math.max(0, t * 1.6 - 0.6 * Math.abs(x - 4.5) / 4.5)); pen.globalAlpha = 1; pen.fillStyle = "#fff"; if (s > 0) pen.fillRect(cx + left + (x + 0.5) * size - s / 2, top + (r + 0.5) * size - s / 2, s, s); } else block(pen, cx + left + x * size, top + (r - sink[r]) * size, c); }); });
         if (now) { const end = landing(now.shape, now.x, Math.max(-2, Math.floor(now.y))); for (const [a, b] of now.shape) { if (end + b >= 0) { pen.globalAlpha = 0.16; pen.fillStyle = COLOURS[now.kind]; pen.fillRect(cx + left + (now.x + a) * size, top + (end + b) * size, size, size); } if (now.y + b > -0.9) block(pen, cx + left + (now.px + a) * size, top + (now.y + b) * size, COLOURS[now.kind], Math.min(1, now.y + b + 1)); } }
-        pen.globalAlpha = 0.6; pen.fillStyle = "#8a8780"; pen.font = `600 ${size * 0.85}px "Segoe UI", sans-serif`; pen.textAlign = "left"; pen.textBaseline = "top"; pen.fillText(String(lines), cx - left + size * 0.35, top); for (const [a, b] of SHAPES[next][0]) { pen.fillStyle = COLOURS[next]; pen.fillRect(cx - left + size * (0.4 + a * 0.42), top + size * (1.6 + b * 0.42), size * 0.38, size * 0.38); } pen.globalAlpha = 1;
+        pen.globalAlpha = 0.6; pen.fillStyle = "#858b92"; pen.font = `600 ${size * 0.85}px "Segoe UI", sans-serif`; pen.textAlign = "left"; pen.textBaseline = "top"; pen.fillText(String(lines), cx - left + size * 0.35, top); for (const [a, b] of SHAPES[next][0]) { pen.fillStyle = COLOURS[next]; pen.fillRect(cx - left + size * (0.4 + a * 0.42), top + size * (1.6 + b * 0.42), size * 0.38, size * 0.38); } pen.globalAlpha = 1;
       },
     };
   }
@@ -51,7 +51,7 @@ function tetrisToy(w, tall) {
 
 /** Tetris made of sand: a colour that reaches from wall to wall disappears. */
 function sandTetrisToy(w, tall) {
-  const G = 6, C = 10, R = 17, cols = C * G, rows = R * G, high = tall * 0.94, px = high / rows, wide = cols * px, bits = sparks(), paints = ["#d97757", "#e0a83e", "#338ced", "#7fbf7a"], tones = paints.map(rgb), grain = new Uint8Array(cols * rows).map(() => between(0, 40));
+  const G = 6, C = 10, R = 17, cols = C * G, rows = R * G, high = tall * 0.94, px = high / rows, wide = cols * px, bits = sparks(), paints = ["#d8412f", "#eab021", "#4668d6", "#3f9b6c"], tones = paints.map(rgb), grain = new Uint8Array(cols * rows).map(() => between(0, 40));
   const BRIDGE = 9, RUN = 0.5;                                     // the colours come in runs, and a run is laid from wall to wall
   function game(cx) {
     const grid = new Uint8Array(cols * rows), look = cells(cols, rows); let now = null, due = 0, tick = 0, flash = null, drain = 0, score = 0, last = -1;
@@ -80,7 +80,7 @@ function sandTetrisToy(w, tall) {
           }
         }
         if (drain > 0 && !grid.some(Boolean)) { drain = 0; score = 0; }
-        pen.globalAlpha = 0.5; pen.fillStyle = "#0000002e"; pen.fillRect(cx - wide / 2, -high / 2, wide, high); pen.strokeStyle = "#8a8780"; pen.lineWidth = 2; pen.strokeRect(cx - wide / 2 - 2, -high / 2 - 2, wide + 4, high + 4); pen.globalAlpha = 1;
+        pen.globalAlpha = 0.5; pen.fillStyle = "#0000002e"; pen.fillRect(cx - wide / 2, -high / 2, wide, high); pen.strokeStyle = "#858b92"; pen.lineWidth = 2; pen.strokeRect(cx - wide / 2 - 2, -high / 2 - 2, wide + 4, high + 4); pen.globalAlpha = 1;
         const lit = flash && new Set(flash.list), t = flash ? Math.min(1, flash.time / 0.42) : 0, front = t * (cols + 14); for (let i = 0, d = 0; i < grid.length; i++, d += 4) { const c = grid[i]; if (!c) { look.data[d + 3] = 0; continue; } const p = tones[c - 1], s = grain[i] - 20, white = lit?.has(i) ? Math.max(0, 1 - Math.abs(front - i % cols) / 14) * 200 + 25 : 0; look.data[d] = p[0] + s + white; look.data[d + 1] = p[1] + s + white; look.data[d + 2] = p[2] + s + white; look.data[d + 3] = lit?.has(i) && front - i % cols > 14 ? 60 : 255; }
         pen.save(); pen.translate(cx, 0); look.draw(pen, wide, high, false); pen.restore();
         if (now) for (const [a, b] of now.shape) { const y = -high / 2 + (now.y + b * G) * px, u = G * px; if (now.y + b * G < -G * 0.9) continue; pen.fillStyle = paints[now.c - 1]; pen.fillRect(cx - wide / 2 + (now.px + a) * u, y, u + 0.5, u + 0.5); pen.fillStyle = "#ffffff30"; for (let k = 0; k < 7; k++) pen.fillRect(cx - wide / 2 + (now.px + a) * u + ((k * 37 + a * 11) % G) * px, y + ((k * 23 + b * 7) % G) * px, px, px); }
@@ -103,19 +103,19 @@ function snakeToy(w, tall) {
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = hx + dx, y = hy + dy; if (x < 0 || y < 0 || x >= C || y >= R) continue; const f = ahead(x, y); if (f !== 1 && (f > goal || f >= room - grow - 4 || body.length > all * 0.55 || on(x, y))) continue; if (f > far) { far = f; best = [x, y]; } }
     if (!best || on(...best) && String(best) !== String(tail)) { won = 0.01; return; }
     body.unshift(best); if (grow > 0) { grow--; } else body.pop();
-    if (food && best[0] === food[0] && best[1] === food[1]) { const [x, y] = place(...food); bits.add(x, y, "#ea7566", 22, tall * 0.5, tall * 0.009); sfx.bloop(Math.min(16, eaten++), 0.4); grow += 5; feed(); }
+    if (food && best[0] === food[0] && best[1] === food[1]) { const [x, y] = place(...food); bits.add(x, y, "#f0584a", 22, tall * 0.5, tall * 0.009); sfx.bloop(Math.min(16, eaten++), 0.4); grow += 5; feed(); }
     if (body.length >= all - 1) won = 0.01;
   }
   return {
     frame(pen, dt) {
       if (won) { if (won === 0.01) sfx.party(); won += dt; for (let k = 0; k < Math.ceil(all / 70) && body.length; k++) { const p = place(...body.pop()); bits.add(...p, any(COLOURS), 3, tall * 0.4); } if (!body.length && won > 1.2) start(); }
       else { part += dt * (15 + body.length * 0.12); while (part >= 1 && !won) { part--; step(); } }
-      pen.fillStyle = "#8a8780"; pen.globalAlpha = 0.18; for (let y = 0; y < R; y++) for (let x = 0; x < C; x++) { const p = place(x, y); pen.fillRect(p[0] - 1, p[1] - 1, 2, 2); }
-      pen.globalAlpha = 1; if (food && !won) { const [x, y] = place(...food), beat = 1 + 0.1 * Math.sin(performance.now() / 130); pen.fillStyle = "#ea7566"; disc(pen, x, y, size * 0.32 * beat); pen.fillStyle = "#7fbf7a"; pen.beginPath(); pen.ellipse(x + size * 0.1, y - size * 0.36, size * 0.15, size * 0.07, -0.6, 0, 6.2832); pen.fill(); }
+      pen.fillStyle = "#858b92"; pen.globalAlpha = 0.18; for (let y = 0; y < R; y++) for (let x = 0; x < C; x++) { const p = place(x, y); pen.fillRect(p[0] - 1, p[1] - 1, 2, 2); }
+      pen.globalAlpha = 1; if (food && !won) { const [x, y] = place(...food), beat = 1 + 0.1 * Math.sin(performance.now() / 130); pen.fillStyle = "#f0584a"; disc(pen, x, y, size * 0.32 * beat); pen.fillStyle = "#3f9b6c"; pen.beginPath(); pen.ellipse(x + size * 0.1, y - size * 0.36, size * 0.15, size * 0.07, -0.6, 0, 6.2832); pen.fill(); }
       if (body.length > 1) {
         const points = body.map((b) => place(...b)), [hx, hy] = points[0], [nx, ny] = points[1], t = won ? 1 : part, head = [nx + (hx - nx) * t, ny + (hy - ny) * t]; points[0] = head; if (!won && grow <= 0 && points.length > 2) { const a = points.at(-1), b = points.at(-2); points[points.length - 1] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; }
-        pen.lineCap = "round"; pen.lineJoin = "round"; const run = 4; for (let i = points.length - 1; i > 0; i -= run) { const f = i / points.length; pen.strokeStyle = `hsl(${(i * 3 + 140) % 360} 60% 60%)`; pen.lineWidth = size * (0.72 - 0.34 * f ** 3); pen.beginPath(); pen.moveTo(...points[i]); for (let k = i - 1; k >= Math.max(0, i - run); k--) pen.lineTo(...points[k]); pen.stroke(); }
-        const a = Math.atan2(hy - ny, hx - nx); pen.save(); pen.translate(...head); pen.rotate(a); pen.fillStyle = "hsl(140 60% 60%)"; disc(pen, 0, 0, size * 0.42); for (const s of [-1, 1]) { pen.fillStyle = "#fff"; disc(pen, size * 0.12, s * size * 0.2, size * 0.13); pen.fillStyle = "#1d1c1a"; disc(pen, size * 0.17, s * size * 0.2, size * 0.065); } pen.restore();
+        pen.lineCap = "round"; pen.lineJoin = "round"; const run = 4; for (let i = points.length - 1; i > 0; i -= run) { const f = i / points.length; pen.strokeStyle = ink((i * 3 + 140) % 360, 60, 60); pen.lineWidth = size * (0.72 - 0.34 * f ** 3); pen.beginPath(); pen.moveTo(...points[i]); for (let k = i - 1; k >= Math.max(0, i - run); k--) pen.lineTo(...points[k]); pen.stroke(); }
+        const a = Math.atan2(hy - ny, hx - nx); pen.save(); pen.translate(...head); pen.rotate(a); pen.fillStyle = "${ink(140, 60, 60)}"; disc(pen, 0, 0, size * 0.42); for (const s of [-1, 1]) { pen.fillStyle = "#fff"; disc(pen, size * 0.12, s * size * 0.2, size * 0.13); pen.fillStyle = "#17191d"; disc(pen, size * 0.17, s * size * 0.2, size * 0.065); } pen.restore();
       }
       bits.draw(pen, dt);
     },
@@ -159,7 +159,7 @@ function mazeToy(w, tall) {
       const top = state === "carve" ? stack.at(-1) : -1; for (let i = 0, d = 0; i < n; i++, d += 4) { if (!open[i]) { look.data[d] = 122; look.data[d + 1] = 118; look.data[d + 2] = 110; look.data[d + 3] = 120; continue; } if (far[i] < 0) { look.data[d] = look.data[d + 1] = look.data[d + 2] = i === top ? 255 : 0; look.data[d + 3] = i === top ? 255 : 50; continue; } const h = ((far[i] / longest * 280 + turn) % 360) / 60, x = 1 - Math.abs(h % 2 - 1), [r, g, b] = h < 1 ? [1, x, 0] : h < 2 ? [x, 1, 0] : h < 3 ? [0, 1, x] : h < 4 ? [0, x, 1] : h < 5 ? [x, 0, 1] : [1, 0, x], dim = state === "flood" ? 1 : 0.55; look.data[d] = (70 + r * 150) * dim; look.data[d + 1] = (70 + g * 150) * dim; look.data[d + 2] = (70 + b * 150) * dim; look.data[d + 3] = 255; }
       look.draw(pen, cols * size, rows * size, false);
       if (path.length && shown > 1) { pen.lineCap = pen.lineJoin = "round"; for (const [wide, colour] of [[0.62, "#ffffff40"], [0.32, "#fff"]]) { pen.strokeStyle = colour; pen.lineWidth = size * wide; pen.beginPath(); for (let k = 0; k < shown; k++) pen.lineTo(...place(path[k])); pen.stroke(); } pen.fillStyle = "#ffd166"; disc(pen, ...place(path[Math.min(path.length, Math.ceil(shown)) - 1]), size * 0.55); }
-      if (state !== "carve") { pen.fillStyle = "#ea7566"; disc(pen, ...place(goal), size * (0.42 + 0.08 * Math.sin(clock * 6))); } bits.draw(pen, dt);
+      if (state !== "carve") { pen.fillStyle = "#f0584a"; disc(pen, ...place(goal), size * (0.42 + 0.08 * Math.sin(clock * 6))); } bits.draw(pen, dt);
     },
     poke(x, y) { if (state === "carve") return; const cx = Math.max(1, Math.min(cols - 2, Math.round(x / size + (cols - 1) / 2))), cy = Math.max(1, Math.min(rows - 2, Math.round(y / size + (rows - 1) / 2))); let i = cy * cols + cx; if (!open[i]) i = [1, -1, cols, -cols].map((d) => i + d).find((k) => open[k]) ?? cols + 1; flood(i); sfx.bloop(5); },
   };
@@ -167,7 +167,7 @@ function mazeToy(w, tall) {
 
 /** Balls that hop over a marimba, always on the beat. */
 function marimbaToy(w, tall) {
-  const n = Math.max(9, Math.min(19, Math.round(w / tall * 8))), wide = Math.min(w * 0.94, tall * 2.6), gap = wide / n, low = tall * 0.3, beat = 0.27, bars = Array.from({ length: n }, (_, i) => ({ hit: 0, colour: `hsl(${i / n * 300 + 10} 65% 60%)` })), bits = sparks(), balls = [], rings = []; let clock = 0, over = -1;
+  const n = Math.max(9, Math.min(19, Math.round(w / tall * 8))), wide = Math.min(w * 0.94, tall * 2.6), gap = wide / n, low = tall * 0.3, beat = 0.27, bars = Array.from({ length: n }, (_, i) => ({ hit: 0, colour: ink(i / n * 300 + 10, 60, 65) })), bits = sparks(), balls = [], rings = []; let clock = 0, over = -1;
   const X = (i) => (i - (n - 1) / 2) * gap, next = (b) => { b.from = b.to; b.at += b.long; const step = any([-4, -3, -2, -1, 1, 2, 3, 4]); b.to = b.from + step; if (b.to < 0 || b.to >= n) b.to = b.from - step; b.to = Math.max(0, Math.min(n - 1, b.to)); b.long = any(b.steps); };
   const add = (x, y, i) => { if (balls.length > 6) balls.shift(); const now = Math.ceil(clock), spot = Math.max(0, Math.min(n - 1, Math.round(x / gap + (n - 1) / 2))); balls.push({ from: spot, to: spot, at: now, long: 2, steps: [[2, 2, 4], [4, 4, 8], [1, 1, 2, 3], [2, 3, 3], [4, 6, 2]][i % 5], colour: COLOURS[i % 7], trail: [] }); };
   for (let i = 0; i < 4; i++) add(X(Math.floor(between(0, n))), 0, i); let made = 4;
@@ -180,7 +180,7 @@ function marimbaToy(w, tall) {
       const r = Math.min(gap * 0.3, tall * 0.034); for (const b of balls) {
         while (clock >= b.at + b.long) { next(b); strike(b.from, 0.26); bits.add(X(b.from), low - tall * 0.05, bars[b.from].colour, 6, tall * 0.35, tall * 0.006); }
         const t = Math.max(0, (clock - b.at) / b.long), high = Math.min(tall * 0.68, tall * 0.075 * b.long ** 1.45), x = X(b.from) + (X(b.to) - X(b.from)) * t, y = low - tall * 0.055 - r - 4 * high * t * (1 - t), flat = Math.max(0, 1 - Math.min(t, 1 - t) * b.long * 6) * 0.3; b.trail.push(x, y); if (b.trail.length > 26) b.trail.splice(0, 2);
-        pen.fillStyle = b.colour; for (let k = 0; k < b.trail.length; k += 2) { pen.globalAlpha = k / b.trail.length * 0.35; disc(pen, b.trail[k], b.trail[k + 1], r * k / b.trail.length); } pen.globalAlpha = 1; pen.beginPath(); pen.ellipse(x, y + r * flat, r * (1 + flat), r * (1 - flat), 0, 0, 6.2832); pen.fill(); pen.fillStyle = "#fff"; pen.globalAlpha = 0.6; disc(pen, x - r * 0.3, y - r * 0.35, r * 0.24);
+        pen.globalAlpha = 1; streak(pen, b.trail, r, b.colour, 0.4); pen.save(); pen.translate(x, y + r * flat); pen.scale(1 + flat, 1 - flat); ball(pen, 0, 0, r, b.colour); pen.restore();
       }
       pen.globalAlpha = 1; bits.draw(pen, dt);
     },
@@ -190,7 +190,7 @@ function marimbaToy(w, tall) {
 
 /** A harp. Every string really swings. */
 function harpToy(w, tall) {
-  const n = Math.max(14, Math.min(30, Math.round(w / tall * 13))), wide = Math.min(w * 0.88, tall * 2.3), bits = sparks(), notes = [], strings = Array.from({ length: n }, (_, i) => { const t = i / (n - 1); return { x: (t - 0.5) * wide, top: -tall * (0.44 - 0.2 * t ** 1.4 - 0.05 * Math.sin(t * 6.28)), low: tall * (0.44 - 0.1 * t), swing: 0, at: 0.5, age: 9, pull: 0, colour: `hsl(${t * 290 + 15} 70% 66%)` }; }); let before = null, age = 0, hand = { x: -wide / 2, y: 0 };
+  const n = Math.max(14, Math.min(30, Math.round(w / tall * 13))), wide = Math.min(w * 0.88, tall * 2.3), bits = sparks(), notes = [], strings = Array.from({ length: n }, (_, i) => { const t = i / (n - 1); return { x: (t - 0.5) * wide, top: -tall * (0.44 - 0.2 * t ** 1.4 - 0.05 * Math.sin(t * 6.28)), low: tall * (0.44 - 0.1 * t), swing: 0, at: 0.5, age: 9, pull: 0, colour: ink(t * 290 + 15, 66, 70) }; }); let before = null, age = 0, hand = { x: -wide / 2, y: 0 };
   const pluck = (i, y, much) => { const s = strings[i]; s.swing = Math.min(1, much) * tall * 0.032; s.at = Math.max(0.12, Math.min(0.88, (y - s.top) / (s.low - s.top))); s.age = 0; sfx.chime(i - 3, 0.12 + Math.min(1, much) * 0.18); notes.push({ x: s.x, y, life: 1, vx: between(-0.1, 0.1) * tall, colour: s.colour }); bits.add(s.x, y, s.colour, 4, tall * 0.25, tall * 0.005); };
   const sweep = (a, b) => { if (Math.abs(a.x - b.x) < 0.01) return; strings.forEach((s, i) => { if ((a.x - s.x) * (b.x - s.x) <= 0 && a.x !== s.x) { const y = a.y + (b.y - a.y) * (s.x - a.x) / (b.x - a.x); if (y > s.top && y < s.low) pluck(i, y, 0.35 + Math.abs(b.x - a.x) / tall * 6); } }); };
   return {
@@ -218,10 +218,10 @@ function ferroToy(w, tall) {
       const steps = 2, h = dt / steps; for (let s = 0; s < steps; s++) for (let i = 0; i < n; i++) { const a = i / n * 6.2832, off = Math.atan2(Math.sin(a - aim), Math.cos(a - aim)), side = Math.max(inside, Math.exp(-((off / (0.55 + near * 0.6)) ** 2))), saw = 1 - Math.abs((((a + turn) / 6.2832 * spikes) % 1 + 1) % 1 * 2 - 1), tip = saw ** 2.4, goal = base * (0.93 + 0.03 * Math.sin(a * 3 + age * 2)) + tall * (0.022 * tip + (0.02 + 0.19 * tip) * side * near * near * force + 0.13 * tip * pulse), pull = r[(i + 1) % n] + r[(i + n - 1) % n] - 2 * r[i]; v[i] += ((goal - r[i]) * 210 + pull * 160 - v[i] * 13) * h; r[i] += v[i] * h; }
       if (near > 0.82 && Math.random() < dt * 5 && drops.length < 22) { const a = aim + between(-0.5, 0.5); drops.push({ x: x + Math.cos(a) * base * 1.6, y: y + Math.sin(a) * base * 1.6, vx: Math.cos(a) * tall * 0.4, vy: Math.sin(a) * tall * 0.4, s: tall * between(0.008, 0.018), life: 1 }); sfx.drip(0.07); }
       const path = new Path2D(); for (let i = 0; i < n; i++) { const a = i / n * 6.2832; path.lineTo(x + Math.cos(a) * r[i], y + Math.sin(a) * r[i]); } path.closePath();
-      pen.fillStyle = "#e0a83e"; for (const [s, a] of [[0.1, 0.07], [0.065, 0.12]]) { pen.globalAlpha = a * (1 + pulse); disc(pen, m.x, m.y, tall * s * (1 + 0.06 * Math.sin(age * 5))); } pen.globalAlpha = 1;
-      const shine = pen.createRadialGradient(x - base * 0.35, y - base * 0.45, base * 0.05, x, y, base * 2.1); shine.addColorStop(0, "#77718f"); shine.addColorStop(0.28, "#2b2838"); shine.addColorStop(0.62, "#0f0e15"); shine.addColorStop(1, "#3c3560"); pen.fillStyle = shine; pen.fill(path); pen.strokeStyle = "#9887ef"; pen.lineWidth = Math.max(1.2, tall * 0.0045); pen.lineJoin = "round"; pen.stroke(path); pen.globalAlpha = 0.5; pen.fillStyle = "#fff"; pen.beginPath(); pen.ellipse(x - base * 0.36, y - base * 0.45, base * 0.26, base * 0.12, -0.7, 0, 6.2832); pen.fill();
+      pen.fillStyle = "#eab021"; for (const [s, a] of [[0.1, 0.07], [0.065, 0.12]]) { pen.globalAlpha = a * (1 + pulse); disc(pen, m.x, m.y, tall * s * (1 + 0.06 * Math.sin(age * 5))); } pen.globalAlpha = 1;
+      const shine = pen.createRadialGradient(x - base * 0.35, y - base * 0.45, base * 0.05, x, y, base * 2.1); shine.addColorStop(0, "#77718f"); shine.addColorStop(0.28, "#2b2838"); shine.addColorStop(0.62, "#0f0e15"); shine.addColorStop(1, "#3c3560"); pen.fillStyle = shine; pen.fill(path); pen.strokeStyle = "#a05cb8"; pen.lineWidth = Math.max(1.2, tall * 0.0045); pen.lineJoin = "round"; pen.stroke(path); pen.globalAlpha = 0.5; pen.fillStyle = "#fff"; pen.beginPath(); pen.ellipse(x - base * 0.36, y - base * 0.45, base * 0.26, base * 0.12, -0.7, 0, 6.2832); pen.fill();
       for (let k = drops.length - 1; k >= 0; k--) { const d = drops[k], ax = x - d.x, ay = y - d.y, f = Math.hypot(ax, ay) || 1; d.vx += ax / f * tall * 1.5 * dt; d.vy += ay / f * tall * 1.5 * dt; d.x += d.vx * dt; d.y += d.vy * dt; if ((d.life -= dt * 0.5) <= 0 || f < base && d.life < 0.85) { drops.splice(k, 1); continue; } pen.globalAlpha = 1; pen.fillStyle = "#15141c"; disc(pen, d.x, d.y, d.s); pen.lineWidth = 1.2; pen.beginPath(); pen.arc(d.x, d.y, d.s, 0, 6.2832); pen.stroke(); }
-      pen.globalAlpha = 1; pen.save(); pen.translate(m.x, m.y); pen.rotate(aim + 1.57); const s = tall * 0.026; pen.lineWidth = s * 0.75; pen.lineCap = "butt"; pen.strokeStyle = "#ea7566"; pen.beginPath(); pen.arc(0, 0, s, 3.1416, 6.2832); pen.stroke(); pen.beginPath(); pen.moveTo(-s, 0); pen.lineTo(-s, s * 0.8); pen.moveTo(s, 0); pen.lineTo(s, s * 0.8); pen.stroke(); pen.strokeStyle = "#e8e4da"; pen.beginPath(); pen.moveTo(-s, s * 0.8); pen.lineTo(-s, s * 1.3); pen.moveTo(s, s * 0.8); pen.lineTo(s, s * 1.3); pen.stroke(); pen.restore(); bits.draw(pen, dt);
+      pen.globalAlpha = 1; pen.save(); pen.translate(m.x, m.y); pen.rotate(aim + 1.57); const s = tall * 0.026; pen.lineWidth = s * 0.75; pen.lineCap = "butt"; pen.strokeStyle = "#f0584a"; pen.beginPath(); pen.arc(0, 0, s, 3.1416, 6.2832); pen.stroke(); pen.beginPath(); pen.moveTo(-s, 0); pen.lineTo(-s, s * 0.8); pen.moveTo(s, 0); pen.lineTo(s, s * 0.8); pen.stroke(); pen.strokeStyle = "#e6e9ec"; pen.beginPath(); pen.moveTo(-s, s * 0.8); pen.lineTo(-s, s * 1.3); pen.moveTo(s, s * 0.8); pen.lineTo(s, s * 1.3); pen.stroke(); pen.restore(); bits.draw(pen, dt);
     },
     poke() { pulse = 1.5; sfx.boom(0.6); for (let k = 0; k < 9 && drops.length < 26; k++) { const a = between(0, 6.2832); drops.push({ x: x + Math.cos(a) * base * 1.3, y: y + Math.sin(a) * base * 1.3, vx: Math.cos(a) * tall * between(0.6, 1), vy: Math.sin(a) * tall * between(0.6, 1), s: tall * between(0.007, 0.018), life: 1 }); } },
   };
@@ -241,15 +241,15 @@ export const CLEVER = {
 
 /** Two wheels and a pen. */
 function spiroToy(w, tall) {
-  const sharp = 1.6, side = tall * 0.96, sheet = document.createElement("canvas"); sheet.width = sheet.height = side * sharp; const ink = sheet.getContext("2d"); ink.setTransform(sharp, 0, 0, sharp, side * sharp / 2, side * sharp / 2); ink.lineCap = "round"; let R, r, d, end, a, hue, wait = 0, fade = 1, copies = [];
+  const sharp = 1.6, side = tall * 0.96, sheet = document.createElement("canvas"); sheet.width = sheet.height = side * sharp; const line = sheet.getContext("2d"); line.setTransform(sharp, 0, 0, sharp, side * sharp / 2, side * sharp / 2); line.lineCap = "round"; let R, r, d, end, a, hue, wait = 0, fade = 1, copies = [];
   const gcd = (x, y) => (y ? gcd(y, x % y) : x), spot = (t) => { const big = side * 0.485, k = R - r, scale = big / (k + d); return [(k * Math.cos(t) + d * Math.cos(k / r * t)) * scale, (k * Math.sin(t) - d * Math.sin(k / r * t)) * scale, k * Math.cos(t) * scale, k * Math.sin(t) * scale, scale]; };
-  const fresh = () => { do { R = Math.floor(between(60, 110)); r = Math.floor(between(18, R * 0.72)); } while (r / gcd(R, r) < 5 || r / gcd(R, r) > 26); d = r * between(0.5, 1.25); end = 6.2832 * r / gcd(R, r); a = 0; hue = between(0, 360); wait = 0; fade = 1; ink.clearRect(-side, -side, side * 2, side * 2); }; fresh();
+  const fresh = () => { do { R = Math.floor(between(60, 110)); r = Math.floor(between(18, R * 0.72)); } while (r / gcd(R, r) < 5 || r / gcd(R, r) > 26); d = r * between(0.5, 1.25); end = 6.2832 * r / gcd(R, r); a = 0; hue = between(0, 360); wait = 0; fade = 1; line.clearRect(-side, -side, side * 2, side * 2); }; fresh();
   return {
     frame(pen, dt, { mouse }) {
-      if (a < end) { const until = Math.min(end, a + dt * (mouse?.down ? 34 : 11)), lap = Math.floor(a / 6.2832); ink.lineWidth = Math.max(1, tall * 0.0032); while (a < until) { const to = Math.min(until, a + 0.05); ink.strokeStyle = `hsl(${hue + a / end * 330} 75% 65%)`; ink.beginPath(); ink.moveTo(...spot(a).slice(0, 2)); ink.lineTo(...spot((a + to) / 2).slice(0, 2)); ink.lineTo(...spot(to).slice(0, 2)); ink.stroke(); a = to; } sfx.hold("rake", 0.07, 2300 + 500 * Math.sin(a * R / r)); if (Math.floor(a / 6.2832) !== lap) sfx.chime(lap % 12, 0.16); if (a >= end) { sfx.party(); copies = [1]; } }
+      if (a < end) { const until = Math.min(end, a + dt * (mouse?.down ? 34 : 11)), lap = Math.floor(a / 6.2832); line.lineWidth = Math.max(1, tall * 0.0032); while (a < until) { const to = Math.min(until, a + 0.05); line.strokeStyle = ink(hue + a / end * 330, 65, 75); line.beginPath(); line.moveTo(...spot(a).slice(0, 2)); line.lineTo(...spot((a + to) / 2).slice(0, 2)); line.lineTo(...spot(to).slice(0, 2)); line.stroke(); a = to; } sfx.hold("rake", 0.07, 2300 + 500 * Math.sin(a * R / r)); if (Math.floor(a / 6.2832) !== lap) sfx.chime(lap % 12, 0.16); if (a >= end) { sfx.party(); copies = [1]; } }
       else if ((wait += dt) > 2.6) { fade -= dt * 1.4; if (fade <= 0) fresh(); }
       const n = Math.max(1, Math.min(3, Math.floor(w / side))), grow = a >= end ? 1 + Math.sin(Math.min(1, wait * 2.5) * 3.1416) * 0.03 : 1; for (let k = 0; k < 1; k++) { pen.save(); pen.globalAlpha = Math.max(0, fade); pen.rotate(a >= end ? wait * 0.25 : 0); pen.scale(grow, grow); pen.drawImage(sheet, -side / 2, -side / 2, side, side); pen.restore(); }
-      if (a < end) { const [x, y, cx, cy, scale] = spot(a); pen.strokeStyle = "#8a8780"; pen.globalAlpha = 0.45; pen.lineWidth = Math.max(1, tall * 0.004); pen.beginPath(); pen.arc(0, 0, R * scale, 0, 6.2832); pen.stroke(); pen.beginPath(); pen.arc(cx, cy, r * scale, 0, 6.2832); pen.stroke(); pen.globalAlpha = 0.12; pen.fillStyle = "#8a8780"; pen.fill(); pen.globalAlpha = 0.6; pen.beginPath(); pen.moveTo(cx, cy); pen.lineTo(x, y); pen.stroke(); pen.globalAlpha = 1; pen.fillStyle = "#fff1c9"; disc(pen, x, y, tall * 0.011); }
+      if (a < end) { const [x, y, cx, cy, scale] = spot(a); pen.strokeStyle = "#858b92"; pen.globalAlpha = 0.45; pen.lineWidth = Math.max(1, tall * 0.004); pen.beginPath(); pen.arc(0, 0, R * scale, 0, 6.2832); pen.stroke(); pen.beginPath(); pen.arc(cx, cy, r * scale, 0, 6.2832); pen.stroke(); pen.globalAlpha = 0.12; pen.fillStyle = "#858b92"; pen.fill(); pen.globalAlpha = 0.6; pen.beginPath(); pen.moveTo(cx, cy); pen.lineTo(x, y); pen.stroke(); pen.globalAlpha = 1; pen.fillStyle = "#fff1c9"; disc(pen, x, y, tall * 0.011); }
       pen.globalAlpha = 1;
     },
     poke() { fresh(); sfx.whoosh(); },

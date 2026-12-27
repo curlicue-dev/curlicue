@@ -56,7 +56,7 @@ The planner looks at screenshots of the pages it makes, so give that job to a mo
 
 ## 4. Make it fast by hand
 
-**Tune** in the Models section does most of this. By hand: start with `flags = ["-ngl", "all", "-np", "1"]`, which puts the whole model on the graphics card. Then measure:
+**Tune** in the Models section does most of this, in a short, medium or long run. It also compares every llama.cpp build in your `apps` folder (each in a folder of its own, such as Vulkan beside ROCm, CUDA or SYCL), because the same model can be much faster with another one. Plug a laptop in first. By hand: start with `flags = ["-ngl", "all", "-np", "1"]`, which puts the whole model on the graphics card. Then measure:
 
 | Command | What it shows |
 |---|---|

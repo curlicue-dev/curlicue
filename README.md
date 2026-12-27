@@ -12,7 +12,7 @@ It brings no models with it. You link your own, and your chats and pictures neve
 | **Image** | Pictures in three shapes and three sizes |
 | **Agent** | You describe a program or web page. It asks what it needs to know, shows you a plan, writes tests, writes the code and fixes it until the tests pass. It can also change a project you already have, and undo everything |
 | **Toys** | 78 little things to play with, also while you wait |
-| **Models** | Find models on Hugging Face and download them, or link files you have. It says what fits on your computer, tests a model, and tunes it: it tries helpers that guess ahead and other settings, and keeps what is really faster |
+| **Models** | Find models on Hugging Face and download them, or link files you have. It says what fits on your computer, tests a model, lets it solve small programs in up to five languages, compares models, and tunes one: it tries every llama.cpp build you have, helpers that guess ahead and other settings, in a short, medium or long run |
 
 **Private mode** is a switch in the corner of Chat and Image. It works with every model. Nothing is saved or logged, your memory and instructions stay out of it, and leaving wipes it. Windows' own swap file is out of its reach.
 

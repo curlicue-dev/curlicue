@@ -3,7 +3,7 @@ import { any, between, disc, sparks } from "./toybox.js";
 import { sfx } from "./sound.js";
 
 const N = 6, ROW = 2, clamp = (v, low, high) => Math.max(low, Math.min(high, v));
-const PAINT = ["#3f8fd2", "#e6a93a", "#58a866", "#9a7bd6", "#e8e4da", "#3fb0a8", "#d977a4", "#7d8b98", "#c98a55", "#44556b", "#a9c94f"];
+const PAINT = ["#3f8fd2", "#e6a93a", "#58a866", "#9a7bd6", "#e6e9ec", "#3fb0a8", "#d977a4", "#7d8b98", "#c98a55", "#44556b", "#a9c94f"];
 const shade = (c, f) => `rgb(${[1, 3, 5].map((i) => Math.round(clamp(parseInt(c.slice(i, i + 2), 16) * f, 0, 255))).join()})`;
 
 // A car is { long, wide: does it drive left and right, line: the row or column it stays in }. Where the cars are is a list of numbers.
@@ -107,7 +107,7 @@ function parkingToy(w, tall) {
       });
       if (tip) { tip.age += dt; const c = cars[tip.i], [x, y] = spot(c), s = Math.sign(tip.to - c.at), push = (0.5 + 0.5 * Math.sin(tip.age * 7)) * U * 0.14; pen.save(); pen.translate(x, y); pen.strokeStyle = `rgba(255,226,122,${0.55 + 0.45 * Math.sin(tip.age * 7)})`; pen.lineWidth = U * 0.05; const a = (c.wide ? c.long * U : U) * 0.94, b = (c.wide ? U : c.long * U) * 0.94; pen.beginPath(); pen.roundRect(-a / 2, -b / 2, a, b, U * 0.2); pen.stroke(); if (!c.wide) pen.rotate(Math.PI / 2); pen.scale(s, 1); pen.fillStyle = "#ffe27a"; pen.beginPath(); pen.moveTo(push + U * 0.3, 0); pen.lineTo(push - U * 0.02, -U * 0.2); pen.lineTo(push - U * 0.02, U * 0.2); pen.fill(); pen.fillRect(push - U * 0.26, -U * 0.075, U * 0.26, U * 0.15); pen.restore(); if (tip.age > 3) tip = null; }
       // the barrier: it turns up out of the way
-      const gx = left + N * U + U * 0.1, gy = top + (ROW + 1) * U + U * 0.02; pen.save(); pen.translate(gx, gy); pen.fillStyle = "#e8e4da"; pen.beginPath(); pen.roundRect(-U * 0.11, -U * 0.08, U * 0.22, U * 0.24, U * 0.04); pen.fill(); pen.rotate(gate * 1.45); for (let k = 0; k < 6; k++) { pen.fillStyle = k % 2 ? "#fff" : "#e2463c"; pen.fillRect(-U * 0.035, -U * 0.98 + k * U * 0.155, U * 0.07, U * 0.157); } pen.restore(); pen.fillStyle = out ? "#6fdc7c" : "#ff5a4c"; disc(pen, gx, gy + U * 0.05, U * 0.055); bits.draw(pen, dt);
+      const gx = left + N * U + U * 0.1, gy = top + (ROW + 1) * U + U * 0.02; pen.save(); pen.translate(gx, gy); pen.fillStyle = "#e6e9ec"; pen.beginPath(); pen.roundRect(-U * 0.11, -U * 0.08, U * 0.22, U * 0.24, U * 0.04); pen.fill(); pen.rotate(gate * 1.45); for (let k = 0; k < 6; k++) { pen.fillStyle = k % 2 ? "#fff" : "#e2463c"; pen.fillRect(-U * 0.035, -U * 0.98 + k * U * 0.155, U * 0.07, U * 0.157); } pen.restore(); pen.fillStyle = out ? "#6fdc7c" : "#ff5a4c"; disc(pen, gx, gy + U * 0.05, U * 0.055); bits.draw(pen, dt);
       const say = (text, x, y, size, align, colour = "#fff") => { pen.font = `650 ${size}px "Segoe UI", sans-serif`; pen.textAlign = align; pen.textBaseline = "middle"; pen.fillStyle = "rgba(0,0,0,.45)"; pen.fillText(text, x + 1, y + 1.5); pen.fillStyle = colour; pen.fillText(text, x, y); }, line = -tall / 2 + Math.max(f * 0.95, (top - U * 0.17 + tall / 2) / 2);
       say(`Car park ${level}`, left, line, f, "left"); say(`${moves} ${moves === 1 ? "move" : "moves"} · can be done in ${best}`, left + N * U, line, f, "right");
       if (out > 0.4 && record) say(record, left + (N * U) / 2, top + N * U * 0.5, U * 0.62 * Math.min(1, (out - 0.4) * 5), "center", "#ffe27a");

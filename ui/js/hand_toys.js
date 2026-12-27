@@ -3,7 +3,7 @@ import { any, between, COLOURS, disc, sparks } from "./toybox.js";
 import { sfx } from "./sound.js";
 
 const clamp = (v, low, high) => Math.max(low, Math.min(high, v)), mix = (a, b, t) => a + (b - a) * t, soft = (t) => t * t * (3 - 2 * t), part = (t, a, b) => clamp((t - a) / (b - a), 0, 1);
-const say = (pen, text, x, y, size, align = "left", alpha = 0.8, colour = "#8a8780") => { pen.globalAlpha = alpha; pen.fillStyle = colour; pen.font = `600 ${size}px "Segoe UI", sans-serif`; pen.textAlign = align; pen.textBaseline = "middle"; pen.fillText(text, x, y); pen.globalAlpha = 1; };
+const say = (pen, text, x, y, size, align = "left", alpha = 0.8, colour = "#858b92") => { pen.globalAlpha = alpha; pen.fillStyle = colour; pen.font = `600 ${size}px "Segoe UI", sans-serif`; pen.textAlign = align; pen.textBaseline = "middle"; pen.fillText(text, x, y); pen.globalAlpha = 1; };
 const sheet = (w, h, sharp = 1, often = false) => { const canvas = document.createElement("canvas"); canvas.width = Math.ceil(w * sharp); canvas.height = Math.ceil(h * sharp); const q = canvas.getContext("2d", { willReadFrequently: often }); q.scale(sharp, sharp); return [canvas, q]; };
 
 // name: [length between its two ends, thickness (or both ends: [left, right]), does a magnet pull it, how it is drawn]. Lengths in units of the picture.
@@ -36,7 +36,7 @@ const THINGS = {
 };
 /** A horseshoe magnet over a drawer full of household things. What hangs on it becomes a small magnet too, so whole chains form. */
 function magnetToy(w, tall) {
-  const U = Math.min(w / 1000, tall / 600) * 1.12, floor = tall / 2 - 16 * U, names = Object.keys(THINGS), rough = (t, s) => t.e[0] + (t.e[1] - t.e[0]) * s, pictures = new Map(), items = [], bits = sparks(), METAL = ["#c9d1d7", "#e0a83e", "#d97757", "#4fb8b2", "#338ced", "#d96a9b"];
+  const U = Math.min(w / 1000, tall / 600) * 1.12, floor = tall / 2 - 16 * U, names = Object.keys(THINGS), rough = (t, s) => t.e[0] + (t.e[1] - t.e[0]) * s, pictures = new Map(), items = [], bits = sparks(), METAL = ["#c9d1d7", "#eab021", "#d8412f", "#62b5e0", "#4668d6", "#f09aa6"];
   const count = Math.round(clamp((w / U) * 0.062, 38, 62));
   for (let i = 0; i < count; i++) {
     const name = i < names.length ? names[i] : any(["clip", "clip", "clip", "clip", "nail", "nail", "screw", "screw", "key", "pin", "nut", "nut", "washer", "cap", "cap", "battery", "spoon", "button", "cork"]), [long, thick2, iron, draw] = THINGS[name], both = [].concat(thick2), rl = both[0], rr = both[both.length - 1], r = Math.max(rl, rr), colour = any(name === "key" ? ["#d8b24c", "#b9c1c7", "#c98b5a"] : METAL), id = name + colour;

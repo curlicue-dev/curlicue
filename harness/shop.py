@@ -328,7 +328,8 @@ class Shop:
 
         def change(saved):
             tuned = saved.setdefault("tuned", {})
-            old = tuned.get(key, {}).get("before") or {"flags": list(model.flags), "context": model.context}
+            now = {"flags": list(model.flags), "context": model.context, "program": str(model.program) if model.program else None}
+            old = {"program": now["program"], **(tuned.get(key, {}).get("before") or now)}
             if better:
                 tuned[key] = {**better, "before": old}
             else:
@@ -348,9 +349,9 @@ class Shop:
             for key, m in models.items():
                 ready = m.path.exists()
                 rows.append({"key": key, "name": m.name, "file": str(m.path), "mb": round(self.size_of(m.path)) if ready else 0, "context": m.context, "sees": m.mmproj is not None, "thinks": m.can_think, "ready": ready,
-                             "private": private, "mine": key in saved.get("models", {}), "tuned": key in saved.get("tuned", {}), "flags": list(m.flags), "roles": [r for r, k in roles.items() if k == key], "results": results.get(key)})
+                             "private": private, "mine": key in saved.get("models", {}), "tuned": key in saved.get("tuned", {}), "flags": list(m.flags), "program": str(m.program or config.LLAMA_SERVER), "roles": [r for r, k in roles.items() if k == key], "results": results.get(key)})
         waiting = [{"key": k, "name": t["name"], "file": t["path"], "mb": round(self.size_of(t["path"])), "context": t["context"], "sees": "mmproj" in t, "thinks": t["can_think"], "ready": True, "private": False, "mine": True,
-                    "tuned": False, "flags": t["flags"], "roles": [], "results": results.get(k)} for k, t in saved.get("models", {}).items() if config.NO_MODELS]
+                    "tuned": False, "flags": t["flags"], "program": str(config.LLAMA_SERVER), "roles": [], "results": results.get(k)} for k, t in saved.get("models", {}).items() if config.NO_MODELS]
         running = {role: getattr(config, name) for role, name in ROLES.items()}
         return {"models": rows + waiting, "loose": self.loose(rows + waiting), "load": self.load, "room": round(room), "own": own, "chips": [name for name, _ in monitor.graphics()], "program": config.LLAMA_SERVER.exists(),
                 "folder": str(config.MODELS_DIR), "restart": bool(waiting) or any(running.get(role) != key for role, key in saved.get("roles", {}).items())}

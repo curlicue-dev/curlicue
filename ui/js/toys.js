@@ -1,7 +1,7 @@
 // Small physics toys on a canvas. make(w, tall) builds one; frame(pen, dt, {time, shape, mouse}) moves and draws it, with 0,0 in the middle.
 // shape goes from 0 to 1 with the work that is done. mouse is {x, y, down} or null. poke(x, y) is a click.
 import { h } from "./util.js";
-import { any, between, COLOURS, disc, sparks, inked } from "./toybox.js";
+import { any, between, COLOURS, disc, sparks, inked, ball, streak } from "./toybox.js";
 import { sfx } from "./sound.js";
 import { MORE } from "./more_toys.js";
 import { SOOTHING } from "./soothing_toys.js";
@@ -40,12 +40,12 @@ function ringToy(w, tall) {
   const big = tall * 0.47, r = tall * 0.028, bits = sparks(), balls = [];
   let rings = [], grown = 0, shake = 0;
   const build = () => { grown = 0; rings = Array.from({ length: 6 }, (_, i) => ({ r: big * (0.34 + i * 0.132), turn: between(0, 6.28), spin: between(0.7, 1.25) * (i % 2 ? -1 : 1), gap: Math.max(0.62, 1.15 - i * 0.1), colour: COLOURS[i % COLOURS.length], hot: 0 })); };
-  const ball = (x = 0, y = 0) => ({ x, y, vx: between(-1, 1) * tall * 0.6, vy: -tall * 0.6, colour: any(COLOURS), trail: [], level: 0 });
-  build(); balls.push(ball());
+  const fresh = (x = 0, y = 0) => ({ x, y, vx: between(-1, 1) * tall * 0.6, vy: -tall * 0.6, colour: any(COLOURS), trail: [], level: 0 });
+  build(); balls.push(fresh());
   return {
     frame(pen, dt, { mouse }) {
       grown = Math.min(1, grown + dt * 1.6); shake *= Math.exp(-dt * 7);
-      if (!rings.length && balls.every((b) => Math.hypot(b.x, b.y) > big * 1.1)) { build(); balls.length = 0; balls.push(ball()); }
+      if (!rings.length && balls.every((b) => Math.hypot(b.x, b.y) > big * 1.1)) { build(); balls.length = 0; balls.push(fresh()); }
       const steps = 3, h1 = dt / steps;
       for (let s = 0; s < steps; s++) {
         for (const ring of rings) ring.turn += ring.spin * h1;
@@ -61,7 +61,7 @@ function ringToy(w, tall) {
             if (far > ring.r + r * 0.4) {
               for (let a = ring.gap; a < 6.28; a += 0.13) bits.add(Math.cos(a + ring.turn) * ring.r, Math.sin(a + ring.turn) * ring.r, ring.colour, 1, tall * 0.75, tall * 0.014);
               sfx.smash(0.5); sfx.chime(12 - rings.length); rings.shift(); shake = tall * 0.02; b.colour = ring.colour;
-              if (balls.length < 4) balls.push(ball(b.x * 0.4, b.y * 0.4));
+              if (balls.length < 4) balls.push(fresh(b.x * 0.4, b.y * 0.4));
             }
             continue;
           }
@@ -85,13 +85,11 @@ function ringToy(w, tall) {
       });
       for (const b of balls) {
         b.trail.push(b.x, b.y); if (b.trail.length > 36) b.trail.splice(0, 2);
-        pen.fillStyle = b.colour;
-        for (let i = 0; i < b.trail.length; i += 2) { pen.globalAlpha = i / b.trail.length * 0.4; disc(pen, b.trail[i], b.trail[i + 1], r * (0.3 + 0.7 * i / b.trail.length)); }
-        pen.globalAlpha = 0.25; disc(pen, b.x, b.y, r * 1.9); pen.globalAlpha = 1; disc(pen, b.x, b.y, r); pen.fillStyle = "#fff"; pen.globalAlpha = 0.75; disc(pen, b.x - r * 0.3, b.y - r * 0.35, r * 0.3); pen.globalAlpha = 1;
+        pen.globalAlpha = 1; streak(pen, b.trail, r, b.colour); ball(pen, b.x, b.y, r * 1.1, b.colour);
       }
       bits.draw(pen, dt); pen.restore();
     },
-    poke(x, y) { sfx.whoosh(); bits.add(x, y, "#fff", 14, tall * 0.8); for (const b of balls) { const dx = b.x - x, dy = b.y - y, far = Math.hypot(dx, dy) + 10; b.vx += dx / far * tall * 1.1; b.vy += dy / far * tall * 1.1; } if (balls.length < 4) balls.push(ball()); },
+    poke(x, y) { sfx.whoosh(); bits.add(x, y, "#fff", 14, tall * 0.8); for (const b of balls) { const dx = b.x - x, dy = b.y - y, far = Math.hypot(dx, dy) + 10; b.vx += dx / far * tall * 1.1; b.vy += dy / far * tall * 1.1; } if (balls.length < 4) balls.push(fresh()); },
   };
 }
 
@@ -133,8 +131,8 @@ function marbleToy(w, tall) {
       }
       for (let i = marbles.length - 1; i >= 0; i--) if (marbles[i].y > tall / 2 + r * 3) { if (Math.random() < 0.3) bits.add(marbles[i].x, floor, marbles[i].colour, 2, tall * 0.5); marbles.splice(i, 1); }
       for (const p of pegs) { p.hot *= Math.exp(-dt * 5); pen.fillStyle = p.colour; pen.globalAlpha = 0.3 + 0.7 * p.hot; disc(pen, p.x, p.y, r * (0.42 + 0.5 * p.hot)); }
-      for (const m of marbles) { pen.globalAlpha = 1; pen.fillStyle = m.colour; disc(pen, m.x, m.y, r * 0.97); pen.globalAlpha = 0.5; pen.fillStyle = "#fff"; disc(pen, m.x - r * 0.3, m.y - r * 0.35, r * 0.26); }
-      pen.globalAlpha = 0.35; pen.strokeStyle = "#8a8780"; pen.lineWidth = 2; pen.beginPath();
+      for (const m of marbles) { pen.globalAlpha = 1; ball(pen, m.x, m.y, r * 0.99, m.colour); }
+      pen.globalAlpha = 0.35; pen.strokeStyle = "#858b92"; pen.lineWidth = 2; pen.beginPath();
       const swing = open > 0 ? Math.min(1, (1.5 - open) * 5, open * 4) * 1.35 : 0;
       pen.moveTo(-half, -tall * 0.36); pen.lineTo(-half, floor); pen.lineTo(-half + Math.cos(swing) * half, floor + Math.sin(swing) * half); pen.moveTo(half, -tall * 0.36); pen.lineTo(half, floor); pen.lineTo(half - Math.cos(swing) * half, floor + Math.sin(swing) * half); pen.stroke();
       pen.globalAlpha = 1; bits.draw(pen, dt);
@@ -172,15 +170,13 @@ function pendulumToy(w, tall) {
   return {
     frame(pen, dt, { mouse }) {
       age += dt * (mouse?.down ? 3 : 1); push *= Math.exp(-dt * 1.5);
-      pen.strokeStyle = "#8a8780"; pen.lineWidth = 2; pen.globalAlpha = 0.6; pen.beginPath(); pen.moveTo(-wide * 0.54, top); pen.lineTo(wide * 0.54, top); pen.stroke();
+      pen.strokeStyle = "#858b92"; pen.lineWidth = 2; pen.globalAlpha = 0.6; pen.beginPath(); pen.moveTo(-wide * 0.54, top); pen.lineTo(wide * 0.54, top); pen.stroke();
       all.forEach((p, i) => {
         const long = tall * (0.84 - 0.42 * i / n), a = (start + push * Math.sin(age * 9 + i)) * Math.cos(p.beat * age), x = p.x * 0.55 + Math.sin(a) * long * 0.62, y = top + Math.cos(a) * long;
         const way = Math.sign(Math.cos(p.beat * age)); if (p.way && way !== p.way) sfx.chime(i, 0.16); p.way = way;
         p.trail.push(x, y); if (p.trail.length > 28) p.trail.splice(0, 2);
         pen.globalAlpha = 0.28; pen.lineWidth = 1; pen.beginPath(); pen.moveTo(p.x * 0.55, top); pen.lineTo(x, y); pen.stroke();
-        pen.fillStyle = p.colour;
-        for (let t = 0; t < p.trail.length; t += 2) { pen.globalAlpha = t / p.trail.length * 0.3; disc(pen, p.trail[t], p.trail[t + 1], r * t / p.trail.length); }
-        pen.globalAlpha = 1; disc(pen, x, y, r); pen.fillStyle = "#fff"; pen.globalAlpha = 0.6; disc(pen, x - r * 0.3, y - r * 0.35, r * 0.26);
+        pen.globalAlpha = 1; streak(pen, p.trail, r, p.colour, 0.36); ball(pen, x, y, r, p.colour);
       });
       pen.globalAlpha = 1;
     },
@@ -211,11 +207,11 @@ function cradleToy(w, tall) {
         }
       }
       if (held < 0 && balls.every((b) => Math.abs(b.a) < 0.12 && Math.abs(b.v) < 0.45)) { const side = Math.random() < 0.5, many = 1 + Math.floor(Math.random() * 3); balls.forEach((b, i) => { if (side ? i < many : i >= n - many) b.v = side ? -3.6 : 3.6; }); }
-      pen.strokeStyle = "#8a8780"; pen.globalAlpha = 0.6; pen.lineWidth = 4; pen.beginPath(); pen.moveTo(-n * r * 1.3, top); pen.lineTo(n * r * 1.3, top); pen.stroke();
+      pen.strokeStyle = "#858b92"; pen.globalAlpha = 0.6; pen.lineWidth = 4; pen.beginPath(); pen.moveTo(-n * r * 1.3, top); pen.lineTo(n * r * 1.3, top); pen.stroke();
       for (const b of balls) {
         const p = at(b); b.hot *= Math.exp(-dt * 7);
         pen.globalAlpha = 0.4; pen.lineWidth = 1.4; pen.beginPath(); pen.moveTo(b.home, top); pen.lineTo(p.x, p.y); pen.stroke();
-        pen.fillStyle = b.colour; pen.globalAlpha = 0.35 * b.hot; disc(pen, p.x, p.y, r * 1.35); pen.globalAlpha = 1; disc(pen, p.x, p.y, r * 0.98); pen.fillStyle = "#fff"; pen.globalAlpha = 0.45; disc(pen, p.x - r * 0.32, p.y - r * 0.36, r * 0.25);
+        pen.globalAlpha = 1; ball(pen, p.x, p.y, r * 0.99, b.colour);
       }
       pen.globalAlpha = 1; bits.draw(pen, dt);
     },
@@ -257,7 +253,7 @@ function clothToy(w, tall) {
       if (links.length < full * 0.55 && (torn += dt) > 2.5) build();
       pen.lineWidth = Math.max(1, gap * 0.13);
       for (let c = 0; c < COLOURS.length; c++) { pen.strokeStyle = COLOURS[c]; pen.beginPath(); for (const [a, b, y] of links) if (Math.floor(y / rows * COLOURS.length) === c) { pen.moveTo(a.x, a.y); pen.lineTo(b.x, b.y); } pen.stroke(); }
-      pen.fillStyle = "#8a8780"; for (const p of points) if (p.pin) disc(pen, p.x, p.y, gap * 0.22);
+      pen.fillStyle = "#858b92"; for (const p of points) if (p.pin) disc(pen, p.x, p.y, gap * 0.22);
     },
     poke(x, y) { sfx.slash(0.35); links = links.filter(([a, b]) => Math.hypot((a.x + b.x) / 2 - x, (a.y + b.y) / 2 - y) > gap * 1.1); },
   };
@@ -305,7 +301,7 @@ function jellyToy(w, tall) {
         for (let i = 0; i <= n; i++) { const a = p[i % n], d = p[(i + 1) % n]; i ? pen.quadraticCurveTo(a.x, a.y, (a.x + d.x) / 2, (a.y + d.y) / 2) : pen.moveTo((a.x + d.x) / 2, (a.y + d.y) / 2); }
         pen.globalAlpha = 0.8; pen.fill(); pen.globalAlpha = 1; pen.stroke();
         const fall = Math.max(-1, Math.min(1, (p[0].y - p[0].oy) / (tall * 0.012))), look = b.r * 0.1 * fall;
-        for (const side of [-1, 1]) { pen.fillStyle = "#fff"; disc(pen, c.x + side * b.r * 0.3, c.y - b.r * 0.14, b.r * 0.17); pen.fillStyle = "#1d1c1a"; disc(pen, c.x + side * b.r * 0.3, c.y - b.r * 0.14 + look, b.r * 0.09); }
+        for (const side of [-1, 1]) { pen.fillStyle = "#fff"; disc(pen, c.x + side * b.r * 0.3, c.y - b.r * 0.14, b.r * 0.17); pen.fillStyle = "#17191d"; disc(pen, c.x + side * b.r * 0.3, c.y - b.r * 0.14 + look, b.r * 0.09); }
       }
     },
     poke(x, y) { held = blobs.find((b) => { const c = middle(b); return Math.hypot(c.x - x, c.y - y) < b.r * 1.15; }) || null; sfx.bloop(held ? 4 : 1); if (!held) for (const b of blobs) for (const p of b.p) p.oy += tall * 0.0075; },
@@ -380,9 +376,9 @@ function waterToy(w, tall) {
       }
       let flow = 0; for (const p of all) flow += Math.hypot(p.vx, p.vy); flow /= all.length * tall; sfx.hold("water", Math.min(0.7, flow * 0.6), 420 + flow * 500); if (Math.random() < flow * dt * 5) sfx.drip(0.08);
       const size = reach * 0.42;
-      pen.fillStyle = "#338ced"; pen.globalAlpha = 0.35; for (const p of all) disc(pen, p.x, p.y, size * 1.25);
-      for (const p of all) { const fast = Math.min(1, Math.hypot(p.vx, p.vy) / (tall * 1.3)); pen.globalAlpha = 0.85; pen.fillStyle = fast > 0.75 || p.d < 0.8 ? "#d4ecff" : fast > 0.45 ? "#7dbcf5" : "#338ced"; disc(pen, p.x, p.y, size * 0.85); }
-      pen.globalAlpha = 0.4; pen.strokeStyle = "#8a8780"; pen.lineWidth = 2; pen.beginPath(); pen.moveTo(-half, -tall * 0.4); pen.lineTo(-half, floor); pen.lineTo(half, floor); pen.lineTo(half, -tall * 0.4); pen.stroke(); pen.globalAlpha = 1;
+      pen.fillStyle = "#4668d6"; pen.globalAlpha = 0.35; for (const p of all) disc(pen, p.x, p.y, size * 1.25);
+      for (const p of all) { const fast = Math.min(1, Math.hypot(p.vx, p.vy) / (tall * 1.3)); pen.globalAlpha = 0.85; pen.fillStyle = fast > 0.75 || p.d < 0.8 ? "#d4ecff" : fast > 0.45 ? "#7dbcf5" : "#4668d6"; disc(pen, p.x, p.y, size * 0.85); }
+      pen.globalAlpha = 0.4; pen.strokeStyle = "#858b92"; pen.lineWidth = 2; pen.beginPath(); pen.moveTo(-half, -tall * 0.4); pen.lineTo(-half, floor); pen.lineTo(half, floor); pen.lineTo(half, -tall * 0.4); pen.stroke(); pen.globalAlpha = 1;
     },
     poke(x, y) { sfx.splash(0.6); for (const p of all) { const dx = p.x - x, dy = p.y - y, far = Math.hypot(dx, dy) + 5, kick = Math.max(0, 1 - far / (tall * 0.4)) * tall * 2.4; p.vx += dx / far * kick; p.vy += dy / far * kick - kick * 0.5; } },
   };

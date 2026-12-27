@@ -26,7 +26,7 @@ function holeToy(w, tall) {
   ["#4f9a53", "#3f8a4b", "#e29ab5", "#d98b3f"].forEach((c, i) => kind(`tree${i}`, 30, 26, 58, 3, (q) => { q.fillStyle = "#7a5636"; q.fillRect(-3.5, -20, 7, 24); q.fillStyle = shade(c, 0.8); disc(q, -8, -28, 13); disc(q, 9, -28, 13); q.fillStyle = c; disc(q, 0, -39, 16); q.fillStyle = shade(c, 1.15); disc(q, -4, -44, 8); }));
   kind("fountain", 62, 62, 34, 10, (q, W, d) => { q.fillStyle = "#a5adb4"; q.beginPath(); q.ellipse(0, 2, 31, 21, 0, 0, 6.3); q.fill(); q.fillStyle = "#c9d0d5"; q.beginPath(); q.ellipse(0, -5, 31, 21, 0, 0, 6.3); q.fill(); q.fillStyle = "#68b7dc"; q.beginPath(); q.ellipse(0, -5, 26, 17, 0, 0, 6.3); q.fill(); q.fillStyle = "#c9d0d5"; q.fillRect(-4, -26, 8, 22); q.fillStyle = "#dff2fb"; q.beginPath(); q.ellipse(0, -28, 13, 6, 0, 0, 6.3); q.fill(); });
 
-  const BX = 400, BY = 360, ROAD = 92, NX = 6, NY = 5, WX = NX * BX + ROAD, WY = NY * BY + ROAD, bits = sparks(), NAMES = [["Gulp", "#e0a83e"], ["Pit Stop", "#7fbf7a"], ["Nibbles", "#9887ef"], ["Vacuum Bob", "#d96a9b"]];
+  const BX = 400, BY = 360, ROAD = 92, NX = 6, NY = 5, WX = NX * BX + ROAD, WY = NY * BY + ROAD, bits = sparks(), NAMES = [["Gulp", "#eab021"], ["Pit Stop", "#3f9b6c"], ["Nibbles", "#a05cb8"], ["Vacuum Bob", "#f09aa6"]];
   let things, holes, ground, clock, over, pops, me, cam = null, city = 0, seen = false, whole = 1, left = 1;
   function put(k, x, y, more) { things.push({ k: kinds[k], x, y, shake: 0, ...more }); }
   function start() {

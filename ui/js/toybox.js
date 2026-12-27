@@ -1,7 +1,42 @@
 // What all toys use: colours, chance, sparks and cell pictures.
-export const COLOURS = ["#d97757", "#e0a83e", "#7fbf7a", "#4fb8b2", "#338ced", "#9887ef", "#d96a9b"];
+export const COLOURS = ["#d8412f", "#eab021", "#3f9b6c", "#62b5e0", "#4668d6", "#a05cb8", "#f09aa6"];
 export const between = (a, b) => a + Math.random() * (b - a), any = (list) => list[Math.floor(Math.random() * list.length)];
 export const disc = (pen, x, y, r) => { pen.beginPath(); pen.arc(x, y, r, 0, 6.2832); pen.fill(); };
+
+const INKS = [[0, 216, 65, 47], [38, 232, 135, 44], [70, 234, 184, 60], [120, 111, 163, 92], [165, 47, 143, 118], [205, 98, 181, 224], [240, 70, 104, 214], [285, 146, 88, 176], [325, 224, 122, 150], [360, 216, 65, 47]];
+/** A colour from the round of inks, 0 to 360 like a hue, but with the unevenness of printed paint and no neon. light: 62 is as printed, more is paler. */
+export function ink(turn, light = 62, full = 70) {
+  const t = ((turn % 360) + 360) % 360, k = INKS.findIndex((c) => c[0] > t), a = INKS[k - 1], b = INKS[k], u = (t - a[0]) / (b[0] - a[0]), to = light > 62 ? 255 : 0, by = Math.min(1, light > 62 ? (light - 62) / 38 : (62 - light) / 62), dull = Math.max(0, 1 - full / 55);
+  const c = [1, 2, 3].map((i) => a[i] + (b[i] - a[i]) * u), grey = (c[0] + c[1] + c[2]) / 3;
+  return `rgb(${c.map((v) => { const x = v + (grey - v) * dull; return Math.round(x + (to - x) * by); }).join(" ")})`;
+}
+const looks = new Map();
+/** A round thing with light on it: bright where the lamp is, darker round the edge, and a little light back from the floor. Painted once for each colour. */
+export function ball(pen, x, y, r, colour) {
+  const small = r < 11, key = `${colour}${small}`; let look = looks.get(key);
+  if (!look) {
+    if (looks.size > 120) looks.clear();
+    const size = small ? 40 : 160, m = size / 2, R = m - 1; look = document.createElement("canvas"); look.width = look.height = size;
+    const p = look.getContext("2d"), layer = (x0, y0, r0, r1, stops) => { const g = p.createRadialGradient(m + x0 * R, m + y0 * R, r0 * R, m + x0 * R, m + y0 * R, r1 * R); for (const [at, c] of stops) g.addColorStop(at, c); p.fillStyle = g; p.fillRect(0, 0, size, size); };
+    p.fillStyle = colour; disc(p, m, m, R); p.globalCompositeOperation = "source-atop";
+    layer(-0.3, -0.38, 0, 1.5, [[0, "rgb(255 255 255 / .34)"], [0.36, "rgb(255 255 255 / 0)"], [0.62, "rgb(10 8 24 / .12)"], [1, "rgb(10 8 24 / .62)"]]);
+    layer(0.34, 0.62, 0, 0.62, [[0, "rgb(255 240 220 / .2)"], [1, "rgb(255 240 220 / 0)"]]);
+    if (!small) layer(-0.36, -0.45, 0, 0.2, [[0, "rgb(255 255 255 / .85)"], [0.45, "rgb(255 255 255 / .5)"], [1, "rgb(255 255 255 / 0)"]]);
+    looks.set(key, look);
+  }
+  pen.drawImage(look, x - r, y - r, r * 2, r * 2);
+}
+/** The tail behind something quick, thin at the end. trail: x and y in turns, the oldest first. */
+export function streak(pen, trail, r, colour, strong = 0.5) {
+  const n = trail.length / 2; if (n < 3) return;
+  pen.fillStyle = colour; const before = pen.globalAlpha;
+  for (const part of [1, 0.62, 0.32]) {
+    const first = Math.floor(n * (1 - part)), many = n - 1 - first; if (many < 2) continue;
+    const side = (i, s) => { const a = Math.max(first, i - 1), b = Math.min(n - 1, i + 1), dx = trail[b * 2] - trail[a * 2], dy = trail[b * 2 + 1] - trail[a * 2 + 1], far = Math.hypot(dx, dy) || 1, wide = r * 0.92 * ((i - first) / many) ** 0.8 * s; pen.lineTo(trail[i * 2] - dy / far * wide, trail[i * 2 + 1] + dx / far * wide); };
+    pen.globalAlpha = strong / 3; pen.beginPath(); for (let i = first; i < n; i++) side(i, 1); for (let i = n - 1; i >= first; i--) side(i, -1); pen.fill();
+  }
+  pen.globalAlpha = before;
+}
 
 /** Sparks and pieces that fly off. Every toy has some. */
 export function sparks() {
@@ -10,7 +45,7 @@ export function sparks() {
     add(x, y, colour, n, speed, size = 2.4) { for (let i = 0; i < n && all.length < 260; i++) { const a = between(0, 6.28), v = speed * between(0.25, 1); all.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, fade: between(0.8, 1.9), size: size * between(0.6, 1.3), colour }); } },
     draw(pen, dt) {
       all = all.filter((s) => (s.life -= dt * s.fade) > 0);
-      for (const s of all) { s.vy += 420 * dt; s.x += s.vx * dt; s.y += s.vy * dt; pen.globalAlpha = s.life; pen.fillStyle = s.colour; disc(pen, s.x, s.y, s.size * s.life); }
+      pen.lineCap = "round"; for (const s of all) { s.vy += 420 * dt; s.x += s.vx * dt; s.y += s.vy * dt; const long = Math.min(0.03, s.size * 3.2 / (Math.hypot(s.vx, s.vy) + 1)); pen.globalAlpha = Math.min(1, s.life * 1.6); pen.strokeStyle = s.colour; pen.lineWidth = Math.max(0.3, s.size * 1.15 * s.life); pen.beginPath(); pen.moveTo(s.x - s.vx * long, s.y - s.vy * long); pen.lineTo(s.x, s.y); pen.stroke(); }
       pen.globalAlpha = 1;
     },
   };

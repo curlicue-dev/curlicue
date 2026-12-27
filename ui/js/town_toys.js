@@ -128,7 +128,7 @@ function slimeToy(w, tall) {
   };
 }
 
-const LINES = [["Curlicue", "#d97757"], ["Koala", "#7fbf7a"], ["Comet", "#338ced"], ["Biscuit", "#e0a83e"], ["Lagoon", "#4fb8b2"], ["Violet", "#9887ef"], ["Flamingo", "#d96a9b"]];
+const LINES = [["Curlicue", "#d8412f"], ["Koala", "#3f9b6c"], ["Comet", "#4668d6"], ["Biscuit", "#eab021"], ["Lagoon", "#62b5e0"], ["Violet", "#a05cb8"], ["Flamingo", "#f09aa6"]];
 /** An airport from above: landing at the top, taking off at the bottom, and a tower that gives everybody their turn. */
 function airportToy(w, tall) {
   const U = Math.min(w / 1000, tall / 620), P = 62 * U, land = -0.25 * tall, back = -0.43 * tall, lane = -0.085 * tall, stand = 0.035 * tall, house = 0.1 * tall, leave = 0.355 * tall, left = -0.45 * w, right = 0.44 * w;
@@ -239,7 +239,7 @@ function airportToy(w, tall) {
       const low = [...planes].sort((a, b) => a.alt - b.alt);
       for (const p of planes) if (p.stage === "gate") {              // luggage, and how far the boarding is
         const done = clamp(1 - p.wait / p.whole, 0, 1), come = soft(clamp(done * 6, 0, 1)) * soft(clamp((1 - done) * 6, 0, 1)), x = p.x - P * 0.24, y = mix(house, stand - P * 0.1, come);
-        pen.fillStyle = "#e0a83e"; pen.fillRect(x - 3.5 * U, y - 5 * U, 7 * U, 10 * U); pen.fillStyle = "#4b5057"; for (let k = 1; k < 3; k++) pen.fillRect(x - 3 * U, y - 5 * U + k * 12 * U, 6 * U, 9 * U);
+        pen.fillStyle = "#eab021"; pen.fillRect(x - 3.5 * U, y - 5 * U, 7 * U, 10 * U); pen.fillStyle = "#4b5057"; for (let k = 1; k < 3; k++) pen.fillRect(x - 3 * U, y - 5 * U + k * 12 * U, 6 * U, 9 * U);
         pen.fillStyle = "rgba(20,24,28,.45)"; pen.fillRect(p.x - P * 0.3, house + 3 * U, P * 0.6, 4 * U); pen.fillStyle = "#7fdc8c"; pen.fillRect(p.x - P * 0.3, house + 3 * U, P * 0.6 * done, 4 * U);
       }
       const S = P * 1.1;

@@ -29,13 +29,16 @@ class Tuning(unittest.TestCase):
         self.key = config.CODER
         model = workshop.replace(config.MODELS[self.key], path=file, mmproj=None, flags=("-ngl", "all"), context=8192)
         for target, name, new in ((config, "MODELS", {**config.MODELS, self.key: model}), (config, "LLAMA_SERVER", file), (workshop, "RESULTS", Path(holder.name) / "r.json"),
-                                  (workshop, "helpers", lambda m: [("its own built-in helper", "draft-mtp", None)]), (workshop, "guessers", lambda p: ("draft-mtp", "ngram-mod")),
+                                  (workshop, "helpers", lambda m: [("its own built-in helper", "draft-mtp", None)]), (workshop, "guessers", lambda p: ("draft-mtp", "ngram-mod") if p != holder.name + "/old" else ()), (workshop, "builds", lambda: self.builds),
                                   (workshop.gguf, "facts", lambda p: {"context": 16384})):
             patch = mock.patch.object(target, name, new)
             patch.start()
             self.addCleanup(patch.stop)
+        self.builds, self.here = [], holder.name
         self.room = Workshop()
+        self.room.models.count_tokens = lambda messages: 4000
         self.speed = lambda flags, context: 20
+        self.asked, self.trouble = [], ""
         self.loads, self.broken = [], lambda flags: False
         self.room.models.load = self.load
         self.room.models.unload = lambda: None
@@ -49,12 +52,15 @@ class Tuning(unittest.TestCase):
 
     def chat(self, messages, **options):
         text, speed = messages[0]["content"], self.speed(self.model.flags, self.model.context)
+        self.asked.append(text)
+        if "LONG" in self.trouble and "secret numbers" in text and self.model.context > 8192:
+            raise LowMemory("full")
         right = next((a for q, a in ANSWERS.items() if q in text), None)
         body = right or ("31" if "shelf is item" in text else "class Rack:\n    def x" if "Rename" in text and not self.broken(self.model.flags) else "def get(): pass")
         return Reply(body, finish="stop", prompt_tokens=900, tokens=50, speed=speed)
 
-    def run_it(self, mode):
-        self.room.start(self.key, mode)
+    def run_it(self, mode, length="medium"):
+        self.room.start(self.key, mode, length)
         self.room.thread.join(20)
         return self.room.now
 
@@ -69,7 +75,8 @@ class Tuning(unittest.TestCase):
         better = now["better"]
         self.assertEqual((value(better["flags"], "--spec-type"), value(better["flags"], "--spec-draft-n-max"), better["context"]), ("draft-mtp", "5", 16384))
         self.assertGreater(now["gain"], 2)
-        self.assertEqual(now["trials"][-2]["name"], "The best of these once more")
+        self.assertEqual([t["name"] for t in now["trials"][-3:-1]], ["The best of these once more", "The old settings once more"])
+        self.assertIn("Held", now["trials"][-1]["note"])
         self.assertEqual(config.MODELS[self.key].flags, ("-ngl", "all"))           # nothing is changed until the user says so
 
     def test_fast_but_wrong_does_not_win(self):
@@ -78,6 +85,40 @@ class Tuning(unittest.TestCase):
         now = self.run_it("tune")
         self.assertNotIn("draft-mtp", " ".join((now["better"] or {"flags": []})["flags"]))
         self.assertIn("wrong", next(t for t in now["trials"] if "helper" in t["name"])["note"])
+
+    def test_another_build_that_is_faster_is_found_and_kept(self):
+        fast = Path(self.here) / "fast.exe"
+        self.builds = [("Intel SYCL", "Intel SYCL", 9, fast), ("Vulkan", "Vulkan", 5, Path(self.here) / "slow.exe")]
+        self.speed = lambda flags, context: 40 if self.model.program == fast else 20 if not self.model.program else 3
+        now = self.run_it("tune", "short")
+        self.assertEqual(now["better"]["program"], str(fast))
+        self.assertIn("stopped early", next(t for t in now["trials"] if t["name"] == "Vulkan")["note"])
+
+    def test_a_longer_test_tries_more(self):
+        count = lambda length: len(self.run_it("tune", length)["trials"])
+        self.assertLess(count("short"), count("medium"))
+        self.assertLess(count("medium"), count("long"))
+        self.assertTrue(any("C++" in t for t in self.asked))
+
+    def test_a_memory_that_does_not_hold_is_not_offered(self):
+        self.trouble = "LONG"
+        self.speed = lambda flags, context: 20 * (2 if "draft-mtp" in flags else 1)
+        self.assertEqual(self.run_it("tune")["better"]["context"], 8192)
+
+    def test_flags_that_another_build_does_not_know(self):
+        flags = ("-ngl", "all", "--spec-type", "draft-mtp,ngram-mod", "--spec-draft-n-max", "3")
+        with mock.patch.object(workshop, "guessers", lambda p: ("ngram-mod",)):
+            self.assertEqual(workshop.fitting(flags, "x"), ("-ngl", "all", "--spec-type", "ngram-mod"))
+        with mock.patch.object(workshop, "guessers", lambda p: ()):
+            self.assertEqual(workshop.fitting(flags, "x"), ("-ngl", "all"))
+
+    def test_programming_tasks(self):
+        right = "```python\nimport sys\nprint(' '.join(sorted(sys.argv[1].split(), key=lambda v: [int(p) for p in v.split('.')])))\n```"
+        self.room.models.chat = lambda messages, **options: Reply(right if len(messages) > 2 else "```python\nprint(1)\n```", finish="stop", speed=20)
+        with mock.patch.dict(workshop.MIX, {"short": (("python", ("versions", "brackets")),)}):
+            rows = self.run_it("code", "short")["rows"]
+        self.assertEqual([r["passed_on"] for r in rows], [2, 0], rows)
+        self.assertFalse((config.PROJECTS_DIR / "_model-test").exists())
 
     def test_no_better_settings(self):
         with mock.patch.object(workshop.gguf, "facts", lambda p: {"context": 8192}):
