@@ -16,16 +16,34 @@ It brings no models with it. You link your own, and your chats and pictures neve
 
 **Private mode** is a switch in the corner of Chat and Image. It works with every model. Nothing is saved or logged, your memory and instructions stay out of it, and leaving wipes it. Windows' own swap file is out of its reach.
 
-## Start
+## Install
 
-You need Windows (it is made and tested on Windows 11), Microsoft Edge and Python 3.13. There are no packages to install.
+You need Windows 11, about 1 GB of disk, and room for models: often 3 to 15 GB each. Open **Terminal** and paste:
 
 ```
-py -3.13 -m venv .venv
-.venv\Scripts\python main.py
+winget install -e --id Git.Git
+winget install -e --id Python.Python.3.13
 ```
 
-It opens without any models, so you can look around: **Agent > Watch a demo** plays a scripted model through the real engine. Then open **Models** to get one. [docs/SETUP.md](docs/SETUP.md) says which programs go where.
+Close Terminal and open it again, so that it knows both. Then:
+
+```
+cd $HOME
+git clone -b stable https://github.com/curlicue-dev/curlicue.git
+cd curlicue
+py -3.13 install.py
+```
+
+The last line makes the folders and a shortcut, downloads [llama.cpp](https://github.com/ggml-org/llama.cpp), which runs the models, and says what it found. Then:
+
+1. Open `C:\AI\Curlicue.lnk`. To keep it at hand, right-click its icon on the taskbar and pin it.
+2. Open **Models**, search, and take the size marked "Best for this computer".
+3. Press **Test**, then **Tune** to find the fastest settings.
+4. Chats on another computer already? **Settings > Sync**, with the same address as there.
+
+While this repository is private, git asks you to sign in to GitHub. If you have several accounts, put the right one in the address: `https://NAME@github.com/curlicue-dev/curlicue.git`.
+
+Without a model you can still look around: **Agent > Watch a demo** plays a scripted one through the real engine. Pictures, voice, other folders and graphics cards: [docs/SETUP.md](docs/SETUP.md). A coding agent such as a coding agent can do the whole setup with you, [AGENTS.md](AGENTS.md) tells it how.
 
 ## The same chats on two computers
 

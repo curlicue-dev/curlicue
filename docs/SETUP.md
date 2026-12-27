@@ -1,10 +1,6 @@
 # Setting up Curlicue
 
-Clone it with git, so that it can update itself and sync chats:
-
-```
-git clone -b stable <address of the repository>
-```
+The [README](../README.md#install) has the short way: `install.py` does the parts marked with a star here. This is for everything else.
 
 What belongs to your computer is kept in two files next to `config.py`, and git ignores both: `linked.json`, which the Models section writes, and `machine.toml`, which only you write. You need the second one only for other folders, picture models, voices and special flags.
 
@@ -24,12 +20,26 @@ Only the first one is needed for chatting. If something is missing, that part of
 
 | For | Program | Usual place in `apps` |
 |---|---|---|
-| Chat and the agent | [llama.cpp](https://github.com/ggml-org/llama.cpp/releases): the Windows build for your graphics card (Vulkan works on most, CUDA for NVIDIA, HIP for AMD) | `llama.cpp\llama-server.exe` |
+| Chat and the agent * | [llama.cpp](https://github.com/ggml-org/llama.cpp/releases): the Windows build for your graphics card (Vulkan works on most, CUDA for NVIDIA, ROCm for AMD) | `llama.cpp\llama-server.exe` |
 | Pictures | [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp/releases) | `stable-diffusion.cpp\sd-cli.exe` |
-| The agent running Python | A separate copy of Python 3.13 that the sandbox may read | `python313\python.exe` |
+| The agent running Python * | A separate copy of Python 3.13 that the sandbox may read | `python313\python.exe` |
 | The agent's undo | [Git](https://git-scm.com/download/win), installed as usual | `C:\Program Files\Git` |
 | Speech to text | [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases) | `whisper.cpp\Release\whisper-cli.exe` |
 | Text to speech | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) for Python, version 1.13 | `speech\engine` |
+
+### Which build of llama.cpp
+
+`install.py` takes the Vulkan build, which works on nearly every card. The one from the maker of the card can be faster, so try both with the same model: `py -3.13 install.py --amd` (newer Radeon cards) or `--nvidia`. It only downloads into an empty place, so first give the old folder another name, such as `llama.cpp-vulkan`. The faster one stays as `llama.cpp`.
+
+### Two graphics chips
+
+Many processors have a small graphics chip of their own beside the real card. llama.cpp may then spread a model over both, which is slow. `install.py` lists what it sees. To let models use only one, take its number from that list and run, for example for `Vulkan0`:
+
+```
+setx GGML_VK_VISIBLE_DEVICES 0
+```
+
+For the ROCm build that is `setx HIP_VISIBLE_DEVICES 0`. Then open Curlicue again. Task Manager > Performance shows which chip fills up when a model loads.
 
 ## 3. Link your models
 
@@ -56,6 +66,6 @@ The planner looks at screenshots of the pages it makes, so give that job to a mo
 
 What usually helps: a newer llama.cpp, guessing ahead with a small helper model (`--spec-type`, `--spec-draft-model`), and `-ctk q8_0 -ctv q8_0` for more context in the same memory. When a speed suddenly jumps, read the text too: a model that repeats itself is very fast.
 
-## 5. A shortcut
+## 5. A shortcut *
 
 `.venv\Scripts\python -m harness.taskbar` makes `Curlicue.lnk` in your home folder. You can pin it to the taskbar.
