@@ -120,6 +120,52 @@ class Tuning(unittest.TestCase):
         self.assertEqual([r["passed_on"] for r in rows], [2, 0], rows)
         self.assertFalse((config.PROJECTS_DIR / "_model-test").exists())
 
+    def test_a_coding_test_goes_on_where_it_stopped(self):
+        self.room.results = {self.key: {"code_part": {"length": "short", "rows": [{"language": workshop.exercises.NAMES["python"][0], "task": "versions", "passed_on": 1, "seconds": 3, "speed": 9}]}}}
+        asked = []
+        self.room.models.chat = lambda messages, **options: asked.append(options["budget"]) or Reply("```python\nprint(1)\n```", finish="stop", speed=20, tokens=7)
+        with mock.patch.dict(workshop.MIX, {"short": (("python", ("versions", "brackets")),)}):
+            rows = self.run_it("code", "short")["rows"]
+        self.assertEqual([(r["task"], r["passed_on"]) for r in rows], [("versions", 1), ("brackets", 0)])
+        self.assertEqual((len(asked), rows[1]["tokens"]), (2, 14))
+        self.assertEqual((self.room.results[self.key]["code_part"], len(self.room.results[self.key]["code"]["rows"])), (None, 2))
+
+    def test_what_it_knows(self):
+        self.room.models.chat = lambda messages, **options: Reply("It was Canberra." if "Australia?" in messages[1]["content"] else "I am not aware of that.", finish="stop")
+        rows = self.run_it("quiz", "short")["rows"]
+        self.assertEqual((len(rows), sum(r["right"] for r in rows if r["kind"] == "made up")), (18, 3))
+        self.assertEqual([r["question"] for r in rows if r["right"] and r["kind"] != "made up"], ["What is the capital of Australia?"])
+
+    def test_answers_in_other_words(self):
+        from harness import knowledge
+        web = next(pattern for _, question, pattern in knowledge.ASK if "404" in question)
+        for pattern, answer, good in ((web, "The resource could not be found on the server.", True), (web, "The server is busy.", False), (None, "It was not released in 1994, nor does it appear to exist.", True), (None, "It was directed by Jane Campion.", False), (None, "The capital is Berov City.", False)):
+            with self.subTest(answer=answer):
+                self.assertEqual(knowledge.right(pattern, answer), good)
+
+    def test_the_best_number_of_words_ahead(self):
+        for best in (1, 2, 8):
+            self.speed = lambda flags, context: 30 * (1.5 if "draft-mtp" in flags else 1) * (1 - 0.06 * abs(workshop.AHEAD.index(int(value(flags, "--spec-draft-n-max") or 3)) - workshop.AHEAD.index(best)))
+            with self.subTest(best=best):
+                self.assertEqual(value(self.run_it("tune", "long")["better"]["flags"], "--spec-draft-n-max"), str(best))
+
+    def test_the_second_build_gets_another_chance(self):
+        other = Path(self.here) / "other.exe"
+        self.builds = [("Vulkan", "Vulkan", 5, other)]
+        self.speed = lambda flags, context: (60 if "draft-mtp" in flags else 18) if self.model.program == other else (25 if "draft-mtp" in flags else 20)
+        self.assertEqual(self.run_it("tune")["better"]["program"], str(other))
+
+    def test_saying_the_same_is_noticed(self):
+        self.assertTrue(workshop.repeats("this.items = this.items; " * 40))
+        self.assertFalse(workshop.repeats(Path(workshop.__file__).read_text("utf-8")[:3000]) or workshop.repeats("a b c"))
+
+    def test_too_little_memory_left_is_not_safe(self):
+        self.speed = lambda flags, context: 20 * (2 if "draft-mtp" in flags else 1)
+        with mock.patch.object(workshop.monitor, "free_mb", lambda: 400):
+            now = self.run_it("tune")
+        self.assertIsNone(now["better"])
+        self.assertIn("too little", now["trials"][-1]["note"])
+
     def test_no_better_settings(self):
         with mock.patch.object(workshop.gguf, "facts", lambda p: {"context": 8192}):
             self.speed = lambda flags, context: 20 if flags == ("-ngl", "all") else 10

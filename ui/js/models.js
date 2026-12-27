@@ -2,6 +2,7 @@
 import { h, icon, onFrame, size, toast } from "./util.js";
 import { get, on, post, state } from "./state.js";
 import { showSheet } from "./sheets.js";
+import { copy } from "./markdown.js";
 
 const KINDS = { chat: "Chat", code: "Code", sees: "Sees pictures" }, ORDERS = { trendingScore: "Popular now", downloads: "Most downloaded", createdAt: "Newest" };
 const ROLES = { planner: ["Planner", "Plans, asks, and checks the work"], coder: ["Coder", "Writes tests and code"], second_coder: ["Second coder", "Takes over when a step keeps failing"], helper: ["Helper", "Small, quick questions"] };
@@ -79,11 +80,13 @@ const PLANS = {
   code: { title: "Coding test", about: "Small programs with known right answers. What it writes runs in the sandbox, and it gets one second try with the error message.",
     short: ["4 tasks in Python and JavaScript.", 4, 900], medium: ["8 tasks in Python and JavaScript, and one each in C++, Rust and C# if their tools are here.", 11, 900], long: ["20 tasks in Python and JavaScript, the hard ones too, and two in each other language.", 26, 1100] },
 };
+PLANS.quiz = { title: "Knowledge test", about: "Short questions with one right answer: science, history, places, culture and daily life. A few are about things that do not exist, and then it should say so instead of making something up.",
+  short: ["18 questions, three of each kind.", 18, 40], medium: ["All 54 questions.", 54, 40] };
 /** How long, before it starts. */
 function plan(m, mode) {
   const p = PLANS[mode], speed = m.results?.quick?.writing || 0;
-  const minutes = ([, times, words]) => { const n = times * (words / speed + (mode === "tune" ? 8 : 5)) / 60; return n < 1.5 ? "about a minute" : n < 90 ? `about ${Math.round(n < 10 ? n : n / 5) * (n < 10 ? 1 : 5)} minutes` : `about ${Math.round(n / 60)} hours`; };
-  const sheet = showSheet(`${p.title}: ${m.name}`, [h("p", { class: "muted small" }, p.about), h("div", { class: "lengths" }, Object.entries(LENGTHS).map(([key, name]) => h("button", { class: "length", onclick: () => { sheet.close(); start(m.key, mode, key); } }, h("b", {}, name), h("span", { class: "small muted" }, p[key][0]), h("span", { class: "small faint num" }, speed ? minutes(p[key]) : "Press Test first to see how long")))),
+  const minutes = ([, times, words]) => { const n = times * (words / speed + (mode === "tune" ? 8 : mode === "quiz" ? 1 : 5)) / 60; return n < 1.5 ? "about a minute" : n < 90 ? `about ${Math.round(n < 10 ? n : n / 5) * (n < 10 ? 1 : 5)} minutes` : `about ${Math.round(n / 60)} hours`; };
+  const sheet = showSheet(`${p.title}: ${m.name}`, [h("p", { class: "muted small" }, p.about), h("div", { class: "lengths" }, Object.entries(LENGTHS).filter(([key]) => p[key]).map(([key, name]) => h("button", { class: "length", onclick: () => { sheet.close(); start(m.key, mode, key); } }, h("b", {}, name), h("span", { class: "small muted" }, p[key][0], mode === "code" && m.results?.code_part?.length === key && ` ${m.results.code_part.rows.length} are done already: it goes on from there.`), h("span", { class: "small faint num" }, speed ? minutes(p[key]) : "Press Test first to see how long")))),
     h("p", { class: "faint small" }, "Plug a laptop in first: on its battery it is slower, and less even. You can stop at any time.")], true);
 }
 
@@ -93,6 +96,7 @@ function compared(models) {
   if (rows.length < 2) return null;
   const code = (m) => m.results.code?.rows, best = (f) => Math.max(...rows.map((m) => f(m) || 0)), cell = (f, show) => (m) => h("td", { class: f(m) && f(m) === best(f) ? "num best" : "num" }, f(m) ? show(f(m), m) : "–");
   const columns = [["Questions", cell((m) => m.results.quick.right, (v, m) => `${v} of ${m.results.quick.of}`)], ["Coding", cell((m) => code(m) && code(m).filter((r) => r.passed_on).length / code(m).length, (v, m) => `${code(m).filter((r) => r.passed_on).length} of ${code(m).length}`)],
+    ["Knows", cell((m) => m.results.quiz && m.results.quiz.rows.filter((r) => r.right).length / m.results.quiz.rows.length, (v) => `${Math.round(v * 100)}%`)],
     ["Reads", cell((m) => m.results.quick.reading, Math.round)], ["Writes", cell((m) => m.results.quick.writing, Math.round)], ["Edits", cell((m) => m.results.quick.editing, Math.round)], ["Remembers", cell((m) => m.context, tokens)], ["Memory left", cell((m) => m.results.quick.free, gb)]];
   return h("details", { class: "compare", open: comparing }, h("summary", { onclick: () => { comparing = !comparing; } }, "Compare them"), h("div", { class: "table-box" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Model"), columns.map(([name]) => h("th", { class: "num" }, name)))), h("tbody", {}, rows.map((m) => h("tr", {}, h("td", {}, m.name), columns.map(([, show]) => show(m))))))), h("p", { class: "faint small" }, "Speeds are tokens a second, from the last Test. Coding counts only compare when both tests were the same length."));
 }
@@ -104,31 +108,51 @@ function details(m) {
     m.mine && h("div", { class: "row" }, name, h("button", { onclick: () => run("shop-rename", { key: m.key, name: name.value }) }, "Rename")),
     !m.private && h("div", {}, h("h3", {}, "What it does for the agent"), h("p", { class: "muted small" }, "Press a job to give it to this model. In a chat you can pick any model."), roles),
     quick && h("div", {}, h("h3", {}, `Test: ${quick.right} of ${quick.of} right`), h("p", { class: "muted small" }, `${speeds(quick)}. It loaded in ${Math.round(quick.loading)} s and left ${gb(quick.free)} of memory free.`), h("div", { class: "checks" }, quick.answers.map((a) => h("div", { class: a.right ? "yes" : "no" }, icon(a.right ? "check" : "cross"), h("div", { class: "small break" }, a.question, h("div", { class: "faint" }, a.answer || "No answer")))))),
+    m.results?.quiz && h("div", {}, h("h3", {}, "Knowledge test"), knowledge(m.results.quiz.rows, true)),
     m.results?.code && h("div", {}, h("h3", {}, "Coding test"), solved(m.results.code.rows, true)),
     tuned && h("div", {}, h("h3", {}, "Tuning"), tried(tuned.trials)),
     h("div", {}, h("h3", {}, "Settings"), h("p", { class: "mono small break muted" }, `${m.file}\n${m.program}\n${m.flags.join(" ")}`)),
-    h("div", { class: "row wrap" }, m.tuned && h("button", { onclick: () => run("shop-keep", { key: m.key, better: false }) }, icon("back"), "Undo the tuning"), m.mine && h("button", { class: "danger", title: "The file stays on your disk", onclick: () => run("shop-unlink", { key: m.key }) }, icon("cross"), "Unlink")),
+    h("div", { class: "row wrap" }, m.results && h("button", { onclick: () => copy(report(m)) }, icon("copy"), "Copy a report"), m.tuned && h("button", { onclick: () => run("shop-keep", { key: m.key, better: false }) }, icon("back"), "Undo the tuning"), m.mine && h("button", { class: "danger", title: "The file stays on your disk", onclick: () => run("shop-unlink", { key: m.key }) }, icon("cross"), "Unlink")),
   ], true);
 }
+
+/** What a knowledge test found, by kind, and what it got wrong. */
+function knowledge(rows, open = false) {
+  const kinds = {}; for (const r of rows) (kinds[r.kind] ||= []).push(r.right);
+  const wrong = rows.filter((r) => !r.right);
+  return h("div", { class: "checks" }, h("p", { class: "small muted num" }, Object.entries(kinds).map(([name, all]) => `${name[0].toUpperCase()}${name.slice(1)}: ${all.filter(Boolean).length} of ${all.length}`).join(" · ")),
+    ...(open ? wrong : wrong.slice(-3)).map((r) => h("div", { class: "no" }, icon("cross"), h("div", { class: "small break" }, r.question, h("div", { class: "faint" }, r.answer || "No answer")))));
+}
+/** Everything that was measured, as text to keep or to give to somebody who picks models. */
+function report(m) {
+  const { quick, code, quiz, tuned } = m.results, out = [`# ${m.name}`, `File: ${m.file.split(/[\\/]/).pop()}, ${gb(m.mb)}, remembers ${m.context} tokens`, `Flags: ${m.flags.join(" ")}`, `Computer: ${view.chips.join(", ") || "unknown"}`];
+  if (quick) out.push("", "## Test", `${quick.right} of ${quick.of} right. It ${speeds(quick)}. Loaded in ${quick.loading} s, ${quick.free} MB free.`);
+  if (quiz) { const kinds = {}; for (const r of quiz.rows) (kinds[r.kind] ||= []).push(r.right); out.push("", "## Knowledge", ...Object.entries(kinds).map(([k, all]) => `- ${k}: ${all.filter(Boolean).length} of ${all.length}`)); }
+  if (code) out.push("", `## Coding (${code.length})`, totals(code.rows), "", "| Language | Task | Solved | Seconds | Tokens |", "|---|---|---|---|---|", ...code.rows.map((r) => `| ${r.language} | ${r.task} | ${r.passed_on ? `try ${r.passed_on}` : "no"} | ${r.seconds} | ${r.tokens || ""} |`));
+  if (tuned) out.push("", `## Tuning${tuned.gain ? `: ${tuned.gain}× as fast` : ""}`, "| Tried | Seconds for the same work | Reads | Writes | Edits | |", "|---|---|---|---|---|---|", ...tuned.trials.map((t) => `| ${t.name} | ${t.seconds ?? ""} | ${t.reading ?? ""} | ${t.writing ?? ""} | ${t.editing ?? ""} | ${t.won ? "better" : t.note || ""} |`));
+  return out.join("\n");
+}
+/** Solved tasks alone say little: a slow model that solves one more may still be the worse one. */
+const totals = (rows) => { const all = (f) => rows.reduce((sum, r) => sum + (r[f] || 0), 0), time = all("seconds"); return `${rows.filter((r) => r.passed_on).length} of ${rows.length} solved, ${rows.filter((r) => r.passed_on === 1).length} on the first try, in ${time > 120 ? `${Math.round(time / 60)} min` : `${time} s`}${all("tokens") ? ` and ${all("tokens").toLocaleString("en")} tokens` : ""}`; };
 
 function card(m, busy) {
   const quick = m.results?.quick, better = m.results?.tuned?.better && !m.tuned, gain = m.results?.tuned?.gain;
   return h("article", { class: "model-card" },
-    h("div", { class: "row" }, h("h3", { class: "grow clip", title: m.file }, m.name), m.private && h("span", { class: "pill" }, "Private mode only"), m.tuned && h("span", { class: "pill good" }, "Tuned")),
+    h("div", { class: "row" }, h("h3", { class: "grow clip", title: m.file }, m.name), m.private && h("span", { class: "pill" }, "Private mode only"), m.tuned && h("span", { class: "pill good" }, "Tuned"), h("button", { class: "quiet small", onclick: () => details(m) }, "Details")),
     h("div", { class: "small muted num" }, m.ready ? [gb(m.mb), `remembers ${tokens(m.context)} tokens`, m.sees && "sees pictures"].filter(Boolean).join(" · ") : "Its file is missing."),
     m.roles.length > 0 && h("div", { class: "row wrap" }, m.roles.map((r) => h("span", { class: "pill", title: ROLES[r][1] }, ROLES[r][0]))),
     h("div", { class: "small faint num" }, quick ? `${quick.right} of ${quick.of} right · ${speeds(quick)}` : "Not tested yet"),
     better && h("div", { class: "line good small" }, icon("fast"), h("span", { class: "grow" }, gain && gain > 1.03 ? `Tuning found settings that are ${gain}× as fast.` : `Tuning found that it can remember ${tokens(m.results.tuned.better.context)} tokens at about the same speed.`), h("button", { class: "small main", disabled: busy, onclick: async () => { if (await post("shop-keep", { key: m.key, better: true })) refresh(); } }, "Use them")),
-    h("div", { class: "row card-foot" }, h("button", { disabled: busy || !m.ready, title: "Eight questions and its speed, in a minute or two", onclick: () => start(m.key, "quick") }, icon("flask"), "Test"), h("button", { disabled: busy || !m.ready, title: "Small programs with known right answers, in up to five languages", onclick: () => plan(m, "code") }, icon("code"), "Coding"), h("button", { disabled: busy || !m.ready, title: "Finds the fastest settings on this computer", onclick: () => plan(m, "tune") }, icon("fast"), "Tune"), h("span", { class: "grow" }), h("button", { class: "quiet", onclick: () => details(m) }, "Details")));
+    h("div", { class: "row card-foot" }, h("button", { disabled: busy || !m.ready, title: "Eight questions and its speed, in a minute or two", onclick: () => start(m.key, "quick") }, icon("flask"), "Test"), h("button", { disabled: busy || !m.ready, title: "Small programs with known right answers, in up to five languages", onclick: () => plan(m, "code") }, icon("code"), "Coding"), h("button", { disabled: busy || !m.ready, title: "Questions with one right answer, and some that have none", onclick: () => plan(m, "quiz") }, icon("brain"), "Knowledge"), h("button", { disabled: busy || !m.ready, title: "Finds the fastest settings on this computer", onclick: () => plan(m, "tune") }, icon("fast"), "Tune")));
 }
 
 function benchCard() {
   const b = view.bench;
   if (!b.key || (!b.working && !b.problem && !b.trials?.length && !b.rows?.length)) return null;
-  const part = b.meter?.part || 0, left = part > 0.12 ? (Date.now() / 1000 - b.begun) * (1 - part) / part : 0, doing = { tune: "Tuning", code: "Coding test for" }[b.mode] || "Testing";
-  const over = b.problem ? "not finished" : b.mode === "code" ? `${b.rows.filter((r) => r.passed_on).length} of ${b.rows.length} tasks solved` : b.better ? "found better settings" : "its settings are the best already";
+  const part = b.meter?.part || 0, left = part > 0.12 ? (Date.now() / 1000 - b.begun) * (1 - part) / part : 0, doing = { tune: "Tuning", code: "Coding test for", quiz: "Knowledge test for" }[b.mode] || "Testing";
+  const over = b.problem ? "not finished" : b.mode === "quiz" ? `${b.rows.filter((r) => r.right).length} of ${b.rows.length} right` : b.mode === "code" ? `${b.rows.filter((r) => r.passed_on).length} of ${b.rows.length} tasks solved` : b.better ? "found better settings" : "its settings are the best already";
   return h("section", { class: "shop-now" }, h("div", { class: "row" }, h("h3", { class: "grow" }, b.working ? `${doing} ${b.name}` : `${b.name}: ${over}`), b.working && h("button", { class: "danger", onclick: () => post("bench-stop") }, icon("stop"), "Stop")),
-    b.working && h("div", { class: "small muted" }, `${b.status || "Starting"}${left > 90 ? `. About ${Math.round(left / 60)} min left` : ""}`), b.working && progress(part), b.working && b.battery && b.mode !== "code" && h("div", { class: "line warn small" }, icon("alert"), "This computer runs on its battery, so speeds are lower and less even. Plug it in for a fair result."), b.problem && h("div", { class: "line warn small" }, icon("alert"), b.problem), b.trials?.length > 0 && tried(b.trials), b.rows?.length > 0 && solved(b.rows),
+    b.working && h("div", { class: "small muted" }, `${b.status || "Starting"}${left > 90 ? `. About ${Math.round(left / 60)} min left` : ""}`), b.working && progress(part), b.working && b.battery && !["code", "quiz"].includes(b.mode) && h("div", { class: "line warn small" }, icon("alert"), "This computer runs on its battery, so speeds are lower and less even. Plug it in for a fair result."), b.problem && h("div", { class: "line warn small" }, icon("alert"), b.problem), b.trials?.length > 0 && tried(b.trials), b.rows?.length > 0 && (b.mode === "quiz" ? knowledge(b.rows) : solved(b.rows)),
     b.working && h("p", { class: "faint small" }, "You can go to other sections, but only one model fits in memory, so chats wait until this is done."));
 }
 
