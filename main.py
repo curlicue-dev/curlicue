@@ -1,4 +1,4 @@
-"""Starts Curlicue. In PyCharm, just press Run, or use the shortcut C:\\AI\\Curlicue.lnk (it has no terminal).
+"""Starts Curlicue. The entry in the Start menu does the same without a terminal.
 
 Running it again while it is already open brings up its window instead of starting a second copy.
 """

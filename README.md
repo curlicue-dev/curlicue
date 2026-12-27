@@ -18,32 +18,25 @@ It brings no models with it. You link your own, and your chats and pictures neve
 
 ## Install
 
-You need Windows 11, about 1 GB of disk, and room for models: often 3 to 15 GB each. Open **Terminal** and paste:
+You need Windows 11, [Git](https://git-scm.com/download/win) and [Python 3.13](https://www.python.org/downloads/windows/).
 
 ```
-winget install -e --id Git.Git
-winget install -e --id Python.Python.3.13
-```
-
-Close Terminal and open it again, so that it knows both. Then:
-
-```
-cd $HOME
 git clone -b stable https://github.com/curlicue-dev/curlicue.git
 cd curlicue
 py -3.13 install.py
 ```
 
-The last line makes the folders and a shortcut, downloads [llama.cpp](https://github.com/ggml-org/llama.cpp), which runs the models, and says what it found. Then:
+The installer sets up the app and downloads [llama.cpp](https://github.com/ggml-org/llama.cpp), which runs the models. Afterwards Curlicue is in the Start menu.
 
-1. Open `C:\AI\Curlicue.lnk`. To keep it at hand, right-click its icon on the taskbar and pin it.
-2. Open **Models**, search, and take the size marked "Best for this computer".
-3. Press **Test**, then **Tune** to find the fastest settings.
-4. Chats on another computer already? **Settings > Sync**, with the same address as there.
+## Getting started
 
-While this repository is private, git asks you to sign in to GitHub. If you have several accounts, put the right one in the address: `https://NAME@github.com/curlicue-dev/curlicue.git`.
+1. Open **Models**, search for one, and choose the size marked "Best for this computer".
+2. Press **Tune** to find the fastest settings for your hardware.
+3. Start a chat.
 
-Without a model you can still look around: **Agent > Watch a demo** plays a scripted one through the real engine. Pictures, voice, other folders and graphics cards: [docs/SETUP.md](docs/SETUP.md). A coding agent such as a coding agent can do the whole setup with you, [AGENTS.md](AGENTS.md) tells it how.
+To look around without a model, choose **Agent > Watch a demo**.
+
+Pictures, voice, other folders and graphics cards are covered in the [setup guide](docs/SETUP.md).
 
 ## The same chats on two computers
 

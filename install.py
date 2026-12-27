@@ -1,6 +1,6 @@
 """Sets up Curlicue on this computer: py -3.13 install.py
 
-It makes the Python environment, the folders and a shortcut, copies Python for the sandbox, and downloads llama.cpp, the
+It makes the Python environment, the folders and an entry in the Start menu, copies Python for the sandbox, and downloads llama.cpp, the
 program that runs models, from its official page. What is there already stays as it is, so running it again does no harm.
 
   --amd      the build for newer Radeon cards (ROCm) instead of the one that works on most cards (Vulkan)
@@ -107,7 +107,7 @@ def main():
         print("\nGraphics that llama.cpp sees:\n  " + ("\n  ".join(devices) or "none: update the graphics driver"))
         if len(devices) > 1:
             print("There is more than one. Models should use only the big one: see “Two graphics chips” in docs/SETUP.md.")
-    print(f"\nReady. Open {config.AI_DIR / 'Curlicue.lnk'} and go to Models.")
+    print("\nReady. Open Curlicue from the Start menu and go to Models.")
 
 
 if __name__ == "__main__":

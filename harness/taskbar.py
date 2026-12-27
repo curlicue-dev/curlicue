@@ -1,11 +1,10 @@
 """Makes the window and its shortcut one thing on the Windows taskbar, with our own icon instead of Edge's."""
 import ctypes
+import os
 import threading
 import time
 from ctypes import wintypes
 from pathlib import Path
-
-import config
 
 APP_ID = "Curlicue.LocalAI"
 _LINK, _LINK_ITSELF = "{00021401-0000-0000-C000-000000000046}", "{000214F9-0000-0000-C000-000000000046}"
@@ -118,6 +117,7 @@ def say(text, title):
 
 
 if __name__ == "__main__":          # makes the shortcut again: python -m harness.taskbar
+    file = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Curlicue.lnk"
     home = Path(__file__).resolve().parent.parent
-    make_shortcut(str(config.AI_DIR / "Curlicue.lnk"), home / ".venv" / "Scripts" / "pythonw.exe", "main.py", home, home / "ui" / "curlicue.ico")
-    print("Made", config.AI_DIR / "Curlicue.lnk")
+    make_shortcut(str(file), home / ".venv" / "Scripts" / "pythonw.exe", "main.py", home, home / "ui" / "curlicue.ico")
+    print("Curlicue is in the Start menu.")

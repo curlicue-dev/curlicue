@@ -68,4 +68,4 @@ What usually helps: a newer llama.cpp, guessing ahead with a small helper model 
 
 ## 5. A shortcut *
 
-`.venv\Scripts\python -m harness.taskbar` makes `Curlicue.lnk` in your home folder. You can pin it to the taskbar.
+`.venv\Scripts\python -m harness.taskbar` puts Curlicue in the Start menu again.
