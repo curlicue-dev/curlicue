@@ -24,6 +24,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import config
 from harness.files import CommandError
+from harness.room import pictures_of, with_pictures
 from harness.sandbox import NO_WINDOW
 
 CHAT = re.compile(r"[0-9a-f]{16}")
@@ -171,14 +172,19 @@ class Sync:
             return None
         blobs, talk = {}, json.loads(json.dumps(talk))
         for entry in talk["entries"]:
-            image = entry.get("image")
-            if isinstance(image, str) and (start := INSIDE.match(image)):
-                try:
-                    data = base64.b64decode(image[start.end():], validate=True)
-                except (binascii.Error, ValueError):
-                    continue
-                name = f"{digest(data)}.{start[1].lower().replace('jpg', 'jpeg')}"
-                blobs[name], entry["image"] = data, f"blob:{name}"
+            out = []
+            for image in pictures_of(entry):
+                if isinstance(image, str) and (start := INSIDE.match(image)):
+                    try:
+                        data = base64.b64decode(image[start.end():], validate=True)
+                        name = f"{digest(data)}.{start[1].lower().replace('jpg', 'jpeg')}"
+                        blobs[name], image = data, f"blob:{name}"
+                    except (binascii.Error, ValueError):
+                        pass
+                out.append(image)
+            if out:
+                entry.pop("images", None)
+                entry.update(with_pictures(out))
         return json.dumps(talk, sort_keys=True, ensure_ascii=False, indent=0).encode(), blobs
 
     def unpack(self, name, data):
@@ -189,14 +195,17 @@ class Sync:
         for entry in talk["entries"]:
             if not isinstance(entry, dict) or entry.get("who") not in ("you", "model") or not isinstance(entry.get("text", ""), str):
                 raise ValueError("no chat")
-            image = entry.get("image")
-            if image:
+            out = []
+            for image in pictures_of(entry):
                 kind = BLOB.fullmatch(str(image).removeprefix("blob:"))
                 file = self.mirror / "blobs" / kind[0] if kind else None
                 if file and file.is_file() and digest(picture := file.read_bytes()) == kind[1]:
-                    entry["image"] = f"data:image/{kind[2]};base64,{base64.b64encode(picture).decode()}"
-                else:
-                    entry.pop("image")
+                    out.append(f"data:image/{kind[2]};base64,{base64.b64encode(picture).decode()}")
+            entry.pop("image", None), entry.pop("images", None)
+            entry.update(with_pictures(out))
+            seen = entry.get("seen")
+            if seen is not None and not (isinstance(seen, dict) and isinstance(seen.get("by"), str) and isinstance(seen.get("told"), list) and all(isinstance(t, str) for t in seen["told"])):
+                entry.pop("seen")
         return talk
 
     # ------------------------------------------------------------ what is in the cloud

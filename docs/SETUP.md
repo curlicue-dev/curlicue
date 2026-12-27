@@ -52,7 +52,7 @@ By hand, for everything the window does not offer:
 3. Under `[roles]`, say who does what. One model may do everything.
 4. Start the app. If something in the file is wrong, it says what and where.
 
-The planner looks at screenshots of the pages it makes, so give that job to a model that can see pictures, with its `mmproj` file.
+The planner looks at screenshots of the pages it makes, so give that job to a model that can see pictures, with its `mmproj` file. In Chat, a model that can see also describes pictures for one that cannot. The first one linked does it, unless you name another with `eyes` under `[roles]` or beside the picture.
 
 ## 4. Make it fast by hand
 

@@ -8,7 +8,7 @@ It brings no models with it. You link your own, and your chats and pictures neve
 
 | Section | What it does |
 |---|---|
-| **Chat** | Conversations saved on your computer. Edit any message, switch models halfway, attach pictures and text files, talk and be answered aloud, branch, search, export |
+| **Chat** | Conversations saved on your computer. Edit any message, switch models halfway, attach pictures, PDF, Office files, code or sound, talk and be answered aloud, branch, search, export |
 | **Image** | Pictures in three shapes and three sizes |
 | **Agent** | You describe a program or web page. It asks what it needs to know, shows you a plan, writes tests, writes the code and fixes it until the tests pass. It can also change a project you already have, and undo everything |
 | **Toys** | 78 little things to play with, also while you wait |
@@ -68,3 +68,5 @@ They use made-up models, so they do not need yours. Some need the extra programs
 ## Licence
 
 Not chosen yet. Until there is a licence here, all rights are reserved.
+
+`ui/pdf` holds [PDF.js](https://github.com/mozilla/pdf.js) by Mozilla under the Apache License 2.0. Its licence files are in that folder.

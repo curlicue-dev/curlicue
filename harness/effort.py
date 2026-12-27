@@ -7,13 +7,12 @@ import functools
 import re
 from pathlib import Path
 
-from harness import gguf
+from harness import gguf, speeds
 
 ORDER = ("minimal", "low", "medium", "high", "xhigh", "max")
 NAMES = {"minimal": "Minimal", "low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra high", "max": "Maximum"}
 ABOUT = {"minimal": "Hardly thinks", "low": "Quick, for easy questions", "medium": "A good middle", "high": "Slower, for hard questions", "xhigh": "Much slower, checks everything", "max": "The slowest"}
 LENGTHS = {"low": ("Short", 0.4), "medium": ("Normal", 1), "high": ("Long", 3)}
-SCALE = 0.75                         # words in a token, about
 
 
 @functools.lru_cache(64)
@@ -49,9 +48,26 @@ def choices(model):
     if not model.can_think:
         return None
     levels, usual = _known(model)
-    if levels:
-        return {"usual": usual, "levels": [{"key": level, "name": NAMES[level], "about": ABOUT[level]} for level in levels]}
-    return {"usual": "medium", "levels": [{"key": key, "name": name, "about": f"Up to about {round(model.thinks * times * SCALE, -2):,.0f} words of thinking"} for key, (name, times) in LENGTHS.items()]}
+    speed = speeds.thinking(model.key)
+    rows = [(level, NAMES[level], ABOUT[level]) for level in levels] or [(key, name, "") for key, (name, _) in LENGTHS.items()]
+    return {"usual": usual or "medium", "levels": [{"key": key, "name": name, "about": ". ".join(filter(None, (about, _most(tokens(key, model), speed))))} for key, name, about in rows]}
+
+
+def _most(count, speed):
+    """The limit in tokens, and in time when the speed of this model is known."""
+    if not speed:
+        return f"At most {count:,} tokens of thinking"
+    seconds = count / speed
+    return f"At most {count:,} tokens, about {f'{max(5, round(seconds / 5) * 5)} seconds' if seconds < 100 else f'{round(seconds / 60)} minutes'}"
+
+
+def tokens(level, model):
+    """How many tokens of thinking a level allows at most."""
+    levels, usual = _known(model)
+    if not levels:
+        return round(model.thinks * LENGTHS[level][1])
+    # More effort needs more room. With less effort the model stops earlier by itself: cutting it off in the middle of a thought makes answers worse
+    return model.thinks * 2 ** min(2, max(0, levels.index(level) - levels.index(usual)))
 
 
 def chosen(wanted, model):
@@ -66,8 +82,4 @@ def asked(thinking, model):
     """The options for ModelManager.chat that go with a level."""
     if not isinstance(thinking, str):
         return {}
-    levels, usual = _known(model)
-    if not levels:
-        return {"budget": round(model.thinks * LENGTHS[thinking][1])}
-    # More effort needs more room. With less effort the model stops earlier by itself: cutting it off in the middle of a thought makes answers worse
-    return {"effort": thinking, "budget": model.thinks * 2 ** min(2, max(0, levels.index(thinking) - levels.index(usual)))}
+    return {**({"effort": thinking} if _known(model)[0] else {}), "budget": tokens(thinking, model)}

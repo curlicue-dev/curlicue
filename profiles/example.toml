@@ -27,6 +27,7 @@ second_coder = "second"              # takes over when a step keeps failing
 second_coder_from = 4                # from this try on
 helper = "small"                     # small and quick: decides which questions are worth asking
 pictures = "painter"
+eyes = "big"                         # describes pictures in Chat for models that cannot see. Leave it out for the first one that can
 
 # ------------------------------------------------------------ a model with every field that there is
 [models.big]

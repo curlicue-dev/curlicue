@@ -33,7 +33,7 @@ def listen(sound):
         try:
             file.write_bytes(data)
             done = subprocess.run([str(config.WHISPER), "-m", str(config.WHISPER_MODEL), "-f", str(file), "-nt", "-np", "-t", "4", "-l", "en"],
-                                  capture_output=True, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=180)
+                                  capture_output=True, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=180 + len(data) // 32000)
         except subprocess.TimeoutExpired:
             raise CommandError("Understanding the recording took too long.") from None
         finally:

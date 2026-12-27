@@ -49,6 +49,7 @@ class Reply:
     seconds: float = 0
     speed: float = 0                 # tokens per second
     hidden: str = ""                 # the beginning of what the server sent, but not as text or thinking
+    thought_speed: float = 0         # tokens per second while it was thinking
     settled: int = 0                 # after how many tokens the thinking was ended because the answer was there
 
 
@@ -328,7 +329,7 @@ class ModelManager:
         started = time.monotonic()
         reply, text, thoughts, last = Reply(""), [], [], 0.0
         seen_at, looked, hidden = 0, 0, ""
-        low_since = None
+        low_since = first = ended = None                         # when the thinking began and ended: (seconds, tokens)
         self._return_to(chat)
         try:
             letters = sum(len(m["content"]) if isinstance(m["content"], str) else 4000 for m in messages)
@@ -370,6 +371,7 @@ class ModelManager:
                     elif any(v for k, v in delta.items() if k != "role"):
                         hidden = (hidden + json.dumps(delta))[:600]
                     if delta.get("reasoning_content"):
+                        first, ended = first or (time.monotonic(), reply.tokens), (time.monotonic(), reply.tokens)
                         thoughts.append(delta["reasoning_content"])
                         if enough and not reply.settled and "\n" in delta["reasoning_content"] and enough("".join(thoughts)):
                             reply.settled = reply.tokens or 1
@@ -405,6 +407,8 @@ class ModelManager:
         self.open_chat, self.open_tokens = chat, reply.prompt_tokens
         reply.text, reply.thinking, reply.hidden = own_format("".join(text)) if model.native else "".join(text), "".join(thoughts), hidden
         reply.seconds = round(time.monotonic() - started, 1)
+        if first and ended[1] - first[1] >= 60 and ended[0] > first[0]:      # fewer say little about the speed
+            reply.thought_speed = round((ended[1] - first[1]) / (ended[0] - first[0]), 1)
         self.on_event("speed", {"tokens": reply.tokens, "speed": reply.speed, "done": True,
                                 "context_used": reply.prompt_tokens + reply.tokens, "context": model.context})
         return reply

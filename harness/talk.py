@@ -10,12 +10,13 @@ import config
 from harness import effort, web_search
 from harness.files import CommandError
 from harness.models import ModelError, Stopped
-from harness.room import Room
+from harness.room import Room, pictures_of, with_pictures
 
 IMAGE = re.compile(r"data:image/(jpeg|png);base64,[A-Za-z0-9+/=]+\Z")
+PICTURES = 8                                                     # in one message
 MEMORY_LETTERS = 8000
 COMPACT_ROOM = 1500                                              # tokens that stay free, so that a full chat can still be summed up
-FILE_LETTERS = 40_000                                            # of attached files in one message
+FILE_LETTERS = 400_000                                           # of attached files in one message
 ASKED = re.compile(r"\b(remember|forget|memori[sz]e)\b", re.I)
 JUST_ASKING = re.compile(r"\b(do|did|does) (you|i|we) (still )?(remember|forget)\b", re.I)
 CHANGES = {"type": "object", "properties": {"add": {"type": "array", "maxItems": 4, "items": {"type": "string", "maxLength": 200}}, "remove": {"type": "array", "maxItems": 20, "items": {"type": "integer"}}},
@@ -182,7 +183,7 @@ class TalkRoom(Room):
             for e in entries[:tail]:
                 files = "".join(f"\n(file {f['name']}: {f['text'][:3000]})" for f in e.get("files", []))
                 who = "SUMMARY OF EVEN EARLIER" if e.get("summary") else "USER" if e["who"] == "you" else "ASSISTANT"
-                lines.append(f"{who}: {'(a picture) ' if e.get('image') else ''}{e.get('text', '')}{files}")
+                lines.append(f"{who}: {'(a picture) ' if pictures_of(e) else ''}{e.get('text', '')}{files}")
             told, size = "\n\n".join(lines), self.models.catalogue[model].context * 2
             pieces, notes = [told[i:i + size] for i in range(0, len(told), size)], ""
             for n, piece in enumerate(pieces):
@@ -210,6 +211,7 @@ class TalkRoom(Room):
             super()._from_model(kind, data)
 
     def _reply(self, visit, stop, model, thinking, notes, search):
+        self._see(visit, stop, model)
         self.models.load(model, stop=stop)
         if search:
             self._look_up(stop)
@@ -296,8 +298,8 @@ class TalkRoom(Room):
         with self.lock:
             talk = self._load(name) if name else None
             busy = self.working and self.open and talk and self.open["id"] == talk["id"]
-            waiting = [{"key": q["key"], "text": q["text"], "image": bool(q["image"]), "files": [f["name"] for f in q["files"]]} for q in self.queue if talk and q["id"] == talk["id"]]
-            return {"queued": waiting, "used": self.used(talk["entries"] if talk else []), "talks": self.list(), "models": self.choices(), "busy": self.working, "instructions": self.instructions(), "memory": self.memory(), "talk": talk and json.loads(json.dumps(talk)), "working": bool(busy), "status": self.status if busy else "", "meter": self.meter}
+            waiting = [{"key": q["key"], "text": q["text"], "image": bool(q["images"]), "files": [f["name"] for f in q["files"]]} for q in self.queue if talk and q["id"] == talk["id"]]
+            return {"eye": self.eye(), "queued": waiting, "used": self.used(talk["entries"] if talk else []), "talks": self.list(), "models": self.choices(), "busy": self.working, "instructions": self.instructions(), "memory": self.memory(), "talk": talk and json.loads(json.dumps(talk)), "working": bool(busy), "status": self.status if busy else "", "meter": self.meter}
 
     def used(self, entries):
         """About how many tokens this chat takes, and what for. The model counted them at its last answer; what came later is guessed."""
@@ -306,7 +308,7 @@ class TalkRoom(Room):
         known = next((n for n in range(len(entries) - 1, -1, -1) if entries[n].get("context")), -1)
         later = 0
         for n, e in enumerate(entries):
-            text, files, picture = len(e.get("text", "")), sum(len(f["text"]) for f in e.get("files", [])), 1200 if e.get("image") else 0
+            text, files, picture = len(e.get("text", "")), sum(len(f["text"]) for f in e.get("files", [])), 1200 * len(pictures_of(e)) + sum(map(len, e.get("seen", {}).get("told", ())))
             parts["Summary of the earlier chat" if e.get("summary") else "Your messages" if e["who"] == "you" else "Its answers"] += text
             parts["Files"] += files
             parts["Pictures"] += picture
@@ -315,26 +317,31 @@ class TalkRoom(Room):
         tokens = entries[known]["context"] + later // 4 if known >= 0 else letters // 4
         return {"tokens": tokens, "counted": known >= 0, "parts": [[name, round(size * tokens / max(1, letters))] for name, size in parts.items() if size]}
 
+    def check_pictures(self, images, choice):
+        if len(images) > PICTURES:
+            raise CommandError(f"That is too much at once. {PICTURES} pictures fit in a message.")
+        if not all(isinstance(i, str) and IMAGE.match(i) for i in images):
+            raise CommandError("That picture cannot be used. Try a PNG or JPG.")
+        if images and not choice["sees"] and not self.eye():
+            raise CommandError(f"{choice['name']} cannot see pictures, and no linked model can describe them for it. Pick another model.")
+
     def _check_room(self, talk, choice, item):
-        more = (len(item["text"]) + sum(len(f["text"]) for f in item["files"]) + (1200 if item["image"] else 0)) // 4
+        more = (len(item["text"]) + sum(len(f["text"]) for f in item["files"]) + 4000 * len(item["images"])) // 4
         used = self.used(talk["entries"])["tokens"]
         if used + more > choice["room"]:
             raise CommandError("This chat is full. Compact it to go on in a new one." if used > choice["room"] * 0.9 else "That does not fit in this chat any more. Compact it first, or send less.")
 
     # ------------------------------------------------------------ talking
-    def send(self, text, model, name="", thinking=False, image="", files=(), notes=False, search=False):
-        text = str(text).strip()
+    def send(self, text, model, name="", thinking=False, image="", files=(), notes=False, search=False, images=()):
+        text, images = str(text).strip(), [i for i in (image, *images) if i]
         files = [{"name": str(f["name"])[:120], "text": str(f["text"])} for f in files]
         if sum(len(f["text"]) for f in files) > FILE_LETTERS:
             raise CommandError(f"That is too much text for the model at once. {FILE_LETTERS:,} letters fit.")
-        if not text and not image and not files:
+        if not text and not images and not files:
             raise CommandError("Type something first.")
-        if image and not IMAGE.match(image):
-            raise CommandError("That picture cannot be used. Try a PNG or JPG.")
         choice = self._choice(model)
-        if image and not choice["sees"]:
-            raise CommandError(f"{choice['name']} cannot see pictures. Pick another model.")
-        item = {"key": secrets.token_hex(6), "text": text, "model": model, "thinking": thinking, "image": image, "files": files, "notes": bool(notes), "search": bool(search)}
+        self.check_pictures(images, choice)
+        item = {"key": secrets.token_hex(6), "text": text, "model": model, "thinking": thinking, "images": images, "files": files, "notes": bool(notes), "search": bool(search)}
         with self.lock:
             talk = self._load(name) if name else {"id": secrets.token_hex(8), "title": " ".join((text or (files[0]["name"] if files else "A picture")).split())[:60], "created": time.time(), "entries": []}
             item["id"] = talk["id"]
@@ -357,7 +364,7 @@ class TalkRoom(Room):
         return {"id": talk["id"]}
 
     def _ask(self, talk, choice, item):
-        talk["entries"].append({"who": "you", "text": item["text"], **({"image": item["image"]} if item["image"] else {}), **({"files": item["files"]} if item["files"] else {})})
+        talk["entries"].append({"who": "you", "text": item["text"], **with_pictures(item["images"]), **({"files": item["files"]} if item["files"] else {})})
         self._answer(talk, choice, item["thinking"], item["notes"], item["search"])
 
     def _serve_queue(self):
@@ -388,7 +395,7 @@ class TalkRoom(Room):
             talk = self._load(item["id"])
         except CommandError:
             return                                               # the chat was deleted
-        talk["entries"] += [{"who": "you", "text": item["text"], **({"image": item["image"]} if item["image"] else {}), **({"files": item["files"]} if item["files"] else {})},
+        talk["entries"] += [{"who": "you", "text": item["text"], **with_pictures(item["images"]), **({"files": item["files"]} if item["files"] else {})},
                             {"who": "model", "model": config.MODELS[item["model"]].name, "text": "", "note": note}]
         self._save(talk)
 
@@ -451,6 +458,7 @@ class TalkRoom(Room):
             choice = self._choice(model)
             self.check_free()
             entry["text"] = text
+            entry.pop("seen", None)                              # it was described for the old question
             del talk["entries"][int(index) + 1:]
             self._answer(talk, choice, thinking, False, search)
 

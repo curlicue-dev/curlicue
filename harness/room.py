@@ -3,7 +3,7 @@ import threading
 import time
 
 import config
-from harness import effort
+from harness import effort, speeds
 from harness.files import CommandError
 from harness.models import ModelError, ModelManager, Stopped
 
@@ -19,6 +19,25 @@ class QuietModels(ModelManager):
         self.catalogue = catalogue
 
 
+LOOK = ("Describe this picture for somebody who cannot see it and has to answer a question about it. Say what it is, what is on it and where, with the colours, numbers and details that matter. "
+        "Write down all text in it word for word, and tables row by row. Do not answer the question yourself.")
+
+
+def pictures_of(entry):
+    """All pictures of a message. The first has a place of its own, because it was once the only one."""
+    return [p for p in (entry.get("image"), *entry.get("images", ())) if p]
+
+
+def with_pictures(images):
+    """The other way round: what a message holds."""
+    return {**({"image": images[0]} if images else {}), **({"images": list(images[1:])} if len(images) > 1 else {})}
+
+
+def eyes():
+    """The models that can describe a picture for one that cannot see."""
+    return [k for k, m in config.MODELS.items() if m.mmproj and m.chat_about and m.path.exists() and m.mmproj.exists()]
+
+
 class Room:
     kind = ""                                                    # the name of its messages to the window
     system = ""                                                  # said to the model before the conversation
@@ -26,6 +45,7 @@ class Room:
     def __init__(self, tell=lambda message: None, agent=None, catalogue=None):
         self.tell, self.agent, self.others = tell, agent, []     # others: rooms that must give their memory back first
         self.models = QuietModels(self._from_model, catalogue or {})
+        self.wanted_eye, self.aside = lambda: "", False          # which model describes pictures, by the settings. aside: it does so now, and that is no answer
         self.entries = []
         self.meter = {"phase": "loading", "part": 0}             # how far the work is, for the picture that the window shows meanwhile
         self.working, self.status, self.visit = False, "", 0     # visit goes up when the conversation is wiped, so that late answers are dropped
@@ -35,6 +55,8 @@ class Room:
         self.tell({"type": self.kind, **data})
 
     def _from_model(self, kind, data):
+        if self.aside and kind != "model":
+            return
         if kind == "stream":
             if self.entries and self.entries[-1]["who"] == "model":
                 part = "text" if data["part"] == "reply" else "thinking"
@@ -89,7 +111,40 @@ class Room:
         if self.entries:
             self.entries[-1]["note"] = text
 
+    def eye(self):
+        found = eyes()
+        wanted = self.wanted_eye()
+        return wanted if wanted in found else config.EYES if config.EYES in found else found[0] if found else ""
+
+    def _see(self, visit, stop, model):
+        """Pictures for a model that cannot see: another one describes them first. That is kept with the message, so it happens once."""
+        if self.models.catalogue[model].mmproj:
+            return
+        todo = [e for e in self.entries if e["who"] == "you" and pictures_of(e) and not e.get("seen")][-4:]
+        eye = self.eye() if todo else ""
+        if not eye:
+            return
+        name = self.models.catalogue[eye].name
+        self.models.load(eye, stop=stop)
+        self.aside, count, done = True, sum(len(pictures_of(e)) for e in todo), 0
+        try:
+            for entry in todo:
+                told = []
+                for picture in pictures_of(entry):
+                    self.status, self.meter = f"{name} describes the picture" + (f" ({done + 1} of {count})" if count > 1 else ""), {"phase": "looking", "part": (done + 0.3) / count}
+                    self._show(status=self.status, meter=self.meter)
+                    ask = LOOK + (f"\n\nThe question will be: {entry['text'][:1500]}" if entry.get("text") else "")
+                    told.append(self.models.chat([{"role": "user", "content": [{"type": "image_url", "image_url": {"url": picture}}, {"type": "text", "text": ask}]}], max_tokens=900, stop=stop).text.strip())
+                    done += 1
+                with self.lock:
+                    if visit != self.visit:
+                        return
+                    entry["seen"] = {"by": name, "told": told}
+        finally:
+            self.aside = False
+
     def _talk(self, visit, stop, model, thinking):
+        self._see(visit, stop, model)
         self.models.load(model, stop=stop)
         with self.lock:
             if visit != self.visit:
@@ -102,7 +157,10 @@ class Room:
         if level.get("budget", 0) > options.thinks:              # long thinking may not push the answer out of the memory
             left = options.context - self.models.count_tokens(messages, True) - config.REPLY_ROOM.get(model, 4096)
             level["budget"] = max(options.thinks, min(level["budget"], left))
-        return self.models.chat(messages, thinking=bool(thinking), stop=stop, **level)
+        reply = self.models.chat(messages, thinking=bool(thinking), stop=stop, **level)
+        if self.kind == "talk":                                  # private mode writes nothing down
+            speeds.note(model, getattr(reply, "thought_speed", 0))
+        return reply
 
     def _prepared(self, messages, thinking):
         """A chance to change what is sent."""
@@ -113,15 +171,15 @@ class Room:
         sees, turns = self.models.catalogue[model].mmproj is not None, []
         for e in entries:
             role = "user" if e["who"] == "you" else "assistant"
-            image = e.get("image") if sees else None
+            images = pictures_of(e) if sees else []
+            seen = [] if sees else [f"A picture that the user added, as {e['seen']['by']} described it to you:\n{told}" for told in e["seen"]["told"]] if e.get("seen") else ["(The user added a picture here that you cannot see.)"] * len(pictures_of(e))
             files = [f"File {f['name']}:\n```\n{f['text']}\n```" for f in e.get("files", [])]
-            if not e.get("text") and not image and not files:
+            if not e.get("text") and not images and not files and not seen:
                 continue
             if not turns or turns[-1][0] != role:
                 turns.append((role, [], []))
-            turns[-1][1].extend([*files, f"This chat goes on from an earlier one. A summary of that:\n{e['text']}" if e.get("summary") else e.get("text", "")])
-            if image:
-                turns[-1][2].append(image)
+            turns[-1][1].extend([*files, *seen, f"This chat goes on from an earlier one. A summary of that:\n{e['text']}" if e.get("summary") else e.get("text", "")])
+            turns[-1][2].extend(images)
         room = room or self.models.catalogue[model].context * 2  # letters
         size = lambda turn: sum(map(len, turn[1])) + 4000 * len(turn[2])
         while len(turns) > 1 and sum(map(size, turns)) > room:

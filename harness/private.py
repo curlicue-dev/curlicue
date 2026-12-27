@@ -13,8 +13,8 @@ import config
 from harness import effort
 from harness.easel import check_picture, painters, size_of
 from harness.files import CommandError
-from harness.room import Room
-from harness.talk import FILE_LETTERS, IMAGE, TalkRoom
+from harness.room import Room, with_pictures
+from harness.talk import FILE_LETTERS, TalkRoom
 
 CHAT = "private"                                                 # the window knows the one private conversation by this name
 
@@ -37,7 +37,7 @@ class PrivateRoom(Room):
     def view(self):
         with self.lock:
             talk = {"id": CHAT, "title": "Private chat", "updated": self.visit, "entries": [dict(e) for e in self.entries]}
-            return {"talks": [], "models": self.choices(), "talk": talk, "working": self.working and not self.drawing, "busy": self.working, "status": self.status, "meter": self.meter, "holds": bool(self.entries or self.pictures)}
+            return {"eye": self.eye(), "talks": [], "models": self.choices(), "talk": talk, "working": self.working and not self.drawing, "busy": self.working, "status": self.status, "meter": self.meter, "holds": bool(self.entries or self.pictures)}
 
     def easel(self):
         with self.lock:
@@ -60,21 +60,18 @@ class PrivateRoom(Room):
         self.drawing = False
         self._begin(self._talk, choice["key"], effort.chosen(thinking, self.models.catalogue[choice["key"]]))
 
-    def send(self, text, model, thinking=False, image="", files=()):
-        text = str(text).strip()
+    def send(self, text, model, thinking=False, image="", files=(), images=()):
+        text, images = str(text).strip(), [i for i in (image, *images) if i]
         files = [{"name": str(f["name"])[:120], "text": str(f["text"])} for f in files]
         if sum(len(f["text"]) for f in files) > FILE_LETTERS:
             raise CommandError(f"That is too much text for the model at once. {FILE_LETTERS:,} letters fit.")
-        if not text and not image and not files:
+        if not text and not images and not files:
             raise CommandError("Type something first.")
-        if image and not IMAGE.match(image):
-            raise CommandError("That picture cannot be used. Try a PNG or JPG.")
         choice = self._choice(model)
-        if image and not choice["sees"]:
-            raise CommandError(f"{choice['name']} cannot see pictures. Pick another model.")
+        TalkRoom.check_pictures(self, images, choice)
         with self.lock:
             self.check_free()
-            self.entries.append({"who": "you", "text": text, **({"image": image} if image else {}), **({"files": files} if files else {})})
+            self.entries.append({"who": "you", "text": text, **with_pictures(images), **({"files": files} if files else {})})
             try:
                 self._answer(choice, thinking)
             except CommandError:
@@ -113,6 +110,7 @@ class PrivateRoom(Room):
                 choice = self._choice(model)
                 self.check_free()
                 entry["text"] = text
+                entry.pop("seen", None)
                 del self.entries[index + 1:]
                 self._answer(choice, thinking)
         self._show(changed=True)

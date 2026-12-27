@@ -83,6 +83,17 @@ class Pair(unittest.TestCase):
 
 @unittest.skipUnless(config.GIT.exists(), "needs git")
 class TwoComputers(Pair):
+    def test_every_picture_of_a_message_arrives(self):
+        image = lambda n: "data:image/png;base64," + base64.b64encode(PNG + bytes([n])).decode()
+        self.a.chat("a", "Compare", "Done", image=image(1))
+        with self.a:
+            talk = self.a.room._load("a" * 16)
+            talk["entries"][0].update(images=[image(2), image(3)], seen={"by": "M", "told": ["x"]})
+            self.a.room._save(talk)
+        self.a.go(), self.b.go()
+        entry = self.b.chats()["a"]["entries"][0]
+        self.assertEqual((entry["image"], entry["images"], entry["seen"]["told"]), (image(1), [image(2), image(3)], ["x"]))
+
     def test_everything_arrives_and_goes_on(self):
         image = "data:image/png;base64," + base64.b64encode(PNG).decode()
         self.a.chat("a", "Why tides?", "The Moon.", image=image)

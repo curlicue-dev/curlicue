@@ -8,23 +8,23 @@ import { squirrel } from "./squirrel.js";
 import { BUSY, JOB, OPEN } from "./words.js";
 import { stream, waiting } from "./waiting.js";
 import { recorder } from "./voice.js";
+import { attach, PICTURES } from "./attach.js";
 import { choice, follower, hush, onSpeaking, readAloud, speaking, voiceSheet, warm } from "./speech.js";
 
 const wait = waiting({ small: true }), flow = stream(), live = h("div", { class: "answer live" }, wait.node, flow.node);
 const keep = (name, value) => { if (state.private) return; try { localStorage.setItem(`talk-${name}`, value); } catch { /* it is only a habit */ } };
 const kept = (name) => { try { return localStorage.getItem(`talk-${name}`); } catch { return null; } };
-const SAY = { loading: "Loading the model", writing: "Reading what you wrote", memory: "Making a note", search: "Searching the internet", compact: "Summing up the chat" };
+const SAY = { loading: "Loading the model", writing: "Reading what you wrote", memory: "Making a note", search: "Searching the internet", compact: "Summing up the chat", looking: "Describing the picture" };
 
 /** How hard each model is asked to think: {model: level}. Without an entry it is the usual level. */
 const savedEfforts = () => { try { const all = JSON.parse(kept("effort") || "{}"); return all && typeof all === "object" ? all : {}; } catch { return {}; } };
 let efforts = savedEfforts();
 const nothing = { talks: [], models: [], talk: null, working: false, busy: false, status: "" };
-let view = nothing, current = "", picked = kept("model") || "", thinking = kept("think") === "1", notes = kept("notes") === "1", searching = false, image = "", files = [], editing = -1, found = null, draw = null, asked = 0, spoken = false, reading = null, draft = "", before = null;
+let view = nothing, current = "", picked = kept("model") || "", thinking = kept("think") === "1", notes = kept("notes") === "1", searching = false, images = [], files = [], reads = 0, doing = "", editing = -1, found = null, draw = null, asked = 0, spoken = false, reading = null, draft = "", before = null;
 /** What goes with a question: false, true for the usual effort, or the name of a level. */
 const think = () => thinking && (efforts[picked] || true);
 /** Saved chats and private mode have the same orders, with another name in front. */
 const order = (name, body) => post(`${state.private ? "private" : "talk"}-${name}`, body);
-const TEXTS = /\.(txt|md|csv|tsv|json|jsonl|xml|ya?ml|toml|ini|cfg|log|py|pyw|js|mjs|ts|tsx|jsx|html?|css|java|kt|c|h|cpp|hpp|cs|go|rs|rb|php|sh|bat|ps1|sql|r|lua|swift|tex|srt)$/i;
 
 async function open(id = current) {
   const turn = ++asked;
@@ -54,25 +54,15 @@ on("private", (message) => state.private && hear(message));
 on("job reload", () => redraw());
 let syncing = "";
 on("sync", () => { const now = `${state.sync?.state}${state.sync?.last}`; if (now !== syncing && state.sync?.state !== "working" && draw && !state.private) open(); syncing = now; });      // the signs beside the chats
-on("private-wiping", () => { files = []; image = draft = ""; editing = -1; if (speaking()) hush(); });
+on("private-wiping", () => { files = []; images = []; draft = doing = ""; reads++; editing = -1; if (speaking()) hush(); });
 on("private-mode", () => {                                       // nothing of one side may be seen on the other
   before = state.private && view.talk?.entries.length ? { id: current, title: view.talk.title } : null;
-  asked++; view = nothing; files = []; image = draft = ""; editing = -1; found = reading = null; searching = spoken = false;
+  asked++; reads++; doing = ""; view = nothing; files = []; images = []; draft = ""; editing = -1; found = reading = null; searching = spoken = false;
   current = state.private ? "private" : "";
   if (!state.private) { picked = kept("model") || ""; thinking = kept("think") === "1"; efforts = savedEfforts(); }
 });
 /** The next time Chat opens it is a new one. */
 export const greet = () => { if (!state.private) current = ""; };
-
-/** Makes a chosen picture small enough to send and for the model to read. */
-async function shrink(file) {
-  const picture = await createImageBitmap(file), scale = Math.min(1, 1024 / Math.max(picture.width, picture.height));
-  const canvas = h("canvas", { width: Math.round(picture.width * scale), height: Math.round(picture.height * scale) });
-  const pen = canvas.getContext("2d");
-  pen.fillStyle = "#fff"; pen.fillRect(0, 0, canvas.width, canvas.height);
-  pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.85);
-}
 
 const online = () => searching && navigator.onLine;
 for (const name of ["online", "offline"]) addEventListener(name, () => draw?.());
@@ -110,7 +100,7 @@ function entry(e, last, i) {
   if (editing === i) return editor(e, i);
   const edit = tool("pencil", "Edit", () => { editing = i; draw(); });
   if (e.summary) return h("div", { class: "summed" }, h("div", { class: "row" }, icon("shrink"), h("b", { class: "grow" }, "Summary of the earlier chat"), !state.private && h("button", { class: "quiet small", onclick: () => open(e.from) }, "Open it"), !view.working && edit), h("details", { open: view.talk.entries.length < 2 }, h("summary", {}, "What it knows"), h("div", { class: "prose" }, markdown(e.text))));
-  if (e.who === "you") return h("div", { class: "mine" }, h("div", { class: "bubble you break" }, e.image && h("img", { src: e.image, alt: "Your picture" }), (e.files || []).map((f) => h("div", { class: "file" }, icon("file"), f.name)), e.text),
+  if (e.who === "you") return h("div", { class: "mine" }, h("div", { class: "bubble you break" }, [e.image, ...(e.images || [])].filter(Boolean).map((src) => h("img", { src, alt: "Your picture" })), e.seen && h("details", { class: "seen" }, h("summary", {}, `Described by ${e.seen.by}`), h("div", { class: "small" }, e.seen.told.join("\n\n"))), (e.files || []).map((f) => h("div", { class: "file" }, icon("file"), f.name)), e.text),
     !view.working && h("div", { class: "row tools" }, tool("copy", "Copy", () => copy(e.text)), edit));
   const busy = last && view.working;
   if (busy && !e.text) return live;                               // one block that stays, so that nothing flickers
@@ -135,38 +125,45 @@ export function talkRoom() {
   const grow = () => { input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight, 220)}px`; };
   const controls = h("div", { class: "row wrap" }), added = h("div", { class: "added" });
   const file = h("input", { type: "file", multiple: true, hidden: true, onchange: () => { [...file.files].forEach(add); file.value = ""; } });
-  async function add(chosen) {
-    if (!chosen) return;
-    if (!chosen.type.startsWith("image/")) {
-      if (!TEXTS.test(chosen.name) && !chosen.type.startsWith("text/")) return toast(`${chosen.name}: only pictures and text or code files work.`);
-      if (chosen.size > 200000) return toast(`${chosen.name} is too big for the model.`);
-      files.push({ name: chosen.name, text: await chosen.text() });
-      return draw();
-    }
-    if (!view.models.find((m) => m.key === picked)?.sees) { const can = view.models.filter((m) => m.sees && m.ready).map((m) => m.name); return toast(`This model cannot see pictures. ${can.length ? `Pick ${can.join(" or ")}.` : "None of your models can."}`); }
-    try { image = await shrink(chosen); draw(); } catch { toast("That picture cannot be opened."); }
+  // One file after another, so that each knows how much room is left. reads goes up when the message is dropped: then what was being read is dropped too
+  let line = Promise.resolve();
+  const add = (chosen) => { const turn = reads; if (chosen) line = line.then(() => turn === reads && take(chosen, turn)); };
+  const sees = () => view.models.find((m) => m.key === picked)?.sees;
+  async function take(chosen, turn) {
+    const tell = (text) => { if (turn === reads) { doing = `${chosen.name || "Picture"}: ${text}`; draw(); } }, model = view.models.find((m) => m.key === picked);
+    const left = ((model?.room || 8000) - (view.used?.tokens || 0) - images.length * 1000) * 2.9 - files.reduce((all, f) => all + f.text.length, 0) - input.value.length;
+    tell("Opening it");
+    try {
+      const got = await attach(chosen, { letters: Math.max(0, Math.min(380000, Math.floor(left - 1500))), pictures: PICTURES - images.length, tell, hears: view.hears });
+      if (turn !== reads) return;
+      images.push(...got.images);
+      if (got.file) files.push(got.file);
+      if (got.images.length && !sees() && !view.eye) toast("None of your models can see pictures. Link one that can in Models.");
+    } catch (error) { if (turn === reads) toast(error.message); }
+    if (turn === reads) { doing = ""; draw(); }
   }
-  let sending = false;
+  let sending = false, addedKey = "";
   async function send() {
     const text = input.value.trim();
-    if ((!text && !image && !files.length) || sending) return;
+    if (doing) return toast("A file is still being read. One moment.");
+    if ((!text && !images.length && !files.length) || sending) return;
     sending = true;
     const aloud = view.voices?.length > 0 && (choice.when === "always" || choice.when === "talk" && spoken);
     if (speaking()) hush();
-    const done = await order("send", { text, image, files, id: current, model: picked, thinking: think(), notes, search: online() });
+    const done = await order("send", { text, images, files: files.map(({ name, text: words }) => ({ name, text: words })), id: current, model: picked, thinking: think(), notes, search: online() });
     sending = false;
     if (!done) return;
     reading = aloud ? { id: done.id, text, follow: null } : null;
     spoken = false;
-    input.value = image = draft = "";
-    files = [];
+    input.value = draft = "";
+    images = []; files = [];
     grow();
     sticky = true;
     await open(done.id);
   }
   input.addEventListener("input", () => { draft = input.value; grow(); if (!input.value.trim()) spoken = false; });
   input.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); } });
-  input.addEventListener("paste", (event) => { const item = [...event.clipboardData.files].find((f) => f.type.startsWith("image/")); if (item) { event.preventDefault(); add(item); } });
+  input.addEventListener("paste", (event) => { const items = [...event.clipboardData.files]; if (items.length) { event.preventDefault(); items.forEach(add); } });
   const drop = (event) => { if (event.dataTransfer?.types.includes("Files")) { event.preventDefault(); if (event.type === "drop") [...event.dataTransfer.files].forEach(add); } };
   const search = h("input", { type: "text", placeholder: "Search", "aria-label": "Search in chats", autocomplete: "off" }), shelf = h("div", { class: "talk-list" }), foot = h("div", { class: "row side-foot" });
   const several = h("button", { class: "icon quiet", title: "Choose several chats", "aria-label": "Choose several chats", onclick: () => choose(chosen ? null : new Set()) }, icon("choose")), finder = h("div", { class: "row finder" }, search, several);
@@ -179,7 +176,7 @@ export function talkRoom() {
 
   const queuedMessage = (q) => h("div", { class: "mine" }, h("div", { class: "bubble you break queued" }, q.image && h("div", { class: "file" }, icon("file"), "A picture"), q.files.map((name) => h("div", { class: "file" }, icon("file"), name)), q.text),
     h("div", { class: "row small faint" }, h("span", {}, "Queued"), tool("cross", "Take it back", async () => { if (!await post("talk-unqueue", { key: q.key })) return; if (!input.value.trim()) { input.value = draft = q.text; grow(); } input.focus(); })));
-  const fresh = async () => { image = ""; files = []; await open(""); input.focus(); };
+  const fresh = async () => { images = []; files = []; doing = ""; reads++; await open(""); input.focus(); };
   function row(talk) {
     const name = h("button", { class: "clip name", title: talk.title, onclick: () => { sticky = true; open(talk.id); } }, h("span", { class: "clip" }, talk.title), talk.state && h("span", { class: `state ${talk.state}` }, h("i"), talk.state === "running" ? "Answering" : "Queued"), talk.piece && h("span", { class: "clip faint small" }, talk.piece));
     const rename = () => {
@@ -343,7 +340,7 @@ export function talkRoom() {
     listen();
     if (shown !== current) { nodes = []; shown = current; if (speaking() && reading?.id !== current) hush(); }
     const next = entries.map((e, i) => {                         // only what changed is drawn again: a long reply would flicker otherwise
-      const last = i === entries.length - 1, key = JSON.stringify([editing === i, editing === i || e.edited, view.working, e.text, e.text || !last || !view.working ? e.thinking : "live", e.note, last, last && view.working, last && view.working && view.meter?.phase === "memory", e.memory, e.search, last && picked, thinking]);
+      const last = i === entries.length - 1, key = JSON.stringify([editing === i, editing === i || e.edited, Boolean(e.seen), view.working, e.text, e.text || !last || !view.working ? e.thinking : "live", e.note, last, last && view.working, last && view.working && view.meter?.phase === "memory", e.memory, e.search, last && picked, thinking]);
       if (nodes[i]?.key === key) return nodes[i];
       const node = entry(e, last, i);
       if (nodes[i]?.node.querySelector("details[open]")) node.querySelector("details")?.setAttribute("open", "");
@@ -387,8 +384,8 @@ export function talkRoom() {
     if (newControls !== controlsKey) {
       controlsKey = newControls;
       controls.replaceChildren(...[
-        h("button", { class: "icon quiet", title: "Add a picture or a text file", "aria-label": "Add a picture or a text file", onclick: () => file.click() }, icon("clip")),
-        picker({ label: "Model", value: picked, pick: (key) => { picked = key; keep("model", key); if (!view.models.find((m) => m.key === key)?.sees) image = ""; draw(); }, options: view.models.map((m) => ({ ...m, off: !m.ready && "Not downloaded yet", group: m.only ? "Only in private mode" : "" })) }),
+        h("button", { class: "icon quiet", title: "Add files: pictures, PDF, Office, text, code or sound", "aria-label": "Add files: pictures, PDF, Office, text, code or sound", onclick: () => file.click() }, icon("clip")),
+        picker({ label: "Model", value: picked, pick: (key) => { picked = key; keep("model", key); draw(); }, options: view.models.map((m) => ({ ...m, off: !m.ready && "Not downloaded yet", group: m.only ? "Only in private mode" : "" })) }),
         model?.thinks && h("div", { class: `think thinker ${thinking ? "on" : ""}` }, h("button", { class: "quiet", "aria-pressed": String(thinking), title: thinking ? "Thinks before it answers. Press to turn it off" : "Slower, but better at hard questions", onclick: () => setThinking(!thinking) }, icon("brain"), "Think"), model.effort && effortMenu(model)),
         !state.private && h("button", { class: `think ${online() ? "on" : "quiet"}`, disabled: !navigator.onLine, "aria-pressed": String(online()), title: navigator.onLine ? "Looks things up on the internet first. The search words leave this laptop" : "You are offline", onclick: () => { searching = !searching; draw(); } }, icon("globe"), "Search"),
         !state.private && h("button", { class: `think ${notes ? "on" : "quiet"}`, "aria-pressed": String(notes), title: "On: it adds lasting facts about you to its memory by itself. Remember and forget always work", onclick: () => { notes = !notes; keep("notes", notes ? "1" : "0"); draw(); } }, icon("note"), "Memory"),
@@ -400,7 +397,15 @@ export function talkRoom() {
         h("button", { class: "main icon", title: view.busy && !state.private ? "Send: it waits for its turn" : "Send", "aria-label": "Send", onclick: send }, icon("send")),
       ].filter(Boolean));
     }
-    added.replaceChildren(...files.map((f, i) => h("span", { class: "pill" }, icon("file"), f.name, h("button", { class: "icon quiet", "aria-label": `Remove ${f.name}`, onclick: () => { files.splice(i, 1); draw(); } }, icon("cross")))), ...(image ? [h("img", { src: image, alt: "The picture to send" }), h("button", { class: "icon quiet", "aria-label": "Remove the picture", onclick: () => { image = ""; draw(); } }, icon("cross"))] : []));
+    const seers = view.models.filter((m) => m.sees && m.ready && !m.only), eye = view.models.find((m) => m.key === view.eye), blind = images.length > 0 && !sees() && eye;
+    const addedNow = JSON.stringify([files.map((f) => [f.name, f.note]), images.length, images.at(-1)?.length, doing, blind && eye.key]);
+    if (addedNow !== addedKey) {
+      addedKey = addedNow;
+      added.replaceChildren(...[...files.map((f, i) => h("span", { class: "pill" }, icon("file"), h("span", { class: "clip" }, f.name), f.note && h("span", { class: "faint" }, f.note), h("button", { class: "icon quiet", "aria-label": `Remove ${f.name}`, onclick: () => { files.splice(i, 1); draw(); } }, icon("cross")))),
+        ...images.map((src, i) => h("span", { class: "thumb" }, h("img", { src, alt: "A picture to send" }), h("button", { class: "icon quiet", "aria-label": "Remove the picture", onclick: () => { images.splice(i, 1); draw(); } }, icon("cross")))),
+        doing && h("span", { class: "pill reading" }, doing),
+        blind && h("div", { class: "row small muted blind" }, icon("eyeoff"), h("span", {}, "This model cannot see, so"), seers.length > 1 ? picker({ label: "Describes pictures", value: eye.key, options: seers, pick: async (key) => { if (await post("settings", { eyes: key })) open(); } }) : h("b", {}, eye.name), h("span", {}, "describes the picture first. That takes longer: both are loaded in turn."))].filter(Boolean));
+    }
   };
   const room = h("section", { class: "talk-main", ondragover: drop, ondrop: drop }, bar, list, h("div", { class: "talk-box" }, toEnd, full, h("div", { class: "composer" }, added, input, controls), file), launch);
   const keys = (event) => { if (state.private) return; if (event.key === "Escape" && chosen) choose(null); if (event.ctrlKey && event.key === "k") { event.preventDefault(); search.focus(); } if (event.ctrlKey && event.shiftKey && event.key === "O") { event.preventDefault(); fresh(); } };

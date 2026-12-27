@@ -237,6 +237,7 @@ CODER = os.environ.get("AGENT_CODER") or _role("coder", PLANNER)      # writes p
 _second = _role("second_coder", CODER)
 SECOND_CODER = os.environ.get("AGENT_SECOND") or (_second if _second != CODER else _role("coder", PLANNER))      # takes over when a step keeps failing, or needs more room than the coder has
 SECOND_CODER_FROM = int(os.environ.get("AGENT_SECOND_FROM") or _ROLES.get("second_coder_from", 4))      # the try from which the other one has a go
+EYES = _ROLES.get("eyes", "")          # describes pictures for models that cannot see. Without it, the first one that can
 PICTURES = _role("pictures", next(iter(PICTURE_MODELS), ""), PICTURE_MODELS)
 REPLY_ROOM = {key: model.reply_room for key, model in MODELS.items()}
 
@@ -284,6 +285,7 @@ DEFAULT_SETTINGS = {
     "thinking": True,
     "web": False,
     "theme": "dark",
+    "eyes": "",                      # the model that describes pictures for those that cannot see; "" is the usual one
     "toys": True,                    # a toy to play with while a chat waits, or else the squirrel
     "step_seconds": LIMITS.seconds,
     "memory_mb": LIMITS.memory_mb,

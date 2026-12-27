@@ -1,4 +1,6 @@
 """The control centre's web server. The security checks are in local_site.py."""
+import base64
+import binascii
 import json
 import mimetypes
 import queue
@@ -9,7 +11,7 @@ import time
 from pathlib import Path
 
 import config
-from harness import environments, ideas, monitor, notes, scheduler, speech, survey, taskbar, voice
+from harness import documents, environments, ideas, monitor, notes, scheduler, speech, survey, taskbar, voice
 from harness.easel import ImageRoom
 from harness.files import CommandError, Workspace, check_project_folder, inside, real
 from harness.local_site import LocalHandler, LocalSite
@@ -60,6 +62,7 @@ class ControlCentre(LocalSite):
         self.workshop, self.shop = Workshop(store.broadcast, engine), Shop(store.broadcast)
         self.rooms = [self.private, self.talk, self.easel, self.workshop]
         for room in self.rooms:
+            room.wanted_eye = lambda: store.settings().get("eyes", "")
             room.others = [r for r in self.rooms if r is not room]
         engine.real_models.make_room = lambda: [room.release() for room in self.rooms]
         self.open_again = open_again                         # closes the app and starts it once more
@@ -134,7 +137,8 @@ class ControlCentre(LocalSite):
 
 class Handler(LocalHandler):
     server: ControlCentre
-    big = {"/api/talk-voice": 15_000_000}                    # about five minutes of speech
+    big = {"/api/talk-voice": 60_000_000,                    # about twenty minutes of speech
+           "/api/talk-send": 12_000_000, "/api/private-send": 12_000_000, "/api/read-file": 45_000_000}      # pictures and documents
     special = {"/api/live": "_live", "/api/picture": "_picture", "/api/private-picture": "_private_picture", "/api/easel-picture": "_easel_picture"}
 
     # ------------------------------------------------------------ reading
@@ -177,8 +181,16 @@ class Handler(LocalHandler):
     def get_talk(self, query):
         return {**self.server.talk.view(query.get("id", "")), "synced": self.server.sync.synced(), "hears": voice.ready(), "voices": speech.voices()}
 
+    def post_read_file(self, d):
+        """The text of a document that somebody wants to add to a message. Nothing of it is kept."""
+        try:
+            data = base64.b64decode(d["data"], validate=True)
+        except (binascii.Error, ValueError):
+            raise CommandError("That file did not arrive whole.") from None
+        return {"text": documents.read(d["name"], data)}
+
     def post_talk_send(self, d):
-        return self.server.talk.send(d.get("text", ""), d["model"], d.get("id", ""), d.get("thinking", False), d.get("image", ""), d.get("files", ()), d.get("notes", False), d.get("search", False))
+        return self.server.talk.send(d.get("text", ""), d["model"], d.get("id", ""), d.get("thinking", False), d.get("image", ""), d.get("files", ()), d.get("notes", False), d.get("search", False), d.get("images", ()))
 
     def post_talk_again(self, d):
         self.server.talk.again(d["id"], d["model"], d.get("thinking", False), d.get("search", False))
@@ -275,7 +287,7 @@ class Handler(LocalHandler):
         return self.server.private.easel()
 
     def post_private_send(self, d):
-        return self.server.private.send(d.get("text", ""), d["model"], d.get("thinking", False), d.get("image", ""), d.get("files", ()))
+        return self.server.private.send(d.get("text", ""), d["model"], d.get("thinking", False), d.get("image", ""), d.get("files", ()), d.get("images", ()))
 
     def post_private_again(self, d):
         self.server.private.again(d["model"], d.get("thinking", False))
@@ -419,7 +431,7 @@ class Handler(LocalHandler):
         self.server.engine.undo(d["id"])
 
     def post_settings(self, d):
-        choices = {"persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "thinking": (True, False), "web": (True, False), "notes": (True, False), "toys": (True, False), "updates": (True, False)}
+        choices = {"persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "thinking": (True, False), "web": (True, False), "notes": (True, False), "toys": (True, False), "updates": (True, False), "eyes": ("", *config.MODELS)}
         for name, value in d.items():
             if name not in config.DEFAULT_SETTINGS or (name in choices and value not in choices[name]):
                 raise CommandError("Unknown setting.")

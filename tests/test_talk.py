@@ -10,7 +10,7 @@ from unittest import mock
 
 import config
 from harness import voice, web_search
-from harness.models import ModelError
+from harness.models import ModelError, Reply
 from harness.files import CommandError
 from harness.easel import ImageRoom
 from harness.private import PrivateRoom
@@ -257,7 +257,44 @@ class Talking(unittest.TestCase):
         self.assertIn("Answer in rhyme.", self.asked[0][0]["content"])
         self.assertIn("File a.py:\n```\nprint(1)\n```", self.asked[0][1]["content"])
         with self.assertRaises(CommandError):
-            self.room.send("Too much", "big", files=[{"name": "b.txt", "text": "x" * 50_000}])
+            self.room.send("Too much", "big", files=[{"name": "b.txt", "text": "x" * 500_000}])
+
+    def test_another_model_describes_pictures(self):
+        blind = next(c["key"] for c in self.room.choices() if not c["sees"])
+        eye = next(c["key"] for c in self.room.choices() if c["sees"])
+        with self.assertRaises(CommandError):                    # no model file is there, so none can describe it
+            self.room.send("What is this?", blind, images=[PICTURE])
+        loaded, asked = [], []
+
+        def answer(messages, **_):
+            asked.append(messages)
+            self.room._from_model("stream", {"part": "reply", "text": "words"})
+            return Reply(" A red fox. ")
+        self.room.models.load, self.room.models.chat = lambda key, **_: loaded.append(key), answer
+        with mock.patch("harness.room.eyes", lambda: [eye]):
+            name = self.room.send("What is this?", blind, images=[PICTURE, PICTURE])["id"]
+            self.room.thread.join(10)
+            mine, its = self.room.view(name)["talk"]["entries"]
+            self.assertEqual((loaded[0], loaded[-1], len(asked)), (eye, blind, 3))
+            self.assertEqual((mine["seen"]["told"], len(mine["images"]), its["text"]), (["A red fox."] * 2, 1, "words"))      # the description is no answer
+            self.assertIn("What is this?", str(asked[0]))
+            self.assertIn("described it to you:\nA red fox.", asked[2][-1]["content"])
+            self.assertNotIn("base64", str(asked[2]))
+            self.room.again(name, blind)
+            self.room.thread.join(10)
+            self.assertEqual(len(asked), 4)                      # described only once
+            self.room.edit(name, 0, "Which colour?", blind)
+            self.room.thread.join(10)
+            self.assertIn("Which colour?", str(asked[4]))        # but again for another question
+
+    def test_several_pictures(self):
+        sees = next(c["key"] for c in self.room.choices() if c["sees"])
+        self.room.send("Compare them", sees, images=[PICTURE, PICTURE])
+        self.room.thread.join(10)
+        self.assertEqual(str(self.asked[-1][-1]).count("base64"), 2)
+        for bad in ([PICTURE] * 9, ["https://example.com/a.png"], [7]):
+            with self.assertRaises(CommandError):
+                self.room.send("x", sees, images=bad)
 
     def test_rename_and_delete(self):
         name = self.say("Hello")

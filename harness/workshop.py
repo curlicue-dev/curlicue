@@ -13,7 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import config
-from harness import exercises, gguf, languages, monitor, sandbox
+from harness import exercises, gguf, languages, monitor, sandbox, speeds
 from harness.files import CommandError
 from harness.models import LowMemory, ModelError
 from harness.room import Room
@@ -199,6 +199,7 @@ class Workshop(Room):
         self._say("Measuring the speed", part=len(QUESTIONS) / (len(QUESTIONS) + 3))
         self.now["quick"] = {**self._measure(stop, model), "right": sum(r["right"] for r in rows), "of": len(rows), "answers": rows, "loading": round(loaded, 1), "before": before}
         self._keep(model.key, quick=self.now["quick"])
+        speeds.note(model.key, self.now["quick"].get("thinking"), measured=True)
 
     # ------------------------------------------------------------ the speed of one set of settings
     def _measure(self, stop, model, length="short", rival=None):

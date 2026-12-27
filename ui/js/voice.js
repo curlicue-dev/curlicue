@@ -3,8 +3,9 @@ import { h, icon, toast } from "./util.js";
 import { post } from "./state.js";
 
 /** 16,000 samples a second, one channel, as a WAV file in base64. */
-async function wav(blob) {
+export async function wav(blob, longest = Infinity) {
   const context = new OfflineAudioContext(1, 1, 16000), sound = await context.decodeAudioData(await blob.arrayBuffer());
+  if (sound.duration > longest) throw new Error("long");
   const maker = new OfflineAudioContext(1, Math.max(1, Math.ceil(sound.duration * 16000)), 16000), source = maker.createBufferSource();
   source.buffer = sound; source.connect(maker.destination); source.start();
   const samples = (await maker.startRendering()).getChannelData(0), bytes = new DataView(new ArrayBuffer(44 + samples.length * 2));

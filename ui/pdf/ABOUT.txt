@@ -1,0 +1,2 @@
+PDF.js 6.5.438 by Mozilla (Apache License 2.0, see LICENSE), from the npm package pdfjs-dist. Not changed, only renamed from .mjs to .js.
+The two fallback files decode pictures inside scanned PDFs; their licences are beside them.
