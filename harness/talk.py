@@ -268,7 +268,7 @@ class TalkRoom(Room):
                 stamp = (file.stat().st_mtime_ns, file.stat().st_size)
                 if self.known.get(file.name, (None,))[0] != stamp:   # chats with pictures are big, and this runs at every change
                     talk = json.loads(file.read_text("utf-8"))
-                    self.known[file.name] = (stamp, {k: talk[k] for k in ("id", "title", "updated")} | {"pinned": bool(talk.get("pinned"))})
+                    self.known[file.name] = (stamp, {k: talk[k] for k in ("id", "title", "updated")} | {"pinned": bool(talk.get("pinned")), "here": bool(talk.get("here_only"))})
                 talk = self.known[file.name][1]
                 state = "running" if self.working and self.open and self.open["id"] == talk["id"] else "queued" if any(q["id"] == talk["id"] for q in self.queue) else ""
                 rows.append({**talk, "state": state})
@@ -455,7 +455,7 @@ class TalkRoom(Room):
         with self.lock:
             old = json.loads(json.dumps(self._load(name)))
             now = time.time()
-            talk = {"id": secrets.token_hex(8), "title": f"{old['title'][:70]} (copy)", "created": now, "updated": now, "entries": old["entries"][:int(index) + 1]}
+            talk = {"id": secrets.token_hex(8), "title": f"{old['title'][:70]} (copy)", "created": now, "updated": now, "entries": old["entries"][:int(index) + 1], "here_only": bool(old.get("here_only"))}
             self._save(talk)
         return {"id": talk["id"]}
 
@@ -470,6 +470,13 @@ class TalkRoom(Room):
         with self.lock:
             talk = self._load(name)
             talk["pinned"] = bool(pinned)
+            self._save(talk)
+
+    def keep_here(self, name, here):
+        """A chat that never leaves this computer, also when chats are synced."""
+        with self.lock:
+            talk = self._load(name)
+            talk["here_only"] = bool(here)
             self._save(talk)
 
     def rename(self, name, title):

@@ -19,6 +19,7 @@ from harness.sandbox import NO_WINDOW
 from harness.talk import TalkRoom
 from harness.shop import Shop
 from harness.snapshots import Snapshots
+from harness.sync import Sync
 from harness.updater import Updater
 from harness.workshop import Workshop
 
@@ -62,6 +63,7 @@ class ControlCentre(LocalSite):
         engine.real_models.make_room = lambda: [room.release() for room in self.rooms]
         self.open_again = open_again                         # closes the app and starts it once more
         self.updater = Updater(tell=store.broadcast)
+        self.sync = Sync(self.talk, store.broadcast)
         store.on_broadcast = self._remember
         threading.Thread(target=self._gauges, daemon=True).start()
 
@@ -102,7 +104,7 @@ class ControlCentre(LocalSite):
             "queue": self.queue(), "latest": self.latest, "stream": self.stream, "gauges": monitor.reading(), "speeds": self.speeds,
             "models": {**{k: {"name": m.name, "about": m.about, "context": m.context, "ready": m.path.exists()} for k, m in config.MODELS.items() if not m.trial},
                        **{k: {"name": p.name, "about": "Makes pictures", "context": 0, "ready": p.ready()} for k, p in config.PICTURE_MODELS.items()}},
-            "update": self.updater.state,
+            "update": self.updater.state, "sync": self.sync.view(),
             "unlinked": config.LINK_ONE if config.NO_MODELS else "", "phases": {**scheduler.PHASE_MODEL, "image": config.PICTURES}, "second": config.SECOND_CODER, "second_from": config.SECOND_CODER_FROM, "projects_folder": str(config.PROJECTS_DIR), "environments": environments.environments(),
         }
 
@@ -191,6 +193,9 @@ class Handler(LocalHandler):
 
     def post_talk_pin(self, d):
         self.server.talk.pin(d["id"], d["pinned"])
+
+    def post_talk_here(self, d):
+        self.server.talk.keep_here(d["id"], d["here"])
 
     def post_talk_memory(self, d):
         self.server.talk.set_memory(str(d["text"]).splitlines())
@@ -453,6 +458,24 @@ class Handler(LocalHandler):
 
     def post_bench_stop(self, _):
         self.server.workshop.halt()
+
+    # ------------------------------------------------------------ the same chats and pictures on every computer
+    def get_sync(self, _):
+        return self.server.sync.view()
+
+    def post_sync_connect(self, d):
+        self.server.sync.connect(d["address"])
+        return self.server.sync.view()
+
+    def post_sync_now(self, _):
+        self.server.sync.run()
+        return self.server.sync.view()
+
+    def post_sync_off(self, _):
+        self.server.sync.disconnect()
+
+    def post_sync_forget(self, _):
+        self.server.sync.forget_history()
 
     # ------------------------------------------------------------ new versions
     def get_update(self, _):

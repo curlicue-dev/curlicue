@@ -37,7 +37,11 @@ export function settingsSheet() {
   const SAID = { current: "This is the newest.", ready: "A new version is ready. It is installed when you open the app again.", off: "This copy was not cloned with git, so it cannot update itself." };
   function tellVersion(now) { look.hidden = !now.possible; version.textContent = [now.version && `Version of ${now.version}.`, now.problem || SAID[now.possible ? now.state : "off"]].filter(Boolean).join(" "); }
   get("update").then(tellVersion).catch(() => {});
+  const syncState = h("div", { class: "muted small" }), tellSync = () => { syncState.textContent = syncWords(); };
+  tellSync();
+  watching = tellSync;
   showSheet("Settings", [
+    row("Sync", syncState, h("button", { onclick: syncSheet }, state.sync?.address ? "Change" : "Set up")),
     row("New versions", version, look),
     toggle("updates", "Look for new versions by itself", "Now and then, online. A new version is tried out first and installed when you open the app."),
     row("Persistence", "How many times a step is tried before it is given up", persistence),
@@ -49,6 +53,30 @@ export function settingsSheet() {
     number("memory_mb", "Memory limit for a script", "Bigger ones are stopped", [[1024, "1 GB"], [2048, "2 GB"], [3072, "3 GB"]]),
     h("div", { class: "setting", vars: { display: "grid" } }, h("div", {}, h("b", {}, "Other folders"), h("div", { class: "muted small" }, "The project folder is always allowed. Add others here. Everything else on your computer is off limits. Changes apply to the next job.")), folders,
       h("div", { class: "row" }, path, mode, h("button", { onclick: async () => { if (path.value.trim() && (await save([...state.settings.projects, { path: path.value.trim(), mode: mode.value }]))) path.value = ""; } }, "Add"))),
+  ]);
+}
+
+let watching = null;
+on("sync", () => watching?.());
+function syncWords() {
+  const s = state.sync || {};
+  if (!s.address) return "Off. It keeps chats and pictures the same on all your computers.";
+  const ago = Math.round((Date.now() / 1000 - s.last) / 60);
+  return s.problem || (s.state === "working" ? "Syncing…" : s.last ? `Everything is synced. Last looked ${ago < 1 ? "just now" : ago < 90 ? `${ago} min ago` : "a while ago"}.` : "It starts by itself.");
+}
+
+/** Sync goes through a private repository of the user's own. */
+export function syncSheet() {
+  const on = Boolean(state.sync?.address), words = h("div", { class: "muted small" }), address = h("input", { type: "text", placeholder: "https://github.com/you/your-data", "aria-label": "Address of your repository", autocomplete: "off", spellcheck: "false" });
+  const act = (path, body, done) => async (event) => { const button = event.currentTarget; button.disabled = true; const answer = await post(path, body?.() ?? {}); button.disabled = false; if (answer) { const now = await get("sync").catch(() => null); if (now) state.sync = now; done?.(); syncSheet(); } };
+  watching = () => { words.textContent = syncWords(); };
+  watching();
+  showSheet("Sync", on ? [
+    h("p", {}, h("b", { class: "break" }, state.sync.address)), words, h("p", { class: "muted small" }, `Chats, pictures, memory and your instructions. Never private mode, the agent's jobs or these settings. This computer is called ${state.sync.name}. A chat you want to keep here gets the lock in the list of chats.`),
+    h("div", { class: "row wrap" }, h("button", { class: "main", onclick: act("sync-now") }, icon("again"), "Sync now"), h("button", { title: "Old versions and deleted chats stay in the history of a repository. This removes them there", onclick: act("sync-forget", null, () => toast("The history is clean.")) }, "Clean up the cloud history"), h("button", { class: "danger", title: "Nothing is deleted, here or there", onclick: act("sync-off") }, "Stop syncing here")),
+  ] : [
+    h("p", { class: "muted" }, "Your chats and pictures go through a private git repository of your own, so there is no account to make here. Make an empty private one, on github.com for example, and paste its address. Do the same on your other computer."), address, words,
+    h("p", { class: "faint small" }, "Whoever runs the site of the repository could read what is in it. Private mode is never synced."), h("div", { class: "row" }, h("button", { class: "main", onclick: act("sync-connect", () => ({ address: address.value }), () => toast("Connected.")) }, "Connect"), h("span", { class: "faint small" }, "A window may ask you to sign in.")),
   ]);
 }
 

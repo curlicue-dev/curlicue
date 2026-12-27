@@ -31,7 +31,7 @@ export async function post(path, body = {}) {
 
 export async function load() {
   const all = await get("everything");
-  Object.assign(state, { token: all.token, job: all.job, jobs: all.jobs, steps: all.steps, events: all.events, queue: all.queue, settings: all.settings, models: all.models, phases: all.phases, second: all.second, secondFrom: all.second_from, unlinked: all.unlinked, update: all.update,
+  Object.assign(state, { token: all.token, job: all.job, jobs: all.jobs, steps: all.steps, events: all.events, queue: all.queue, settings: all.settings, models: all.models, phases: all.phases, second: all.second, secondFrom: all.second_from, unlinked: all.unlinked, update: all.update, sync: all.sync,
     latest: all.latest, stream: all.stream, gauges: all.gauges,
     speeds: all.speeds.length ? all.speeds : all.events.filter((e) => e.kind === "model_call" && e.data.speed).map((e) => ({ time: e.time, speed: e.data.speed })), environments: all.environments, projectsFolder: all.projects_folder, scrub: null });
   if (all.private) state.private = state.holds = true;            // the window was opened again: what is there must not be out of sight
@@ -87,7 +87,8 @@ function receive(message) {
   } else if (kind === "pausing") { tell("pausing");
   } else if (["private", "talk", "easel", "shop"].includes(kind)) { tell(kind, message);
   } else if (kind === "download") { tell("download", message);
-  } else if (kind === "update") { state.update = message; tell("update"); }
+  } else if (kind === "update") { state.update = message; tell("update");
+  } else if (kind === "sync") { state.sync = { ...state.sync, ...message }; tell("sync"); if (message.changed) { tell("talk", { changed: true }); tell("easel", { changed: true }); } }
 }
 
 export function connect() {

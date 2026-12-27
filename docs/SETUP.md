@@ -1,6 +1,6 @@
 # Setting up Curlicue
 
-Clone it with git, so that it can update itself:
+Clone it with git, so that it can update itself and sync chats:
 
 ```
 git clone -b stable <address of the repository>

@@ -186,7 +186,8 @@ export function talkRoom() {
       if (!bin.dataset.sure) { bin.dataset.sure = "1"; bin.classList.add("danger"); setTimeout(() => { delete bin.dataset.sure; bin.classList.remove("danger"); }, 4000); return toast("Press the bin again to delete this chat."); }
       if (await post("talk-delete", { id: talk.id })) open(current === talk.id ? "" : current);
     } }, icon("bin"));
-    return h("div", { class: `talk ${talk.id === current ? "on" : ""} ${talk.pinned ? "pinned" : ""}` }, name, tool("pin", talk.pinned ? "Unpin" : "Pin to the top", async () => { await post("talk-pin", { id: talk.id, pinned: !talk.pinned }); open(); }), h("button", { class: "icon quiet", title: "Rename", "aria-label": `Rename ${talk.title}`, onclick: rename }, icon("pencil")), bin);
+    return h("div", { class: `talk ${talk.id === current ? "on" : ""} ${talk.pinned ? "pinned" : ""}` }, name, tool("pin", talk.pinned ? "Unpin" : "Pin to the top", async () => { await post("talk-pin", { id: talk.id, pinned: !talk.pinned }); open(); }),
+      (talk.here || state.sync?.address) && tool("lock", talk.here ? "Only on this PC. Press to sync it" : "Keep on this PC only", async () => { await post("talk-here", { id: talk.id, here: !talk.here }); open(); }), h("button", { class: "icon quiet", title: "Rename", "aria-label": `Rename ${talk.title}`, onclick: rename }, icon("pencil")), bin);
   }
 
   /** The chats under the days they belong to, as one looks for them. */

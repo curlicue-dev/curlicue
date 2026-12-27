@@ -10,3 +10,4 @@
 .trials { display: grid; gap: 11px; } .trial { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: baseline; } .trial .bar { grid-column: 1 / -1; height: 5px; } .trial.won > span:first-child { color: var(--accent-strong); font-weight: 600; } .trial svg { vertical-align: -3px; margin-right: 5px; }
 button.chip[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); opacity: 1; }
 @media (max-width: 700px) { .trial { grid-template-columns: minmax(0, 1fr); } .shop-room { padding: 22px 16px 40px; } }
+[data-theme=light] .model-card .pill:not(.good) { background: var(--ground); }
