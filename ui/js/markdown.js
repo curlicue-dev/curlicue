@@ -80,16 +80,18 @@ function list(lines, start) {
   return [h(ordered ? "ol" : "ul", ordered ? { start: parseInt(LIST.exec(lines[start])[2], 10) } : {}, items), i];
 }
 
-export function markdown(text) {
+/** blocks(kind, code, busy) may answer something else to show for a fenced block; under(kind, code) something to put below it. busy: its end is not written yet. */
+export function markdown(text, blocks, under) {
   const lines = text.replace(/\r/g, "").split("\n"), out = [];
   for (let i = 0; i < lines.length;) {
     const line = lines[i], fence = FENCE.exec(line);
     if (fence) {
       const code = [];
       for (i++; i < lines.length && !lines[i].trim().startsWith(fence[1]); i++) code.push(lines[i]);
-      i++;
-      const whole = code.join("\n");
-      out.push(h("figure", { class: "code" }, h("figcaption", {}, h("span", {}, fence[2] || "text"), h("button", { class: "quiet small", onclick: () => copy(whole) }, "Copy")), h("pre", {}, colour(whole, fence[2]))));
+      const busy = i >= lines.length; i++;
+      const whole = code.join("\n"), other = blocks?.((fence[2] || "").toLowerCase(), whole, busy);
+      if (other) { out.push(other); continue; }
+      out.push(h("figure", { class: "code" }, h("figcaption", {}, h("span", {}, fence[2] || "text"), h("button", { class: "quiet small", onclick: () => copy(whole) }, "Copy")), h("pre", {}, colour(whole, fence[2])), under?.((fence[2] || "").toLowerCase(), whole, busy)));
       continue;
     }
     if (!line.trim()) { i++; continue; }
@@ -112,7 +114,7 @@ export function markdown(text) {
     if (/^\s*>/.test(line)) {
       const quote = [];
       for (; i < lines.length && /^\s*>/.test(lines[i]); i++) quote.push(lines[i].replace(/^\s*>\s?/, ""));
-      out.push(h("blockquote", {}, markdown(quote.join("\n"))));
+      out.push(h("blockquote", {}, markdown(quote.join("\n"), blocks, under)));
       continue;
     }
     if (LIST.test(line)) { const [node, next] = list(lines, i); out.push(node); i = Math.max(next, i + 1); continue; }

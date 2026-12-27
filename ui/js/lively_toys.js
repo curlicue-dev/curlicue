@@ -49,7 +49,7 @@ function lavaToy(w, tall) {
 function zenToy(w, tall) {
   const sharp = 1.5, make = () => { const c = document.createElement("canvas"); c.width = w * sharp; c.height = tall * sharp; const p = c.getContext("2d"); p.setTransform(sharp, 0, 0, sharp, w / 2 * sharp, tall / 2 * sharp); p.lineCap = "round"; return p; }, blank = make(), sand = make(), many = 6, tines = 5, step = tall * 0.0145, ground = "#dcc8a0", dark = "#a58a5b", light = "#f5e7c6", bits = sparks(), rings = [], big = tall * 0.47;
   blank.fillStyle = ground; blank.fillRect(-w / 2, -tall / 2, w, tall); blank.fillStyle = "#bfa677"; for (let i = 0; i < w * tall / 180; i++) blank.fillRect(between(-0.5, 0.5) * w, between(-0.5, 0.5) * tall, 1, 1);
-  let hand = null, smooth = -1, idle = 99, t = 0, pause = 0, plan, last = null, speed = 0;
+  let hand = null, press = null, smooth = -1, idle = 99, t = 0, pause = 0, plan, last = null, speed = 0;
   const lay = (clip) => { sand.save(); if (clip) { sand.beginPath(); sand.arc(0, 0, clip, 0, 6.2832); sand.clip(); } sand.drawImage(blank.canvas, -w / 2, -tall / 2, w, tall); sand.restore(); };
   const newPlan = () => { const waves = any([1, 1.5, 2, 2.5, 3, 4]), low = between(0.12, 0.3), way = any([-1, 1]), turn = any([0.5, 1, 1.5]); t = 0; last = null; plan = (s) => { const r = big * (low + (0.93 - low) * (0.5 - 0.5 * Math.cos(s * waves))), a = way * s * turn / 3; return { x: Math.cos(a) * r, y: Math.sin(a) * r }; }; };
   function rake(a, b) {
@@ -65,8 +65,10 @@ function zenToy(w, tall) {
   return {
     frame(pen, dt, { mouse }) {
       speed *= Math.exp(-dt * 9); idle += dt;
+      if (press && mouse?.down && Math.hypot(mouse.x - press.x, mouse.y - press.y) > tall * 0.012) press = null;      // it moves, so this is a stroke and no click
+      if (press && !mouse?.down) { sfx.thud(0.3); rings.push({ ...press, k: 0, wait: 0, many: Math.hypot(press.x, press.y) < step * 5 ? 1 : many }); press = null; }
       if (smooth >= 0) { smooth += dt * 0.95; lay(smooth * smooth * Math.hypot(w, tall) * 0.52); if (smooth >= 1) { smooth = -1; lay(); newPlan(); } }
-      if (mouse?.down) {                                         // the rake has some weight: it follows the hand in a smooth curve
+      if (mouse?.down && !press) {                               // the rake has some weight: it follows the hand in a smooth curve
         if (!hand) hand = { x: mouse.x, y: mouse.y }; const before = { ...hand }, pull = Math.min(1, dt * 13), far = Math.hypot(mouse.x - hand.x, mouse.y - hand.y); hand.x += (mouse.x - hand.x) * pull; hand.y += (mouse.y - hand.y) * pull; idle = 0;
         if (rake(before, hand)) { speed = Math.max(speed, Math.min(1, far / tall * 5)); if (Math.random() < 0.5) bits.add(hand.x, hand.y, "#e9d9b3", 2, tall * 0.18, tall * 0.004); } else hand = before;
       } else { hand = null; if (idle > 14 && smooth < 0) { if (idle < 90) { idle = 99; smooth = 0; sfx.whoosh(0.2); } else if (pause > 0) { if ((pause -= dt) <= 0) smooth = 0; } else { for (let k = 0; k < 2; k++) { t += dt * 0.75; const at = plan(t); if (!last || rake(last, at)) last = at; } speed = 0.35; if (t > 19) pause = 3; } } }
@@ -77,7 +79,7 @@ function zenToy(w, tall) {
       const tool = hand ?? mouse ?? (idle > 90 && smooth < 0 && pause <= 0 ? last : null); if (tool) for (let m = 0; m < many; m++) { const c = Math.cos(m / many * 6.2832), s = Math.sin(m / many * 6.2832); pen.globalAlpha = m ? 0.35 : 1; pen.fillStyle = "#7a4e33"; disc(pen, tool.x * c - tool.y * s, tool.x * s + tool.y * c, tall * (m ? 0.009 : 0.014)); }
       pen.globalAlpha = 1; bits.draw(pen, dt);
     },
-    poke(x, y) { idle = 0; last = null; pause = 0; sfx.thud(0.3); rings.push({ x, y, k: 0, wait: 0, many: Math.hypot(x, y) < step * 5 ? 1 : many }); },
+    poke(x, y) { idle = 0; last = null; pause = 0; press = { x, y }; },
   };
 }
 

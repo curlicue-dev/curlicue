@@ -3,7 +3,7 @@ import threading
 import time
 
 import config
-from harness import effort, speeds
+from harness import effort, extras, speeds
 from harness.files import CommandError
 from harness.models import ModelError, ModelManager, Stopped
 
@@ -46,6 +46,7 @@ class Room:
         self.tell, self.agent, self.others = tell, agent, []     # others: rooms that must give their memory back first
         self.models = QuietModels(self._from_model, catalogue or {})
         self.wanted_eye, self.aside = lambda: "", False          # which model describes pictures, by the settings. aside: it does so now, and that is no answer
+        self.tools = ()                                          # what the user switched on for the answer that is being written: extras.TOOLS
         self.entries = []
         self.meter = {"phase": "loading", "part": 0}             # how far the work is, for the picture that the window shows meanwhile
         self.working, self.status, self.visit = False, "", 0     # visit goes up when the conversation is wiped, so that late answers are dropped
@@ -154,10 +155,16 @@ class Room:
         self._show(status="Writing", meter=self.meter)
         messages, options = self._prepared(messages, bool(thinking)), self.models.catalogue[model]
         level = effort.asked(thinking, options)
+        least, used = config.REPLY_ROOM.get(model, 4096), self.models.count_tokens(messages, True)
         if level.get("budget", 0) > options.thinks:              # long thinking may not push the answer out of the memory
-            left = options.context - self.models.count_tokens(messages, True) - config.REPLY_ROOM.get(model, 4096)
-            level["budget"] = max(options.thinks, min(level["budget"], left))
-        reply = self.models.chat(messages, thinking=bool(thinking), stop=stop, **level)
+            level["budget"] = max(options.thinks, min(level["budget"], options.context - used - least))
+        thoughts = (level.get("budget") or options.thinks) if thinking else 0
+        # MEASURED: a small model with 1,024 tokens for its answer broke off in the middle of a page. Here everything that is left may be used
+        reply = self.models.chat(messages, thinking=bool(thinking), stop=stop, max_tokens=max(least, options.context - used - thoughts - 100), **level)
+        if getattr(reply, "finish", "") == "length":
+            with self.lock:
+                if visit == self.visit:
+                    self._note("The answer stops here, because this chat fills the whole memory of the model." + (" Compact it to go on." if self.kind == "talk" else ""))
         if self.kind == "talk":                                  # private mode writes nothing down
             speeds.note(model, getattr(reply, "thought_speed", 0))
         return reply
@@ -186,7 +193,8 @@ class Room:
             turns.pop(0)
         while len(turns) > 1 and turns[0][0] == "assistant":
             turns.pop(0)
-        messages = [{"role": "system", "content": self.system}] if self.system else []
+        system = self.system + extras.teach(self.tools)
+        messages = [{"role": "system", "content": system.strip()}] if system.strip() else []
         for role, texts, images in turns:
             text = "\n\n".join(t for t in texts if t)
             messages.append({"role": role, "content": [{"type": "image_url", "image_url": {"url": i}} for i in images] + [{"type": "text", "text": text or "What is in this picture?"}] if images else text})

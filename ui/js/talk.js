@@ -9,6 +9,9 @@ import { BUSY, JOB, OPEN } from "./words.js";
 import { stream, waiting } from "./waiting.js";
 import { recorder } from "./voice.js";
 import { attach, PICTURES } from "./attach.js";
+import { card, forget, runner } from "./cards.js";
+import { pagesOf, showable, stage, titleOf } from "./stage.js";
+import { EXAMPLES, toolMenu } from "./tools.js";
 import { choice, follower, hush, onSpeaking, readAloud, speaking, voiceSheet, warm } from "./speech.js";
 
 const wait = waiting({ small: true }), flow = stream(), live = h("div", { class: "answer live" }, wait.node, flow.node);
@@ -23,6 +26,16 @@ const nothing = { talks: [], models: [], talk: null, working: false, busy: false
 let view = nothing, current = "", picked = kept("model") || "", thinking = kept("think") === "1", notes = kept("notes") === "1", searching = false, images = [], files = [], reads = 0, doing = "", editing = -1, found = null, draw = null, asked = 0, spoken = false, reading = null, draft = "", before = null;
 /** What goes with a question: false, true for the usual effort, or the name of a level. */
 const think = () => thinking && (efforts[picked] || true);
+/** The tools that are on. The model is only told about these, and they are remembered. */
+const savedTools = () => { try { const all = JSON.parse(kept("tools") || "[]"); return Array.isArray(all) ? all : []; } catch { return []; } };
+let tools = savedTools(), aimed = null, act = { say() {}, page() {}, put() {} };
+const using = () => (view.tools || []).map((t) => t.key).filter((k) => tools.includes(k));
+/** Blocks in an answer that are more than code. A page can always be opened, also when the tool is off: that takes nothing from the conversation. */
+function block(kind, code, busy) {
+  if (showable(kind, code) && (code.length > 400 || tools.includes("pages"))) return h("button", { class: "sheet-card", disabled: busy, onclick: () => act.page(code) }, icon("page"), h("span", {}, h("b", { class: "clip" }, titleOf(code)), h("span", { class: `faint small num ${busy ? "typing" : ""}` }, busy ? `Writing it: ${code.split("\n").length} lines` : `${code.split("\n").length} lines. Press to open`)));
+  return card(kind, code, busy);
+}
+const below = (kind, code, busy) => (busy || state.private || !/^(python|py|python3)$/.test(kind) || !view.tools?.some((t) => t.key === "code") ? null : runner(code, (text, now) => (now ? act.say(text) : act.put(text))));
 /** Saved chats and private mode have the same orders, with another name in front. */
 const order = (name, body) => post(`${state.private ? "private" : "talk"}-${name}`, body);
 
@@ -54,12 +67,12 @@ on("private", (message) => state.private && hear(message));
 on("job reload", () => redraw());
 let syncing = "";
 on("sync", () => { const now = `${state.sync?.state}${state.sync?.last}`; if (now !== syncing && state.sync?.state !== "working" && draw && !state.private) open(); syncing = now; });      // the signs beside the chats
-on("private-wiping", () => { files = []; images = []; draft = doing = ""; reads++; editing = -1; if (speaking()) hush(); });
+on("private-wiping", () => { forget(); aimed = null; files = []; images = []; draft = doing = ""; reads++; editing = -1; if (speaking()) hush(); });
 on("private-mode", () => {                                       // nothing of one side may be seen on the other
   before = state.private && view.talk?.entries.length ? { id: current, title: view.talk.title } : null;
-  asked++; reads++; doing = ""; view = nothing; files = []; images = []; draft = ""; editing = -1; found = reading = null; searching = spoken = false;
+  asked++; reads++; doing = ""; view = nothing; files = []; images = []; draft = ""; editing = -1; found = reading = null; searching = spoken = false; aimed = null;
   current = state.private ? "private" : "";
-  if (!state.private) { picked = kept("model") || ""; thinking = kept("think") === "1"; efforts = savedEfforts(); }
+  if (!state.private) { picked = kept("model") || ""; thinking = kept("think") === "1"; efforts = savedEfforts(); tools = savedTools(); }
 });
 /** The next time Chat opens it is a new one. */
 export const greet = () => { if (!state.private) current = ""; };
@@ -72,7 +85,7 @@ const tool = (sign, name, run) => h("button", { class: "icon quiet", title: name
 function editor(e, i) {
   const box = h("textarea", { value: e.text, "aria-label": "Change this message" });
   const end = () => { editing = -1; draw(); };
-  const save = async () => { if (await order("edit", { id: current, index: i, text: box.value, model: picked, thinking: think(), search: online() })) { editing = -1; open(); } };
+  const save = async () => { if (await order("edit", { id: current, index: i, text: box.value, model: picked, thinking: think(), search: online(), tools: using() })) { editing = -1; open(); } };
   box.addEventListener("keydown", (event) => { if (event.key === "Escape") end(); if (event.key === "Enter" && event.ctrlKey) save(); });
   setTimeout(() => { box.style.height = `${Math.min(box.scrollHeight + 4, 480)}px`; box.focus(); });
   return h("div", { class: "editor" }, box, h("div", { class: "row" }, h("span", { class: "grow faint small" }, e.summary ? "The model reads this in place of the earlier chat." : e.who === "you" ? "It answers again, and what came after this goes." : "From now on it believes it said this."),
@@ -106,28 +119,47 @@ function entry(e, last, i) {
   if (busy && !e.text) return live;                               // one block that stays, so that nothing flickers
   return h("div", { class: "answer" },
     e.thinking && h("details", {}, h("summary", {}, "Thoughts"), h("div", { class: "break thoughts" }, e.thinking)),
-    e.text && h("div", { class: "prose" }, markdown(e.text)),
+    e.text && h("div", { class: "prose" }, markdown(e.text, block, below)),
     busy && view.meter?.phase === "memory" && h("div", { class: "faint small typing" }, "Making a note"),
     searched(e.search),
     remembered(e.memory),
     e.note && h("div", { class: "faint small" }, e.note),
     !busy && h("div", { class: "row tools" },
       e.text && tool("copy", "Copy", () => copy(e.text)), e.text && edit,
-      last && tool("again", "Answer again, with the model picked below", () => order("again", { id: current, model: picked, thinking: think(), search: online() })),
+      last && tool("again", "Answer again, with the model picked below", () => order("again", { id: current, model: picked, thinking: think(), search: online(), tools: using() })),
       e.text && view.voices?.length > 0 && tool("speaker", "Read aloud, or stop", () => { reading = null; readAloud(e.text); }), !state.private && tool("split", "New chat from here", () => branch(i)),
       h("span", { class: "faint small" }, [e.model, e.edited ? "edited by you" : e.speed && `${e.speed} tokens/s`].filter(Boolean).join(" · "))));
 }
 
 export function talkRoom() {
+  let room = null;
   const bar = roomBar(), side = h("div", { class: "talks" }), list = h("div", { class: "chat", role: "log" }), inner = h("div", { class: "talk-inner" });
   list.append(inner);
   const input = h("textarea", { rows: 1, placeholder: state.private ? "Ask anything. Nothing is saved…" : "Ask anything…", "aria-label": "Message", autocomplete: "off", spellcheck: state.private ? "false" : "true", value: draft });      // autocomplete off: or Edge keeps typed text in its session file
   const grow = () => { input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight, 220)}px`; };
-  const controls = h("div", { class: "row wrap" }), added = h("div", { class: "added" });
+  const controls = h("div", { class: "row controls" }), added = h("div", { class: "added" });
   const file = h("input", { type: "file", multiple: true, hidden: true, onchange: () => { [...file.files].forEach(add); file.value = ""; } });
   // One file after another, so that each knows how much room is left. reads goes up when the message is dropped: then what was being read is dropped too
   let line = Promise.resolve();
   const add = (chosen) => { const turn = reads; if (chosen) line = line.then(() => turn === reads && take(chosen, turn)); };
+  act = {
+    say(text) { if (view.working && state.private) return toast("It is still busy."); const before = input.value; aimed = null; input.value = text; send().finally(() => { if (before && !input.value) { input.value = draft = before; grow(); } }); },
+    put(text) { input.value = draft = [text, input.value.trim()].filter(Boolean).join("\n\n"); grow(); input.focus(); },
+    page(code) { theatre.show(code); room.classList.add("staged"); },
+  };
+  const theatre = stage({ say: (text) => act.say(text), aim: (what) => { aimed = what; draw(); input.focus(); }, closed: () => room?.classList.remove("staged") });
+  let pageKey = "", pagesNow = [], pageChat = null;
+  /** Finds the pages in this chat, and opens a new one by itself while the tool is on. */
+  function drawPages() {
+    const all = view.talk?.entries || [], key = `${current} ${all.length} ${view.working} ${all.at(-1)?.text?.length}`;
+    if (key === pageKey || (view.working && all.at(-1)?.text)) return;      // only when an answer is complete
+    pageKey = key;
+    const same = pageChat === current && !blankBefore, before = pagesNow.length; pagesNow = pagesOf(all); blankBefore = false;
+    if (pageChat !== current) { pageChat = current; if (theatre.open) theatre.close(); theatre.update([], false); }
+    theatre.update(pagesNow, same && pagesNow.length > before && tools.includes("pages"));
+    room.classList.toggle("staged", theatre.open);
+  }
+  let blankBefore = true;
   const sees = () => view.models.find((m) => m.key === picked)?.sees;
   async function take(chosen, turn) {
     const tell = (text) => { if (turn === reads) { doing = `${chosen.name || "Picture"}: ${text}`; draw(); } }, model = view.models.find((m) => m.key === picked);
@@ -144,19 +176,19 @@ export function talkRoom() {
   }
   let sending = false, addedKey = "";
   async function send() {
-    const text = input.value.trim();
+    const typed = input.value.trim(), text = aimed && typed ? `${typed}\n\nI mean this part of the page:\n\`\`\`\n${aimed.html}\n\`\`\`` : typed;
     if (doing) return toast("A file is still being read. One moment.");
     if ((!text && !images.length && !files.length) || sending) return;
     sending = true;
     const aloud = view.voices?.length > 0 && (choice.when === "always" || choice.when === "talk" && spoken);
     if (speaking()) hush();
-    const done = await order("send", { text, images, files: files.map(({ name, text: words }) => ({ name, text: words })), id: current, model: picked, thinking: think(), notes, search: online() });
+    const done = await order("send", { text, images, files: files.map(({ name, text: words }) => ({ name, text: words })), id: current, model: picked, thinking: think(), notes, search: online(), tools: using() });
     sending = false;
     if (!done) return;
     reading = aloud ? { id: done.id, text, follow: null } : null;
     spoken = false;
     input.value = draft = "";
-    images = []; files = [];
+    images = []; files = []; aimed = null;
     grow();
     sticky = true;
     await open(done.id);
@@ -321,7 +353,16 @@ export function talkRoom() {
   hero.once();
   const launch = h("div", { class: "launch" }), move = (to) => { const text = input.value.trim(); if (text) { draft = ""; } tell("go", { to, text: to === "toys" ? "" : text }); };
   const tile = (sign, name, about, to) => h("button", { onclick: () => move(to) }, icon(sign), h("b", { class: "clip" }, name), h("span", { class: "clip" }, about));
-  let launchKey = "";
+  let launchKey = "", startKey = "";
+  const starters = h("div", { class: "starters", hidden: true });
+  /** What the tools that are on can do, for an empty chat. */
+  function drawStarters(blank) {
+    const on = using(), key = `${blank}${on}`;
+    if (key === startKey) return;
+    startKey = key; starters.hidden = !blank || !on.length;
+    const each = on.length > 3 ? 1 : on.length > 1 ? 2 : 3;
+    starters.replaceChildren(...on.flatMap((k) => (EXAMPLES[k] || []).slice(0, each)).slice(0, 6).map((text) => h("button", { class: "chip", onclick: () => { input.value = draft = text; grow(); input.focus(); } }, text)));
+  }
   function drawLaunch(shown) {
     launch.hidden = !shown;
     const job = state.job, open = job && OPEN.includes(job.state), key = JSON.stringify([open && job.title, open && job.state]);
@@ -353,6 +394,8 @@ export function talkRoom() {
     room.classList.toggle("fresh", blank);
     ring.hidden = blank;
     drawLaunch(blank && !state.private);
+    drawStarters(blank);
+    drawPages();
     bar.say(blank ? "" : view.talk?.title || "");
     while (inner.childNodes.length > wanted.length) inner.lastChild.remove();
     wanted.forEach((node, i) => { if (inner.childNodes[i] !== node) inner.childNodes[i] ? inner.childNodes[i].replaceWith(node) : inner.append(node); });
@@ -380,34 +423,37 @@ export function talkRoom() {
         else foot.replaceChildren(h("button", { class: "quiet small", onclick: instruct }, icon("pencil"), "Instructions"), h("button", { class: "quiet small", onclick: recall }, icon("note"), "Memory"), h("button", { class: "quiet small", disabled: !current, title: "Save this chat as a file", "aria-label": "Save this chat as a file", onclick: save }, icon("save")));
       }
     }
-    const model = view.models.find((m) => m.key === picked), newControls = JSON.stringify([view.models, picked, view.busy, thinking, efforts[picked], notes, view.hears, view.voices?.length, speaking(), searching, navigator.onLine]);
+    const model = view.models.find((m) => m.key === picked), newControls = JSON.stringify([view.models, picked, view.busy, thinking, efforts[picked], notes, view.hears, view.voices?.length, speaking(), searching, navigator.onLine, tools, view.tools]);
     if (newControls !== controlsKey) {
       controlsKey = newControls;
-      controls.replaceChildren(...[
+      const left = [
         h("button", { class: "icon quiet", title: "Add files: pictures, PDF, Office, text, code or sound", "aria-label": "Add files: pictures, PDF, Office, text, code or sound", onclick: () => file.click() }, icon("clip")),
         picker({ label: "Model", value: picked, pick: (key) => { picked = key; keep("model", key); draw(); }, options: view.models.map((m) => ({ ...m, off: !m.ready && "Not downloaded yet", group: m.only ? "Only in private mode" : "" })) }),
         model?.thinks && h("div", { class: `think thinker ${thinking ? "on" : ""}` }, h("button", { class: "quiet", "aria-pressed": String(thinking), title: thinking ? "Thinks before it answers. Press to turn it off" : "Slower, but better at hard questions", onclick: () => setThinking(!thinking) }, icon("brain"), "Think"), model.effort && effortMenu(model)),
-        !state.private && h("button", { class: `think ${online() ? "on" : "quiet"}`, disabled: !navigator.onLine, "aria-pressed": String(online()), title: navigator.onLine ? "Looks things up on the internet first. The search words leave this laptop" : "You are offline", onclick: () => { searching = !searching; draw(); } }, icon("globe"), "Search"),
-        !state.private && h("button", { class: `think ${notes ? "on" : "quiet"}`, "aria-pressed": String(notes), title: "On: it adds lasting facts about you to its memory by itself. Remember and forget always work", onclick: () => { notes = !notes; keep("notes", notes ? "1" : "0"); draw(); } }, icon("note"), "Memory"),
-        h("span", { class: "grow" }),
+        !state.private && h("button", { class: `think brief ${online() ? "on" : "quiet"}`, disabled: !navigator.onLine, "aria-label": "Search", "aria-pressed": String(online()), title: navigator.onLine ? "Looks things up on the internet first. The search words leave this laptop" : "You are offline", onclick: () => { searching = !searching; draw(); } }, icon("globe"), "Search"),
+        !state.private && h("button", { class: `think brief ${notes ? "on" : "quiet"}`, "aria-label": "Memory", "aria-pressed": String(notes), title: "On: it adds lasting facts about you to its memory by itself. Remember and forget always work", onclick: () => { notes = !notes; keep("notes", notes ? "1" : "0"); draw(); } }, icon("note"), "Memory"),
+        view.tools?.length > 0 && toolMenu(view.tools, tools, (next) => { tools = next; keep("tools", JSON.stringify(next)); draw(); }),
+      ], right = [
         !state.private && ring,
         view.voices?.length > 0 && (speaking() ? h("button", { class: "icon talking", title: "Stop talking", "aria-label": "Stop talking", onclick: () => { reading = null; hush(); } }, icon("speaker")) : h("button", { class: "icon quiet", title: "Voice: when it reads aloud, and how it sounds", "aria-label": "Voice", onclick: () => voiceSheet(view.voices) }, icon("speaker"))),
         view.hears && mic.node,
         view.busy && h("button", { class: "icon", title: "Stop", "aria-label": "Stop", onclick: () => { reading = null; if (speaking()) hush(); order("stop"); } }, icon("stop")),
         h("button", { class: "main icon", title: view.busy && !state.private ? "Send: it waits for its turn" : "Send", "aria-label": "Send", onclick: send }, icon("send")),
-      ].filter(Boolean));
+      ];
+      controls.replaceChildren(h("div", { class: "row wrap" }, left), h("div", { class: "row" }, right));
     }
     const seers = view.models.filter((m) => m.sees && m.ready && !m.only), eye = view.models.find((m) => m.key === view.eye), blind = images.length > 0 && !sees() && eye;
-    const addedNow = JSON.stringify([files.map((f) => [f.name, f.note]), images.length, images.at(-1)?.length, doing, blind && eye.key]);
+    const addedNow = JSON.stringify([files.map((f) => [f.name, f.note]), images.length, images.at(-1)?.length, doing, blind && eye.key, aimed]);
     if (addedNow !== addedKey) {
       addedKey = addedNow;
       added.replaceChildren(...[...files.map((f, i) => h("span", { class: "pill" }, icon("file"), h("span", { class: "clip" }, f.name), f.note && h("span", { class: "faint" }, f.note), h("button", { class: "icon quiet", "aria-label": `Remove ${f.name}`, onclick: () => { files.splice(i, 1); draw(); } }, icon("cross")))),
         ...images.map((src, i) => h("span", { class: "thumb" }, h("img", { src, alt: "A picture to send" }), h("button", { class: "icon quiet", "aria-label": "Remove the picture", onclick: () => { images.splice(i, 1); draw(); } }, icon("cross")))),
+        aimed && h("span", { class: "pill" }, icon("aim"), h("span", { class: "clip" }, `About: ${aimed.text || aimed.tag}`), h("button", { class: "icon quiet", "aria-label": "Not about this part", onclick: () => { aimed = null; draw(); } }, icon("cross"))),
         doing && h("span", { class: "pill reading" }, doing),
         blind && h("div", { class: "row small muted blind" }, icon("eyeoff"), h("span", {}, "This model cannot see, so"), seers.length > 1 ? picker({ label: "Describes pictures", value: eye.key, options: seers, pick: async (key) => { if (await post("settings", { eyes: key })) open(); } }) : h("b", {}, eye.name), h("span", {}, "describes the picture first. That takes longer: both are loaded in turn."))].filter(Boolean));
     }
   };
-  const room = h("section", { class: "talk-main", ondragover: drop, ondrop: drop }, bar, list, h("div", { class: "talk-box" }, toEnd, full, h("div", { class: "composer" }, added, input, controls), file), launch);
+  room = h("section", { class: "talk-main", ondragover: drop, ondrop: drop }, bar, list, h("div", { class: "talk-box" }, toEnd, full, h("div", { class: "composer" }, added, input, controls), file), starters, launch, theatre.node);
   const keys = (event) => { if (state.private) return; if (event.key === "Escape" && chosen) choose(null); if (event.ctrlKey && event.key === "k") { event.preventDefault(); search.focus(); } if (event.ctrlKey && event.shiftKey && event.key === "O") { event.preventDefault(); fresh(); } };
   for (const part of [room, side]) part.addEventListener("keydown", keys);
   draw();

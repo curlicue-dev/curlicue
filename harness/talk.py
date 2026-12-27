@@ -7,7 +7,7 @@ import threading
 import time
 
 import config
-from harness import effort, web_search
+from harness import effort, extras, web_search
 from harness.files import CommandError
 from harness.models import ModelError, Stopped
 from harness.room import Room, pictures_of, with_pictures
@@ -299,12 +299,12 @@ class TalkRoom(Room):
             talk = self._load(name) if name else None
             busy = self.working and self.open and talk and self.open["id"] == talk["id"]
             waiting = [{"key": q["key"], "text": q["text"], "image": bool(q["images"]), "files": [f["name"] for f in q["files"]]} for q in self.queue if talk and q["id"] == talk["id"]]
-            return {"eye": self.eye(), "queued": waiting, "used": self.used(talk["entries"] if talk else []), "talks": self.list(), "models": self.choices(), "busy": self.working, "instructions": self.instructions(), "memory": self.memory(), "talk": talk and json.loads(json.dumps(talk)), "working": bool(busy), "status": self.status if busy else "", "meter": self.meter}
+            return {"tools": extras.choices(), "eye": self.eye(), "queued": waiting, "used": self.used(talk["entries"] if talk else []), "talks": self.list(), "models": self.choices(), "busy": self.working, "instructions": self.instructions(), "memory": self.memory(), "talk": talk and json.loads(json.dumps(talk)), "working": bool(busy), "status": self.status if busy else "", "meter": self.meter}
 
     def used(self, entries):
         """About how many tokens this chat takes, and what for. The model counted them at its last answer; what came later is guessed."""
         own, memory = len(self.instructions()), sum(len(m) + 3 for m in self.memory())
-        parts = {"The app's own rules": max(0, len(self.system) - own - memory), "Your instructions": own, "Memory": memory, "Summary of the earlier chat": 0, "Your messages": 0, "Its answers": 0, "Files": 0, "Pictures": 0}
+        parts = {"The app's own rules": max(0, len(self.system) - own - memory), "Your instructions": own, "Memory": memory, "Tools": len(extras.teach(self.tools)) if self.open and entries is self.open["entries"] else 0, "Summary of the earlier chat": 0, "Your messages": 0, "Its answers": 0, "Files": 0, "Pictures": 0}
         known = next((n for n in range(len(entries) - 1, -1, -1) if entries[n].get("context")), -1)
         later = 0
         for n, e in enumerate(entries):
@@ -332,7 +332,7 @@ class TalkRoom(Room):
             raise CommandError("This chat is full. Compact it to go on in a new one." if used > choice["room"] * 0.9 else "That does not fit in this chat any more. Compact it first, or send less.")
 
     # ------------------------------------------------------------ talking
-    def send(self, text, model, name="", thinking=False, image="", files=(), notes=False, search=False, images=()):
+    def send(self, text, model, name="", thinking=False, image="", files=(), notes=False, search=False, images=(), tools=()):
         text, images = str(text).strip(), [i for i in (image, *images) if i]
         files = [{"name": str(f["name"])[:120], "text": str(f["text"])} for f in files]
         if sum(len(f["text"]) for f in files) > FILE_LETTERS:
@@ -341,7 +341,7 @@ class TalkRoom(Room):
             raise CommandError("Type something first.")
         choice = self._choice(model)
         self.check_pictures(images, choice)
-        item = {"key": secrets.token_hex(6), "text": text, "model": model, "thinking": thinking, "images": images, "files": files, "notes": bool(notes), "search": bool(search)}
+        item = {"key": secrets.token_hex(6), "text": text, "model": model, "thinking": thinking, "images": images, "files": files, "notes": bool(notes), "search": bool(search), "tools": extras.valid(tools)}
         with self.lock:
             talk = self._load(name) if name else {"id": secrets.token_hex(8), "title": " ".join((text or (files[0]["name"] if files else "A picture")).split())[:60], "created": time.time(), "entries": []}
             item["id"] = talk["id"]
@@ -365,7 +365,7 @@ class TalkRoom(Room):
 
     def _ask(self, talk, choice, item):
         talk["entries"].append({"who": "you", "text": item["text"], **with_pictures(item["images"]), **({"files": item["files"]} if item["files"] else {})})
-        self._answer(talk, choice, item["thinking"], item["notes"], item["search"])
+        self._answer(talk, choice, item["thinking"], item["notes"], item["search"], item["tools"])
 
     def _serve_queue(self):
         """Starts the next waiting message as soon as the model is free: also after a picture or a job of the agent."""
@@ -404,7 +404,7 @@ class TalkRoom(Room):
             self.queue = [q for q in self.queue if q["key"] != key]
         self._show(changed=True)
 
-    def again(self, name, model, thinking=False, search=False):
+    def again(self, name, model, thinking=False, search=False, tools=()):
         """Answers the last question once more."""
         choice = self._choice(model)
         with self.lock:
@@ -414,7 +414,7 @@ class TalkRoom(Room):
                 talk["entries"].pop()
             if not talk["entries"]:
                 raise CommandError("There is nothing to answer.")
-            self._answer(talk, choice, thinking, False, search)
+            self._answer(talk, choice, thinking, False, search, tools)
 
     def _choice(self, model):
         choice = next((c for c in self.choices() if c["key"] == model), None)
@@ -422,10 +422,11 @@ class TalkRoom(Room):
             raise CommandError(config.LINK_ONE if config.NO_MODELS else "Pick a model first.")
         return choice
 
-    def _answer(self, talk, choice, thinking, notes=False, search=False):
+    def _answer(self, talk, choice, thinking, notes=False, search=False, tools=()):
         talk["entries"].append({"who": "model", "model": choice["name"], "text": ""})
         talk["updated"] = time.time()
         self.open, self.entries, self.looked = talk, talk["entries"], ""
+        self.tools = extras.valid(tools)
         self._save(talk)
         self._begin(self._reply, choice["key"], effort.chosen(thinking, config.MODELS[choice["key"]]), bool(notes), bool(search))
         self._show(changed=True)
@@ -437,7 +438,7 @@ class TalkRoom(Room):
         if self.open:
             self._save(self.open)
 
-    def edit(self, name, index, text, model="", thinking=False, search=False):
+    def edit(self, name, index, text, model="", thinking=False, search=False, tools=()):
         """Changes a message. After one of the user's own it is answered again, and what came later goes.
         A changed answer of the model stays where it is: from then on the model believes that it said this."""
         text = str(text).strip()
@@ -460,7 +461,7 @@ class TalkRoom(Room):
             entry["text"] = text
             entry.pop("seen", None)                              # it was described for the old question
             del talk["entries"][int(index) + 1:]
-            self._answer(talk, choice, thinking, False, search)
+            self._answer(talk, choice, thinking, False, search, tools)
 
     def branch(self, name, index):
         """A new conversation with everything up to this message."""

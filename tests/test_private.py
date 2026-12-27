@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 import config
+from harness.models import ModelManager
 from harness import web_search
 from harness.easel import SIZES, size_of
 from harness.files import CommandError
@@ -20,6 +21,9 @@ SECRET = "the owl is called Barnaby"
 
 class Private(unittest.TestCase):
     def setUp(self):
+        count = mock.patch.object(ModelManager, "count_tokens", lambda _, messages, thinking=False: len(str(messages)) // 4)      # no server runs here
+        count.start()
+        self.addCleanup(count.stop)
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder, self.told, self.sent = Path(folder.name), [], []

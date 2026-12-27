@@ -3,6 +3,7 @@ import http.client
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from tests.helpers import SandboxTest, config
@@ -57,6 +58,19 @@ class ServerTests(ServerCase, unittest.TestCase):
         self.assertEqual(self.ask("GET", "/api/everything").status, 200)
         self.assertEqual(self.ask("POST", "/api/settings", {"theme": "light"}).status, 200)
         self.assertEqual(self.store.settings()["theme"], "light")
+
+    def test_a_page_from_a_chat(self):
+        """It gets its own strict rules, needs the same secrets as everything else, and is gone after private mode is wiped."""
+        made = json.loads(self.ask("POST", "/api/sheet-show", {"html": "<h1>Hello</h1>"}).body)
+        path = f"/api/sheet?id={made['id']}"
+        shown = self.ask("GET", path)
+        self.assertIn("sandbox allow-scripts", shown.getheader("Content-Security-Policy"))
+        self.assertIn(b"<h1>Hello</h1>", shown.body)
+        self.assertEqual(self.ask("GET", path, Cookie=None).status, 403)
+        self.assertEqual(self.ask("GET", "/api/sheet?id=other").status, 404)
+        with mock.patch.object(self.centre.private, "fire"):
+            self.ask("POST", "/api/private-fire", {})
+        self.assertEqual(self.ask("GET", path).status, 404)
 
     def test_reading_is_refused(self):
         spoiled = [{"Cookie": None}, {"Cookie": "harness=wrong"}, {"Cookie": "harness="}, {"Host": "evil.example"}, {"Host": f"localhost:{self.centre.server_address[1]}"},
@@ -155,7 +169,6 @@ class Restarting(unittest.TestCase):
 class Memory(unittest.TestCase):
     def test_a_graphics_card_is_shown_with_its_own_memory(self):
         import os
-        from unittest import mock
         from harness import monitor
         card = mock.Mock(each=lambda: [("big", 9000 * 2**20), ("small", 200 * 2**20)])
         programs = mock.Mock(each=lambda: [(f"pid_{os.getpid()}_luid_0x1_phys_0", 8000 * 2**20), ("pid_4294960000_luid", 5 * 2**30)])

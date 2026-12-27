@@ -10,7 +10,7 @@ from unittest import mock
 
 import config
 from harness import voice, web_search
-from harness.models import ModelError, Reply
+from harness.models import ModelError, ModelManager, Reply
 from harness.files import CommandError
 from harness.easel import ImageRoom
 from harness.private import PrivateRoom
@@ -21,6 +21,9 @@ PICTURE = "data:image/png;base64,iVBORw0KGgo="
 
 class Talking(unittest.TestCase):
     def setUp(self):
+        count = mock.patch.object(ModelManager, "count_tokens", lambda _, messages, thinking=False: len(str(messages)) // 4)      # no server runs here
+        count.start()
+        self.addCleanup(count.stop)
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         for name in ("PRIVATE_DIR", "LOGS_DIR", "TALKS_DIR"):

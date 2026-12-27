@@ -17,7 +17,7 @@ from harness.models import ModelError
 from harness.snapshots import SnapshotError
 
 POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
-          "font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+          "font-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
 class LocalSite(http.server.ThreadingHTTPServer):
@@ -70,11 +70,11 @@ class LocalHandler(http.server.BaseHTTPRequestHandler):
             return False
         return not changing or secrets.compare_digest(self.headers.get("X-Token", "").encode(), self.server.token.encode())
 
-    def _send(self, status, body=b"", kind="application/json", headers=()):
+    def _send(self, status, body=b"", kind="application/json", headers=(), policy=POLICY):
         if not isinstance(body, bytes):
             body = json.dumps(body).encode()
         self.send_response(status)
-        for name, value in (("Content-Type", kind), ("Content-Length", str(len(body))), ("Content-Security-Policy", POLICY),
+        for name, value in (("Content-Type", kind), ("Content-Length", str(len(body))), ("Content-Security-Policy", policy),
                             ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"),
                             ("Cross-Origin-Resource-Policy", "same-origin"), ("Cache-Control", "no-store"), *headers):
             self.send_header(name, value)

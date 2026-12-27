@@ -1,0 +1,120 @@
+"""The tools of Chat: the model only hears about those that are on, what it makes stays in its box, and the cards count right."""
+import json
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import config
+from harness.models import ModelManager, Reply
+from harness import extras
+from harness.files import CommandError, Workspace
+from harness.pages import run_page_tests
+from harness.private import PrivateRoom
+from harness.talk import TalkRoom
+
+
+class Tools(unittest.TestCase):
+    def setUp(self):
+        count = mock.patch.object(ModelManager, "count_tokens", lambda _, messages, thinking=False: len(str(messages)) // 4)      # no server runs here
+        count.start()
+        self.addCleanup(count.stop)
+        holder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(holder.cleanup)
+        self.home = Path(holder.name)
+        for name in ("PRIVATE_DIR", "LOGS_DIR", "TALKS_DIR", "PROJECTS_DIR"):
+            self.patch(config, name, self.home / name)
+
+    def patch(self, *what):
+        patch = mock.patch.object(*what)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def room(self, kind):
+        ready = [{**c, "ready": True} for c in kind.choices()]
+        self.patch(kind, "choices", staticmethod(lambda: ready))
+        room, asked = kind(), []
+        room.models.load = lambda *_, **__: None
+        room.models.chat = lambda messages, **_: asked.append(messages[0]["content"]) or room._from_model("stream", {"part": "reply", "text": "ok"})
+        return room, asked
+
+    def test_only_what_is_on_is_told(self):
+        room, asked = self.room(TalkRoom)
+        for tools in ((), ("recipes",), ("sums", "pages", "nonsense"), "pages"):
+            room.send("Hello", "big", tools=tools)
+            room.thread.join(10)
+        self.assertNotIn("```", asked[0])
+        self.assertTrue("```recipe" in asked[1] and "```html" not in asked[1])
+        self.assertTrue(asked[2].index("```html") < asked[2].index("```sums"))
+        self.assertEqual(asked[3], asked[0])
+
+    def test_an_answer_may_use_all_that_is_left(self):
+        room, _ = self.room(TalkRoom)
+        limits, ends = [], iter(("stop", "length"))
+        room.models.count_tokens = lambda *_: 3000
+        room.models.chat = lambda *_, max_tokens=0, **__: limits.append(max_tokens) or room._from_model("stream", {"part": "reply", "text": "ok"}) or Reply("ok", finish=next(ends))
+        made = room.send("Hello", "big")
+        room.thread.join(10)
+        self.assertEqual(limits, [config.MODELS["big"].context - 3100])
+        self.assertNotIn("note", room.entries[-1])
+        room.send("More", "big", made["id"])
+        room.thread.join(10)
+        self.assertIn("stops here", room.entries[-1]["note"])
+
+    def test_private_mode_has_no_programs(self):
+        room, asked = self.room(PrivateRoom)
+        room.send("Hello", "big", tools=("code", "charts"))
+        room.thread.join(10)
+        self.assertTrue("```chart" in asked[0] and "```python" not in asked[0])
+        self.assertNotIn("code", [t["key"] for t in extras.choices(private=True)])
+        self.assertIn("code", [t["key"] for t in extras.choices()])
+
+    def test_every_tool_fits_in_a_small_model(self):
+        self.assertLess(sum(t["cost"] for t in extras.choices()), 1100)
+
+    def test_a_page_stays_in_its_box(self):
+        for part in ("sandbox allow-scripts", "default-src 'none'", "form-action 'none'", "frame-ancestors 'self'"):
+            self.assertIn(part, extras.PAGE_POLICY)
+        for bad in ("allow-same-origin", "allow-top-navigation", "allow-popups", "connect-src", "http"):
+            self.assertNotIn(bad, extras.PAGE_POLICY)
+        self.assertTrue(extras.dressed("<!DOCTYPE html><html><head><title>a</title>").startswith("<!DOCTYPE html><html><head><script>"))
+        self.assertTrue(extras.dressed("<p>Hi").endswith("<p>Hi"))
+
+    def test_saving_a_page(self):
+        names = [extras.keep_page("<p>1</p>", title).name for title in ("Star Catcher!", "Star Catcher", "../../evil", "", "con")]
+        self.assertEqual(names, ["star-catcher", "star-catcher-2", "evil", "page", "con-page"])
+        self.assertEqual((config.PROJECTS_DIR / "evil" / "index.html").read_text("utf-8"), "<p>1</p>")
+        with self.assertRaises(CommandError):
+            extras.keep_page(" ", "x")
+
+    @unittest.skipUnless(config.SANDBOX_PYTHON.exists(), "needs the sandbox's Python")
+    def test_running_a_program(self):
+        config.PROJECTS_DIR.mkdir()
+        good = extras.run_python("print(sum(range(101)))")
+        self.assertEqual((good["output"].strip(), good["good"]), ("5050", True))
+        bad = extras.run_python(f"open(r'{self.home / 'stolen.txt'}', 'w')")
+        self.assertFalse(bad["good"] or (self.home / "stolen.txt").exists() or (config.PROJECTS_DIR / "_chat-code").exists())
+
+    def test_the_cards_count_right(self):
+        """The part of cards.js that calculates, as a plain script in the hidden browser."""
+        source = (config.UI_DIR / "js" / "cards.js").read_text("utf-8")
+        source = re.sub(r"^import [^\n]+\n", "", source, flags=re.M).replace("export function", "function")
+        (self.home / "cards.js").write_text("const state = {}; const h = () => ({}), icon = h, svg = h, inline = h;\n" + source, "utf-8")
+        same = lambda name, code, answer: f"test({json.dumps(name)}, () => assertEqual(JSON.stringify({code}), {json.dumps(json.dumps(answer, separators=(',', ':'), ensure_ascii=False), ensure_ascii=False)}));"
+        value = 'const value = (text, given) => { const rows = lines(text); const all = worth(rows, given); return rows.map((r) => all.get(r.name.toLowerCase())).map((v) => v instanceof Error ? "wrong" : Math.round(v * 1000) / 1000); };'
+        tests = ["// load: cards.js", value,
+                 same("amounts", '[scaled("1 1/2 cups", 2), scaled("200-250 g", 2), scaled("½ tsp", 3), scaled("2 tins (400 g each)", 2), scaled("a pinch", 2), scaled("0.5 l", 0.5), scaled("1 to 2", 3)]', ["3 cups", "400-500 g", "1½ tsp", "4 tins (400 g each)", "a pinch", "¼ l", "3 to 6"]),
+                 same("order of signs", 'value("a = 2 + 3 * 4\\nb = (2 + 3) * 4\\nc = 2 ^ 3 ^ 2\\nd = -2 ^ 2\\ne = 10 - 4 - 3")', [14, 20, 512, -4, 3]),
+                 same("names with spaces, in any order", 'value("fuel cost = distance / 100 * use per 100 km * 2\\ndistance = 640 | km\\nuse per 100 km = 7.5 | litres")', [96, 640, 7.5]),
+                 same("percent and money", 'value("price = $1,200 | $\\ntip = 10%\\ntotal = price * (1 + tip)\\nhalf = price * 50%")', [1200, 0.1, 1320, 600]),
+                 same("functions", 'value("a = max(1, 5, 3)\\nb = round(2.678, 1)\\nc = sqrt(81) + min(2, 1)")', [5, 2.7, 10]),
+                 same("mistakes are said and stop nothing", 'value("a = b\\nb = a\\nc = 1 / 0\\nd = window.close()\\ne = 4 + 1")', ["wrong", "wrong", "wrong", "wrong", 5]),
+                 same("a changed number", 'value("a = 2\\nb = a * 10", { a: 5 })', [5, 50]),
+                 same("charts", '(({ type, series, labels }) => [type, labels.length, series.map((s) => s.values)])(plot("type: pie\\nlabels: A, B, C\\nX: 1,200, 90, -3.5\\nnote: hello"))', ["share", 3, [[1200, 90, -3.5]]])]
+        rows = run_page_tests(Workspace(self.home), {"test_cards.js": "\n".join(tests)}, 30).tests
+        self.assertEqual(([(r["name"], r["error"]) for r in rows if not r["ok"]], len(rows)), ([], 8))
+
+
+if __name__ == "__main__":
+    unittest.main()

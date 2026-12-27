@@ -4,6 +4,7 @@ import binascii
 import json
 import mimetypes
 import queue
+import secrets
 import subprocess
 import sys
 import threading
@@ -11,7 +12,7 @@ import time
 from pathlib import Path
 
 import config
-from harness import documents, environments, ideas, monitor, notes, scheduler, speech, survey, taskbar, voice
+from harness import documents, environments, extras, ideas, monitor, notes, scheduler, speech, survey, taskbar, voice
 from harness.easel import ImageRoom
 from harness.files import CommandError, Workspace, check_project_folder, inside, real
 from harness.local_site import LocalHandler, LocalSite
@@ -55,6 +56,7 @@ class ControlCentre(LocalSite):
         self.users = {"ram": [], "gpu": []}                  # which programs use the most memory
         self.download = {"state": "idle"}
         self.browsing = threading.Lock()
+        self.sheets = {}                                         # pages from chats that are being shown: {id: html}. Only in memory
         self.private = PrivateRoom(store.broadcast, engine)
         self.talk = TalkRoom(store.broadcast, engine)
         self.speaker = speech.Speaker()
@@ -138,8 +140,8 @@ class ControlCentre(LocalSite):
 class Handler(LocalHandler):
     server: ControlCentre
     big = {"/api/talk-voice": 60_000_000,                    # about twenty minutes of speech
-           "/api/talk-send": 12_000_000, "/api/private-send": 12_000_000, "/api/read-file": 45_000_000}      # pictures and documents
-    special = {"/api/live": "_live", "/api/picture": "_picture", "/api/private-picture": "_private_picture", "/api/easel-picture": "_easel_picture"}
+           "/api/talk-send": 12_000_000, "/api/private-send": 12_000_000, "/api/read-file": 45_000_000, "/api/sheet-show": 6_500_000, "/api/sheet-keep": 6_500_000}      # pictures and documents
+    special = {"/api/live": "_live", "/api/picture": "_picture", "/api/sheet": "_sheet", "/api/private-picture": "_private_picture", "/api/easel-picture": "_easel_picture"}
 
     # ------------------------------------------------------------ reading
     def _live(self, _):
@@ -166,6 +168,27 @@ class Handler(LocalHandler):
         finally:
             self.server.store.forget(listener)
 
+    def _sheet(self, query):
+        """A page that a model wrote, for the frame beside the chat. It comes with its own, stricter rules."""
+        html = self.server.sheets.get(query.get("id", ""))
+        self._send(200, extras.dressed(html).encode(), "text/html; charset=utf-8", policy=extras.PAGE_POLICY) if html else self._send(404, b"not found", "text/plain")
+
+    def post_sheet_show(self, d):
+        html = str(d["html"])
+        if len(html.encode()) > extras.PAGE_BYTES:
+            raise CommandError("That page is too big to show.")
+        name = secrets.token_urlsafe(16)
+        self.server.sheets[name] = html
+        for old in list(self.server.sheets)[:-8]:
+            self.server.sheets.pop(old, None)
+        return {"id": name}
+
+    def post_sheet_keep(self, d):
+        return {"folder": str(extras.keep_page(d["html"], d.get("title", "")))}
+
+    def post_run_code(self, d):
+        return extras.run_python(d["code"])
+
     def _picture(self, query):
         file = real(query.get("path", ""))
         job = self.server.engine.current()
@@ -190,10 +213,10 @@ class Handler(LocalHandler):
         return {"text": documents.read(d["name"], data)}
 
     def post_talk_send(self, d):
-        return self.server.talk.send(d.get("text", ""), d["model"], d.get("id", ""), d.get("thinking", False), d.get("image", ""), d.get("files", ()), d.get("notes", False), d.get("search", False), d.get("images", ()))
+        return self.server.talk.send(d.get("text", ""), d["model"], d.get("id", ""), d.get("thinking", False), d.get("image", ""), d.get("files", ()), d.get("notes", False), d.get("search", False), d.get("images", ()), d.get("tools", ()))
 
     def post_talk_again(self, d):
-        self.server.talk.again(d["id"], d["model"], d.get("thinking", False), d.get("search", False))
+        self.server.talk.again(d["id"], d["model"], d.get("thinking", False), d.get("search", False), d.get("tools", ()))
 
     def post_talk_unqueue(self, d):
         self.server.talk.unqueue(d["key"])
@@ -208,7 +231,7 @@ class Handler(LocalHandler):
         return {"found": self.server.talk.search(query.get("words", ""))}
 
     def post_talk_edit(self, d):
-        self.server.talk.edit(d["id"], d["index"], d["text"], d.get("model", ""), d.get("thinking", False), d.get("search", False))
+        self.server.talk.edit(d["id"], d["index"], d["text"], d.get("model", ""), d.get("thinking", False), d.get("search", False), d.get("tools", ()))
 
     def post_talk_branch(self, d):
         return self.server.talk.branch(d["id"], d["index"])
@@ -287,13 +310,13 @@ class Handler(LocalHandler):
         return self.server.private.easel()
 
     def post_private_send(self, d):
-        return self.server.private.send(d.get("text", ""), d["model"], d.get("thinking", False), d.get("image", ""), d.get("files", ()), d.get("images", ()))
+        return self.server.private.send(d.get("text", ""), d["model"], d.get("thinking", False), d.get("image", ""), d.get("files", ()), d.get("images", ()), d.get("tools", ()))
 
     def post_private_again(self, d):
-        self.server.private.again(d["model"], d.get("thinking", False))
+        self.server.private.again(d["model"], d.get("thinking", False), d.get("tools", ()))
 
     def post_private_edit(self, d):
-        self.server.private.edit(d["index"], d["text"], d.get("model", ""), d.get("thinking", False))
+        self.server.private.edit(d["index"], d["text"], d.get("model", ""), d.get("thinking", False), d.get("tools", ()))
 
     def post_private_carry_on(self, d):
         self.server.private.carry_on(self.server.talk.copy(d["id"]))
@@ -308,6 +331,7 @@ class Handler(LocalHandler):
         self.server.private.halt()
 
     def post_private_fire(self, _):
+        self.server.sheets.clear()                               # the pages that were shown
         self.server.private.fire()
 
     def get_everything(self, _):

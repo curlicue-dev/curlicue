@@ -10,7 +10,7 @@ import time
 from collections import ChainMap
 
 import config
-from harness import effort
+from harness import effort, extras
 from harness.easel import check_picture, painters, size_of
 from harness.files import CommandError
 from harness.room import Room, with_pictures
@@ -37,7 +37,7 @@ class PrivateRoom(Room):
     def view(self):
         with self.lock:
             talk = {"id": CHAT, "title": "Private chat", "updated": self.visit, "entries": [dict(e) for e in self.entries]}
-            return {"eye": self.eye(), "talks": [], "models": self.choices(), "talk": talk, "working": self.working and not self.drawing, "busy": self.working, "status": self.status, "meter": self.meter, "holds": bool(self.entries or self.pictures)}
+            return {"tools": extras.choices(private=True), "eye": self.eye(), "talks": [], "models": self.choices(), "talk": talk, "working": self.working and not self.drawing, "busy": self.working, "status": self.status, "meter": self.meter, "holds": bool(self.entries or self.pictures)}
 
     def easel(self):
         with self.lock:
@@ -51,16 +51,16 @@ class PrivateRoom(Room):
             raise CommandError(config.LINK_ONE if config.NO_MODELS else "Pick a model first.")
         return choice
 
-    def _answer(self, choice, thinking):
+    def _answer(self, choice, thinking, tools=()):
         """Call this with the lock held. The question is the last entry."""
         last = self.entries[-1]
         if (len(last.get("text", "")) + sum(len(f["text"]) for f in last.get("files", []))) // 4 > choice["room"]:
             raise CommandError("That is too long for this model. Send less, or pick one with more room.")
         self.entries.append({"who": "model", "model": choice["name"], "text": ""})
-        self.drawing = False
+        self.drawing, self.tools = False, tuple(t for t in extras.valid(tools) if t != "code")
         self._begin(self._talk, choice["key"], effort.chosen(thinking, self.models.catalogue[choice["key"]]))
 
-    def send(self, text, model, thinking=False, image="", files=(), images=()):
+    def send(self, text, model, thinking=False, image="", files=(), images=(), tools=()):
         text, images = str(text).strip(), [i for i in (image, *images) if i]
         files = [{"name": str(f["name"])[:120], "text": str(f["text"])} for f in files]
         if sum(len(f["text"]) for f in files) > FILE_LETTERS:
@@ -73,14 +73,14 @@ class PrivateRoom(Room):
             self.check_free()
             self.entries.append({"who": "you", "text": text, **with_pictures(images), **({"files": files} if files else {})})
             try:
-                self._answer(choice, thinking)
+                self._answer(choice, thinking, tools)
             except CommandError:
                 self.entries.pop()
                 raise
         self._show(changed=True)
         return {"id": CHAT}
 
-    def again(self, model, thinking=False):
+    def again(self, model, thinking=False, tools=()):
         choice = self._choice(model)
         with self.lock:
             self.check_free()
@@ -88,10 +88,10 @@ class PrivateRoom(Room):
                 raise CommandError("There is nothing to answer.")
             while self.entries[-1]["who"] == "model":
                 self.entries.pop()
-            self._answer(choice, thinking)
+            self._answer(choice, thinking, tools)
         self._show(changed=True)
 
-    def edit(self, index, text, model="", thinking=False):
+    def edit(self, index, text, model="", thinking=False, tools=()):
         """The same as in the Chat section: the user's own message is answered again, the model's stays as it now is."""
         text, index = str(text).strip(), int(index)
         if not text:
@@ -112,7 +112,7 @@ class PrivateRoom(Room):
                 entry["text"] = text
                 entry.pop("seen", None)
                 del self.entries[index + 1:]
-                self._answer(choice, thinking)
+                self._answer(choice, thinking, tools)
         self._show(changed=True)
 
     def carry_on(self, entries):
