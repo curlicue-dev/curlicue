@@ -59,7 +59,7 @@ export function easelRoom() {
   const turn = (to) => { mode = to; strength = null; choose(); draw(); };
   /** Starts from a picture that is already here. */
   const begin = (p, to) => { turn(to); start.use(address(p)); scroll.scrollTop = 0; text.value = words = ""; text.focus(); };
-  const more = () => (mode === "draw" ? {} : { ...start.get(dims()), ...(mode === "edit" ? { strength: strength ?? usual().strength } : { seconds: seconds || usual().seconds?.[0] }) });
+  const more = () => (mode === "draw" ? {} : { ...start.get(dims()), ...(mode === "edit" ? { strength } : { seconds: seconds || usual().seconds?.[0] }) });
   const make = async (extra = {}) => { if (mode === "edit" && !start.has && !extra.prompt) return toast("Choose a picture first."); if (!model) return toast(MODES[mode].none || "Link a model first."); if (!view.working && (await post(from().make, { prompt: text.value, model, shape, size, count, ...more(), ...extra }))) { shown = ""; scroll.scrollTop = 0; fetchAll(); } };
   const reuse = (p) => { if (isVideo(p) !== (mode === "video") || p.edited) turn(isVideo(p) ? "video" : "draw"); text.value = words = p.prompt || ""; [shape, size] = form(p); draw(); };
   text.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); make(); } });
@@ -111,7 +111,7 @@ export function easelRoom() {
       heading.textContent = MODES[mode].title;
       text.placeholder = mode !== "edit" ? MODES[mode].hint : kind.edit === "reference" ? "Say what to change: make it night, take the car away…" : "Describe the whole picture, as it should become…";
       switcher.replaceChildren(segments("What to do", Object.entries(MODES).map(([k, m]) => [k, m.name]), mode, (v) => { mode = v; strength = null; choose(); }));
-      const slider = h("input", { type: "range", min: 0.2, max: 1, step: 0.05, value: strength ?? kind.strength ?? 0.6, "aria-label": "How much may change", oninput: () => { strength = slider.valueAsNumber; } });
+      const slider = h("input", { type: "range", min: 0.5, max: 1, step: 0.05, value: strength ?? kind.strength ?? 0.8, "aria-label": "How much may change", oninput: () => { strength = slider.valueAsNumber; } });
       below.replaceChildren(...[!model && MODES[mode].none && view.models.length > 0 && h("div", { class: "line small" }, icon("info"), h("span", { class: "grow" }, MODES[mode].none)),
         mode === "edit" && start.has && kind.edit === "start" && h("label", { class: "row small" }, h("span", { class: "muted" }, "Keep most of it"), slider, h("span", { class: "muted" }, "Change a lot"))].filter(Boolean));
       below.hidden = !below.children.length;

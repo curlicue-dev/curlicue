@@ -32,7 +32,7 @@ class Commands(unittest.TestCase):
         self.assertIn("--vae-tiling", self.line(PAINTER, 1024, 1024))
 
     def test_changing_a_picture(self):
-        self.assertIn("-i a.png --strength 0.60 --mask m.png", self.line(PAINTER, start="a.png", mask="m.png"))
+        self.assertIn("-i a.png --strength 0.80 --mask m.png", self.line(PAINTER, start="a.png", mask="m.png"))
         self.assertIn("--strength 0.30", self.line(PAINTER, start="a.png", strength=0.3))
         line = self.line(EDITOR, start="a.png", mask="m.png")
         self.assertTrue("-r a.png" in line and "-i " not in line and "--mask" not in line)
@@ -57,7 +57,7 @@ class Commands(unittest.TestCase):
 
 class Wishes(unittest.TestCase):
     def test_what_fits_a_model(self):
-        self.assertEqual(check_more(PAINTER, PNG)["strength"], 0.6)
+        self.assertEqual([check_more(PAINTER, PNG, mask, strength)["strength"] for mask, strength in (("", None), (PNG, None), (PNG, 0.5))], [0.8, 0.9, 0.5])
         self.assertNotIn("strength", check_more(EDITOR, PNG, PNG, 0.4))
         self.assertEqual(check_more(MOVER, seconds=4.8), {"seconds": 5})
         self.assertEqual(check_more(PAINTER), {})

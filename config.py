@@ -158,7 +158,7 @@ class PictureModel:
     flags: tuple = ()
     makes: str = "picture"           # or "video"
     edit: str = "start"              # how it changes a picture. "start": it paints over it. "reference": it looks at it and does what you say (models made for editing). "": not at all
-    strength: float = 0.6            # for "start": how much may change, from 0 to 1
+    strength: float = 0.8            # for "start": how much may change, from 0 to 1. MEASURED with 8 steps: at 0.6 the words did next to nothing, at 0.75 colours changed, at 0.88 day became night
     begins: str = "both"             # for videos: from "words", from a "picture", or "both"
     seconds: tuple = (2, 3, 5)       # for videos: the lengths to choose from
     fps: int = 16                    # for videos

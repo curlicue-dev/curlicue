@@ -97,7 +97,7 @@ needs_free_mb = 7000
 files = [["--diffusion-model", '{models}\painter\painter-Q8.gguf'], ["--vae", '{models}\painter\vae.safetensors']]
 flags = ["--cfg-scale", "1.0"]
 # edit = "start"            # how it changes a picture. "start": it paints over it (any model). "reference": it does what you ask, for models made for editing. "": not at all
-# strength = 0.6            # for "start": how much may change, from 0 to 1
+# strength = 0.8            # for "start": how much may change, from 0 to 1
 
 # A video model. The page Image > Video uses it, and the agent never does.
 # [pictures.mover]

@@ -72,7 +72,7 @@ def check_more(kind, start="", mask="", strength=None, seconds=0):
     if kind.makes == "video":
         more["seconds"] = min(kind.seconds, key=lambda s: abs(s - float(seconds or kind.seconds[0])))
     elif start and kind.edit == "start":
-        more["strength"] = max(0.1, min(1.0, kind.strength if strength is None else float(strength)))
+        more["strength"] = max(0.1, min(1.0, float(strength) if strength is not None else max(kind.strength, 0.9) if mask else kind.strength))
         if mask:
             more["mask"] = _png(mask, "selection")
     return more
