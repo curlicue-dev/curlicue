@@ -10,6 +10,7 @@ import time
 from collections import ChainMap
 
 import config
+from harness import effort
 from harness.easel import check_picture, painters, size_of
 from harness.files import CommandError
 from harness.room import Room
@@ -31,7 +32,7 @@ class PrivateRoom(Room):
     def choices():
         """Every model of the Chat section, and those that are linked for private mode only."""
         return TalkRoom.choices() + [{"key": k, "name": m.name, "about": m.about, "sees": m.mmproj is not None, "context": m.context, "room": m.context - config.REPLY_ROOM.get(k, 4096),
-                                      "thinks": True, "ready": m.path.exists() and (m.program or config.LLAMA_SERVER).exists(), "only": True} for k, m in config.PRIVATE_MODELS.items()]
+                                      "thinks": m.can_think, "effort": effort.choices(m), "ready": m.path.exists() and (m.program or config.LLAMA_SERVER).exists(), "only": True} for k, m in config.PRIVATE_MODELS.items()]
 
     def view(self):
         with self.lock:
@@ -57,7 +58,7 @@ class PrivateRoom(Room):
             raise CommandError("That is too long for this model. Send less, or pick one with more room.")
         self.entries.append({"who": "model", "model": choice["name"], "text": ""})
         self.drawing = False
-        self._begin(self._talk, choice["key"], bool(thinking) and choice["thinks"])
+        self._begin(self._talk, choice["key"], effort.chosen(thinking, self.models.catalogue[choice["key"]]))
 
     def send(self, text, model, thinking=False, image="", files=()):
         text = str(text).strip()

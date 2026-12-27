@@ -73,7 +73,7 @@ chat_about = "Thinks well, but slow"
 thinks = 3000
 wrap_up = true                       # tell it to stop when its thinking tokens are used up
 native = true                        # it was trained to call tools as <function=...>
-effort = "medium"                    # for a model that can be asked how hard to think
+effort = "medium"                    # the usual level, for a model whose template knows several. Chat offers the others beside Think
 program = '{apps}\other-build\llama-server.exe'      # its own llama-server
 sampling = { min_p = 0.0, top_k = 20 }               # what its maker recommends
 environment = { EXAMPLE_SWITCH = "1" }               # switches that its llama-server reads

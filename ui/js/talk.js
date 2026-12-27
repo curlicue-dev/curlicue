@@ -15,8 +15,13 @@ const keep = (name, value) => { if (state.private) return; try { localStorage.se
 const kept = (name) => { try { return localStorage.getItem(`talk-${name}`); } catch { return null; } };
 const SAY = { loading: "Loading the model", writing: "Reading what you wrote", memory: "Making a note", search: "Searching the internet", compact: "Summing up the chat" };
 
+/** How hard each model is asked to think: {model: level}. Without an entry it is the usual level. */
+const savedEfforts = () => { try { const all = JSON.parse(kept("effort") || "{}"); return all && typeof all === "object" ? all : {}; } catch { return {}; } };
+let efforts = savedEfforts();
 const nothing = { talks: [], models: [], talk: null, working: false, busy: false, status: "" };
 let view = nothing, current = "", picked = kept("model") || "", thinking = kept("think") === "1", notes = kept("notes") === "1", searching = false, image = "", files = [], editing = -1, found = null, draw = null, asked = 0, spoken = false, reading = null, draft = "", before = null;
+/** What goes with a question: false, true for the usual effort, or the name of a level. */
+const think = () => thinking && (efforts[picked] || true);
 /** Saved chats and private mode have the same orders, with another name in front. */
 const order = (name, body) => post(`${state.private ? "private" : "talk"}-${name}`, body);
 const TEXTS = /\.(txt|md|csv|tsv|json|jsonl|xml|ya?ml|toml|ini|cfg|log|py|pyw|js|mjs|ts|tsx|jsx|html?|css|java|kt|c|h|cpp|hpp|cs|go|rs|rb|php|sh|bat|ps1|sql|r|lua|swift|tex|srt)$/i;
@@ -54,7 +59,7 @@ on("private-mode", () => {                                       // nothing of o
   before = state.private && view.talk?.entries.length ? { id: current, title: view.talk.title } : null;
   asked++; view = nothing; files = []; image = draft = ""; editing = -1; found = reading = null; searching = spoken = false;
   current = state.private ? "private" : "";
-  if (!state.private) { picked = kept("model") || ""; thinking = kept("think") === "1"; }
+  if (!state.private) { picked = kept("model") || ""; thinking = kept("think") === "1"; efforts = savedEfforts(); }
 });
 /** The next time Chat opens it is a new one. */
 export const greet = () => { if (!state.private) current = ""; };
@@ -77,7 +82,7 @@ const tool = (sign, name, run) => h("button", { class: "icon quiet", title: name
 function editor(e, i) {
   const box = h("textarea", { value: e.text, "aria-label": "Change this message" });
   const end = () => { editing = -1; draw(); };
-  const save = async () => { if (await order("edit", { id: current, index: i, text: box.value, model: picked, thinking, search: online() })) { editing = -1; open(); } };
+  const save = async () => { if (await order("edit", { id: current, index: i, text: box.value, model: picked, thinking: think(), search: online() })) { editing = -1; open(); } };
   box.addEventListener("keydown", (event) => { if (event.key === "Escape") end(); if (event.key === "Enter" && event.ctrlKey) save(); });
   setTimeout(() => { box.style.height = `${Math.min(box.scrollHeight + 4, 480)}px`; box.focus(); });
   return h("div", { class: "editor" }, box, h("div", { class: "row" }, h("span", { class: "grow faint small" }, e.summary ? "The model reads this in place of the earlier chat." : e.who === "you" ? "It answers again, and what came after this goes." : "From now on it believes it said this."),
@@ -118,7 +123,7 @@ function entry(e, last, i) {
     e.note && h("div", { class: "faint small" }, e.note),
     !busy && h("div", { class: "row tools" },
       e.text && tool("copy", "Copy", () => copy(e.text)), e.text && edit,
-      last && tool("again", "Answer again, with the model picked below", () => order("again", { id: current, model: picked, thinking, search: online() })),
+      last && tool("again", "Answer again, with the model picked below", () => order("again", { id: current, model: picked, thinking: think(), search: online() })),
       e.text && view.voices?.length > 0 && tool("speaker", "Read aloud, or stop", () => { reading = null; readAloud(e.text); }), !state.private && tool("split", "New chat from here", () => branch(i)),
       h("span", { class: "faint small" }, [e.model, e.edited ? "edited by you" : e.speed && `${e.speed} tokens/s`].filter(Boolean).join(" · "))));
 }
@@ -148,7 +153,7 @@ export function talkRoom() {
     sending = true;
     const aloud = view.voices?.length > 0 && (choice.when === "always" || choice.when === "talk" && spoken);
     if (speaking()) hush();
-    const done = await order("send", { text, image, files, id: current, model: picked, thinking, notes, search: online() });
+    const done = await order("send", { text, image, files, id: current, model: picked, thinking: think(), notes, search: online() });
     sending = false;
     if (!done) return;
     reading = aloud ? { id: done.id, text, follow: null } : null;
@@ -191,6 +196,14 @@ export function talkRoom() {
     return h("div", { class: `talk ${talk.id === current ? "on" : ""} ${talk.pinned ? "pinned" : ""} ${chosen?.has(talk.id) ? "chosen" : ""}` }, name,
       !chosen && [tool("pin", talk.pinned ? "Unpin" : "Pin to the top", async () => { await post("talk-pin", { id: talk.id, pinned: !talk.pinned }); open(); }), h("button", { class: "icon quiet", title: "Rename", "aria-label": `Rename ${talk.title}`, onclick: rename }, icon("pencil")),
         h("button", { class: "icon quiet", title: "Delete", "aria-label": `Delete ${talk.title}`, onclick: () => remove([talk.id]) }, icon("bin"))], where(talk));
+  }
+
+  const setThinking = (on) => { thinking = on; keep("think", on ? "1" : "0"); draw(); };
+  /** The arrow beside Think. It is remembered for each model, and picking a level turns thinking on. */
+  function effortMenu(model) {
+    const { usual, levels } = model.effort, saved = efforts[model.key], level = levels.find((l) => l.key === saved) ? saved : usual;
+    return picker({ label: "How hard it thinks", value: level, text: thinking && level !== usual ? levels.find((l) => l.key === level).name : "", options: levels.map((l) => ({ ...l, name: l.key === usual ? `${l.name} (usual)` : l.name })),
+      pick: (key) => { efforts = { ...efforts, [model.key]: key }; if (key === usual) delete efforts[model.key]; keep("effort", JSON.stringify(efforts)); setThinking(true); } });
   }
 
   /** The sign that says where a chat is: in the cloud too, on its way there, or only here. Pressing it changes that. */
@@ -370,13 +383,13 @@ export function talkRoom() {
         else foot.replaceChildren(h("button", { class: "quiet small", onclick: instruct }, icon("pencil"), "Instructions"), h("button", { class: "quiet small", onclick: recall }, icon("note"), "Memory"), h("button", { class: "quiet small", disabled: !current, title: "Save this chat as a file", "aria-label": "Save this chat as a file", onclick: save }, icon("save")));
       }
     }
-    const model = view.models.find((m) => m.key === picked), newControls = JSON.stringify([view.models, picked, view.busy, thinking, notes, view.hears, view.voices?.length, speaking(), searching, navigator.onLine]);
+    const model = view.models.find((m) => m.key === picked), newControls = JSON.stringify([view.models, picked, view.busy, thinking, efforts[picked], notes, view.hears, view.voices?.length, speaking(), searching, navigator.onLine]);
     if (newControls !== controlsKey) {
       controlsKey = newControls;
       controls.replaceChildren(...[
         h("button", { class: "icon quiet", title: "Add a picture or a text file", "aria-label": "Add a picture or a text file", onclick: () => file.click() }, icon("clip")),
         picker({ label: "Model", value: picked, pick: (key) => { picked = key; keep("model", key); if (!view.models.find((m) => m.key === key)?.sees) image = ""; draw(); }, options: view.models.map((m) => ({ ...m, off: !m.ready && "Not downloaded yet", group: m.only ? "Only in private mode" : "" })) }),
-        model?.thinks && h("button", { class: `think ${thinking ? "on" : "quiet"}`, "aria-pressed": String(thinking), title: "Slower, but better at hard questions", onclick: () => { thinking = !thinking; keep("think", thinking ? "1" : "0"); draw(); } }, icon("brain"), "Think"),
+        model?.thinks && h("div", { class: `think thinker ${thinking ? "on" : ""}` }, h("button", { class: "quiet", "aria-pressed": String(thinking), title: thinking ? "Thinks before it answers. Press to turn it off" : "Slower, but better at hard questions", onclick: () => setThinking(!thinking) }, icon("brain"), "Think"), model.effort && effortMenu(model)),
         !state.private && h("button", { class: `think ${online() ? "on" : "quiet"}`, disabled: !navigator.onLine, "aria-pressed": String(online()), title: navigator.onLine ? "Looks things up on the internet first. The search words leave this laptop" : "You are offline", onclick: () => { searching = !searching; draw(); } }, icon("globe"), "Search"),
         !state.private && h("button", { class: `think ${notes ? "on" : "quiet"}`, "aria-pressed": String(notes), title: "On: it adds lasting facts about you to its memory by itself. Remember and forget always work", onclick: () => { notes = !notes; keep("notes", notes ? "1" : "0"); draw(); } }, icon("note"), "Memory"),
         h("span", { class: "grow" }),

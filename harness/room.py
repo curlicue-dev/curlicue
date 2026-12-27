@@ -3,6 +3,7 @@ import threading
 import time
 
 import config
+from harness import effort
 from harness.files import CommandError
 from harness.models import ModelError, ModelManager, Stopped
 
@@ -96,7 +97,12 @@ class Room:
             self.status, self.meter = "Writing", {"phase": "writing", "part": 0}
             messages = self._messages(self.entries[:-1], model)
         self._show(status="Writing", meter=self.meter)
-        return self.models.chat(self._prepared(messages, thinking), thinking=thinking, stop=stop)
+        messages, options = self._prepared(messages, bool(thinking)), self.models.catalogue[model]
+        level = effort.asked(thinking, options)
+        if level.get("budget", 0) > options.thinks:              # long thinking may not push the answer out of the memory
+            left = options.context - self.models.count_tokens(messages, True) - config.REPLY_ROOM.get(model, 4096)
+            level["budget"] = max(options.thinks, min(level["budget"], left))
+        return self.models.chat(messages, thinking=bool(thinking), stop=stop, **level)
 
     def _prepared(self, messages, thinking):
         """A chance to change what is sent."""

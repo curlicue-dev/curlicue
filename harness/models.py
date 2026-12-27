@@ -293,7 +293,7 @@ class ModelManager:
         return tokens + pictures * 300
 
     def chat(self, messages, thinking=False, max_tokens=None, grammar=None, schema=None, stop_words=None, stop=None,
-             temperature=None, budget=None, on_text=None, role=None, title=None, steady=False, chat=None, extra=None, enough=None):
+             temperature=None, budget=None, on_text=None, role=None, title=None, steady=False, chat=None, extra=None, enough=None, effort=""):
         """Sends a conversation and streams the reply. Raises Stopped if the user presses Stop.
         chat is the name of a long conversation that goes on later: it is kept while others use the model.
         enough(thoughts) can say that the thinking has reached its answer: then the model is told to write it down."""
@@ -304,7 +304,7 @@ class ModelManager:
             "messages": messages, "stream": True, "cache_prompt": True,
             "temperature": model.temperature if temperature is None else temperature, "top_p": 0.95,
             "max_tokens": max_tokens or config.REPLY_ROOM.get(self.key, 4096),
-            "chat_template_kwargs": {"enable_thinking": bool(thinking), **({"reasoning_effort": model.effort} if model.effort else {})},
+            "chat_template_kwargs": {"enable_thinking": bool(thinking), **({"reasoning_effort": effort or model.effort} if effort or model.effort else {})},
             "stream_options": {"include_usage": True}, "timings_per_token": True, **model.sampling,
         }
         if steady and not thinking and model.keep_thinking_on:      # MEASURED: switching thinking on or off makes it read a long conversation again (24 s, not 1 s)

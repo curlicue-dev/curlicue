@@ -37,6 +37,7 @@
 .code pre { border-radius: 0; white-space: pre; overflow-x: auto; max-height: none; padding: 12px 14px; }
 .talk-box { position: relative; padding: 6px 24px 18px; } .talk-box .composer { width: min(764px, 100%); margin: 0 auto; }
 .talk-box textarea { font-size: 15.5px; min-height: 46px; max-height: 220px; padding: 12px 14px 4px; overflow-y: auto; }
+.talk-box .thinker { display: flex; align-items: center; padding: 0 !important; border: 1px solid transparent; } .thinker > button { border: 0; background: none; color: inherit; border-radius: 99px 0 0 99px; padding: 4px 6px 4px 12px; } .thinker > button:only-child { border-radius: 99px; padding-right: 12px; } .thinker .menu .pick { border: 0; border-radius: 0 99px 99px 0; padding: 5px 10px 5px 5px; color: inherit; min-height: 0; }
 .talk-box .think { border-radius: 99px; padding: 4px 12px; } .talk-box .think.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
 .added:not(:empty) { display: flex; align-items: flex-start; gap: 4px; padding: 10px 12px 0; } .added img { height: 72px; border-radius: 9px; }
 @media (max-width: 760px) { .launch { grid-template-columns: 1fr; } .hello h1 { font-size: 34px; } }

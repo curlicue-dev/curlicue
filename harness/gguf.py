@@ -1,4 +1,5 @@
 """Reads the first part of a model file (GGUF): what kind of model it is, without loading it."""
+import mmap
 import struct
 from pathlib import Path
 
@@ -54,6 +55,20 @@ class _Reader:
                 self.file.seek(size, 1)
             return None
         return [self.value(inner) for _ in range(count)]
+
+
+def template(path):
+    """The rules by which a conversation is written down for this model. Goes straight to it: the lists of words before it take a second to walk through."""
+    name = b"tokenizer.chat_template"
+    with open(path, "rb") as file:
+        if file.read(4) != b"GGUF":
+            raise NotAModel("This is not a GGUF file.")
+        with mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            at = data.find(struct.pack("<Q", len(name)) + name + struct.pack("<I", 8), 0, 128 * 2**20)      # its length, its name, and "a text follows"
+            if at < 0:
+                return ""
+            file.seek(at + 12 + len(name))
+            return _Reader(file).text()
 
 
 def facts(path):

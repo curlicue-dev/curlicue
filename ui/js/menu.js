@@ -5,9 +5,9 @@ let shut = () => {};
 document.addEventListener("pointerdown", (event) => { if (!event.target.closest?.(".menu")) shut(); });
 
 /** options: [{ key, name, about, off, group }]. off is said instead of about, and makes it impossible to pick. */
-export function picker({ label, value, options, pick, down = false }) {
+export function picker({ label, value, options, pick, down = false, text }) {
   const chosen = options.find((o) => o.key === value);
-  const button = h("button", { type: "button", class: "quiet pick", "aria-haspopup": "listbox", "aria-expanded": "false", "aria-label": `${label}: ${chosen?.name || "none"}`, title: chosen?.about }, h("span", { class: "clip" }, chosen?.name || `No ${label.toLowerCase()}`), icon("down2"));
+  const button = h("button", { type: "button", class: "quiet pick", "aria-haspopup": "listbox", "aria-expanded": "false", "aria-label": `${label}: ${chosen?.name || "none"}`, title: chosen?.about }, (text ?? true) && h("span", { class: "clip" }, text || chosen?.name || `No ${label.toLowerCase()}`), icon("down2"));
   const list = h("div", { class: `menu-list ${down ? "down" : ""}`, role: "listbox", "aria-label": label, hidden: true });
   const close = (back) => { list.hidden = true; button.setAttribute("aria-expanded", "false"); if (shut === close) shut = () => {}; if (back === true) button.focus(); };
   const rows = () => [...list.querySelectorAll("button:not(:disabled)")];

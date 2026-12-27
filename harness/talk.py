@@ -7,7 +7,7 @@ import threading
 import time
 
 import config
-from harness import web_search
+from harness import effort, web_search
 from harness.files import CommandError
 from harness.models import ModelError, Stopped
 from harness.room import Room
@@ -241,7 +241,7 @@ class TalkRoom(Room):
 
     @staticmethod
     def choices():
-        return [{"key": k, "name": config.MODELS[k].name, "about": config.MODELS[k].chat_about, "sees": config.MODELS[k].mmproj is not None, "context": config.MODELS[k].context, "room": config.MODELS[k].context - config.REPLY_ROOM.get(k, 4096) - COMPACT_ROOM, "kept": config.REPLY_ROOM.get(k, 4096) + COMPACT_ROOM, "thinks": config.MODELS[k].can_think, "ready": config.MODELS[k].path.exists()} for k in config.MODELS if config.MODELS[k].chat_about]
+        return [{"key": k, "name": config.MODELS[k].name, "about": config.MODELS[k].chat_about, "sees": config.MODELS[k].mmproj is not None, "context": config.MODELS[k].context, "room": config.MODELS[k].context - config.REPLY_ROOM.get(k, 4096) - COMPACT_ROOM, "kept": config.REPLY_ROOM.get(k, 4096) + COMPACT_ROOM, "thinks": config.MODELS[k].can_think, "effort": effort.choices(config.MODELS[k]), "ready": config.MODELS[k].path.exists()} for k in config.MODELS if config.MODELS[k].chat_about]
 
     # ------------------------------------------------------------ the saved conversations
     @staticmethod
@@ -334,7 +334,7 @@ class TalkRoom(Room):
         choice = self._choice(model)
         if image and not choice["sees"]:
             raise CommandError(f"{choice['name']} cannot see pictures. Pick another model.")
-        item = {"key": secrets.token_hex(6), "text": text, "model": model, "thinking": bool(thinking), "image": image, "files": files, "notes": bool(notes), "search": bool(search)}
+        item = {"key": secrets.token_hex(6), "text": text, "model": model, "thinking": thinking, "image": image, "files": files, "notes": bool(notes), "search": bool(search)}
         with self.lock:
             talk = self._load(name) if name else {"id": secrets.token_hex(8), "title": " ".join((text or (files[0]["name"] if files else "A picture")).split())[:60], "created": time.time(), "entries": []}
             item["id"] = talk["id"]
@@ -420,7 +420,7 @@ class TalkRoom(Room):
         talk["updated"] = time.time()
         self.open, self.entries, self.looked = talk, talk["entries"], ""
         self._save(talk)
-        self._begin(self._reply, choice["key"], bool(thinking) and choice["thinks"], bool(notes), bool(search))
+        self._begin(self._reply, choice["key"], effort.chosen(thinking, config.MODELS[choice["key"]]), bool(notes), bool(search))
         self._show(changed=True)
 
     def _show(self, **data):
