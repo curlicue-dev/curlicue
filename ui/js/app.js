@@ -72,17 +72,19 @@ function drawAbout() {
   if (!state.online) return about.replaceChildren(h("div", { class: "line bad small" }, icon("alert"), h("span", {}, "The app's engine is not running. Start Curlicue again.")));
   const g = state.gauges, loaded = g?.loaded;
   if (!g) return about.replaceChildren();
-  const closed = recall("memory-list") === "0";
+  const card = g.gpu_own && g.gpu_used !== null;
+  // Which lists are open: what you chose by pressing a bar, or else what fits, because a low window needs its room for the chats
+  const opened = (name) => (recall(`memory-${name}`) ?? (innerHeight > (card && name === "RAM" ? 880 : 740) ? "1" : "0")) === "1";
   // A graphics card has memory of its own, and that is where models go. Other chips use the computer's memory, so there is only one bar
   const full = (name, used, total, who) => {
-    const part = used / (total || 1), rows = parts(used, total, who, loaded);
-    return h("button", { class: "memory", title: `${gigabytes(used)} of ${gigabytes(total)} in use${rows.map((r) => `\n${r.name}: ${gigabytes(r.mb)}`).join("")}\nPress to ${closed ? "show" : "hide"} the programs`, "aria-expanded": String(!closed), onclick: () => { remember("memory-list", closed ? "1" : "0"); drawAbout(); } },
+    const part = used / (total || 1), rows = parts(used, total, who, loaded), closed = !opened(name);
+    return h("button", { class: "memory", title: `${gigabytes(used)} of ${gigabytes(total)} in use${rows.map((r) => `\n${r.name}: ${gigabytes(r.mb)}`).join("")}\nPress to ${closed ? "show" : "hide"} the programs`, "aria-expanded": String(!closed), onclick: () => { remember(`memory-${name}`, closed ? "1" : "0"); drawAbout(); } },
       h("span", { class: "row small faint num" }, h("span", { class: "grow" }, name), h("span", { class: part > 0.95 ? "bad" : part > 0.88 ? "warn" : "" }, `${gigabytes(Math.max(0, total - used))} free`)),
       h("span", { class: "split" }, rows.map((r) => h("i", { vars: { "--share": `${100 * r.mb / (total || 1)}%`, "--tone": r.tone } }))),
       !closed && rows.map((r) => h("span", { class: "row faint num who" }, h("i", { class: "dot", vars: { "--tone": r.tone } }), h("span", { class: "grow clip" }, r.name), h("span", {}, gigabytes(r.mb)))));
   };
-  about.replaceChildren(...[state.update?.state === "ready" && h("button", { class: "small update", title: state.update.news.join("\n") || null, onclick: () => post("open-again") }, icon("again"), h("span", {}, "Update ready: restart")), loaded && h("div", { class: `small clip now-model ${closed ? "" : "listed"}` }, loaded),
-    g.gpu_own && g.gpu_used !== null && full("VRAM", g.gpu_used, g.gpu_total, g.users?.gpu), full("RAM", g.ram_total - g.ram_free, g.ram_total, g.users?.ram)].filter(Boolean));
+  about.replaceChildren(...[state.update?.state === "ready" && h("button", { class: "small update", title: state.update.news.join("\n") || null, onclick: () => post("open-again") }, icon("again"), h("span", {}, "Update ready: restart")), loaded && !opened(card ? "VRAM" : "RAM") && h("div", { class: "small clip" }, loaded),
+    card && full("VRAM", g.gpu_used, g.gpu_total, g.users?.gpu), full("RAM", g.ram_total - g.ram_free, g.ram_total, g.users?.ram)].filter(Boolean));
 }
 
 // ---------------------------------------------------------------- the top of a job
@@ -154,13 +156,14 @@ function drawMain() {
 }
 const drawAll = () => { drawNav(); drawTop(); drawMain(); };
 
-const refreshTop = onFrame(() => { drawNav(); drawTop(); }), refreshTab = onFrame(() => current?.()), refreshAbout = onFrame(drawAbout);
+const refreshTop = onFrame(() => { drawNav(); drawTop(); }), refreshTab = onFrame(() => current?.()), refreshAbout = onFrame(() => { if (!about.querySelector(":active")) drawAbout(); });      // not between pressing a bar and letting go: the press would be lost
 let opened = false;
 // A change of the job must not tear down a chat that is being written, so the other sections stay as they are
 on("reload", () => { pausing = false; drawNav(); drawTop(); if (section === "agent" || !opened) drawMain(); opened = true; });
 on("job", (before) => { if (before !== state.job.state) { pausing = false; drawBanner(); } refreshTop(); refreshTab(); });
 on("model online settings jobs update", refreshTop);
 on("gauges", refreshAbout);
+window.addEventListener("resize", refreshAbout);
 on("pausing", () => { pausing = true; refreshTop(); });
 on("steps event queue", refreshTab);
 on("show-tab", (name) => studio() && showTab(name));

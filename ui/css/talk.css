@@ -1,6 +1,6 @@
 /* The Chat section */
-.talks { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 10px; min-height: 0; } .talks > .private-side { grid-row: 1 / -1; }
-.talk-list { overflow-y: auto; display: grid; align-content: start; gap: 1px; } .talk-list .slot-title:first-child { padding-top: 2px; }
+.talks { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 10px; min-height: 0; } .talks > .private-side { grid-row: 1 / -1; }
+.talk-list { overflow-y: auto; display: grid; align-content: start; gap: 1px; } .talk-list .slot-title:first-child { padding-top: 2px; } .talks .side-foot { min-width: 0; } .talks .side-foot > button { padding-inline: 7px; } @media (max-width: 1080px) { .talks .side-foot > button:not(:last-child) svg { display: none; } }
 .talk { display: flex; align-items: center; border-radius: 10px; min-width: 0; font-size: 13.5px; }
 .talk:hover, .talk:focus-within { background: var(--panel); } .talk.on { background: var(--raised); }
 .talk .name { flex: 1; min-width: 0; justify-content: flex-start; border: 0; background: none; padding: 6px 11px; color: var(--ink-2); } :is(.talk.on, .talk:hover) .name { color: var(--ink); }
