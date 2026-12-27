@@ -156,6 +156,16 @@ class PictureModel:
     needs_free_mb: int = 7000
     about: str = ""
     flags: tuple = ()
+    makes: str = "picture"           # or "video"
+    edit: str = "start"              # how it changes a picture. "start": it paints over it. "reference": it looks at it and does what you say (models made for editing). "": not at all
+    strength: float = 0.6            # for "start": how much may change, from 0 to 1
+    begins: str = "both"             # for videos: from "words", from a "picture", or "both"
+    seconds: tuple = (2, 3, 5)       # for videos: the lengths to choose from
+    fps: int = 16                    # for videos
+    frame_step: int = 4              # for videos: the model wants a multiple of this, plus one
+
+    def frames(self, seconds):
+        return max(1, round(seconds * self.fps / self.frame_step)) * self.frame_step + 1
 
     def ready(self):
         return all(file.exists() for _, file in self.files)
@@ -180,6 +190,11 @@ def _build(kind, key, table):
             table[name] = Path(_full(table[name]))
     if "flags" in table:
         table["flags"] = tuple(_full(f) for f in table["flags"])
+    if "seconds" in table:
+        table["seconds"] = tuple(table["seconds"])
+    for name, known in (("makes", ("picture", "video")), ("edit", ("start", "reference", "")), ("begins", ("words", "picture", "both"))):
+        if kind is PictureModel and table.get(name, known[0]) not in known:
+            raise ValueError(f"{name} is “{table[name]}”, and can be {', '.join(k or 'empty' for k in known)}")
     if "files" in table:
         table["files"] = tuple((flag, Path(_full(file))) for flag, file in table["files"])
     if table.get("wrap_up") is True:
@@ -238,7 +253,7 @@ _second = _role("second_coder", CODER)
 SECOND_CODER = os.environ.get("AGENT_SECOND") or (_second if _second != CODER else _role("coder", PLANNER))      # takes over when a step keeps failing, or needs more room than the coder has
 SECOND_CODER_FROM = int(os.environ.get("AGENT_SECOND_FROM") or _ROLES.get("second_coder_from", 4))      # the try from which the other one has a go
 EYES = _ROLES.get("eyes", "")          # describes pictures for models that cannot see. Without it, the first one that can
-PICTURES = _role("pictures", next(iter(PICTURE_MODELS), ""), PICTURE_MODELS)
+PICTURES = _role("pictures", next((k for k, p in PICTURE_MODELS.items() if p.makes == "picture"), ""), {k: p for k, p in PICTURE_MODELS.items() if p.makes == "picture"})
 REPLY_ROOM = {key: model.reply_room for key, model in MODELS.items()}
 
 MODEL_LOAD_TIMEOUT = 180             # seconds
@@ -246,6 +261,7 @@ MIN_FREE_MB = _LIMITS.get("min_free_mb", 300)           # a running model is sto
 LOW_SECONDS = _LIMITS.get("low_seconds", 12)            # Windows often gets some memory back by itself
 GPU_LIMIT_MB = _LIMITS.get("gpu_mb", 0)                 # what models may use of the graphics memory, for the gauge. 0: not known, no gauge
 IMAGE_TIMEOUT = 1800                 # seconds
+VIDEO_TIMEOUT = 3 * 3600
 
 # ---------------------------------------------------------------- thinking
 THINKING_BUDGETS = {"check_plan": 3500, "judge_test": 1600, "audit_tests": 2500, "review_code": 2200, "judge_old_test": 800, "judge_own_test": 1600, "fix_shared": 800, "look_check": 1000, "prove": 900}      # finding mistakes needs more: with 1,500 the planner missed wrong numbers it found with 3,500

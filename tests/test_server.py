@@ -72,6 +72,12 @@ class ServerTests(ServerCase, unittest.TestCase):
             self.ask("POST", "/api/private-fire", {})
         self.assertEqual(self.ask("GET", path).status, 404)
 
+    def test_parts_of_a_video(self):
+        with mock.patch.object(self.centre.easel, "data", lambda name: b"0123456789"):
+            whole, part, rest, wrong = [self.ask("GET", "/api/easel-picture?name=a.webm", **({"Range": r} if r else {})) for r in ("", "bytes=2-4", "bytes=7-", "bytes=50-")]
+        self.assertEqual([(r.status, r.body) for r in (whole, part, rest, wrong)], [(200, b"0123456789"), (206, b"234"), (206, b"789"), (200, b"0123456789")])
+        self.assertEqual((part.getheader("Content-Range"), part.getheader("Content-Type")), ("bytes 2-4/10", "video/webm"))
+
     def test_reading_is_refused(self):
         spoiled = [{"Cookie": None}, {"Cookie": "harness=wrong"}, {"Cookie": "harness="}, {"Host": "evil.example"}, {"Host": f"localhost:{self.centre.server_address[1]}"},
                    {"Origin": "https://evil.example"}, {"Origin": "null"}, {"Sec_Fetch_Site": "cross-site"}, {"Sec_Fetch_Site": "same-site"}]

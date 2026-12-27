@@ -4,6 +4,7 @@ import binascii
 import json
 import mimetypes
 import queue
+import re
 import secrets
 import subprocess
 import sys
@@ -13,7 +14,7 @@ from pathlib import Path
 
 import config
 from harness import documents, environments, extras, ideas, monitor, notes, scheduler, speech, survey, taskbar, voice
-from harness.easel import ImageRoom
+from harness.easel import KINDS, ImageRoom
 from harness.files import CommandError, Workspace, check_project_folder, inside, real
 from harness.local_site import LocalHandler, LocalSite
 from harness.private import PrivateRoom
@@ -140,7 +141,7 @@ class ControlCentre(LocalSite):
 class Handler(LocalHandler):
     server: ControlCentre
     big = {"/api/talk-voice": 60_000_000,                    # about twenty minutes of speech
-           "/api/talk-send": 12_000_000, "/api/private-send": 12_000_000, "/api/read-file": 45_000_000, "/api/sheet-show": 6_500_000, "/api/sheet-keep": 6_500_000}      # pictures and documents
+           "/api/talk-send": 12_000_000, "/api/private-send": 12_000_000, "/api/read-file": 45_000_000, "/api/easel-make": 36_000_000, "/api/private-make": 36_000_000, "/api/sheet-show": 6_500_000, "/api/sheet-keep": 6_500_000}      # pictures and documents
     special = {"/api/live": "_live", "/api/picture": "_picture", "/api/sheet": "_sheet", "/api/private-picture": "_private_picture", "/api/easel-picture": "_easel_picture"}
 
     # ------------------------------------------------------------ reading
@@ -197,9 +198,18 @@ class Handler(LocalHandler):
             return self._send(404, b"not found", "text/plain")
         self._send(200, file.read_bytes(), mimetypes.guess_type(file.name)[0] or "image/png")
 
+    def _media(self, data, name):
+        """A picture, or a video: a player asks for parts of that."""
+        kind = KINDS.get(Path(name).suffix, "image/png")
+        part = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+        if not part or kind == "image/png" or int(part[1]) >= len(data):
+            return self._send(200, data, kind)
+        first, last = int(part[1]), min(int(part[2] or len(data)), len(data) - 1)
+        self._send(206, data[first:last + 1], kind, headers=(("Content-Range", f"bytes {first}-{last}/{len(data)}"), ("Accept-Ranges", "bytes")))
+
     def _private_picture(self, query):
         data = self.server.private.data.get(query.get("name", ""))
-        self._send(200, data, "image/png") if data else self._send(404, b"not found", "text/plain")
+        self._media(data, query["name"]) if data else self._send(404, b"not found", "text/plain")
 
     def get_talk(self, query):
         return {**self.server.talk.view(query.get("id", "")), "synced": self.server.sync.synced(), "hears": voice.ready(), "voices": speech.voices()}
@@ -280,7 +290,7 @@ class Handler(LocalHandler):
 
     def _easel_picture(self, query):
         try:
-            self._send(200, self.server.easel.data(query.get("name", "")), "image/png")
+            self._media(self.server.easel.data(query.get("name", "")), query["name"])
         except (CommandError, OSError):
             self._send(404, b"not found", "text/plain")
 
@@ -288,7 +298,8 @@ class Handler(LocalHandler):
         return self.server.easel.view()
 
     def post_easel_make(self, d):
-        self.server.easel.make(d["prompt"], d.get("model", ""), d.get("shape", "square"), d.get("count", 1), d.get("seed"), d.get("size", "small"))
+        self.server.easel.make(d["prompt"], d.get("model", ""), d.get("shape", "square"), d.get("count", 1), d.get("seed"), d.get("size", "small"),
+            start=d.get("start", ""), mask=d.get("mask", ""), strength=d.get("strength"), seconds=d.get("seconds", 0))
 
     def post_easel_stop(self, _):
         self.server.easel.halt()
@@ -322,7 +333,8 @@ class Handler(LocalHandler):
         self.server.private.carry_on(self.server.talk.copy(d["id"]))
 
     def post_private_make(self, d):
-        self.server.private.make(d["prompt"], d.get("model", ""), d.get("shape", "square"), d.get("count", 1), d.get("seed"), d.get("size", "small"))
+        self.server.private.make(d["prompt"], d.get("model", ""), d.get("shape", "square"), d.get("count", 1), d.get("seed"), d.get("size", "small"),
+            start=d.get("start", ""), mask=d.get("mask", ""), strength=d.get("strength"), seconds=d.get("seconds", 0))
 
     def post_private_delete(self, d):
         self.server.private.delete(d["name"])

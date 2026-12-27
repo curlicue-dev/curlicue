@@ -54,6 +54,16 @@ By hand, for everything the window does not offer:
 
 The planner looks at screenshots of the pages it makes, so give that job to a model that can see pictures, with its `mmproj` file. In Chat, a model that can see also describes pictures for one that cannot. The first one linked does it, unless you name another with `eyes` under `[roles]` or beside the picture.
 
+### Changing pictures, and videos
+
+Every picture and video model is a `[pictures.…]` table in `machine.toml`; `profiles/example.toml` has one of each to copy. The files go to `sd-cli` of stable-diffusion.cpp, so any model that it can run works. Its own documentation says which files and flags a model needs.
+
+- **Changing pictures** works with every picture model: it paints over the picture. A model that was made for editing, which does what you ask (“make it night”), gets `edit = "reference"`.
+- **Videos** need `makes = "video"`. Set `begins` to what the model can start from, `fps` to its usual speed, and `frame_step` to 8 if it wants a multiple of 8 frames plus one. Start with the smallest size and the shortest length. If memory runs out, use a smaller file for the model, or add `--offload-to-cpu` to `flags`.
+- When something fails, the full output is in `harness-data/logs/image.log`.
+
+Videos stay on the computer that made them: they are too large for sync.
+
 ## 4. Make it fast by hand
 
 **Tune** in the Models section does most of this, in a short, medium or long run. It also compares every llama.cpp build in your `apps` folder (each in a folder of its own, such as Vulkan beside ROCm, CUDA or SYCL), because the same model can be much faster with another one. Plug a laptop in first. By hand: start with `flags = ["-ngl", "all", "-np", "1"]`, which puts the whole model on the graphics card. Then measure:

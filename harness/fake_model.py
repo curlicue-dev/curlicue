@@ -242,7 +242,7 @@ class FakeModels:
     def images_ready():
         return True
 
-    def make_image(self, prompt, output, width=512, height=512, seed=-1, stop=None, extra=()):
+    def make_image(self, prompt, output, width=512, height=512, seed=-1, stop=None, extra=(), **_):
         self.unload()
         for step in range(1, 9) if self.delay else ():
             self.on_event("model", {"state": "drawing", "model": config.PICTURES, "step": step, "steps": 8, "seconds": step})

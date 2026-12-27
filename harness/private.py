@@ -11,7 +11,7 @@ from collections import ChainMap
 
 import config
 from harness import effort, extras
-from harness.easel import check_picture, painters, size_of
+from harness.easel import SIZES, VIDEO_SIZES, check_more, check_picture, draw, painters, told
 from harness.files import CommandError
 from harness.room import Room, with_pictures
 from harness.talk import FILE_LETTERS, TalkRoom
@@ -41,7 +41,7 @@ class PrivateRoom(Room):
 
     def easel(self):
         with self.lock:
-            return {"pictures": [dict(p) for p in self.pictures], "working": self.working and self.drawing, "status": self.status, "meter": self.meter, "now": dict(self.now), "problem": self.problem, "models": painters(),
+            return {"pictures": [dict(p) for p in self.pictures], "working": self.working and self.drawing, "status": self.status, "meter": self.meter, "now": dict(self.now), "problem": self.problem, "models": painters(), "sizes": SIZES, "video_sizes": VIDEO_SIZES,
                     "holds": bool(self.entries or self.pictures)}
 
     # ------------------------------------------------------------ talking
@@ -124,20 +124,21 @@ class PrivateRoom(Room):
         self._show(changed=True)
 
     # ------------------------------------------------------------ drawing
-    def make(self, prompt, model="", shape="square", count=1, seed=None, size="small"):
+    def make(self, prompt, model="", shape="square", count=1, seed=None, size="small", **more):
         prompt, model, count = check_picture(prompt, model, shape, size, count)
         kind = config.PICTURE_MODELS[model]
+        more = check_more(kind, **more)
         seed = random.randrange(2**31) if seed is None else int(seed) % 2**31
         with self.lock:
             self.check_free()
             self.drawing, self.problem = True, ""
             self.now = {"prompt": prompt, "shape": shape, "size": size, "count": count, "number": 1, "started": time.time()}
-            self._begin(self._draw, prompt, kind, shape, size, count, seed)
+            self._begin(self._draw, prompt, kind, shape, size, count, seed, more)
         self._show(changed=True)
 
-    def _draw(self, visit, stop, prompt, kind, shape, size, count, seed):
+    def _draw(self, visit, stop, prompt, kind, shape, size, count, seed, more):
         for number in range(count):
-            name, turn = f"{secrets.token_hex(8)}.png", (seed + number) % 2**31
+            name, turn = f"{secrets.token_hex(8)}.{'webm' if kind.makes == 'video' else 'png'}", (seed + number) % 2**31
             with self.lock:
                 if visit != self.visit:
                     return
@@ -145,7 +146,7 @@ class PrivateRoom(Room):
             config.PRIVATE_DIR.mkdir(parents=True, exist_ok=True)
             file = config.PRIVATE_DIR / name
             try:
-                made = self.models.make_image(prompt, file, *size_of(shape, size), seed=turn, stop=stop, kind=kind)
+                made = draw(self.models, prompt, file, shape, size, turn, stop, kind, more, config.PRIVATE_DIR)
                 data = file.read_bytes()
             finally:
                 self._empty_folder()
@@ -153,7 +154,7 @@ class PrivateRoom(Room):
                 if visit != self.visit:
                     return
                 self.data[name] = data
-                self.pictures.insert(0, {"name": name, "prompt": prompt, "shape": shape, "size": size, "seed": turn, "seconds": made["seconds"], "model": kind.name})
+                self.pictures.insert(0, {"name": name, "prompt": prompt, "shape": shape, "size": size, "seed": turn, "seconds": made["seconds"], "model": kind.name, **told(kind, more)})
             self._show(changed=True)
 
     def delete(self, name):

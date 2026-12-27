@@ -418,8 +418,8 @@ class ModelManager:
     def images_ready():
         return bool(config.PICTURES) and config.PICTURE_MODELS[config.PICTURES].ready()
 
-    def make_image(self, prompt, output, width=512, height=512, seed=-1, stop=None, extra=(), kind=None):
-        """Makes one picture, with the usual picture model or another one from config.PICTURE_MODELS. Unloads the chat model first."""
+    def make_image(self, prompt, output, width=512, height=512, seed=-1, stop=None, extra=(), kind=None, start=None, mask=None, strength=None, seconds=0):
+        """Makes one picture or video, with the usual picture model or another one from config.PICTURE_MODELS. Unloads the chat model first."""
         kind = kind or config.PICTURE_MODELS.get(config.PICTURES)
         if not kind or not kind.ready():
             raise ModelError("No picture model is ready. Check [pictures] in machine.toml.")
@@ -432,14 +432,11 @@ class ModelManager:
             self._wait_for_memory(kind.needs_free_mb, kind.name, stop)
             output = Path(output)
             output.parent.mkdir(parents=True, exist_ok=True)
-            width, height = (max(256, min(1280, round(v / 64) * 64)) for v in (width, height))
-            if width * height > 640 * 640 and not extra:         # MEASURED: 1024x1024 runs out of memory without both of these
-                extra = ("--attn-type", "diffusion=flash", "--vae-tiling")
-            command = [str(config.SD_CLI), *(str(part) for pair in kind.files for part in pair), "-p", prompt, *kind.flags, "--steps", str(kind.steps),
-                       "-W", str(width), "-H", str(height), "-s", str(seed), "-o", str(output),
-                       "--params-backend", "disk", "--disable-image-metadata", *extra]
+            command, width, height = drawing(kind, prompt, output, width, height, seed, extra, start, mask, strength, seconds)
+            limit, what = (config.VIDEO_TIMEOUT, "video") if kind.makes == "video" else (config.IMAGE_TIMEOUT, "picture")
             started, job = time.monotonic(), Job()
             self.job, self.name, lines = job, kind.name, []
+            totals = rounds(kind, start, strength)
             self.process = job.popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                      creationflags=NO_WINDOW)
             try:
@@ -452,22 +449,22 @@ class ModelManager:
                             line = raw.decode("utf-8", "replace").strip()
                             lines.append(line)
                             step = re.search(r"(\d+)/(\d+)\s*-", line)
-                            if step and int(step[2]) == kind.steps:
+                            if step and int(step[2]) in totals:
                                 self.on_event("model", {"state": "drawing", "model": kind.key, "step": int(step[1]),
                                                         "steps": int(step[2]), "seconds": round(time.monotonic() - started)})
                 reader = threading.Thread(target=read, daemon=True)
                 reader.start()
                 while self.process.poll() is None:
                     self._stop_check(stop)
-                    if time.monotonic() - started > config.IMAGE_TIMEOUT:
-                        raise ModelError("The picture took too long.")
+                    if time.monotonic() - started > limit:
+                        raise ModelError(f"The {what} took too long.")
                     if monitor.free_mb() < config.MIN_FREE_MB:
-                        raise LowMemory("Memory ran out while making a picture. Close other apps, then press Resume.")
+                        raise LowMemory(f"Memory ran out while making a {what}. Close other apps, then try again.")
                     time.sleep(0.25)
                 reader.join(3)
                 if self.process.returncode or not output.exists():
                     problems = [line for line in lines if re.search(r"error|fail", line, re.I)]
-                    raise ModelError("The picture could not be made. " + " ".join(problems[-3:] or lines[-3:])[:500])
+                    raise ModelError(f"The {what} could not be made. " + " ".join(problems[-3:] or lines[-3:])[:500])
             finally:
                 job.kill()
                 self.process.wait()
@@ -477,6 +474,42 @@ class ModelManager:
                     (config.LOGS_DIR / "image.log").write_text("\n".join(lines), "utf-8")
                 self.on_event("model", {"state": "empty", "model": None})
             return {"path": str(output), "width": width, "height": height, "seconds": round(time.monotonic() - started, 1)}
+
+
+def drawing(kind, prompt, output, width, height, seed, extra=(), start=None, mask=None, strength=None, seconds=0):
+    """The command for sd-cli, and the size that it will have. start is a picture to change, or the first one of a video."""
+    video = kind.makes == "video"
+    grid = 32 if video else 64
+    width, height = (max(256, min(1280, round(v / grid) * grid)) for v in (width, height))
+    more = []
+    if video:
+        more += ["-M", "vid_gen", "--video-frames", str(kind.frames(seconds or kind.seconds[0])), "--fps", str(kind.fps)]
+    if start and not video and kind.edit == "reference":
+        more += ["-r", str(start)]
+    elif start:
+        more += ["-i", str(start)]
+        if not video:
+            more += ["--strength", f"{kind.strength if strength is None else strength:.2f}"]
+            if mask:
+                more += ["--mask", str(mask)]
+    if not extra and (video or width * height > 640 * 640):      # MEASURED: 1024x1024 runs out of memory without both of these
+        extra = [*(() if "--attn-type" in kind.flags else ("--attn-type", "diffusion=flash")), *(() if "--vae-tiling" in kind.flags else ("--vae-tiling",))]
+    if not {"--params-backend", "--offload-to-cpu"} & set(kind.flags):
+        extra = ["--params-backend", "disk", *extra]
+    return [str(config.SD_CLI), *(str(part) for pair in kind.files for part in pair), "-p", prompt, *kind.flags, "--steps", str(kind.steps),
+            "-W", str(width), "-H", str(height), "-s", str(seed), "-o", str(output), *more, "--disable-image-metadata", *extra], width, height
+
+
+def rounds(kind, start=None, strength=None):
+    """How many steps sd-cli may say that it takes: fewer when it paints over a picture, and a second kind of step in some video models."""
+    totals = {kind.steps}
+    if start and kind.makes == "picture" and kind.edit == "start":
+        part = kind.steps * (kind.strength if strength is None else strength)
+        totals |= {max(1, int(part)), int(part) + 1}
+    if "--high-noise-steps" in kind.flags:
+        extra = int(kind.flags[kind.flags.index("--high-noise-steps") + 1])
+        totals |= {extra, kind.steps + extra} if extra > 0 else set(range(1, kind.steps + 1))
+    return totals
 
 
 def picture(path):
