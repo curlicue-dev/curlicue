@@ -8,6 +8,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from pathlib import Path
 
 import config
 
@@ -28,6 +29,7 @@ CREATE INDEX IF NOT EXISTS events_job ON events(job_id, id);
 
 class Store:
     def __init__(self, path=None):
+        self.folder = Path(path or config.DATABASE).parent       # a copy for a test has its own, so it never finds the user's sync
         self.db = sqlite3.connect(str(path or config.DATABASE), check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")

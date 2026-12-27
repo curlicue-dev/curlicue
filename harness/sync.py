@@ -60,7 +60,7 @@ def tidy(address):
 
 
 class Sync:
-    def __init__(self, talk, tell=lambda message: None, folder=config.DATA_DIR / "sync", name=""):
+    def __init__(self, talk, tell, folder, name=""):
         self.talk, self.tell, self.folder = talk, tell, Path(folder)
         self.mirror, self.file, self.trash = self.folder / "cloud", self.folder / "agreed.json", self.folder / "removed"
         self.name = re.sub(r"[^\w -]", "", name or platform.node())[:30] or "PC"

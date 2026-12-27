@@ -63,7 +63,7 @@ class ControlCentre(LocalSite):
         engine.real_models.make_room = lambda: [room.release() for room in self.rooms]
         self.open_again = open_again                         # closes the app and starts it once more
         self.updater = Updater(tell=store.broadcast)
-        self.sync = Sync(self.talk, store.broadcast)
+        self.sync = Sync(self.talk, store.broadcast, store.folder / "sync")
         store.on_broadcast = self._remember
         threading.Thread(target=self._gauges, daemon=True).start()
 

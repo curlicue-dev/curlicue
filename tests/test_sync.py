@@ -28,7 +28,7 @@ class Computer:
             (self.home / folder).mkdir(parents=True)
         with self:
             self.room = TalkRoom()
-        self.sync = Sync(self.room, folder=self.home / "sync", name=name)
+        self.sync = Sync(self.room, lambda message: None, folder=self.home / "sync", name=name)
 
     def __enter__(self):
         self.patches = [mock.patch.object(config, k, self.home / v) for k, v in (("TALKS_DIR", "talks"), ("PICTURES_DIR", "pictures"), ("PRIVATE_DIR", "private"), ("JOBS_DIR", "jobs"), ("LOGS_DIR", "logs"))]
@@ -258,6 +258,17 @@ class OddMoments(Pair):
             with self.assertRaisesRegex(CommandError, "public"):
                 self.a.sync.connect(str(self.cloud))
         self.assertEqual(subprocess.run([str(config.GIT), "branch"], cwd=self.cloud, capture_output=True, text=True).stdout, "")
+
+
+class TestCopies(unittest.TestCase):
+    def test_a_copy_with_its_own_data_never_uses_the_real_sync(self):
+        from harness.store import Store
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            store = Store(Path(folder) / "test.db")
+            try:
+                self.assertEqual(store.folder / "sync", Path(folder) / "sync")
+            finally:
+                store.close()
 
 
 class Addresses(unittest.TestCase):
