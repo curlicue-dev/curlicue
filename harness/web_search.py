@@ -12,12 +12,12 @@ import json
 import re
 import secrets
 import socket
-import ssl
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, quote, quote_plus, urljoin, urlsplit
 
+from harness import trust
 from harness.files import CommandError, Refused
 
 AGENT = "curlicue"
@@ -42,7 +42,7 @@ class _Pinned(http.client.HTTPSConnection):
     """Connects to the checked address, but still verifies the certificate for the real name."""
 
     def __init__(self, host, address):
-        super().__init__(host, 443, timeout=20, context=ssl.create_default_context())
+        super().__init__(host, 443, timeout=20, context=trust.context())
         self.address = address
 
     def connect(self):

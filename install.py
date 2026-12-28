@@ -24,6 +24,10 @@ import zipfile
 from pathlib import Path
 
 HOME = Path(__file__).resolve().parent
+sys.path.insert(0, str(HOME))                            # the packed Python does not look here by itself
+from harness import trust  # noqa: E402
+
+trust.use()
 RELEASES = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10"
 WINDOW = "--window" in sys.argv
 BUILDS = {"--amd": r"llama-b\d+-bin-win-(rocm|hip)[\w.-]*-x64\.zip", "--nvidia": r"llama-b\d+-bin-win-cuda-[\d.]+-x64\.zip", "": r"llama-b\d+-bin-win-vulkan-x64\.zip"}

@@ -2,6 +2,17 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.11.1
+
+Downloads that stopped with a certificate error work, and the Toys section uses all that your screen can show.
+
+### Better
+- While nothing else runs, toys are drawn at the full resolution and as often as your screen can show, on every computer. When a model works, it gets the graphics chip first, unless Performance is on
+- The Performance button says "144 fps"
+
+### Fixed
+- Installing the coding part, and other downloads, no longer stop with "certificate verify failed" on computers where Windows does not have all root certificates yet
+
 ## 1.11.0
 
 Two new toys, a new look for pinball and the peg game, and all games by mouse alone.

@@ -14,7 +14,7 @@ import urllib.request
 from pathlib import Path
 
 import config
-from harness import maps, taskbar
+from harness import maps, taskbar, trust
 from harness.engine import ACTIVE, Engine
 from harness.fake_model import FakeModels
 from harness.files import CommandError
@@ -165,6 +165,7 @@ def close_window(window):
 
 
 def main():
+    trust.use()
     if "--check" in sys.argv:
         return check()
     if already_running():

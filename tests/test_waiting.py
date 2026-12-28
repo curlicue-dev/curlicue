@@ -392,11 +392,13 @@ class Waiting(unittest.TestCase):
         self.tab.pump(1.5)
         button = "[...document.querySelectorAll('.toy-bar button')].find((b) => b.textContent.startsWith('Performance'))"
         on = self.js(f"{button}.getAttribute('aria-pressed')")
-        self.assertRegex(self.js(f"{button}.textContent"), r"\d+ a second")
+        self.assertRegex(self.js(f"{button}.textContent"), r"\d+ fps")
         self.js(f"{button}.click()")
         self.assertNotEqual(self.js(f"{button}.getAttribute('aria-pressed')"), on)
-        waits = self.toy("const { power } = await import('/js/toybox.js'), all = () => [power.wait({ slow: true }, false), power.wait({}, false), power.wait({}, true)]; localStorage.setItem('toys-power', '1'); const fast = all(); localStorage.setItem('toys-power', '0'); const saving = all(); localStorage.removeItem('toys-power'); return [fast, saving];")
+        waits = self.toy("const { power } = await import('/js/toybox.js'), all = () => [power.wait({ slow: true }, false), power.wait({}, false), power.wait({}, true)]; power.free = false; localStorage.setItem('toys-power', '1'); const fast = all(); localStorage.setItem('toys-power', '0'); const saving = all(); localStorage.removeItem('toys-power'); return [fast, saving];")
         self.assertEqual(waits, [[3, 3, 14], [30, 14, 30]])
+        self.tab.pump(0.6)
+        self.assertTrue(self.toy("const { power } = await import('/js/toybox.js'); return power.free && power.best;"))      # nothing else runs: full quality, also with the button off
 
     # ------------------------------------------------------------ what runs, in every section
     def test_running_work_is_shown_beside_the_toys_and_told_when_ready(self):
@@ -411,6 +413,7 @@ class Waiting(unittest.TestCase):
         self.tab.pump(1.6)
         self.assertEqual(json.loads(self.js(rows)), [["A lighthouse in a storm", True], ["What is the tallest tree?", False]])
         self.assertEqual(self.js("document.querySelector('.running .slot-title').textContent"), "Running · 1 waiting")
+        self.assertFalse(self.toy("const { power } = await import('/js/toybox.js'); return power.free;"))
         self.assertEqual(self.js("document.querySelector('.running-row .bar').style.getPropertyValue('--part')"), "0.375")      # one and a half of four
         if os.environ.get("SHOT"):
             self.tab.screenshot(Path(os.environ["SHOT"]))

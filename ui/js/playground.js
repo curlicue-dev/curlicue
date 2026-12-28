@@ -2,6 +2,7 @@
 import { h, icon } from "./util.js";
 import { fullButton } from "./full.js";
 import { sound, soundChoice } from "./sound.js";
+import { running } from "./running.js";
 import { state } from "./state.js";
 import { hurry, listen, pace, power, SPEEDS } from "./toybox.js";
 import { find, groups, inGroup, isLoved, keepGroup, lastGroup, love } from "./toy_shelf.js";
@@ -33,7 +34,7 @@ export function toyRoom() {
   label();
   const card = state.gauges?.gpu_own; power.usual = Boolean(card);
   let shown = 0, counted = 0; const rate = h("span", { class: "num" }), strong = h("button", { onclick: () => { power.flip(); fine = pace(); shown = 0; counted = performance.now(); rate.textContent = ""; strength(); } }, icon("spark"), h("span", {}, "Performance"), rate);
-  const strength = () => { strong.classList.toggle("main", power.on); strong.setAttribute("aria-pressed", String(power.on)); strong.title = power.on ? "Every picture that your screen can show, and sharp. Press to save power" : "Saves power and leaves room for the model. Press for smoother pictures"; };
+  const strength = () => { strong.classList.toggle("main", power.on); strong.setAttribute("aria-pressed", String(power.on)); strong.title = power.on ? "Full quality all the time, also while a model works. Press to leave it the graphics chip" : "Full quality while nothing else runs. A working model gets the graphics chip first. Press to keep full quality then too"; };
   strength();
   let times = 1;
   const fast = h("button", { title: "Fast forward (F)", onclick: () => { times = SPEEDS[(SPEEDS.indexOf(times) + 1) % SPEEDS.length]; quick(); } }), quick = () => { fast.replaceChildren(icon("fast"), times === 1 ? "Fast forward" : `${times}× speed`); fast.classList.toggle("main", times > 1); };
@@ -41,13 +42,14 @@ export function toyRoom() {
   const step = (by) => { const list = listed().length ? listed() : inGroup("All"), at = list.indexOf(chosen); show(list[at < 0 ? 0 : (at + by + list.length) % list.length]); };       // within the group that is open
   function frame(time) {
     sound(room.isConnected && may.on);
-    if (!room.isConnected) return;                               // another section was opened
+    if (!room.isConnected) { power.free = false; return; }        // another section was opened
     requestAnimationFrame(frame);
     const model = state.latest.model, working = model?.model && model.state !== "empty";   // then the graphics chip is needed there: 30 pictures a second, less sharp
-    if (document.hidden || time - last < power.wait(toy, working && (!power.on || model.state !== "ready"))) return;
-    const dt = Math.max(0.001, Math.min(0.034, (time - last) / 1000 || 0.016)), w = canvas.clientWidth, tall = canvas.clientHeight, ratio = Math.min(working && !power.on ? 1 : 2, fine(time, w, tall, toy));
+    power.free = (!working || model.state === "ready") && !Number(running.dataset.count);
+    if (document.hidden || time - last < power.wait(toy, working && (!power.best || model.state !== "ready"))) return;
+    const dt = Math.max(0.001, Math.min(0.034, (time - last) / 1000 || 0.016)), w = canvas.clientWidth, tall = canvas.clientHeight, ratio = Math.min(working && !power.best ? 1 : 2, fine(time, w, tall, toy));
     last = time; shown++;
-    if (time - counted > 1000) { rate.textContent = `${Math.round(shown * 1000 / (time - counted))} a second`; counted = time; shown = 0; }
+    if (time - counted > 1000) { rate.textContent = `${Math.round(shown * 1000 / (time - counted))} fps`; counted = time; shown = 0; }
     if (w < 50 || tall < 50) return;
     if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(tall * ratio)) { canvas.width = Math.round(w * ratio); canvas.height = Math.round(tall * ratio); }
     if (!toy || Math.abs(wide - w) > 60 || Math.abs(high - tall) > 60) { toy = TOYS[chosen].make(w, tall); [wide, high] = [w, tall]; }

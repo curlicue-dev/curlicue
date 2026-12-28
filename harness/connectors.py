@@ -28,6 +28,7 @@ from ctypes import wintypes
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import config
+from harness import trust
 from harness.files import CommandError
 from harness.sandbox import NO_WINDOW, Job
 
@@ -100,7 +101,7 @@ class _Stay(urllib.request.HTTPRedirectHandler):
         return None                                              # a key must never be handed on to another address
 
 
-_open = urllib.request.build_opener(_Stay).open
+_open = urllib.request.build_opener(_Stay, trust.Checked()).open
 
 
 def _get(address):
