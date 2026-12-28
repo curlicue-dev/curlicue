@@ -12,7 +12,7 @@ export const tell = (kind, data) => (listeners[kind] || []).forEach((run) => run
 
 export async function get(path, query = {}) {
   const reply = await fetch(`/api/${path}?${new URLSearchParams(query)}`);
-  const data = await reply.json().catch(() => ({ error: "The harness did not answer." }));
+  const data = await reply.json().catch(() => ({ error: "Curlicue did not answer." }));
   if (!reply.ok) throw new Error(data.error);
   return data;
 }
@@ -24,7 +24,7 @@ export async function post(path, body = {}) {
     if (!reply.ok) throw new Error(data.error);
     return data;
   } catch (error) {
-    toast(error.message === "Failed to fetch" ? "The harness is not running. Start main.py again." : error.message);
+    toast(error.message === "Failed to fetch" ? "Curlicue did not answer. If this happens again, close it and open it again." : error.message);
     return null;
   }
 }

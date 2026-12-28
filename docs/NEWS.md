@@ -2,6 +2,17 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.6.2
+
+“Improve the words” works with real photos again, and the coin pusher is new.
+
+### New
+- The coin pusher is built anew: coins lie on each other and stay still until something pushes them, they fall and tumble over the lip, and the machine has depth. Hold the mouse to pour, and watch out for the green ones
+
+### Fixed
+- Image: improving the words for a photo said “The harness is not running”. Curlicue was running, but it refused photos over about 1 MB there
+- When something cannot be sent, the message says so in plain words
+
 ## 1.6.1
 
 The window behaves like an app of its own.

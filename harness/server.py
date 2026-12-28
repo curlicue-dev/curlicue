@@ -164,7 +164,8 @@ class ControlCentre(LocalSite):
 
 class Handler(LocalHandler):
     server: ControlCentre
-    big = {"/api/talk-voice": 60_000_000,                    # about twenty minutes of speech
+    big = {"/api/easel-improve": 40_000_000, "/api/private-improve": 40_000_000,      # the picture, and once more with the painted part
+           "/api/talk-voice": 60_000_000,                    # about twenty minutes of speech
            "/api/talk-send": 12_000_000, "/api/private-send": 12_000_000, "/api/read-file": 45_000_000, "/api/easel-make": 36_000_000, "/api/private-make": 36_000_000, "/api/sheet-show": 6_500_000, "/api/sheet-keep": 6_500_000}      # pictures and documents
     special = {"/api/live": "_live", "/api/picture": "_picture", "/api/sheet": "_sheet", "/api/map-piece": "_map_piece", "/api/private-picture": "_private_picture", "/api/easel-picture": "_easel_picture"}
 

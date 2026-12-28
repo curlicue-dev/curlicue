@@ -341,62 +341,141 @@ function rainToy(w, tall) {
   };
 }
 
-/** A coin run: hundreds of coins on two shelves, the upper one slides to and fro and pushes them over the edge, as in an arcade. Seen from above and a bit from the front. */
+/** A coin pusher. The upper shelf slides to and fro under a fixed wall, which scrapes its coins over the edge, and its front pushes those on the floor over the lip. Coins lie on each other, up to four high. */
 function coinsToy(w, tall) {
-  const W = Math.min(w * 0.8, tall * 1.25), left = -W / 2, right = W / 2, back = -tall * 0.4, lip = tall * 0.27, R = Math.max(9, W / 34), TILT = 0.62, fly = sparks();
-  const KINDS = [["#f4c542", "#b98216", "#ffe79a", 1], ["#d3dae3", "#8a94a3", "#ffffff", 2], ["#e08a5a", "#97502c", "#ffc7a3", 1], ["#58c9b9", "#1f7f74", "#c8fff5", 10]];
-  let coins = [], clock = 0, won = 0, shown = 0, next = 1, flash = 0;
-  const shelf = () => back + tall * (0.28 + 0.1 * Math.sin(clock * 0.95));                       // how far the slider reaches
-  const kind = () => { const k = Math.random(); return k < 0.7 ? 0 : k < 0.86 ? 2 : k < 0.97 ? 1 : 3; };
-  const add = (x, y, up, z = 0) => { if (coins.length < 240) coins.push({ x, y, z, up, k: kind(), vx: 0, vy: 0, vz: 0, face: Math.random() * 3 }); };
-  for (let y = lip - R * 0.1; y > back + tall * 0.36; y -= R * 1.16) for (let x = left + R + (Math.random() * R); x < right - R; x += R * between(2, 2.22)) add(x, y + between(-2, 2), false);
-  for (let k = 0; k < 44; k++) add(between(left + R, right - R), between(back + R, back + tall * 0.24), true);
-  const drop = (x) => { add(clamp(x, left + R, right - R) + between(-3, 3), back + tall * between(0.05, 0.12), true, 150); sfx.note(86, 0.08); };
-  function push(list, edge) {                                                          // coins may not overlap; two rounds are enough
-    const box = R * 2, map = new Map(), key = (x, y) => Math.floor((x - left) / box) * 1000 + Math.floor((y - back + 100) / box);
-    for (const c of list) { const k = key(c.x, c.y); (map.get(k) || map.set(k, []).get(k)).push(c); }
-    for (const c of list) for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (const o of map.get(key(c.x + a * box, c.y + b * box)) || []) {
-      if (o === c || o.z > 6 || c.z > 6) continue; const dx = o.x - c.x, dy = (o.y - c.y) / 0.68, d2 = dx * dx + dy * dy; if (d2 >= box * box * 0.86 || !d2) continue;
-      const d = Math.sqrt(d2), p = (box * 0.93 - d) * 0.5, front = dy > 0 ? 0.62 : 0.38; c.x -= dx / d * p; c.y -= dy / d * p * (1 - front) * 1.36; o.x += dx / d * p; o.y += dy / d * p * front * 1.36;
+  const W = Math.min(w * 0.78, tall * 1.2), R = W / 27, side = W / 2, SPAN = tall * 0.53, TILT = 0.62, FAR = 0.3, D = SPAN * (1 + FAR) / TILT, LIP = tall * 0.27, HOR = LIP - D * TILT / FAR, THICK = R * 0.3, H = THICK * 4.6, fly = sparks();
+  const near = (d) => 1 / (1 + FAR * (1 - d / D)), down = (d) => HOR + (LIP - HOR) * near(d), at = (x, d, z = 0) => { const p = near(d); return [x * p, HOR + (LIP - HOR) * p - z * 0.8 * p]; };      // from the machine to the screen
+  const KINDS = [{ main: "#e6b13c", dark: "#8a5a12", light: "#ffeeb0", worth: 1 }, { main: "#c98052", dark: "#6e3a1c", light: "#ffd3b0", worth: 1 }, { main: "#c6cdd4", dark: "#667079", light: "#ffffff", worth: 2 }, { main: "#3fa58c", dark: "#14564a", light: "#c9fff0", worth: 10 }];
+  const S = 2, TURNS = 5, wide = R * 2.5;
+  let coins = [], clock = 0, won = 0, shown = 0, next = 0.6, glow = 0, run = 0, since = 9, queue = [], notes = [], rest = 0;
+  const reach = (t) => D * (0.4 + 0.115 * Math.sin(t * 0.9)), kind = () => { const k = Math.random(); return k < 0.68 ? 0 : k < 0.86 ? 1 : k < 0.965 ? 2 : 3; };
+  const make = (x, d, up, z, level = 0) => { const c = { x, d, z, up, level, k: kind(), face: Math.floor(Math.random() * TURNS), vz: 0, a: 0, spin: 0, mx: 0, md: 0, air: false, gone: false }; coins.push(c); return c; };
+  for (let row = 0, d = D - R * 0.6; d > reach(0) + R * 1.1; d -= R * 1.76, row++) for (let x = -side + R + (row % 2 ? R : 0); x <= side - R; x += R * 2.02) if (Math.random() < 0.93) make(x + between(-0.5, 0.5), d, false, 0);
+  for (let k = 0; k < 26; k++) make(between(-side + R, side - R), between(D * 0.6, D * 0.9), false, THICK, 1);
+  for (let row = 0, d = R * 1.1; d < reach(0) - R * 0.7; d += R * 1.8, row++) for (let x = -side + R + (row % 2 ? R : 0); x <= side - R; x += R * 2.05) if (Math.random() < 0.8) make(x, d, true, 0);
+  function drop(x) { if (coins.length > 260) return; const c = make(clamp(x, -side + R, side - R), between(D * 0.09, D * 0.2), true, tall * 0.3); c.air = true; c.a = Math.random() * PI; c.spin = between(7, 12) * any([-1, 1]); }
+
+  /** Coins of one layer never overlap. They only move when something pushes them, so that a pile at rest lies still. */
+  function spread(list, low) {
+    const box = R * 2.3, map = new Map(), key = (x, d) => Math.floor((x + side) / box) * 512 + Math.floor((d + box) / box), pairs = [];
+    for (const c of list) { const k = key(c.x, c.d); (map.get(k) || map.set(k, []).get(k)).push(c); }
+    list.sort((a, b) => a.d - b.d); list.forEach((c, i) => { c.i = i; });
+    for (const c of list) for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (const o of map.get(key(c.x + a * box, c.d + b * box)) || []) if (o.i > c.i) pairs.push(c, o);
+    for (let turn = 0; turn < 7; turn++) {
+      for (let k = 0; k < pairs.length; k += 2) {
+        const c = pairs[k], o = pairs[k + 1], dx = o.x - c.x, dd = o.d - c.d, far = Math.hypot(dx, dd) || 0.01, over = R * 1.98 - far; if (over < 0.05) continue;
+        const p = Math.min(over * 0.9, R * 0.05) / far; c.x -= dx * p * 0.36; c.d -= dd * p * 0.36; o.x += dx * p * 0.64; o.d += dd * p * 0.64;
+      }
+      for (const c of list) { c.x = clamp(c.x, -side + R, side - R); if (c.d < low) c.d += Math.min(low - c.d, R * 0.12); }
     }
-    for (const c of list) { c.x = clamp(c.x, left + R, right - R); if (c.y < edge) c.y = edge; }
   }
-  const stamps = KINDS.map(([main, dark, light]) => {                                  // each kind is painted once and then only copied
-    const one = document.createElement("canvas"), pen = one.getContext("2d", { willReadFrequently: true }), h = R * TILT; one.width = Math.ceil((2 * R + 4) * 1.6); one.height = Math.ceil((2 * h + 10) * 1.6); pen.setTransform(1.6, 0, 0, 1.6, one.width / 2, (h + 3) * 1.6);
-    pen.fillStyle = dark; pen.beginPath(); pen.ellipse(0, 4, R, h, 0, 0, PI); pen.ellipse(0, 0, R, h, 0, PI, 2 * PI); pen.fill(); pen.fillStyle = main; pen.beginPath(); pen.ellipse(0, 0, R, h, 0, 0, 6.2832); pen.fill();
-    pen.strokeStyle = dark; pen.lineWidth = 1.2; pen.beginPath(); pen.ellipse(0, 0, R * 0.7, h * 0.7, 0, 0, 6.2832); pen.stroke(); pen.strokeStyle = light; pen.lineWidth = 1.6; pen.beginPath(); pen.ellipse(0, 0, R * 0.86, h * 0.86, 0, 3.5, 4.9); pen.stroke();
-    return one;
+  const onTop = (c, list, level, far) => list.filter((o) => o !== c && o.level === level && !o.air && Math.abs(o.x - c.x) < far && Math.hypot(o.x - c.x, o.d - c.d) < far);
+  function settle(list, low, dt) {
+    for (const c of list) { c.px = c.x; c.pd = c.d; }
+    for (let level = 0; level < 4; level++) {
+      const layer = list.filter((c) => c.level === level && !c.air); if (!layer.length) continue;
+      if (level) for (const c of layer) {                                              // it lies on others and goes where they go
+        const under = onTop(c, list, level - 1, R * 1.55);
+        if (!under.length) { c.level--; c.vz = 0; continue; }
+        c.x += under.reduce((s, o) => s + o.mx, 0) / under.length; c.d += under.reduce((s, o) => s + o.md, 0) / under.length;
+        if (under.length === 1) { const o = under[0], far = Math.hypot(c.x - o.x, c.d - o.d) || 1; if (far > R * 0.75) { c.x += (c.x - o.x) / far * R * dt; c.d += (c.d - o.d) / far * R * dt; } }      // on the edge of one alone it slips off
+      }
+      spread(layer, low + (level ? R * 0.15 * level : 0));
+      for (const c of layer) { c.mx = c.x - c.px; c.md = c.d - c.pd; }
+    }
+  }
+  function land(c, list) {
+    let level = 0; while (level < 3 && onTop(c, list, level, R * 1.2).length) level++;
+    const hard = Math.min(1, -c.vz / 700); c.level = level; c.air = false; c.a = 0; c.vz = 0; c.z = Math.max(c.z, level * THICK); if (hard > 0.12) sfx.note(88 + any([0, 3, 5, 7, 10]), 0.03 + hard * 0.05);
+  }
+  function step(dt) {
+    const was = reach(clock); clock += dt; const edge = reach(clock), upper = coins.filter((c) => c.up && !c.gone), lower = coins.filter((c) => !c.up && !c.gone);
+    for (const c of upper) if (!c.air) c.d += edge - was;
+    settle(upper, R, dt); settle(lower, edge + R, dt);
+    for (const c of coins) {
+      if (c.gone) { c.vz -= 1500 * dt; c.z += c.vz * dt; c.d += 70 * dt; c.a += c.spin * dt; continue; }
+      const list = c.up ? upper : lower;
+      if (c.air) { c.vz -= 1700 * dt; c.z += c.vz * dt; c.a += c.spin * dt; if (!c.up && c.d < edge + R) c.d += 130 * dt; if (c.z <= THICK * 0.5 || (c.vz < 0 && c.z < THICK * 3.2 && c.z <= THICK * (1 + Math.max(-1, ...onTop(c, list, 0, R * 1.2).map(() => 0))))) land(c, list); continue; }
+      const lie = c.level * THICK; if (c.z > lie) { c.vz -= 1500 * dt; c.z = Math.max(lie, c.z + c.vz * dt); if (c.z === lie) c.vz = 0; } else c.z += (lie - c.z) * Math.min(1, dt * 18);
+      if (c.up && c.d > edge + R * 0.1) { c.up = false; c.air = true; c.z += H; c.vz = 0; c.spin = between(2, 4); c.a = 0; c.level = 0; }      // over the edge of the shelf
+      else if (!c.up && c.d > D + (c.level ? R * 0.25 : 0)) fall(c);
+    }
+    coins = coins.filter((c) => !c.gone || c.z > -tall * 0.4);
+  }
+  function fall(c) {
+    const { worth, light } = KINDS[c.k], [x, y] = at(c.x, D); c.gone = true; c.vz = 40; c.spin = between(5, 9); run = since < 0.7 ? Math.min(run + 1, 14) : 0; since = 0; won += worth; glow = 1;
+    sfx.note(67 + [0, 2, 4, 7, 9][run % 5] + 12 * Math.floor(run / 5), worth > 5 ? 0.3 : 0.12); fly.add(x, y, light, worth > 5 ? 34 : 6, worth > 5 ? 300 : 130); if (worth > 1) notes.push({ x, y: y - R, t: 0, text: `+${worth}` });
+    if (worth > 5) for (let k = 0; k < 14; k++) queue.push({ wait: 0.25 + k * 0.07, x: between(-side, side) });      // a green one brings a shower
+  }
+
+  // ---- painted once
+  const sheet = (wd, hg, paint) => { const c = document.createElement("canvas"), p = c.getContext("2d", { willReadFrequently: true }); c.width = Math.ceil(wd * S); c.height = Math.ceil(hg * S); p.setTransform(S, 0, 0, S, 0, 0); paint(p); return c; };
+  const oval = (p, x, y, r, by = TILT) => { p.beginPath(); p.ellipse(x, y, r, r * by, 0, 0, 2 * PI); };
+  const stamps = KINDS.map(({ main, dark, light, worth }) => Array.from({ length: TURNS }, (_, turn) => sheet(wide, wide, (p) => {
+    const x = wide / 2, y = wide / 2 - THICK * 0.4, t = THICK * 0.8, across = (list) => { const g = p.createLinearGradient(x - R, y - R * TILT, x + R, y + R * TILT); for (const [k, c] of list) g.addColorStop(k, c); return g; };
+    p.fillStyle = "rgba(8, 5, 16, 0.1)"; for (const by of [1.2, 1.13, 1.06]) { oval(p, x + R * 0.05, y + t + R * 0.06, R * by); p.fill(); }
+    const rim = p.createLinearGradient(x - R, 0, x + R, 0); for (const [k, c] of [[0, dark], [0.25, main], [0.36, light], [0.5, main], [1, dark]]) rim.addColorStop(k, c);
+    p.fillStyle = rim; p.beginPath(); p.ellipse(x, y + t, R, R * TILT, 0, 0, PI); p.ellipse(x, y, R, R * TILT, 0, PI, 2 * PI); p.fill();
+    p.strokeStyle = dark; p.globalAlpha = 0.4; p.lineWidth = 0.7; for (let k = 1; k < 18; k++) { const a = k * PI / 18, ex = x + Math.cos(a) * R, ey = y + Math.sin(a) * R * TILT; p.beginPath(); p.moveTo(ex, ey); p.lineTo(ex, ey + t); p.stroke(); } p.globalAlpha = 1;
+    p.fillStyle = across([[0, light], [0.35, main], [0.75, main], [1, dark]]); oval(p, x, y, R); p.fill();
+    p.fillStyle = across([[0, dark], [0.3, main], [0.7, main], [1, light]]); oval(p, x, y, R * 0.8); p.fill(); p.fillStyle = main; oval(p, x, y, R * 0.75); p.fill();
+    p.save(); p.translate(x, y); p.scale(1, TILT); p.rotate(turn * 2 * PI / 5 / TURNS + turn * 0.9);      // the mark in the middle: a star, or a cut stone on the green one
+    const mark = (off, colour) => { p.fillStyle = colour; p.beginPath(); const many = worth > 5 ? 6 : 10; for (let k = 0; k < many; k++) { const a = k * 2 * PI / many, r = R * (worth > 5 ? 0.46 : k % 2 ? 0.2 : 0.46); p.lineTo(Math.cos(a) * r + off, Math.sin(a) * r + off); } p.fill(); };
+    mark(-R * 0.045, light); mark(R * 0.045, dark); mark(0, main); p.restore();
+    p.save(); oval(p, x, y, R); p.clip(); p.fillStyle = "rgba(255, 255, 255, 0.2)"; p.beginPath(); p.moveTo(x - R * 0.75, y - R); p.lineTo(x - R * 0.2, y - R); p.lineTo(x - R * 0.7, y + R); p.lineTo(x - R * 1.25, y + R); p.fill(); p.restore();
+  })));
+  const quad = (p, points) => { p.beginPath(); for (const [x, y] of points) p.lineTo(x, y); p.closePath(); }, out = R * 0.9, topY = Math.max(-tall * 0.485, down(0) - tall * 0.15), foot = Math.min(tall * 0.485, LIP + tall * 0.2);
+  const shades = (p, x0, y0, x1, y1, list) => { const g = p.createLinearGradient(x0, y0, x1, y1); list.forEach((c, i) => g.addColorStop(i / (list.length - 1), c)); return g; };
+  const cabinet = sheet(w, tall, (p) => {
+    p.translate(w / 2, tall / 2); p.fillStyle = "rgba(0, 0, 0, 0.3)"; p.beginPath(); p.roundRect(-side - out - 5, topY + 8, W + 2 * out + 10, foot - topY, 20); p.fill();
+    p.fillStyle = shades(p, 0, topY, 0, foot, ["#4a3427", "#33231b", "#241813"]); p.beginPath(); p.roundRect(-side - out, topY, W + 2 * out, foot - topY, 16); p.fill(); p.strokeStyle = "#c59a52"; p.lineWidth = 1.6; p.beginPath(); p.roundRect(-side - out + 5, topY + 5, W + 2 * out - 10, foot - topY - 10, 12); p.stroke();
+    const [bx, by] = at(side, 0), roof = topY + tall * 0.05;
+    p.fillStyle = shades(p, 0, roof, 0, by, ["#131c26", "#24323f"]); quad(p, [[-side, roof], [side, roof], [side, LIP], [-side, LIP]]); p.fill();
+    p.fillStyle = shades(p, 0, by, 0, LIP, ["#2b3d4b", "#4d6577", "#6d8797"]); quad(p, [[-bx, by], [bx, by], [side, LIP], [-side, LIP]]); p.fill();
+    p.save(); p.clip(); p.globalAlpha = 0.05; p.strokeStyle = "#fff"; p.lineWidth = 1; for (let k = -30; k <= 30; k++) { p.beginPath(); p.moveTo(...at(k * side / 30, 0)); p.lineTo(...at(k * side / 30, D)); p.stroke(); } p.restore();
+    for (const s of [-1, 1]) { p.fillStyle = shades(p, s * side, 0, s * bx, 0, ["#3c5060", "#1a2530"]); quad(p, [[s * side, roof], [s * bx, roof], [s * bx, by], [s * side, LIP]]); p.fill(); }
   });
+  const front = sheet(w, tall, (p) => {                                                // what stands before the falling coins: the lip is behind them, the tray before them
+    p.translate(w / 2, tall / 2); const y = LIP + (foot - LIP) * 0.52; p.fillStyle = shades(p, 0, y, 0, foot, ["#54392a", "#2a1c15"]); p.beginPath(); p.roundRect(-side - out + 9, y, W + 2 * out - 18, foot - y - 9, [4, 4, 9, 9]); p.fill();
+    p.fillStyle = shades(p, -side, 0, side, 0, ["#8c6429", "#f0cf85", "#a97a35", "#f0cf85", "#8c6429"]); p.fillRect(-side - out + 9, y, W + 2 * out - 18, 3);
+    p.fillStyle = "#15100d"; p.beginPath(); p.roundRect(-W * 0.14, y + (foot - y) * 0.17, W * 0.28, (foot - y) * 0.6, 7); p.fill(); p.strokeStyle = "#c59a52"; p.lineWidth = 1.2; p.stroke();
+  });
+  const pit = LIP + (foot - LIP) * 0.55;
   function coin(pen, c) {
-    const y = c.y - c.z - (c.up ? 13 : 0), h = R * TILT; if (c.z > 2) { pen.fillStyle = "rgba(0, 0, 0, 0.25)"; pen.beginPath(); pen.ellipse(c.x, c.y - (c.up ? 13 : 0), R * 0.9, h * 0.9, 0, 0, 6.2832); pen.fill(); }
-    const one = stamps[c.k]; pen.drawImage(one, c.x - one.width / 3.2, y - h - 3, one.width / 1.6, one.height / 1.6);
+    const [x, y] = at(c.x, c.d, c.z + (c.up ? H : 0)), p = near(c.d), lean = c.air || c.gone ? Math.max(0.2, Math.abs(Math.cos(c.a))) : 1;
+    if (c.air) { const [sx, sy] = at(c.x, c.d, c.up ? H : 0), high = Math.min(1, c.z / (tall * 0.3)); pen.fillStyle = `rgba(8, 5, 16, ${0.34 - high * 0.22})`; pen.beginPath(); pen.ellipse(sx, sy, R * p * (0.9 + high * 0.3), R * p * p * TILT * (0.9 + high * 0.3), 0, 0, 2 * PI); pen.fill(); }
+    const wd = wide * p, hg = wide * p * (c.gone ? 1 : p + (1 - p) * 0.4) * lean; pen.drawImage(stamps[c.k][c.face], x - wd / 2, y - hg / 2 - THICK * p * 0.4, wd, hg);
   }
+  const layers = (list) => list.sort((a, b) => a.level - b.level || a.d - b.d);
   return {
     slow: true, dots: 1.6e6,
     frame(pen, dt, { mouse }) {
-      const was = shelf(); clock += dt; const edge = shelf(); flash = Math.max(0, flash - dt * 2); shown += (won - shown) * Math.min(1, dt * 5);
-      if ((next -= dt) < 0) { next = between(0.35, 0.8); drop(mouse ? mouse.x : Math.sin(clock * 0.5) * W * 0.36 + between(-20, 20)); }
-      for (const c of coins) {
-        if (c.z > 0 || c.vz) { c.vz -= 900 * dt; c.z += c.vz * dt; if (c.z <= 0) { c.z = 0; if (c.vz < -120) { c.vz *= -0.25; sfx.note(91 + any([0, 2, 4, 7]), 0.04); } else c.vz = 0; } }
-        if (c.up) { c.y += edge - was; if (c.y > edge - R * 0.2) { c.up = false; c.z = 13; c.y = edge + R * 0.8; } }
-        if (c.gone) { c.vy += 700 * dt; c.y += c.vy * dt; }
-      }
-      const upper = coins.filter((c) => c.up && c.z < 6), lower = coins.filter((c) => !c.up && !c.gone);
-      for (let k = 0; k < 2; k++) { push(upper, back + R * 0.7); push(lower, edge + R * 0.75); }
-      for (const c of lower) if (c.y > lip + R * 0.35) { c.gone = true; c.vy = 60; const worth = KINDS[c.k][3]; won += worth; flash = 1; sfx.note(72 + any([0, 4, 7, 12]) + (worth > 1 ? 12 : 0), worth > 5 ? 0.35 : 0.14); fly.add(c.x, lip + R, KINDS[c.k][2], worth > 5 ? 26 : 5, worth > 5 ? 260 : 120); }
-      coins = coins.filter((c) => c.y < tall * 0.62);
-      // the machine
-      pen.fillStyle = "#2a1f4a"; pen.beginPath(); pen.roundRect(left - 16, back - 34, W + 32, tall * 0.92, 18); pen.fill();
-      const floor = pen.createLinearGradient(0, back, 0, lip); floor.addColorStop(0, "#3b2f6b"); floor.addColorStop(1, "#6a56b0"); pen.fillStyle = floor; pen.fillRect(left, back, W, lip - back);
-      lower.sort((a, b) => a.y - b.y); for (const c of lower) if (!c.gone) coin(pen, c);
-      pen.fillStyle = "#1c1436"; pen.fillRect(left, edge - 13, W, 17); const top = pen.createLinearGradient(0, back, 0, edge); top.addColorStop(0, "#7a3f8f"); top.addColorStop(1, "#c25b9b"); pen.fillStyle = top; pen.fillRect(left, back, W, edge - back - 13); pen.fillStyle = "#ffd1ec"; pen.fillRect(left, edge - 15, W, 2);
-      for (const c of coins.filter((c) => c.up).sort((a, b) => a.y - b.y)) coin(pen, c);
-      pen.fillStyle = "#171029"; pen.fillRect(left, lip + 2, W, tall * 0.52 - lip - 34); pen.fillStyle = `rgba(255, 214, 120, ${0.35 + flash * 0.65})`; pen.fillRect(left, lip, W, 4); for (const c of coins) if (c.gone) coin(pen, c);
-      for (let k = 0; k < 22; k++) { pen.fillStyle = (k + Math.floor(clock * 3)) % 3 ? "#6b4a2c" : "#ffd977"; disc(pen, left + (k + 0.5) * W / 22, back - 17, 3.6); }
-      pen.fillStyle = "#ffe4a0"; pen.font = `700 ${Math.round(tall * 0.05)}px system-ui`; pen.textAlign = "center"; pen.fillText(Math.round(shown), 0, lip + tall * 0.12); fly.draw(pen, dt);
+      since += dt; glow = Math.max(0, glow - dt * 1.6); shown += (won - shown) * Math.min(1, dt * 6); if (won - shown < 0.05) shown = won;
+      if ((next -= dt) < 0) { next = mouse?.down ? 0.11 : between(0.5, 0.85); drop(mouse ? mouse.x + between(-6, 6) : Math.sin(clock * 0.43) * W * 0.4 + between(-20, 20)); } else if (mouse?.down) next = Math.min(next, 0.11);
+      for (const q of queue) if ((q.wait -= dt) <= 0) drop(q.x); queue = queue.filter((q) => q.wait > 0);
+      rest = Math.min(rest + dt, 0.05); while (rest >= 1 / 61) { step(1 / 60); rest = Math.max(0, rest - 1 / 60); }                      // always the same small steps: the pile behaves alike on every screen
+      const edge = reach(clock), lower = coins.filter((c) => !c.up && !c.gone && !c.air), upper = coins.filter((c) => c.up && !c.air), air = coins.filter((c) => c.air), gone = coins.filter((c) => c.gone);
+      pen.drawImage(cabinet, -w / 2, -tall / 2, w, tall);
+      // the shelf: its shadow on the floor, the front and the top
+      const [ex, ey] = at(side, edge), [tx, ty] = at(side, edge, H), [bx, by] = at(side, 0, H), [sx, sy] = at(side, edge + R * 1.5);
+      pen.fillStyle = shades(pen, 0, ey, 0, sy, ["rgba(6, 8, 14, 0.55)", "rgba(6, 8, 14, 0)"]); quad(pen, [[-ex, ey], [ex, ey], [sx, sy], [-sx, sy]]); pen.fill();
+      pen.fillStyle = shades(pen, 0, ty, 0, ey, ["#8d3f37", "#4c1d1b"]); quad(pen, [[-tx, ty], [tx, ty], [ex, ey], [-ex, ey]]); pen.fill();
+      pen.fillStyle = shades(pen, 0, by, 0, ty, ["#6d2d29", "#a8544a", "#bd6a5c"]); quad(pen, [[-bx, by], [bx, by], [tx, ty], [-tx, ty]]); pen.fill();
+      for (const c of layers(lower)) coin(pen, c);
+      pen.strokeStyle = "#f0cf85"; pen.lineWidth = 2; if (!lower.some((c) => c.level > 2)) { pen.beginPath(); pen.moveTo(-tx, ty); pen.lineTo(tx, ty); pen.stroke(); }
+      for (const c of layers(upper)) coin(pen, c);
+      pen.fillStyle = shades(pen, 0, by - R * 0.9, 0, by + R * 0.5, ["rgba(10, 12, 18, 0.9)", "rgba(10, 12, 18, 0)"]); pen.fillRect(-bx, by - R * 0.9, bx * 2, R * 1.4);      // the fixed wall throws a shadow
+      pen.save(); pen.beginPath(); pen.rect(-side, topY + tall * 0.05, W, tall); pen.clip(); for (const c of air.sort((a, b) => b.z - a.z)) coin(pen, c); pen.restore();      // they come out of the roof
+      pen.fillStyle = shades(pen, 0, LIP + R * 0.4, 0, pit, ["#17100d", "#0b0706"]); pen.fillRect(-side, LIP + R * 0.5, W, foot - LIP - R * 0.5 - 14);
+      const bright = Math.round(glow * 40); pen.fillStyle = shades(pen, -side, 0, side, 0, ["#8c6429", `rgb(${215 + bright} ${180 + bright} ${110 + bright})`, "#a97a35", `rgb(${215 + bright} ${180 + bright} ${110 + bright})`, "#8c6429"]); pen.fillRect(-side, LIP + R * 0.36, W, 5);
+      for (const c of gone) coin(pen, c);
+      pen.drawImage(front, -w / 2, -tall / 2, w, tall);
+      for (let k = 0; k < 25; k++) { const on = (Math.sin(k * 0.52 - clock * 2.2) + 1) / 2, y = topY + tall * 0.026; pen.fillStyle = `rgba(255, 214, 130, ${0.22 + on * 0.5 + glow * 0.28})`; disc(pen, (k - 12) * W / 25, y, Math.max(1.6, tall * 0.0055)); }
+      const size = tall * 0.052 * (1 + glow * 0.1); pen.fillStyle = "#ffdf98"; pen.font = `600 ${size}px Georgia, serif`; pen.textAlign = "center"; pen.textBaseline = "middle"; pen.fillText(Math.round(shown).toLocaleString("en"), 0, LIP + (foot - LIP) * 0.52 + (foot - LIP) * 0.48 * 0.48);
+      notes = notes.filter((n) => (n.t += dt) < 1.1); for (const n of notes) { pen.globalAlpha = 1 - n.t / 1.1; pen.fillText(n.text, n.x, n.y - n.t * 40); } pen.globalAlpha = 1; pen.textBaseline = "alphabetic"; fly.draw(pen, dt);
     },
-    /** Three coins at once, where you click. */
-    poke(x) { for (let k = 0; k < 3; k++) drop(x + (k - 1) * R * 1.6); },
+    /** Three coins, one after the other, where you click. */
+    poke(x) { for (let k = 0; k < 3; k++) queue.push({ wait: 0.001 + k * 0.08, x: x + (k - 1) * R * 1.3 }); },
   };
 }
 
@@ -452,7 +531,7 @@ export const WONDERS = {
   gold: { name: "Golden repair", hint: "Click the pot where it should break. Gold makes it whole again, and better than before.", make: goldToy },
   snow: { name: "Snow crystals", hint: "Each one grows in its own weather and is never seen again. Click for a breath of damp air.", make: snowToy },
   rain: { name: "Rainy window", hint: "Wipe the fogged glass with your mouse. Tap it, and the drops let go.", make: inked(rainToy) },
-  coins: { name: "Coin pusher", hint: "Coins land where your mouse is, a click drops three. Blue ones count for ten.", make: inked(coinsToy) },
+  coins: { name: "Coin pusher", hint: "Coins fall where your mouse is. Click for three, hold to pour. A green one counts for ten and brings a shower.", make: inked(coinsToy) },
   mirror: { name: "Kaleidoscope", hint: "Turn it by moving your mouse in circles. Click for other glass.", make: inked(mirrorToy) },
   plate: { name: "Singing plate", hint: "Sand on a ringing plate finds the still places. Touch the plate for a note that fits there.", make: plateToy },
 };

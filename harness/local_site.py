@@ -114,11 +114,17 @@ class LocalHandler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         size = self.headers.get("Content-Length") or "0"
         length = int(size) if size.isdecimal() else -1
-        if not self._allowed(changing=True) or not 0 <= length <= self.big.get(self.path, 1_000_000):
-            if 0 < length <= 1_000_000:
-                self.rfile.read(length)                          # or Windows drops the connection before the answer arrives
+        ours, most = self._allowed(changing=True), self.big.get(self.path, 1_000_000)
+        if not ours or not 0 <= length <= most:
+            left = length if 0 < length <= (200_000_000 if ours else 1_000_000) else 0
+            self.connection.settimeout(3)                        # some say that more comes than they send
+            try:
+                while left > 0 and (piece := self.rfile.read(min(left, 2**20))):      # or Windows drops the connection before the answer arrives
+                    left -= len(piece)
+            except OSError:
+                pass
             self.close_connection = True
-            return self._send(403, {"ok": False, "error": "Not allowed."})
+            return self._send(413, {"ok": False, "error": "That is too big to send."}) if ours and length > most else self._send(403, {"ok": False, "error": "Not allowed."})
         try:
             data = json.loads(self.rfile.read(length) or b"{}")
         except ValueError:

@@ -73,6 +73,18 @@ class ServerTests(ServerCase, unittest.TestCase):
             self.ask("POST", "/api/private-fire", {})
         self.assertEqual(self.ask("GET", path).status, 404)
 
+    def test_better_words_for_a_real_photo(self):
+        """Two pictures of several MB go along. In 1.5.2 to 1.6.1 the server hung up on them."""
+        photo = "data:image/png;base64," + "A" * 4_000_000
+        for path, room in (("easel", self.centre.easel), ("private", self.centre.private)):
+            with mock.patch.object(room, "improve") as improve:
+                self.assertEqual(self.ask("POST", f"/api/{path}-improve", {"prompt": "a red hat", "mode": "edit", "photo": photo, "marked": photo}).status, 200)
+            self.assertEqual(improve.call_args.args[-2:], (photo, photo))
+
+    def test_too_much_is_answered_and_not_hung_up_on(self):
+        answer = self.ask("POST", "/api/settings", {"theme": "x" * 5_000_000})
+        self.assertEqual((answer.status, json.loads(answer.body)["error"]), (413, "That is too big to send."))
+
     def test_a_kitchen_timer(self):
         shown = []
         with mock.patch.object(self.centre.timers, "show", lambda title, text: shown.append(text)):
@@ -139,7 +151,7 @@ class ServerTests(ServerCase, unittest.TestCase):
         self.assertEqual(self.ask("POST", "/api/settings", {"unknown": 1}).status, 400)
         self.assertEqual(self.ask("POST", "/api/settings", {"theme": "<script>"}).status, 400)
         self.assertEqual(self.ask("POST", "/api/settings", Content_Length="-1").status, 403)
-        self.assertEqual(self.ask("POST", "/api/settings", Content_Length="99999999").status, 403)
+        self.assertEqual(self.ask("POST", "/api/settings", Content_Length="99999999").status, 413)
         self.assertEqual(self.ask("POST", "/api/nothing", {}).status, 404)
 
     def test_protected_folders_cannot_be_added(self):

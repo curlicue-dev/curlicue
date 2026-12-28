@@ -263,7 +263,7 @@ class Waiting(unittest.TestCase):
         self.tab.pump(0.8)
         sheet = self.js("document.querySelector('.sheet').innerText")
         self.assertIn(f"Version {news.read()[0]['version']}", sheet)
-        self.assertIn(news.read()[0]["new"][0].split(": ")[-1][:30], sheet)
+        self.assertIn((news.read()[0]["new"] + news.read()[0]["fixed"])[0].split(": ")[-1][:30], sheet)
         self.assertEqual(self.centre.store.settings()["news"], config.VERSION)
         self.js("location.reload()")
         self.tab.pump(1.5)
