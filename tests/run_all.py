@@ -8,8 +8,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 HERE = Path(__file__).parent
-PARTS = {"test_engine.Repeats": 4, "test_existing.Existing": 4, "test_library.Shelf": 2, "test_waiting.Waiting": 2}
-SLOW = ("test_engine", "test_waiting", "test_existing.Existing", "test_library", "test_testing", "test_escape_pages", "test_escape_system")
+PARTS = {"test_engine.Repeats": 4, "test_existing.Existing": 4, "test_library.Shelf": 2, "test_waiting.Waiting": 3}
+CALM = "test_waiting.Waiting"          # looks at movement in the window: after the others, because a very busy computer leaves out most of the pictures
+SLOW = ("test_engine", "test_existing.Existing", "test_library", "test_testing", "test_escape_pages", "test_escape_system")
 
 
 def run(name):
@@ -31,12 +32,13 @@ if __name__ == "__main__":
     names = [n for n in names if len(sys.argv) < 2 or any(word.lower() in n.lower() for word in sys.argv[1:])]
     names.sort(key=lambda n: not n.startswith(SLOW))             # the slow ones first, so that none is left at the end
     failed = 0
-    with ThreadPoolExecutor(5) as pool:
-        for done in as_completed([pool.submit(run, name) for name in names]):
-            name, code, seconds, output = done.result()
-            failed += code != 0
-            if code:
-                print(output)
-            print(f"{'ok    ' if code == 0 else 'FAILED'} {name if " " not in name else name.split()[0].rpartition(".")[0] + f" ({len(name.split())} tests)":40} {seconds:5.1f}s  {output.strip().splitlines()[-3] if code == 0 else ''}", flush=True)
+    for some in ([n for n in names if not n.startswith(CALM)], [n for n in names if n.startswith(CALM)]):
+        with ThreadPoolExecutor(5) as pool:
+            for done in as_completed([pool.submit(run, name) for name in some]):
+                name, code, seconds, output = done.result()
+                failed += code != 0
+                if code:
+                    print(output)
+                print(f"{'ok    ' if code == 0 else 'FAILED'} {name if " " not in name else name.split()[0].rpartition(".")[0] + f" ({len(name.split())} tests)":40} {seconds:5.1f}s  {output.strip().splitlines()[-3] if code == 0 else ''}", flush=True)
     print(f"{len(names) - failed} of {len(names)} groups passed.")
     sys.exit(failed > 0 or not names)

@@ -233,7 +233,8 @@ class Waiting(unittest.TestCase):
         self.js("document.querySelectorAll('.link')[1].click()")
         self.tab.pump(0.4)
         room.make("a fox in snow", next(iter(config.PICTURE_MODELS)))
-        self.tab.pump(0.8)
+        opened = "(() => { const now = document.querySelector('.easel-now .wait')?.offsetHeight ?? 0, same = now > 200 && now === window.before; window.before = now; return same; })()"
+        self.at_rest(opened)
         full = self.js("document.querySelector('.easel-now .wait').offsetHeight")
         self.assertGreater(full, 200)
         self.slowly()
@@ -251,7 +252,8 @@ class Waiting(unittest.TestCase):
         # and again: the toy is used a second time, whole
         go.clear()
         room.make("a fox in snow", next(iter(config.PICTURE_MODELS)))
-        self.tab.pump(1)
+        self.js("window.before = 0")
+        self.at_rest(opened)
         self.assertEqual(self.js("document.querySelector('.easel-now .wait').offsetHeight"), full)
         go.set()
 
