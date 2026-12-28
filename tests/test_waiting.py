@@ -776,6 +776,34 @@ class Waiting(unittest.TestCase):
             t.poke(0, 0); go(5); for (const i of F.PINS[0].answer) { const [x, y] = t.now().pins[i]; t.poke(x, y); go(150); } out.state = t.now().state; out.streak = t.now().streak; localStorage.removeItem("toy-pins"); return out;""")
         self.assertEqual(["won"] * 7, said["right"]); self.assertEqual([True] * 6, said["wrong"]); self.assertEqual(("won", 1), (said["state"], said["streak"]))
 
+    def test_curllion_judges_what_is_typed(self):
+        said = self.toy("""const { QUESTIONS, judge, POINTS } = await import('/js/rare_answers.js'), q = (ask) => QUESTIONS.find((x) => x.ask === ask), say = (ask, text) => { const g = judge(q(ask), text); return g ? [g.name, POINTS[g.band]] : null; }, out = {};
+            out.many = QUESTIONS.length; out.own = QUESTIONS.every((x) => x.all.every((band) => band.every((name) => judge(x, name)?.name === name)));
+            out.judged = [say('A country in Europe', 'The Netherlands'), say('A country in Europe', 'holland'), say('A country in Europe', 'Lichtenstein'), say('A country in Europe', 'Japan'), say('A country in Africa', "Côte d'Ivoire".normalize('NFD').replace(/[\u0300-\u036f]/g, '')), say('A fruit', 'strawberries'), say('A fruit', 'aple'), say('A programming language', 'C'), say('A programming language', 'C++')];
+            localStorage.removeItem('toy-curllion'); const t = TOYS.curllion.make(900, 600); for (let k = 0; k < 9000; k++) frame(t); out.alone = localStorage.getItem('toy-curllion'); t.poke(0, 0); frame(t); out.asks = t.typing; t.poke(...t.now().field); out.after = t.typing;
+            const type = (text) => { for (const c of text) t.type(c); t.type('enter'); }; for (let i = 0; i < 7; i++) { if (i === 3) { for (let k = 0; k < 1600; k++) frame(t); } else type(t.now().list[i].all[3][0].replace(/[^a-z ]/g, '')); for (let k = 0; k < 70; k++) frame(t); out.last = t.now().sum; t.poke(0, 0); } frame(t); out.end = [t.now().state, t.now().points[3], localStorage.getItem('toy-curllion')]; localStorage.removeItem('toy-curllion'); return out;""")
+        self.assertGreaterEqual(said["many"], 25); self.assertTrue(said["own"])
+        self.assertEqual([["netherlands", 35], ["netherlands", 35], ["liechtenstein", 100], None, ["ivory coast", 70], ["strawberry", 10], None, ["c", 10], ["c++", 10]], said["judged"])
+        self.assertEqual([None, False, True], [said["alone"], said["asks"], said["after"]]); self.assertEqual(["end", 0, "600"], said["end"])
+
+    def test_shapes_fit_without_a_gap_however_they_are_pulled(self):
+        said = self.toy("""const { KINDS, outline } = await import('/js/quiet_toys.js'), area = (r) => Math.abs(r.reduce((s, [x, y], i) => { const [a, b] = r[(i + 1) % r.length]; return s + x * b - a * y; }, 0) / 2), out = [];
+            for (const kind of Object.keys(KINDS)) { const { corners, steps: [[ax, ay], [bx, by]] } = KINDS[kind], half = corners.length / 2; for (let g = 0; g < 20; g++) { const ring = outline(kind, Array.from({ length: half }, () => Array.from({ length: 4 }, () => [Math.random() * 0.2 - 0.1, Math.random() * 0.2 - 0.1]))); out.push(Math.abs(area(ring) - Math.abs(ax * by - ay * bx))); } }
+            const t = TOYS.tiles.make(1000, 600); t.poke(0, 0); for (let k = 0; k < 5; k++) frame(t); const [x, y] = t.now().knob(0, 1), was = t.now().pulls[0][1][1]; t.poke(x, y); frame(t, { x, y, down: true }); frame(t, { x, y: y + 20, down: true }); const now = t.now().pulls[0][1][1]; frame(t, { x, y: y + 20, down: false }); return { worst: Math.max(...out), pulled: now - was > 0.05, free: !t.now().holding };""")
+        self.assertLess(said["worst"], 0.004); self.assertEqual([True, True], [said["pulled"], said["free"]])
+
+    def test_the_garden_grows_while_nobody_looks(self):
+        said = self.toy("""const real = Date.now, out = {}; let now = real(); Date.now = () => now; try { localStorage.removeItem('toy-garden'); let t = TOYS.garden.make(1000, 620); for (let k = 0; k < 3000; k++) frame(t); out.alone = localStorage.getItem('toy-garden'); t.poke(0, 0); frame(t);
+            t.poke(...t.now().pots[2]); frame(t); out.planted = t.now().garden.pots[2].kind; now += 3600e3; t = TOYS.garden.make(1000, 620); frame(t); out.dry = [Math.round(t.now().garden.pots[2].grown), t.now().garden.pots[2].wet]; t.poke(...t.now().pots[2]); frame(t); now += 3600e3; frame(t); out.ripe = Math.round(t.now().garden.pots[2].grown); t.poke(...t.now().pots[2]); frame(t); out.picked = [t.now().total, t.now().garden.pots[2], JSON.parse(localStorage.getItem('toy-garden')).picked.cress];
+            out.seeds = t.now().buttons.length; for (let n = 0; n < 2; n++) { t.poke(...t.now().pots[0]); for (let q = 0; q < 2; q++) { now += 3600e3; frame(t); t.poke(...t.now().pots[0]); } } frame(t); out.more = [t.now().total, t.now().buttons.length]; } finally { Date.now = real; localStorage.removeItem('toy-garden'); } return out;""")
+        self.assertEqual([None, "cress", [120, 0], 180], [said["alone"], said["planted"], said["dry"], said["ripe"]]); self.assertEqual([1, None, 1], said["picked"]); self.assertEqual([3, [3, 4]], [said["seeds"], said["more"]])
+
+    def test_the_little_acorn_lives_on_and_never_dies(self):
+        said = self.toy("""const { lives, stage } = await import('/js/home_toys.js'), real = Date.now, out = {}; let now = real(); Date.now = () => now; const go = (t, n) => { for (let k = 0; k < n; k++) frame(t); }, key = (t, id) => { const b = t.now().buttons.find((x) => x[0] === id && x[3]); if (b) t.poke(b[1], b[2]); return Boolean(b); };
+            try { localStorage.removeItem('toy-pet'); let t = TOYS.pet.make(1000, 620); go(t, 2000); out.alone = localStorage.getItem('toy-pet'); t.poke(0, 0); go(t, 200); out.young = [t.now().stage, t.now().hatch]; const food = t.now().pet.food; out.fed = key(t, 'feed'); go(t, 500); out.more = t.now().pet.food > food + 15; const clean = t.now().pet.clean; key(t, 'wash'); go(t, 220); out.washed = t.now().pet.clean > clean;
+            now += 4 * 3600e3; t = TOYS.pet.make(1000, 620); go(t, 3); out.later = t.now().stage; now += 400 * 86400e3; go(t, 3); const p = t.now().pet; out.long = [p.food, p.fun, p.clean].map(Math.round); if (!p.asleep) { go(t, 3); key(t, 'sleep'); } out.asleep = t.now().pet.asleep; now += 9 * 3600e3; go(t, 3); out.rested = t.now().pet.rest > 60 || !t.now().pet.asleep; } finally { Date.now = real; localStorage.removeItem('toy-pet'); } return out;""")
+        self.assertEqual([None, [0, 1], True, True, True, 1], [said["alone"], said["young"], said["fed"], said["more"], said["washed"], said["later"]]); self.assertEqual([4, 4, 4], said["long"]); self.assertEqual([True, True], [said["asleep"], said["rested"]])
+
 
 if __name__ == "__main__":
     unittest.main()

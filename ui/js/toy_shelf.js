@@ -4,16 +4,18 @@ import { TOYS } from "./toys.js";
 
 export const GROUPS = {
   Games: "slingshot golf guard blackjack poker lastleaf match hands chess patience dice run pinball pegshooter laser coins tetris sandtetris snake bricks space swing hole katamari pegs pool stack merge slice marblerace fight dungeon",
-  Puzzles: "pins curldle mahjong cupboard parking cube maze life opening unwrap border guess",
+  Puzzles: "curllion pins curldle mahjong cupboard parking cube maze life opening unwrap border guess",
   Physics: "rings marbles trampoline dominoes cradle pendulums chaos chain press jelly cloth gears magnet ferro",
-  Calm: "fractal corner boat clocks snow rain mirror gold zen lava pond tree swirl water sand wrap popcorn fireworks spiro",
+  Calm: "tiles fractal corner boat clocks snow rain mirror gold zen lava pond tree swirl water sand wrap popcorn fireworks spiro",
   Music: "hop walls marimba harp plate",
-  Living: "creature octopus flock slime foodweb",
+  Living: "pet garden creature octopus flock slime foodweb",
   Worlds: "airport train planets planetmaker galaxy pipes",
   "Learning & sorting": "flap cars sort race pie puzzle words",
 };
 // Other words that somebody may look for
 const ALSO = {
+  pet: "tamagotchi virtual pet acorn feed animal", garden: "plants pots flowers water grow seeds windowsill",
+  curllion: "krillion rare answers quiz trivia questions words", tiles: "tessellation tessellating escher pattern hexagons interlocking",
   slingshot: "angry birds crows catapult throw tower blocks", pins: "pull the pin lava water nuts rescue",
   golf: "putt ball course hole windmill crazy golf", guard: "tower defence defense td waves beetles forest",
   curldle: "word letters guess five spelling", mahjong: "tiles solitaire shanghai pairs match chinese", cupboard: "organise sort shelf drag kitchen put away calm",
