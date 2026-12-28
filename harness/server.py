@@ -150,7 +150,7 @@ class ControlCentre(LocalSite):
         job = self.engine.current()
         return {
             "private": bool(self.private.entries or self.private.pictures or self.private.working),
-            "token": self.token, "settings": self.store.settings(), "job": job, "jobs": self.job_list(),
+            "version": config.VERSION, "token": self.token, "settings": self.store.settings(), "job": job, "jobs": self.job_list(),
             "steps": self.store.steps(job["id"]) if job else [], "events": self.light(self.store.events(job["id"], limit=1500)) if job else [],
             "queue": self.queue(), "latest": self.latest, "stream": self.stream, "gauges": {**monitor.reading(), "users": self.users, "loaded": self.loaded()}, "speeds": self.speeds,
             "models": {**{k: {"name": m.name, "about": m.about, "context": m.context, "ready": m.path.exists(), "chat": True} for k, m in config.MODELS.items() if not m.trial},

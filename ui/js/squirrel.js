@@ -15,6 +15,7 @@ const back = (tight) => chain([curl(31, 36, 20, tight ? 6 : 3, tight ? 1.1 : 1.6
 const FULL = { lines: [back(false), ...BODY], width: 6.2, eye: [73, 44, 4], nut: [85, 63, 5.6] };
 const SMALL = { lines: [back(true), ...BODY], width: 9, eye: [73, 44, 5.2], nut: [85, 63, 7] };
 const TINY = { lines: [chain([curl(28, 33, 20, 7, 0.85), bend([8, 33], 8, 62, 18, 88, 44, 88, 52, 88, 58, 88, 62, 88)])], width: 12, solid: "M50 91C42 72 47 56 60 48L58 20L73 33C86 36 97 45 95 53C93 60 84 60 79 61C80 73 78 83 73 92Z" };
+export const LOGO = FULL;                                         // for a canvas, see little_toys.js
 const shapeFor = (size) => (size < 36 ? TINY : size < 50 ? SMALL : FULL);
 
 const LOOP = 4000, still = matchMedia("(prefers-reduced-motion: reduce)");

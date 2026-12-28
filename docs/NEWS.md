@@ -2,6 +2,16 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.16.0
+
+Three new toys, and a tag that shows which ones are new.
+
+### New
+- **Forest match**: swap acorns, leaves and mushrooms to get three in a row, 30 moves a round
+- **Scissors paper rock** against the squirrel, which notices your habits
+- **Endless fractal**: hold the mouse to dive in, and the right button to come back out
+- Toys that came with the newest series of versions wear a "New" tag, and have a group of their own
+
 ## 1.15.0
 
 Easier for somebody who has never used AI at home: one first step, plain words, and errors that say what helps.

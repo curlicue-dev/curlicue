@@ -1,11 +1,12 @@
 // How the toys are sorted in the Toys section: groups, favourites, and a search that also knows other words for a toy.
+import { state } from "./state.js";
 import { TOYS } from "./toys.js";
 
 export const GROUPS = {
-  Games: "chess patience dice run pinball pegshooter laser coins tetris sandtetris snake bricks space swing hole katamari pegs pool stack merge slice marblerace fight dungeon",
+  Games: "match hands chess patience dice run pinball pegshooter laser coins tetris sandtetris snake bricks space swing hole katamari pegs pool stack merge slice marblerace fight dungeon",
   Puzzles: "parking cube maze life opening unwrap border guess",
   Physics: "rings marbles trampoline dominoes cradle pendulums chaos chain press jelly cloth gears magnet ferro",
-  Calm: "corner boat clocks snow rain mirror gold zen lava pond tree swirl water sand wrap popcorn fireworks spiro",
+  Calm: "fractal corner boat clocks snow rain mirror gold zen lava pond tree swirl water sand wrap popcorn fireworks spiro",
   Music: "hop walls marimba harp plate",
   Living: "creature octopus flock slime foodweb",
   Worlds: "airport train planets planetmaker galaxy pipes",
@@ -13,6 +14,7 @@ export const GROUPS = {
 };
 // Other words that somebody may look for
 const ALSO = {
+  match: "three in a row gems candy swap puzzle acorn leaf berry", hands: "rock paper scissors roshambo", fractal: "mandelbrot zoom infinite maths",
   mirror: "glass pattern colours symmetry gems",
   boat: "steamboat captain wheel old cartoon film ship", run: "platform jump squirrel forest",
   patience: "solitaire klondike cards windows cascade", dice: "die throw roll random number yahtzee",
@@ -37,8 +39,11 @@ if (homeless.length) sorted.Other = homeless.sort(byName);
 let loved = read("toys-loved", []).filter((n) => TOYS[n]);
 export const isLoved = (name) => loved.includes(name);
 export function love(name) { loved = isLoved(name) ? loved.filter((n) => n !== name) : [...loved, name]; keep("toys-loved", loved); }
-export const groups = () => ["All", "Favourites", ...Object.keys(sorted)];
-export const inGroup = (group) => (group === "All" ? Object.keys(TOYS).sort(byName) : group === "Favourites" ? [...loved].sort(byName) : sorted[group] || []);
+/** New: it came with this series of versions. since is the first one that had it, so 1.16 stands for 1.16.0, 1.16.1 and so on. */
+export const isNew = (name) => Boolean(TOYS[name].since) && TOYS[name].since === String(state.version || "").split(".").slice(0, 2).join(".");
+const fresh = () => Object.keys(TOYS).filter(isNew).sort(byName);
+export const groups = () => ["All", ...(fresh().length ? ["New"] : []), "Favourites", ...Object.keys(sorted)];
+export const inGroup = (group) => (group === "All" ? Object.keys(TOYS).sort(byName) : group === "New" ? fresh() : group === "Favourites" ? [...loved].sort(byName) : sorted[group] || []);
 export const groupOf = (name) => Object.keys(sorted).find((g) => sorted[g].includes(name));
 export const lastGroup = () => { const g = read("toys-group", "All"); return groups().includes(g) ? g : "All"; };
 export const keepGroup = (group) => keep("toys-group", group);

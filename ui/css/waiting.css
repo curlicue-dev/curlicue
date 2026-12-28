@@ -26,3 +26,4 @@
 .calm + .flow { height: 150px; } .calm + .flow .flow-text { padding-top: 62px; }
 @media (max-width: 900px) { .toy-bar h1 { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; } }
 @media (max-width: 900px) { .toy-bar h1 { font-size: 18px; } }
+.toy-new { margin-left: auto; font-size: 11px; padding: 1px 7px; }

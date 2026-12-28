@@ -18,6 +18,7 @@ from harness import claw_test, computer as computer_module, monitor, news
 from harness.files import CommandError
 from harness.pages import PageResult, _Browser, _Tab
 
+OLD_TOYS = 87                                              # how many came before toys noted their version
 NAME = "Some-Very-Long-Model-Name-27B-Instruct-Extra-UD-Q4_K_XL-v2-final"
 
 PICTURE = base64.b64decode(claw_test.picture().split(",")[1])
@@ -509,6 +510,56 @@ class Waiting(unittest.TestCase):
             self.assertLess(said[1], 2, name)
             self.assertGreater(said[2], 5, name)
             self.assertEqual(said[3:], [False, True, 1, False], name)
+
+    def test_forest_match(self):
+        """Every swap that counts makes a row of three, what falls down fills the board, and only a round played by hand counts."""
+        said = self.toy("""localStorage.removeItem('toy-match'); const t = TOYS.match.make(700, 600), settle = () => { let k = 0; do frame(t); while (t.now().state !== 'idle' && k++ < 4000); return k; }; settle();
+            for (let k = 0; k < 3000 && t.now().left > 0; k++) frame(t); const alone = [t.now().points, localStorage.getItem('toy-match')];
+            t.poke(0, 0); settle(); const begun = [t.now().points, t.now().left], full = [], rows = (g) => { let n = 0; for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) { if (c < 6 && g[r][c] === g[r][c + 1] && g[r][c] === g[r][c + 2]) n++; if (r < 6 && g[r][c] === g[r + 1][c] && g[r][c] === g[r + 2][c]) n++; } return n; };
+            let bad = null; for (let r = 0; r < 8 && !bad; r++) for (let c = 0; c < 7 && !bad; c++) { const g = t.now().kinds.map((x) => [...x]); if (g[r][c] === g[r][c + 1]) continue; [g[r][c], g[r][c + 1]] = [g[r][c + 1], g[r][c]]; if (!rows(g)) bad = [c, r]; }
+            const before = JSON.stringify(t.now().kinds); t.poke(...t.now().spot(...bad)); t.poke(...t.now().spot(bad[0] + 1, bad[1])); settle(); const same = [JSON.stringify(t.now().kinds) === before, t.now().left];
+            const [from, to] = t.now().next, a = t.now().spot(...from), b = t.now().spot(...to); t.poke(...a); frame(t, { x: a[0], y: a[1], down: true }); frame(t, { x: b[0], y: b[1], down: true }); settle(); const dragged = t.now().left;
+            for (let k = 0; k < 40 && !t.now().over; k++) { const n = t.now(), was = n.points; t.poke(...n.spot(...n.next[0])); t.poke(...n.spot(...n.next[1])); settle(); const m = t.now(); full.push([m.points > was, m.kinds.flat().length, rows(m.kinds), m.over || m.chances > 0]); }
+            const end = t.now(); return { alone, begun, same, dragged, full, over: end.over, points: end.points, kept: Number(localStorage.getItem('toy-match')) };""")
+        self.assertGreater(said["alone"][0], 0)
+        self.assertIsNone(said["alone"][1])
+        self.assertEqual((said["begun"], said["same"], said["dragged"]), ([0, 30], [True, 30], 29))
+        self.assertEqual({tuple(one) for one in said["full"]}, {(True, 64, 0, True)})
+        self.assertEqual((said["over"], said["kept"]), (True, said["points"]))
+
+    def test_scissors_paper_rock(self):
+        said = self.toy("""localStorage.removeItem('toy-hands'); const t = TOYS.hands.make(900, 600), out = []; const settle = () => { let k = 0; do frame(t); while (t.now().state === 'count' && k++ < 500); return t.now(); };
+            for (let k = 0; k < 600; k++) frame(t); const alone = localStorage.getItem('toy-hands');
+            settle(); for (let k = 0; k < 150; k++) { t.poke(...t.now().button(k % 3)); const n = settle(); out.push([n.yours, n.theirs, n.won, n.row]); } return { alone, out, kept: Number(localStorage.getItem('toy-hands')) };""")
+        beats, row, best = {(0, 1), (1, 2), (2, 0)}, 0, 0       # scissors cut paper, paper wraps rock, rock blunts scissors
+        for yours, theirs, won, shown in said["out"]:
+            self.assertEqual(won, 0 if yours == theirs else 1 if (yours, theirs) in beats else -1)
+            row = row + 1 if won > 0 else 0 if won < 0 else row
+            best = max(best, row)
+            self.assertEqual(shown, row)
+        self.assertEqual({one[1] for one in said["out"]}, {0, 1, 2})
+        self.assertEqual((said["alone"], said["kept"]), (None, best))
+
+    def test_the_fractal_goes_where_the_mouse_is(self):
+        said = self.toy("""const t = TOYS.fractal.make(500, 300), go = async (n, mouse) => { for (let k = 0; k < n; k++) { frame(t, mouse); if (t.now().ready && !t.now().covered) open++; if (k % 40 === 0) await rest(0); } return t.now(); }; let open = 0;
+            const begun = await go(30); const alone = await go(200); const inside = await go(300, { x: 100, y: 0, down: true }); const outside = await go(300, { x: 0, y: 0, down: false, right: true }); return { begun, alone, open, inside, outside };""")
+        self.assertTrue(said["begun"]["ready"])
+        self.assertLess(said["open"], 25)                         # no empty border, but for a moment when it turns round
+        self.assertTrue(0.02 < said["begun"]["inside"] < 0.6, said["begun"])      # the black body is there, and it is not everything
+        self.assertGreater(said["alone"]["deep"], said["begun"]["deep"] * 1.5)
+        self.assertGreater(said["inside"]["deep"], said["alone"]["deep"] * 5)
+        self.assertLess(said["outside"]["deep"], said["inside"]["deep"] / 5)
+        self.assertGreater(said["inside"]["x"], said["alone"]["x"])
+
+    def test_new_toys_wear_a_tag_until_the_next_series(self):
+        said = self.toy("""const { state } = await import('/js/state.js'), { isNew, groups, inGroup } = await import('/js/toy_shelf.js'), real = state.version, look = (v) => { state.version = v; const had = [Object.keys(TOYS).filter(isNew).sort(), groups().includes('New'), inGroup('New').length]; state.version = real; return had; };
+            return { real, first: look('1.16.0'), later: look('1.16.7'), next: look('1.17.0'), ten: look('1.1.0'), since: Object.values(TOYS).map((t) => t.since).filter(Boolean), without: Object.keys(TOYS).filter((n) => !TOYS[n].since).length };""")
+        self.assertEqual(said["real"], config.VERSION)
+        self.assertEqual(said["first"], [["fractal", "hands", "match"], True, 3])
+        self.assertEqual(said["later"], said["first"])
+        self.assertEqual((said["next"][0], said["ten"]), ([], [[], False, 0]))
+        self.assertTrue(all(re.fullmatch(r"\d+\.\d+", s) for s in said["since"]))
+        self.assertEqual(said["without"], OLD_TOYS, "a new toy needs since: the series that it came with")
 
     def test_kept_dice_stand_on_the_shelf_from_low_to_high(self):
         said = self.toy("""const t = TOYS.dice.make(900, 600), settle = () => { for (let k = 0; k < 1500 && (t.now().state === 'roll' || !k); k++) frame(t); }, run = (n) => { for (let k = 0; k < n; k++) frame(t); };

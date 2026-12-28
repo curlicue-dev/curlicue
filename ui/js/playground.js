@@ -5,7 +5,7 @@ import { sound, soundChoice } from "./sound.js";
 import { running } from "./running.js";
 import { state } from "./state.js";
 import { bestOf, hurry, listen, pace, power, SPEEDS } from "./toybox.js";
-import { find, groups, inGroup, isLoved, keepGroup, lastGroup, love } from "./toy_shelf.js";
+import { find, groups, inGroup, isLoved, isNew, keepGroup, lastGroup, love } from "./toy_shelf.js";
 import { lucky, TOYS } from "./toys.js";
 
 let chosen = Object.keys(TOYS)[0];
@@ -20,7 +20,7 @@ export function toyRoom() {
   function shelf() {
     const looking = search.value.trim(), list = listed(), mine = isLoved(chosen);
     kinds.replaceChildren(...groups().map((g) => h("button", { class: "small", "aria-pressed": String(!looking && g === group), onclick: () => { group = g; keepGroup(g); search.value = ""; shelf(); } }, g, h("span", { class: "toy-count" }, String(inGroup(g).length)))));
-    row.replaceChildren(...list.map((n) => h("button", { class: "slot-row", "aria-pressed": String(n === chosen), title: TOYS[n].hint, onclick: () => show(n) }, isLoved(n) ? "★ " : "", TOYS[n].name)),
+    row.replaceChildren(...list.map((n) => h("button", { class: "slot-row", "aria-pressed": String(n === chosen), title: TOYS[n].hint, onclick: () => show(n) }, isLoved(n) ? "★ " : "", TOYS[n].name, isNew(n) && h("span", { class: "pill good toy-new" }, "New"))),
       ...(list.length ? [] : [h("span", { class: "faint" }, looking ? "No toy fits that." : "Press the star beside a toy's name to keep it here.")]));
     star.textContent = mine ? "★" : "☆"; star.classList.toggle("loved", mine); star.title = mine ? "One of your favourites" : "Add to favourites"; star.setAttribute("aria-label", star.title); star.setAttribute("aria-pressed", String(mine));
   }
