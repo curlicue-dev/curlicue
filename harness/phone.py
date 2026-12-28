@@ -1,9 +1,10 @@
-"""Chat from the phone with the models of this PC.
+"""Chat and make pictures from the phone, with the models of this PC.
 
 Off until somebody switches it on. Then this PC keeps a connection to a small server (cloud/worker.js), and a phone that has the link
 connects to the same place. Everything between them is locked with a key that is only in the link (lock.py): the server passes it on, and
 cannot read it. A phone can do exactly what stands in ACTIONS below, and nothing else: never Computer, Code, files, tools, settings or
 models. Chats of private mode, and those that are marked "only on this PC", are not shown there."""
+import base64
 import json
 import os
 import secrets
@@ -11,7 +12,7 @@ import threading
 import time
 
 import config
-from harness import lock, wire
+from harness import lock, shrink, wire
 from harness.files import CommandError
 from harness.room import pictures_of
 
@@ -23,6 +24,11 @@ MOST_TEXT = 40_000
 MOST_PICTURE = 900_000                  # letters of all pictures of one message: the server passes on a million bytes at most. The phone makes them smaller first
 
 
+def _sent(data, side):
+    """A picture as the phone gets it: a JPG that is no bigger than its screen."""
+    return "data:image/jpeg;base64," + base64.b64encode(shrink.jpg(data, side)).decode()
+
+
 def _entry(e):
     """What the phone shows of a message."""
     return {"who": e["who"], "text": e.get("text", ""), **({"model": e["model"]} if e.get("model") else {}), **({"note": e["note"]} if e.get("note") else {}),
@@ -30,9 +36,10 @@ def _entry(e):
 
 
 class Phone:
-    ACTIONS = ("hello", "open", "send", "again", "stop", "look")
+    ACTIONS = ("hello", "open", "send", "again", "stop", "look", "pictures", "make", "halt", "see")
 
-    def __init__(self, talk, tell=lambda message: None, server=None, file=None):
+    def __init__(self, talk, tell=lambda message: None, server=None, file=None, easel=None):
+        self.easel, self.gallery = easel, set()              # gallery: the phones that look at the pictures
         self.talk, self.tell, self.server, self.file = talk, tell, server or config.PHONE_SERVER, file or FILE
         self.lock, self.wake, self.closing = threading.RLock(), threading.Event(), threading.Event()
         self.boot, self.wire, self.thread = secrets.token_hex(8), None, None
@@ -71,7 +78,7 @@ class Phone:
         """A new key and a new room. Every phone that had the old link is out."""
         with self.lock:
             self._keep(key=lock.letters(os.urandom(32)))
-            self.watched, self.counted = {}, {}
+            self.watched, self.counted, self.gallery = {}, {}, set()
         self._hang_up()
         self.watch()
 
@@ -225,8 +232,47 @@ class Phone:
         found = pictures_of(entries[at]) if 0 <= at < len(entries) else []
         if not 0 <= number < len(found):
             raise CommandError("That picture is not there any more.")
-        data = found[number] if len(found[number]) <= MOST_PICTURE else ""      # nothing here can make it smaller
-        self.say("picture", phone=phone, id=name, at=at, number=number, data=data)
+        self.say("picture", phone=phone, id=name, at=at, number=number, data=_sent(base64.b64decode(found[number].split(",", 1)[1]), 1280))
+
+    # pictures: made with the same room as in the window, so what is made on the phone is there too
+    def _painters(self):
+        return [{"key": k, "name": p.name} for k, p in config.PICTURE_MODELS.items() if p.makes != "video" and p.ready()] if self.easel else []
+
+    def _painting(self):
+        now = self.easel.now
+        return {"working": self.easel.working, "status": self.easel.status or "", "problem": self.easel.problem, "step": now.get("step", 0), "steps": now.get("steps", 0), "prompt": now.get("prompt", "")[:300]}
+
+    def _send_pictures(self):
+        rows = [p for p in self.easel.pictures() if not p["name"].endswith(".webm")]
+        self.say("pictures", list=[{"name": p["name"], "prompt": str(p.get("prompt", ""))[:600]} for p in rows[:80]], **self._painting())
+
+    def _easel(self):
+        if not self.easel:
+            raise CommandError("There are no pictures here.")
+
+    def _do_pictures(self, phone, d):
+        self._easel()
+        self.gallery.add(phone)
+        self._send_pictures()
+
+    def _do_make(self, phone, d):
+        self._easel()
+        if d.get("model") not in [p["key"] for p in self._painters()]:
+            raise CommandError("That model is not there any more.")
+        self.gallery.add(phone)
+        self.easel.make(str(d.get("prompt", "")), d["model"], str(d.get("shape", "square")), 1)
+
+    def _do_halt(self, phone, d):
+        self._easel()
+        if self.easel.working:
+            self.easel.halt()
+
+    def _do_see(self, phone, d):
+        self._easel()
+        name = str(d["name"])
+        if name.endswith(".webm"):
+            raise CommandError("Videos can only be seen on your PC.")
+        self.say("seen", phone=phone, name=name, big=bool(d.get("big")), data=_sent(self.easel.data(name), 1600 if d.get("big") else 420))
 
     def _do_again(self, phone, d):
         self.talk.again(self._mine(d["id"]), str(d.get("model", "")), bool(d.get("thinking")))
@@ -243,7 +289,7 @@ class Phone:
 
     def _state(self):
         return {"talks": [{k: t[k] for k in ("id", "title", "updated", "pinned", "state")} for t in self._talks()[:200]],
-                "models": [{**{k: m[k] for k in ("key", "name", "about", "thinks")}, "sees": bool(m["sees"] or self.talk.eye())} for m in self.talk.choices() if m["ready"]]}
+                "models": [{**{k: m[k] for k in ("key", "name", "about", "thinks")}, "sees": bool(m["sees"] or self.talk.eye())} for m in self.talk.choices() if m["ready"]], "painters": self._painters()}
 
     def _send_chat(self, name):
         view = self.talk.view(name)
@@ -259,6 +305,8 @@ class Phone:
         """Everything that the window is told passes by here. Only notes what changed: the connection has a thread of its own."""
         if message.get("type") == "talk" and self.wire and self.phones:
             self.dirty.add("text" if message.get("text") else "all" if message.get("changed") else "status")
+        elif message.get("type") == "easel" and self.easel and self.wire and self.phones and self.gallery:
+            self.dirty.add("pictures" if message.get("changed") else "painting")
 
     def _pump(self, line):
         while self.wire is line and not self.closing.wait(LOOK):
@@ -266,6 +314,12 @@ class Phone:
                 continue
             dirty, self.dirty = self.dirty, set()
             try:
+                if "pictures" in dirty:
+                    self._send_pictures()
+                elif "painting" in dirty:
+                    self.say("painting", **self._painting())
+                if not dirty - {"pictures", "painting"}:
+                    continue
                 now = self.talk.open
                 name = now["id"] if now else ""
                 seen = {w for w in self.watched.values() if w}

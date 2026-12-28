@@ -83,6 +83,10 @@ class OnAScreen(unittest.TestCase):
             while time.monotonic() < end and not js(code):
                 tab.pump(0.1)
             self.assertTrue(js(code), code)
+        if size[0] < 500:                                        # a window cannot be so narrow, so the browser plays a phone
+            tab.call("Emulation.setDeviceMetricsOverride", width=size[0], height=size[1], deviceScaleFactor=1, mobile=True)
+            tab.call("Emulation.setTouchEmulationEnabled", enabled=True)
+            tab.call("Emulation.setUserAgentOverride", userAgent="Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)")
         tab.open(Site.origin + "/index.html")
         wait("document.querySelector('#storm')?.children.length > 20")
         js("document.documentElement.style.scrollBehavior = 'auto'")
@@ -131,6 +135,8 @@ class OnAScreen(unittest.TestCase):
 
     def test_on_a_phone(self):
         js, wait = self.walk((390, 780))
+        self.assertEqual(js("[innerWidth, document.documentElement.scrollWidth]"), [390, 390])
+        self.assertEqual(js("[...document.querySelectorAll('a.button')].map((a) => a.textContent)"), ["Send to my PC", "Send the link to my PC", "Send the link to my PC"])
         self.assertTrue(js("[...document.querySelectorAll('.steps img')].every((i) => i.getBoundingClientRect().width > 200)"))
 
 

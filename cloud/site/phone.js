@@ -2,6 +2,7 @@
 import { h, icon, onFrame, toast } from "./js/util.js";
 import { markdown } from "./js/markdown.js";
 import { squirrel } from "./js/squirrel.js";
+import { gallery } from "./pictures.js";
 
 const text = new TextEncoder(), words = new TextDecoder(), NAME = "curlicue.v1";
 const letters = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -55,10 +56,11 @@ function told(data) {
 async function open(data) {
   const all = new Uint8Array(data); let d;
   try { d = JSON.parse(words.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: all.slice(0, 12) }, keys.into, all.slice(12)))); } catch { return; }      // not from the own PC
-  if (d.boot !== boot) { if (d.t !== "state") return; boot = d.boot; heard = 0; if (state.id) say("open", { id: state.id }); }
+  if (d.boot !== boot) { if (d.t !== "state") return; boot = d.boot; heard = 0; if (state.id) say("open", { id: state.id }); if (state.pictures) { paint.lost(); say("pictures"); } }
   if (d.n <= heard) return; heard = d.n;
   if (d.phone && d.phone !== me) return;
-  if (d.t === "state") { state.talks = d.talks; state.models = d.models; if (!state.models.some((m) => m.key === model)) model = state.models[0]?.key || ""; draw(); }
+  if (paint.hear(d)) return;
+  if (d.t === "state") { state.talks = d.talks; state.models = d.models; paint.models(d.painters); if (state.pictures && !paint.ready) state.pictures = false; if (!state.models.some((m) => m.key === model)) model = state.models[0]?.key || ""; draw(); }
   else if (d.t === "sent") { waits = null; if (pictures.length) { sent = { id: d.id, pictures }; pictures = []; } if (state.id === "" || state.id === d.id) { state.id = d.id; input.value = ""; grow(); } draw(); }
   else if (d.t === "chat" && d.id === state.id) {
     if (sent?.id === d.id) { const at = d.entries.findLastIndex((e) => e.who === "you"); if (d.entries[at]?.pictures === sent.pictures.length) { sent.pictures.forEach((data, i) => looks.set(`${at + d.cut}/${i}`, photo(data))); sent = null; } }
@@ -68,7 +70,7 @@ async function open(data) {
   else if (d.t === "live" && d.id === state.id && state.chat) {
     const last = state.chat.entries.at(-1); if (!last || last.who === "you") return; if (last.text.length < d.at) return say("open", { id: d.id });
     last.text = last.text.slice(0, d.at) + d.text; state.chat.status = d.status; state.chat.working = true; soon();
-  } else if (d.t === "problem") { waits = null; toast(d.text); draw(); }
+  } else if (d.t === "problem") { waits = null; paint.failed(); toast(d.text); draw(); }
 }
 // A phone that slept has a dead line without knowing it
 setInterval(() => { if (document.hidden || !socket || socket.readyState !== 1) return; if (Date.now() - alive > 50000) { socket.close(); return; } if (Date.now() - alive > 25000) socket.send("ping"); }, 5000);
@@ -98,7 +100,7 @@ async function smaller(one) {
 }
 const add = h("button", { class: "plain round", "aria-label": "Add a picture", onclick: () => file.click() }, icon("image")), strip = h("div", { class: "strip" });
 const think = h("button", { class: "plain think", onclick: () => { thinking = !thinking; keep("think", thinking ? "1" : "0"); buttons(); } }, icon("brain"), "Think"), go = h("button", { class: "main round" });
-foot.append(h("div", { class: "box" }, strip, input, file, h("div", { class: "row" }, add, h("div", { class: "grow" }, choice), think, go)));
+const box = h("div", { class: "box" }, strip, input, file, h("div", { class: "row" }, add, h("div", { class: "grow" }, choice), think, go)); foot.append(box);
 app.append(head, main, foot);
 main.addEventListener("scroll", () => { bottom = main.scrollHeight - main.scrollTop - main.clientHeight < 80; });
 const working = () => Boolean(state.chat?.working), ready = () => state.line && state.pc && boot;
@@ -127,15 +129,17 @@ function entry(e, last, at) {
   if (e.who === "you") return h("div", { class: "mine" }, e.pictures ? h("div", { class: "photos" }, Array.from({ length: e.pictures }, (_, i) => looks.get(`${at}/${i}`) || (state.models.some((m) => "sees" in m) ? h("button", { class: "faint", onclick: () => say("look", { id: state.id, at, number: i }) }, icon("image"), "Show the picture") : h("span", { class: "faint" }, "A picture")))) : null, e.files ? h("div", { class: "faint" }, e.files.join(", ")) : null, e.text);
   return h("div", {}, e.text ? h("div", { class: "prose" }, markdown(e.text)) : null, last && working() && !e.text ? h("div", { class: "busy" }, state.chat.status || "Thinking") : null, e.note ? h("p", { class: "faint" }, e.note) : null);
 }
+const turn = (to) => { if (state.pictures === to) return; state.pictures = to; shown = ""; if (to) say("pictures"); draw(); };
 let shown = "";
 function draw() {
   const off = !state.line ? "Connecting" : state.pc === false ? "PC is off" : state.pc && boot ? "Your PC" : "Connecting";
-  head.replaceChildren(...[!state.list && h("button", { class: "plain round", "aria-label": "All chats", onclick: () => show(null) }, icon("prev")), h("h1", {}, state.list ? "Curlicue" : state.chat?.title || (state.id ? state.talks?.find((t) => t.id === state.id)?.title : "New chat") || ""), h("span", { class: `where ${ready() ? "on" : state.pc === false ? "off" : ""}` }, off), state.list && h("button", { class: "plain round", "aria-label": "New chat", onclick: () => show("") }, icon("plus"))].filter(Boolean));
-  foot.hidden = !secret || state.list; buttons();
+  head.replaceChildren(...[!state.list && h("button", { class: "plain round", "aria-label": "All chats", onclick: () => show(null) }, icon("prev")), state.list && paint.ready ? h("div", { class: "tabs", role: "group", "aria-label": "Section" }, [["Chats", false], ["Pictures", true]].map(([name, to]) => h("button", { "aria-pressed": String(Boolean(state.pictures) === to), onclick: () => turn(to) }, name))) : h("h1", {}, state.list ? "Curlicue" : state.chat?.title || (state.id ? state.talks?.find((t) => t.id === state.id)?.title : "New chat") || ""), h("span", { class: `where ${ready() ? "on" : state.pc === false ? "off" : ""}` }, off), state.list && !state.pictures && h("button", { class: "plain round", "aria-label": "New chat", onclick: () => show("") }, icon("plus"))].filter(Boolean));
+  const own = state.list && state.pictures; foot.hidden = !secret || (state.list && !own); if (foot.firstChild !== (own ? paint.foot : box)) foot.replaceChildren(own ? paint.foot : box); if (own) paint.buttons(); else buttons();
   const lost = refused || !secret ? "link" : state.pc === false && !state.talks ? "off" : !state.talks ? "wait" : "", key = JSON.stringify([lost, state.list, state.id, state.list && state.talks, !state.list && state.chat && state.chat.entries.length]);
   if (lost || state.list || !state.chat || key !== shown) {
     const before = state.list ? main.scrollTop : 0;
     if (lost) main.replaceChildren(lost === "link" ? middle(secret ? "This link has ended" : "Hello", h("p", {}, "On your PC, open Curlicue, then Settings, Phone. Point the camera of this phone at the code there.")) : lost === "off" ? middle("Your PC is off", h("p", {}, "Turn it on and open Curlicue. This page connects by itself.")) : shown === key ? main.firstChild : middle("One moment", h("p", {}, "Looking for your PC.")));
+    else if (own) { const page = paint.page(); if (main.firstChild !== page) main.replaceChildren(page); }
     else if (state.list) { main.replaceChildren(state.talks.length ? h("div", { class: "talks" }, state.talks.map((t) => h("button", { onclick: () => show(t.id) }, h("b", {}, t.title || "Chat"), h("span", {}, t.state === "running" ? "Answering…" : t.state === "queued" ? "Waiting" : when(t.updated))))) : middle("No chats yet", h("button", { class: "main", onclick: () => show("") }, icon("plus"), "New chat"))); main.scrollTop = before; }
     else if (!state.chat) main.replaceChildren(state.id === "" ? middle("What is on your mind?") : h("p", { class: "busy" }, "Fetching the chat"));
     shown = key; if (lost || state.list || !state.chat) return;
@@ -145,5 +149,6 @@ function draw() {
 }
 const soon = onFrame(draw);
 
+const paint = gallery(say, () => { if (state.list && state.pictures) draw(); });
 draw();
 if (secret) connect();

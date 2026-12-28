@@ -8,6 +8,16 @@ const near = (node, run, margin = "0px") => new IntersectionObserver((seen, eye)
 let light = null; try { light = line($("#line"), all("[data-line]")); } catch (error) { console.warn(error); }
 if (!light) $("#line").replaceWith(Object.assign(document.createElement("img"), { id: "line", src: "/icon.svg", alt: "", style: "opacity:.12;object-fit:contain" }));
 
+// ---------------------------------------------------------------- on a phone the download is of no use, but its address is
+if (matchMedia("(pointer: coarse)").matches && !/Windows/.test(navigator.userAgent)) for (const link of all('a.button[href="/download"]')) {
+  const small = link.classList.contains("small"), name = link.textContent = small ? "Send to my PC" : "Send the link to my PC"; link.href = "/";
+  link.addEventListener("click", async (event) => {
+    event.preventDefault(); const url = `${location.origin}/`;
+    try { if (navigator.share) return await navigator.share({ title: "Curlicue", url }); await navigator.clipboard.writeText(url); link.textContent = "Link copied"; } catch (error) { if (error.name === "AbortError") return; link.textContent = location.host; }
+    setTimeout(() => { link.textContent = name; }, 2500);
+  });
+}
+
 // ---------------------------------------------------------------- the words nobody wants to learn
 {
   const storm = $("#storm"), button = $("#find"), said = $("#found");

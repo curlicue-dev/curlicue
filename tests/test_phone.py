@@ -146,6 +146,44 @@ class Talk:
         self.halted = True
 
 
+class Easel:
+    """A room for pictures without a model."""
+    def __init__(self, folder):
+        self.folder, self.now, self.working, self.status, self.problem, self.tell, self.asked = folder, {}, False, "", "", lambda m: None, []
+        self.add("old", "A red door")
+
+    def add(self, name, prompt):
+        (self.folder / f"{name}.png").write_bytes((config.PROJECT_DIR / "docs" / "art" / "toys.png").read_bytes())
+        self.asked.append((name, prompt))
+
+    def pictures(self):
+        return [{"name": f"{name}.png", "prompt": prompt, "seconds": 3} for name, prompt in reversed(self.asked)] + [{"name": "film.webm"}]
+
+    def data(self, name):
+        if name not in [p["name"] for p in self.pictures()]:
+            raise CommandError("That picture is gone.")
+        return (self.folder / name).read_bytes()
+
+    def make(self, prompt, model, shape, count):
+        if self.working:
+            raise CommandError("It is busy.")
+        self.working, self.now = True, {"prompt": prompt, "shape": shape, "step": 0, "steps": 8}
+        self.tell({"type": "easel", "changed": True})
+        threading.Thread(target=self.draw, args=(prompt,), daemon=True).start()
+
+    def draw(self, prompt):
+        for step in range(8):
+            time.sleep(0.12)
+            self.now["step"] = step + 1
+            self.tell({"type": "easel", "part": "meter"})
+        self.working = False
+        self.add("new", prompt)
+        self.tell({"type": "easel", "changed": True})
+
+    def halt(self):
+        self.working = False
+
+
 class Pocket:
     """A phone, made of the same parts as the PC's side."""
     def __init__(self, server, link):
@@ -190,8 +228,11 @@ class Base(unittest.TestCase):
         self.phone = self.talk_to(self.talk)
 
     def talk_to(self, talk):
-        phone = Phone(talk, server=self.server, file=self.box / "phone.json")
+        easel = Easel(self.box) if isinstance(talk, Talk) else None
+        phone = Phone(talk, server=self.server, file=self.box / "phone.json", easel=easel)
         talk.tell = phone.hear
+        if easel:
+            easel.tell = phone.hear
         self.addCleanup(phone.close)
         return phone
 
@@ -281,21 +322,39 @@ class WhatAPhoneMayDo(Base):
         self.assertFalse(self.talk.halted)
 
     def test_a_picture_goes_there_and_comes_back(self):
+        real = "data:image/png;base64," + base64.b64encode((config.PROJECT_DIR / "docs" / "art" / "toys.png").read_bytes()).decode()
         p, small, big = self.pocket(self.ready()), "data:image/jpeg;base64,AAAA", "data:image/png;base64," + "A" * phones.MOST_PICTURE
         self.assertTrue(self.first["models"][0]["sees"])
-        p.say("send", text="", model="good", pictures=[small, small + "BBBB"])
+        p.say("send", text="", model="good", pictures=[small, real])
         name = p.hear("sent")["id"]
         self.assertEqual(p.hear("chat")["entries"][0]["pictures"], 2)
         p.say("look", id=name, at=0, number=1)
-        self.assertEqual(p.hear("picture")["data"], small + "BBBB")
+        self.assertTrue(p.hear("picture")["data"].startswith("data:image/jpeg;base64,/9j/"))
         for ask in ({"at": 0, "number": 2}, {"at": -1}, {"at": 99}, {"at": 0, "id": self.talk.here}):
             p.say("look", **{"id": name, **ask})
             self.assertEqual(p.hear("picture", "problem")["t"], "problem")
         p.say("send", text="", model="good", pictures=[big])
         self.assertIn("too big", p.hear("sent", "problem")["text"])
-        self.talk.all[self.talk.known]["entries"][0]["image"] = big
-        p.say("look", id=self.talk.known, at=0)
-        self.assertEqual(p.hear("picture")["data"], "")
+
+    def test_pictures_are_made_and_seen(self):
+        painter = config.PICTURE_MODELS[next(iter(config.PICTURE_MODELS))]
+        with mock.patch.object(type(painter), "ready", lambda m: True), mock.patch.object(config, "PICTURE_MODELS", {"p": painter}):
+            p = self.pocket(self.ready())
+            self.assertEqual(self.first["painters"], [{"key": "p", "name": painter.name}])
+            p.say("pictures")
+            self.assertEqual(p.hear("pictures")["list"], [{"name": "old.png", "prompt": "A red door"}])       # no videos
+            p.say("see", name="old.png")
+            preview = p.hear("seen")
+            self.assertTrue(preview["data"].startswith("data:image/jpeg;base64,/9j/") and len(preview["data"]) < 60_000, len(preview["data"]))
+            for name in ("film.webm", "../phone.json"):
+                p.say("see", name=name)
+                self.assertEqual(p.hear("seen", "problem")["t"], "problem")
+            p.say("make", prompt="A blue door", model="nobody")
+            self.assertEqual(p.hear("problem", "pictures")["t"], "problem")
+            p.say("make", prompt="A blue door", model="p", shape="tall")
+            self.assertTrue(p.hear("pictures")["working"])
+            self.assertEqual(p.hear("painting")["steps"], 8)
+            self.assertEqual([r["prompt"] for r in p.hear("pictures")["list"]], ["A blue door", "A red door"])
 
     def test_nothing_else_is_possible(self):
         p = self.pocket(self.ready())
@@ -444,7 +503,7 @@ class ThePage(Base):
             js("document.querySelector('.talks button:last-child').click()")
             wait("document.querySelectorAll('.photos button').length === 1")
             js("document.querySelector('.photos button').click()")
-            wait("document.querySelector('.mine .photo')?.naturalWidth === 1536")
+            wait("document.querySelector('.mine .photo')?.naturalWidth === 1280")
             if os.environ.get("PHONE_SHOT"):
                 tab.pump(0.3)
                 tab.screenshot(Path(os.environ["PHONE_SHOT"]) / "shown.png")
@@ -456,6 +515,51 @@ class ThePage(Base):
             wait("document.querySelector('.where').textContent === 'PC is off'")
         finally:
             browser.close()
+        self.assertEqual([e for e in result.errors if "favicon" not in e], [])
+
+    def test_pictures_from_the_phone(self):
+        painter = config.PICTURE_MODELS[next(iter(config.PICTURE_MODELS))]
+        for patch in (mock.patch.object(type(painter), "ready", lambda m: True), mock.patch.object(config, "PICTURE_MODELS", {"p": painter})):
+            patch.start()
+            self.addCleanup(patch.stop)
+        link, result = self.ready(), PageResult()
+
+        class Site:
+            origin = self.server
+        browser = _Browser(self.server, (390, 780))
+        self.addCleanup(browser.close)
+        tab = _Tab(browser, result, Site)
+        tab.call("Emulation.setDeviceMetricsOverride", width=390, height=780, deviceScaleFactor=2, mobile=True)
+        js = lambda code: tab.evaluate(code, 20)
+
+        def wait(code, seconds=8):
+            end = time.monotonic() + seconds
+            while time.monotonic() < end and not js(code):
+                tab.pump(0.1)
+            self.assertTrue(js(code), code)
+
+        def shot(name):
+            if os.environ.get("PHONE_SHOT"):
+                tab.pump(0.5)
+                tab.screenshot(Path(os.environ["PHONE_SHOT"]) / name)
+        tab.open(link)
+        wait("document.querySelectorAll('.tabs button').length === 2")
+        shot("p1.png")
+        js("document.querySelectorAll('.tabs button')[1].click()")
+        wait("document.querySelector('.tile img')?.naturalWidth === 420")
+        js("(() => { const i = document.querySelector('footer textarea'); i.value = 'A blue door by the sea'; i.dispatchEvent(new Event('input')); document.querySelector('footer .main').click(); })()")
+        wait("document.querySelector('.making .busy')?.textContent.endsWith('%')")
+        js("window.first = document.querySelector('.tile img')")
+        shot("p2.png")
+        wait("document.querySelectorAll('.tile img').length === 2 && !document.querySelector('.making')")
+        self.assertEqual(js("[window.first.isConnected, document.querySelector('footer textarea').value, document.documentElement.scrollWidth]"), [True, "", 390])
+        js("document.querySelector('.tile').click()")
+        wait("document.querySelector('.viewer img').naturalWidth > 1000 && !document.querySelector('.viewer .main').disabled")
+        shot("p3.png")
+        js("[...document.querySelectorAll('.viewer button')].find((b) => b.textContent === 'Use its words').click()")
+        self.assertEqual(js("[document.querySelectorAll('.viewer').length, document.querySelector('footer textarea').value]"), [0, "A blue door by the sea"])
+        js("document.querySelectorAll('.tabs button')[0].click()")
+        wait("document.querySelectorAll('.talks button').length === 1 && document.querySelector('footer').hidden")
         self.assertEqual([e for e in result.errors if "favicon" not in e], [])
 
     def test_the_code_in_the_settings(self):
