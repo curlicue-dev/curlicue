@@ -38,6 +38,50 @@ class Installing(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     install.fetch({**asset, "digest": digest}, Path(folder))
 
+    def test_a_packed_copy_moves_in_and_a_newer_one_goes_over_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source, target = Path(folder) / "unpacked", Path(folder) / "place"
+            for name in ("app/main.py", "app/ui/old.js", "python/python.exe"):
+                (source / name).parent.mkdir(parents=True, exist_ok=True)
+                (source / name).write_text("1")
+            program, script = install.settle(source, target)
+            self.assertEqual((program, script), (target / "python" / "python.exe", target / "app" / "install.py"))
+            for name in ("machine.toml", "linked.json"):
+                (target / "app" / name).write_text("mine")
+            (source / "app" / "main.py").write_text("2")
+            (source / "app" / "ui" / "old.js").unlink()
+            install.settle(source, target)
+            self.assertEqual((target / "app" / "main.py").read_text(), "2")
+            self.assertFalse((target / "app" / "ui" / "old.js").exists())
+            self.assertEqual([(target / "app" / n).read_text() for n in ("machine.toml", "linked.json")], ["mine", "mine"])
+            (target / "outside.txt").write_text("x")
+            (target / "files.json").write_text('["../outside.txt", "main.py"]')
+            install.settle(source, target)
+            self.assertTrue((target / "outside.txt").exists())
+
+    def test_the_disk_with_room_is_chosen(self):
+        gb = 2**30
+        for disks, wanted in (({"C:\\": 200 * gb, "D:\\": 900 * gb}, "C:\\"), ({"C:\\": 30 * gb, "D:\\": 900 * gb}, "D:\\"), ({"C:\\": 30 * gb, "D:\\": 40 * gb}, "C:\\"), ({"C:\\": 5 * gb}, "C:\\")):
+            self.assertEqual(install.choose_home(disks), Path(wanted) / "Curlicue")
+
+    def test_the_file_to_send_holds_only_what_git_has(self):
+        from tools import pack
+        app, runtime = io.BytesIO(), io.BytesIO()
+        with zipfile.ZipFile(app, "w") as z:
+            z.writestr("install.py", "x")
+        with zipfile.ZipFile(runtime, "w") as z:
+            for name in ("python.exe", "Lib/os.py", "Doc/big.html", "libs/python.lib"):
+                z.writestr(name, "x")
+        said = lambda words, **_: mock.Mock(stdout=b"" if "status" in words else app.getvalue())
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(pack.subprocess, "run", side_effect=said):
+            with zipfile.ZipFile(pack.build(folder, io.BytesIO(runtime.getvalue()))) as z:
+                names = {n.split("/", 1)[1] for n in z.namelist()}
+                self.assertEqual(names, {"START HERE.txt", "Install Curlicue.cmd", "app/install.py", "python/python.exe", "python/Lib/os.py"})
+                start = z.read(next(n for n in z.namelist() if n.endswith(".cmd")))
+                self.assertIn(b"\r\n", start)
+            with mock.patch.object(pack.subprocess, "run", return_value=mock.Mock(stdout=b" M main.py")), self.assertRaises(SystemExit):
+                pack.build(folder, io.BytesIO())
+
 
 if __name__ == "__main__":
     unittest.main()

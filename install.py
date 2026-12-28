@@ -6,9 +6,13 @@ program that runs models, from its official page. What is there already stays as
   --amd      the build for newer Radeon cards (ROCm) instead of the one that works on most cards (Vulkan)
   --nvidia   the build for NVIDIA cards (CUDA)
   --offline  download nothing
+
+The file that is made for sending (tools/pack.py) brings its own Python and starts this by itself with --packed: then the app is first
+copied to a place of its own, so that the unpacked folder can be thrown away.
 """
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -53,6 +57,63 @@ def fetch(asset, folder):
         packed.extractall(folder / "unpacked")               # leaves out ".." and drive letters by itself
 
 
+def place():
+    """Where a packed copy goes."""
+    return Path(os.environ["LOCALAPPDATA"]) / "Programs" / "Curlicue"
+
+
+def settle(source, target):
+    """Copies a packed copy (the folders app and python) to its own place, over an older one. What belongs to this computer stays."""
+    keep = {"machine.toml", "linked.json"}
+    new = {p.relative_to(source / "app").as_posix() for p in (source / "app").rglob("*") if p.is_file()}
+    listed = target / "files.json"                           # what the version before this one brought, so that nothing old stays behind
+    try:
+        old = set(json.loads(listed.read_text("utf-8")))
+    except (OSError, ValueError):
+        old = set()
+    shutil.copytree(source / "app", target / "app", dirs_exist_ok=True)
+    if not (target / "python" / "python.exe").exists():
+        shutil.copytree(source / "python", target / "python", dirs_exist_ok=True)
+    home = (target / "app").resolve()
+    for name in old - new - keep:
+        file = (home / name).resolve()
+        if file.is_relative_to(home):
+            file.unlink(missing_ok=True)
+    listed.write_text(json.dumps(sorted(new)), "utf-8")
+    return target / "python" / "python.exe", target / "app" / "install.py"
+
+
+def choose_home(disks):
+    """A folder for models and chats: on C:, unless that is nearly full and another disk has much more room. disks: {"C:\\": free bytes}"""
+    best, first = max(disks, key=disks.get), "C:\\" if "C:\\" in disks else next(iter(disks))
+    return Path(best if disks[first] < 60 * 2**30 and disks[best] > 2 * disks[first] else first) / "Curlicue"
+
+
+def disks():
+    import ctypes
+    found = {}
+    for letter in "CDEFGHIJKLMNOPQRSTUVWXYZ":
+        if ctypes.windll.kernel32.GetDriveTypeW(f"{letter}:\\") == 3:       # built in: not a stick, not the network
+            try:
+                found[f"{letter}:\\"] = shutil.disk_usage(f"{letter}:\\").free
+            except OSError:
+                pass
+    return found
+
+
+def agreed(question):
+    try:
+        return input(f"{question} [Y/n] ").strip().lower() in ("", "y", "yes")
+    except EOFError:
+        return False
+
+
+def winget(name, what):
+    done = subprocess.run(["winget", "install", "-e", "--id", name, "--accept-source-agreements", "--accept-package-agreements"]) if shutil.which("winget") else None
+    if not done or done.returncode:
+        print(f"That did not work. You can install {what} yourself later, and run this again.")
+
+
 def llama(target, kind):
     with ask(RELEASES) as answer:
         tag, assets = choose(json.load(answer), kind)
@@ -70,9 +131,20 @@ def main():
     sys.stdout.reconfigure(line_buffering=True)              # in order with what the programs it starts say
     if sys.platform != "win32" or sys.version_info[:2] != (3, 13):
         raise SystemExit("This needs Windows and Python 3.13. Start it with: py -3.13 install.py")
-    kinds = [a for a in sys.argv[1:] if a in BUILDS]
-    if len(kinds) > 1 or set(sys.argv[1:]) - {*BUILDS, "--offline"}:
+    kinds, packed = [a for a in sys.argv[1:] if a in BUILDS], "--packed" in sys.argv
+    if len(kinds) > 1 or set(sys.argv[1:]) - {*BUILDS, "--offline", "--packed"}:
         raise SystemExit(__doc__)
+    if packed and HOME != place() / "app":
+        print(f"Copying Curlicue to {place()}")
+        try:
+            program, script = settle(HOME.parent, place())
+        except PermissionError as error:
+            raise SystemExit(f"{error.filename} is in use. Close Curlicue and run this again.") from None
+        raise SystemExit(subprocess.run([str(program), str(script), *sys.argv[1:]], cwd=place()).returncode)
+    if packed and not (HOME / "machine.toml").exists():
+        home = choose_home(disks())
+        (HOME / "machine.toml").write_text(f"# Made by the installer. profiles/example.toml shows what else can be in here.\n[folders]\nhome = '{home}'\n", "utf-8")
+        print(f"Models, chats and pictures will be in {home}")
     python = HOME / ".venv" / "Scripts" / "python.exe"
     if not python.exists():
         print("Making the Python environment")
@@ -92,6 +164,12 @@ def main():
             print(f"Left alone: {config.LLAMA_SERVER} is missing, but it is not a new, usual folder.")
         else:
             llama(usual, kinds[0] if kinds else "")
+    if config.LLAMA_SERVER.exists() and subprocess.run([str(config.LLAMA_SERVER), "--version"], capture_output=True).returncode == 0xC0000135:
+        print("llama.cpp needs a part of Windows that is missing here: the Visual C++ runtime, from Microsoft.")
+        if packed and agreed("Install it now? Windows will ask for permission."):
+            winget("Microsoft.VCRedist.2015+.x64", "it (aka.ms/vs/17/release/vc_redist.x64.exe)")
+    if packed and not config.GIT.exists() and agreed("Git is missing. The agent uses it to undo its work, and Sync needs it. Chat works without it. Install Git now?"):
+        winget("Git.Git", "Git (git-scm.com)")
     print("Trying out the app")
     if subprocess.run([str(python), "main.py", "--check"], cwd=HOME).returncode:
         raise SystemExit("The app does not start. What it says is above.")
@@ -107,7 +185,9 @@ def main():
         print("\nGraphics that llama.cpp sees:\n  " + ("\n  ".join(devices) or "none: update the graphics driver"))
         if len(devices) > 1:
             print("There is more than one. Models should use only the big one: see “Two graphics chips” in docs/SETUP.md.")
-    print("\nReady. Open Curlicue from the Start menu and go to Models.")
+    print("\nReady. Open Curlicue from the Start menu.")
+    if packed and agreed("Open it now?"):
+        subprocess.Popen([str(python.with_name("pythonw.exe")), "main.py"], cwd=HOME, creationflags=subprocess.DETACHED_PROCESS)
 
 
 if __name__ == "__main__":

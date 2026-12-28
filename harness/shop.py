@@ -28,6 +28,10 @@ ROLES = {"planner": "PLANNER", "coder": "CODER", "second_coder": "SECOND_CODER",
 PLAIN = ["-ngl", "all", "-np", "1", "--cache-ram", "0"]
 
 
+STARTERS = config.PROJECT_DIR / "profiles" / "starters.json"      # for somebody who has no model yet. The only file of the app that names any; tools/starters.py keeps it true
+CARDS = (4, 6, 8, 12, 16, 24, 32)        # GB
+
+
 def quant(name):
     found = QUANT.findall(Path(name).stem)
     return found[-1].upper() if found else ""
@@ -116,6 +120,24 @@ class Shop:
         if good:
             good[-1]["best"] = True
         return {"repo": repo, "models": models, "eyes": eyes, "helpers": helpers, "room": room, "own": own, "free": shutil.disk_usage(config.AI_DIR).free}
+
+    @staticmethod
+    def starters(gb=0):
+        """Up to three good first models for a graphics card with so many GB, or for this computer: one for everything, one for code, one that is small."""
+        here, own = monitor.model_room()
+        room = gb * 1024 - 900 if gb in CARDS else here
+        saved, picks = json.loads(STARTERS.read_text("utf-8")), []
+        for kind in ("all", "code", "small"):
+            own_kind = [(m, verdict(m["bytes"] / 2**20, room)) for m in saved["models"] if m["kind"] == kind]
+            fitting = [m for m, fits in own_kind if fits == "good"] or [m for m, fits in own_kind if fits == "tight"]
+            if fitting:
+                best = max(fitting, key=lambda m: m["bytes"])
+                picks.append({**best, "fits_here": verdict(best["bytes"] / 2**20, here)})
+        if not picks:                                            # very little memory: the smallest, which may still run slowly
+            least = min(saved["models"], key=lambda m: m["bytes"])
+            picks.append({**least, "fits_here": verdict(least["bytes"] / 2**20, here)})
+        return {"picks": picks, "cards": CARDS, "gb": gb if gb in CARDS else 0, "checked": saved["checked"], "room": round(here), "own": own, "chip": next((name for name, mb in sorted(monitor.graphics(), key=lambda c: -c[1])), ""),
+                "free": shutil.disk_usage(config.AI_DIR if config.AI_DIR.exists() else config.AI_DIR.anchor).free, "program": config.LLAMA_SERVER.exists()}
 
     @staticmethod
     def _safe(path):

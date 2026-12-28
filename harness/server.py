@@ -503,6 +503,9 @@ class Handler(LocalHandler):
             view["models"] = [m for m in view["models"] if not m["private"]]
         return {**view, "bench": bench if query.get("private") or bench.get("key") not in config.PRIVATE_MODELS else {"working": bench["working"]}}
 
+    def get_starters(self, query):
+        return self.server.shop.starters(int(query.get("gb") or 0))
+
     def post_shop_search(self, d):
         """Goes online. Started only by the user's click, like the next two."""
         return self.server.shop.search(d.get("words", ""), d.get("kind", "chat"), d.get("order", "trendingScore"))

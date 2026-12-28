@@ -1,4 +1,5 @@
 """The code names no models and nobody: those belong in machine.toml. What to look for is in there too, so that this file gives nothing away."""
+import json
 import os
 import re
 import subprocess
@@ -31,6 +32,12 @@ class Names(unittest.TestCase):
         for name in listed.stdout.splitlines():
             if name.endswith(KINDS):
                 found += [f"{name}:{n}: {m[0]}" for n, line in enumerate((HOME / name).read_text("utf-8", "replace").splitlines(), 1) for m in look.finditer(line)]
+        # The one place that may name models: first ones for somebody who has none. Its own words must not
+        starters = json.loads((HOME / "profiles" / "starters.json").read_text("utf-8"))
+        self.assertEqual(set(starters), {"checked", "models"})
+        for m in starters["models"]:
+            self.assertEqual(set(m), {"name", "kind", "maker", "repo", "files", "sees", "about", "bytes", "licence"})
+            self.assertFalse(look.search(m["about"]), m["about"])
         self.assertEqual(found, [])
 
     def config(self, text, *show):
@@ -43,7 +50,6 @@ class Names(unittest.TestCase):
             code = "import config, json; print(json.dumps([" + ", ".join(show) + "], default=str))"
             done = subprocess.run([sys.executable, "-c", code], cwd=HOME, env={**environment, "CURLICUE_MACHINE": str(file)}, capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
-        import json
         return json.loads(done.stdout)
 
     def test_a_new_computer_without_machine_toml(self):

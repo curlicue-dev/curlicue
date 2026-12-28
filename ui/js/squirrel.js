@@ -32,7 +32,7 @@ function frame(time) {
 const start = () => { if (!running && moving.size && !document.hidden) { running = true; requestAnimationFrame(frame); } };
 document.addEventListener("visibilitychange", start);
 
-/** A squirrel of this many dots. play() draws it over and over, with a rest of so many rounds in between, once() draws it and stops, toss() throws the nut, rest() goes back to the logo. */
+/** A squirrel of this many dots. play() draws it over and over, with a rest of so many rounds in between, once() draws it and stops, toss() throws the nut, rest() goes back to the logo, at() shows one moment. */
 export function squirrel(size, name = "squirrel") {
   const how = shapeFor(size), stroke = { fill: "none", stroke: "var(--mark)", "stroke-width": how.width, "stroke-linecap": "round", "stroke-linejoin": "round", pathLength: 1 };
   const lines = how.lines.map((points) => svg("path", { d: path(points), ...stroke })), solid = how.solid && svg("path", { d: how.solid, fill: "var(--mark)", stroke: "var(--mark)", "stroke-width": 3, "stroke-linejoin": "round" });
@@ -64,5 +64,5 @@ export function squirrel(size, name = "squirrel") {
     set(); moving.delete(one);
   } };
   const go = (piece) => { if (still.matches) return; begun = 0; part = piece; moving.add(one); requestAnimationFrame(start); };
-  return Object.assign(node, { play(rest = 0) { round = 1 + rest; if (!moving.has(one) || part) go(null); }, once() { go([0, 0.76]); }, toss() { if (!moving.has(one)) go([0.55, 0.76]); }, rest() { moving.delete(one); set(); } });
+  return Object.assign(node, { play(rest = 0) { round = 1 + rest; if (!moving.has(one) || part) go(null); }, once() { go([0, 0.76]); }, toss() { if (!moving.has(one)) go([0.55, 0.76]); }, rest() { moving.delete(one); set(); }, at: set });
 }

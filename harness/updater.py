@@ -77,7 +77,7 @@ class Updater:
                 version = self.git("log", "-1", "--format=%cd, %h", "--date=format:%d %B %Y")
             except (OSError, subprocess.SubprocessError):
                 pass
-        return {**self.state, "version": version, "possible": bool(version)}
+        return {**self.state, "version": version, "number": config.VERSION, "possible": bool(version)}
 
     def _show(self, **data):
         self.state = {**self.state, **data}

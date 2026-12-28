@@ -3,6 +3,7 @@ import { h, icon, onFrame, size, toast } from "./util.js";
 import { get, on, post, state } from "./state.js";
 import { showSheet } from "./sheets.js";
 import { copy } from "./markdown.js";
+import { quickStart } from "./welcome.js";
 
 const KINDS = { chat: "Chat", code: "Code", sees: "Sees pictures" }, ORDERS = { trendingScore: "Popular now", downloads: "Most downloaded", createdAt: "Newest" };
 const ROLES = { planner: ["Planner", "Plans, asks, and checks the work"], coder: ["Coder", "Writes tests and code"], second_coder: ["Second coder", "Takes over when a step keeps failing"], helper: ["Helper", "Small, quick questions"] };
@@ -165,6 +166,7 @@ function loadCard() {
 }
 
 export function modelRoom() {
+  let firsts = null;
   const now = h("div", { class: "shop-part" }), yours = h("section", { class: "shop-part" }), side = h("div", { class: "slot-list" }), results = h("div", { class: "found" }), kinds = h("div", { class: "row wrap" });
   const text = h("input", { type: "text", value: words, placeholder: "Search, or paste owner/name", "aria-label": "Search models on Hugging Face", autocomplete: "off", spellcheck: "false", oninput: () => { words = text.value; }, onkeydown: (event) => { if (event.key === "Enter") search(); } });
   const segments = (label, options, value, set) => h("div", { class: "segments", role: "group", "aria-label": label }, Object.entries(options).map(([key, name]) => h("button", { "aria-pressed": String(key === value), onclick: () => { set(key); search(); } }, name)));
@@ -178,7 +180,7 @@ export function modelRoom() {
     chip.textContent = known ? `${view.chips[0] || "This computer"}: room for a model of up to about ${gb(Math.max(0, view.room * 0.9 - 1000))}.` : "";
     now.replaceChildren(...[!view.program && known && h("div", { class: "banner warn" }, icon("alert"), h("div", { class: "grow" }, "The program that runs models, llama-server, is not on this computer yet. docs/SETUP.md says where to get it.")),
       view.restart && h("div", { class: "banner" }, h("div", { class: "grow" }, "Curlicue has to open again before the changes count."), h("button", { class: "main", onclick: () => post("open-again") }, icon("again"), "Open again")), loadCard(), benchCard()].filter(Boolean));
-    yours.replaceChildren(...[h("h2", {}, "Yours"), view.models.length ? h("div", { class: "model-cards" }, view.models.map((m) => card(m, busy))) : !known ? h("p", { class: "faint" }, "Looking at your models…") : h("p", { class: "muted" }, "Nothing is linked yet. Find one below: “Best for this computer” is a good first choice."),
+    yours.replaceChildren(...[h("h2", {}, "Yours"), view.models.length ? h("div", { class: "model-cards" }, view.models.map((m) => card(m, busy))) : !known ? h("p", { class: "faint" }, "Looking at your models…") : (firsts ||= quickStart(refresh)),
       compared(view.models), view.loose.length > 0 && h("div", { class: "loose" }, h("p", { class: "muted small" }, "Also in your models folder:"), view.loose.map((f) => h("div", { class: "size-row" }, h("span", { class: "grow break small" }, f.name), h("span", { class: "num small faint" }, gb(f.mb)), h("button", { class: "small", onclick: () => link(f.path) }, "Link"))))].filter(Boolean));
     kinds.replaceChildren(segments("Kind", KINDS, kind, (v) => { kind = v; }), segments("Order", ORDERS, order, (v) => { order = v; }));
     results.replaceChildren(...(looking ? [h("p", { class: "muted" }, "Asking Hugging Face…")] : !found ? [h("p", { class: "faint small" }, "Searching asks huggingface.co, and only then goes online. Anyone can put models there, so look at who made one.")] : !found.length ? [h("p", { class: "muted" }, "Nothing found.")]

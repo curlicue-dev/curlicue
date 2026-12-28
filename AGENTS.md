@@ -16,6 +16,7 @@ Do this when somebody asks you to set up Curlicue here. Ask before you change gr
 ## Rules
 
 - Never name a real model in anything that git tracks. Models, folders and flags belong to `machine.toml` and `linked.json`, which git ignores. `tests/test_names.py` checks this.
+  The one exception is `profiles/starters.json`: first models that the quick start offers to somebody who has none. Check it with `python tools/starters.py --write`, which asks Hugging Face, and never put anybody's own setup in it.
 - Never commit names of people, addresses, keys or chats.
 - Private mode leaves nothing on disk and is never synced. `harness/sync.py` has one function, `collect()`, that decides what may be sent.
 - What goes online is listed in the README. Add nothing to that without asking.
@@ -29,3 +30,11 @@ The branch `stable` is what every computer installs. Work on `main`:
 2. Change, test, commit.
 3. `.venv\Scripts\python tests\release.py` runs every test, then sends `main` and moves `stable`. Other computers get it the next time the app opens.
 4. A computer that only uses the app goes back with `git switch stable` and `git pull`.
+
+## Making a release
+
+1. Raise `VERSION` in `config.py`, commit, and run `tests/release.py`.
+2. `python tools/pack.py` makes the zip for people without Git or Python, from exactly what is committed.
+3. Try the zip in an empty folder before it goes anywhere. Then tag the commit `v` + the version, and add the zip to a release on GitHub.
+
+`tools/banner.py` and `tools/pictures.py` make the pictures of the README. They use made-up chats only; keep it so.

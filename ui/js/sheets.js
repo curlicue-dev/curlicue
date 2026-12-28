@@ -2,6 +2,7 @@
 import { h, icon, size, toast } from "./util.js";
 import { get, on, post, state } from "./state.js";
 import { persistencePicker } from "./home.js";
+import { welcome } from "./welcome.js";
 
 const holder = document.getElementById("sheet");
 export function showSheet(title, content, wide = false) {
@@ -34,8 +35,8 @@ export function settingsSheet() {
   drawFolders();
   const persistence = persistencePicker(state.job?.persistence || s.persistence, (value) => { post("settings", { persistence: value }); if (state.job) post("persistence", { value }); });
   const version = h("div", { class: "muted small" }, "Looking which version this is…"), look = h("button", { onclick: async () => { look.disabled = true; version.textContent = "Looking for a new version…"; const now = await post("update-check"); look.disabled = false; if (now) tellVersion(now); } }, "Look now");
-  const SAID = { current: "This is the newest.", ready: "A new version is ready. It is installed when you open the app again.", off: "This copy was not cloned with git, so it cannot update itself." };
-  function tellVersion(now) { look.hidden = !now.possible; version.textContent = [now.version && `Version of ${now.version}.`, now.problem || SAID[now.possible ? now.state : "off"]].filter(Boolean).join(" "); }
+  const SAID = { current: "This is the newest.", ready: "A new version is ready. It is installed when you open the app again.", off: "This copy came as a file, so it cannot update itself. To update it, run the installer of a newer file: your chats and models stay." };
+  function tellVersion(now) { look.hidden = !now.possible; version.textContent = [`Version ${now.number}${now.version ? ` of ${now.version}` : ""}.`, now.problem || SAID[now.possible ? now.state : "off"]].filter(Boolean).join(" "); }
   get("update").then(tellVersion).catch(() => {});
   const syncState = h("div", { class: "muted small" }), tellSync = () => { syncState.textContent = syncWords(); };
   tellSync();
@@ -43,6 +44,7 @@ export function settingsSheet() {
   showSheet("Settings", [
     row("Sync", syncState, h("button", { onclick: syncSheet }, state.sync?.address ? "Change" : "Set up")),
     row("New versions", version, look),
+    row("Tour", "What is where, in a minute", h("button", { onclick: () => welcome() }, "Show me")),
     toggle("updates", "Look for new versions by itself", "Now and then, online. A new version is tried out first and installed when you open the app."),
     row("Persistence", "How many times a step is tried before it is given up", persistence),
     toggle("toys", "Toys while you wait", "A chat shows a toy while the model works. Off, the squirrel draws itself."),

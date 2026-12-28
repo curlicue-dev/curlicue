@@ -1,8 +1,37 @@
-# Curlicue
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/art/banner-light.gif">
+    <img src="docs/art/banner-dark.gif" width="880" alt="Curlicue: your own AI, on your own PC. A squirrel is drawn in one line that starts as the curl of its tail, and tosses its nut.">
+  </picture>
+</p>
 
-Your own AI, on your own Windows PC. Chat, make pictures, and let an agent plan, write and test small projects, all with models that run on your computer.
+<p align="center">
+  <b>Chat, make pictures, and let an agent plan, write and test small projects.</b><br>
+  All with models that run on your own Windows PC. No account, no subscription, no cloud.
+</p>
 
-It brings no models with it. You link your own, and your chats and pictures never leave your computer, unless you set up sync.
+<p align="center">
+  <img src="https://img.shields.io/badge/Windows-11-765e30?style=flat-square&labelColor=262522" alt="Windows 11">
+  <img src="https://img.shields.io/badge/runs-offline-765e30?style=flat-square&labelColor=262522" alt="Runs offline">
+  <img src="https://img.shields.io/badge/tracking-none-765e30?style=flat-square&labelColor=262522" alt="No tracking">
+  <img src="https://img.shields.io/badge/packages_needed-0-765e30?style=flat-square&labelColor=262522" alt="No packages needed">
+</p>
+
+<p align="center">
+  <a href="#install"><b>Install</b></a> &nbsp;·&nbsp; <a href="#first-steps">First steps</a> &nbsp;·&nbsp; <a href="#what-is-in-it">What is in it</a> &nbsp;·&nbsp; <a href="docs/SETUP.md">Setup guide</a>
+</p>
+
+<img src="docs/art/chat.png" alt="A chat about tides, with a chart that the model drew">
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/art/cooking.png" alt="The cooking view of a recipe, with a timer"><br><b>Recipes you cook from</b>, step by step, with timers</td>
+    <td width="33%"><img src="docs/art/agent.png" alt="The agent working on a Snake game"><br><b>An agent</b> that plans, writes tests, and codes until they pass</td>
+    <td width="33%"><img src="docs/art/toys.png" alt="A toy with balls and rings"><br><b>78 toys</b> for while you wait</td>
+  </tr>
+</table>
+
+Your chats and pictures never leave your computer, unless you set up sync between your own computers. Curlicue comes without models: it helps you choose and download them.
 
 ## What is in it
 
@@ -19,7 +48,9 @@ It brings no models with it. You link your own, and your chats and pictures neve
 
 ## Install
 
-You need Windows 11, [Git](https://git-scm.com/download/win) and [Python 3.13](https://www.python.org/downloads/windows/).
+**The easy way.** Get `Curlicue-…-windows.zip` from [Releases](../../releases/latest), unpack it, and open **Install Curlicue**. It brings everything it needs, except a model. The file is not signed, so Windows may ask whether you trust it: "More info", then "Run anyway".
+
+**With Git**, for a copy that updates itself. You need Windows 11, [Git](https://git-scm.com/download/win) and [Python 3.13](https://www.python.org/downloads/windows/):
 
 ```
 git clone -b stable https://github.com/curlicue-dev/curlicue.git
@@ -27,17 +58,26 @@ cd curlicue
 py -3.13 install.py
 ```
 
-The installer sets up the app and downloads [llama.cpp](https://github.com/ggml-org/llama.cpp), which runs the models. Afterwards Curlicue is in the Start menu.
+Both download [llama.cpp](https://github.com/ggml-org/llama.cpp), which runs the models. Afterwards Curlicue is in the Start menu.
 
-## Getting started
+## First steps
 
-1. Open **Models**, search for one, and choose the size marked "Best for this computer".
-2. Press **Tune** to find the fastest settings for your hardware.
-3. Start a chat.
+1. The first time, Curlicue looks at your graphics card and suggests a model that fits. Press **Download**.
+2. While it loads, take the short tour.
+3. Press **Start chatting**.
 
-To look around without a model, choose **Agent > Watch a demo**.
+Later, **Models > Tune** finds the fastest settings for your hardware. To look around without a model, choose **Agent > Watch a demo**.
 
-Pictures, voice, other folders and graphics cards are covered in the [setup guide](docs/SETUP.md).
+| Memory of the graphics card | What to expect |
+|---|---|
+| 4 to 6 GB | A small, quick model for short questions |
+| 8 to 12 GB | A good all-rounder for chat, writing and pictures you show it |
+| 16 GB | A bigger one that is still quick, or a strong one for code |
+| 24 GB and more | Big, recent models, with room for long conversations |
+
+A laptop without a card of its own shares the computer's memory: with 16 GB, count on about 9 GB for a model.
+
+Pictures, voice, other folders and several graphics cards are covered in the [setup guide](docs/SETUP.md).
 
 ## The same chats on two computers
 
@@ -45,7 +85,7 @@ Pictures, voice, other folders and graphics cards are covered in the [setup guid
 
 ## New versions
 
-A copy that was cloned with git updates itself from the branch `stable`. It downloads a new version, starts it out of sight to see that it works, and installs it the next time you open the app. A version that does not start is skipped. Files you changed yourself are never touched. The switch for this is in the settings.
+A copy that came as a zip is updated by running the installer of a newer zip: chats, models and settings stay. A copy that was cloned with git updates itself from the branch `stable`. It downloads a new version, starts it out of sight to see that it works, and installs it the next time you open the app. A version that does not start is skipped. Files you changed yourself are never touched. The switch for this is in the settings.
 
 ## Good to know
 

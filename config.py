@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent          # this folder
+VERSION = "1.0.0"
 
 # ---------------------------------------------------------------- this computer
 MACHINE_FILE = Path(os.environ.get("CURLICUE_MACHINE") or PROJECT_DIR / "machine.toml")
@@ -307,6 +308,7 @@ DEFAULT_SETTINGS = {
     "memory_mb": LIMITS.memory_mb,
     "notes": True,                   # leave a map, a log and short descriptions in the project
     "updates": True,                 # look for new versions of the app
+    "toured": False,                 # the tour was seen, so it does not open by itself any more
     "projects": [],                  # extra folders: {"path": ..., "mode": "edit" | "read"}
 }
 
