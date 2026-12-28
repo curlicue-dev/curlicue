@@ -68,8 +68,9 @@ GOOD TO KNOW
   change both. If you do not: the app is in
   %LOCALAPPDATA%\\Programs\\Curlicue, and models and chats are in
   C:\\Curlicue (or on another disk, if C: is nearly full).
-- To remove Curlicue: delete those two folders, and the entry in
-  the Start menu.
+- To remove Curlicue: Windows Settings, Apps, Curlicue, Uninstall.
+  Your chats, pictures and models stay until you delete their
+  folder.
 """
 
 

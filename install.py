@@ -272,6 +272,9 @@ def main():
     if subprocess.run([str(python), "main.py", "--check"], cwd=HOME).returncode:
         raise SystemExit("The app does not start. What it says is above.")
     subprocess.run([str(python), "-m", "harness.taskbar"], cwd=HOME, check=True)
+    if packed:
+        import uninstall
+        uninstall.enter(config.VERSION)                      # in the list of apps in Windows
     print("\nWhat is here:")
     for what, there, how in (("Edge, for the window", config.EDGE.exists(), "comes with Windows"), ("Git, for updates, sync and undo", config.GIT.exists(), "winget install -e --id Git.Git"),
                              ("llama.cpp, for models", config.LLAMA_SERVER.exists(), "run this again without --offline"), ("Python for the sandbox", config.SANDBOX_PYTHON.exists(), "run this again"),

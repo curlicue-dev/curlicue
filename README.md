@@ -89,6 +89,8 @@ Pictures, voice, other folders and several graphics cards are covered in the [se
 
 ## New versions
 
+To remove a copy from the zip: Windows Settings, Apps, Curlicue, Uninstall. Your chats, pictures and models stay until you delete their folder.
+
 Curlicue updates itself: a copy from the zip takes the newest [release](../../releases/latest), a copy that was cloned with git follows the branch `stable`. It downloads a new version, starts it out of sight to see that it works, and installs it the next time you open the app. A version that does not start is skipped. Files you changed yourself are never touched. The switch for this is in the settings.
 
 ## Good to know

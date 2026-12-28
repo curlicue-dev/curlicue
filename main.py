@@ -14,6 +14,7 @@ import urllib.request
 from pathlib import Path
 
 import config
+import uninstall
 from harness import maps, taskbar, trust
 from harness.engine import ACTIVE, Engine
 from harness.fake_model import FakeModels
@@ -206,6 +207,10 @@ def main():
     harness.centre.tasks.watch()
     harness.centre.finder.watch()
     threading.Thread(target=maps.tidy, daemon=True).start()
+    try:
+        uninstall.enter(config.VERSION)                      # an installed copy tells the list of apps in Windows its number
+    except OSError:
+        pass
     harness.show_window()
     print("Curlicue is open. Close its window when no job is running, or press Stop here, to end it.")
     try:
