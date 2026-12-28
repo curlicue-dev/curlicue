@@ -134,7 +134,7 @@ export function easelRoom() {
         mode === "edit" && start.has && kind.edit === "start" && h("label", { class: "row small" }, h("span", { class: "muted" }, "Keep most of it"), slider, h("span", { class: "muted" }, "Change a lot"))].filter(Boolean));
       below.hidden = !below.children.length;
     }
-    if (view.working) wait.update(`${now.started}`, { ...view.meter, title: `${now.count > 1 ? `${film ? "Video" : "Picture"} ${now.number} of ${now.count}: ` : ""}${view.meter?.phase === "drawing" ? `step ${view.meter.step} of ${view.meter.steps}` : now.improving ? "Finding better words" : now.video ? "loading the model" : "getting the paint out"}` });
+    if (view.working) wait.update(`${now.begun || now.started}`, { ...view.meter, piece: now.number || 1, pieces: now.count || 1, title: `${now.count > 1 ? `${film ? "Video" : "Picture"} ${now.number} of ${now.count}: ` : ""}${view.meter?.phase === "drawing" ? `step ${view.meter.step} of ${view.meter.steps}` : now.improving ? "Finding better words" : now.video ? "loading the model" : "getting the paint out"}` });
     const key2 = JSON.stringify([view.problem, view.working, chosen?.name, none, mode]);
     if (easel.dataset.key !== key2) easel.dataset.key = key2, easel.replaceChildren(...[
       view.problem && h("div", { class: "banner bad" }, icon("alert"), h("span", { class: "grow break" }, view.problem)),

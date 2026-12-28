@@ -178,7 +178,7 @@ class ImageRoom(Room):
         seed = random.randrange(2**31) if seed is None else int(seed) % 2**31
         with self.lock:
             self.check_free()
-            self.problem, self.now = "", {"prompt": prompt, "shape": shape, "size": size, "count": count, "number": 1, "started": time.time(), "step": 0, "steps": kind.steps}
+            self.problem, self.now = "", {"prompt": prompt, "shape": shape, "size": size, "count": count, "number": 1, "begun": time.time(), "started": time.time(), "step": 0, "steps": kind.steps}
             self._begin(self._draw, prompt, kind, shape, size, count, seed, more)
         self._show(changed=True)
 

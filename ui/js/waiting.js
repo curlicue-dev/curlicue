@@ -56,6 +56,8 @@ const may = soundChoice("wait-sound", false);                     // quiet unles
 export function waiting({ small = false } = {}) {
   const canvas = h("canvas", { class: "wait-dots", role: "img", "aria-label": "A moving toy to watch while you wait" }), pen = canvas.getContext("2d");
   const title = h("div", { class: "wait-title grow" }), words = h("div", { class: "wait-words faint small" }), fill = h("i"), bar = h("div", { class: "bar wait-bar", vars: { "--part": 0 } }, fill), left = h("span", { class: "faint small num" });
+  // Several pictures at once: a second bar for all of them together
+  const allBar = h("div", { class: "bar", vars: { "--part": 0 } }, h("i")), allWords = h("span", { class: "grow" }), allLeft = h("span"), all = h("div", { class: "wait-all", hidden: true }, allBar, h("div", { class: "row faint small num" }, allWords, allLeft));
   const other = h("button", { class: "quiet small", title: "A random toy", onclick: () => { choose(lucky(name)); } }, icon("dice"), "Random toy");
   // A chat waits with a toy, or with the squirrel if toys are off in the settings. A picture takes minutes: always a toy
   const mark = small && squirrel(54, "wait-mark"), swap = small && h("button", { class: "quiet small", onclick: () => { toys = !toys; state.settings.toys = toys; post("settings", { toys }); dress(); start(); } });
@@ -64,7 +66,7 @@ export function waiting({ small = false } = {}) {
   const fast = h("button", { class: "quiet small", title: "Fast forward the toy", "aria-label": "Fast forward the toy", onclick: () => { times = SPEEDS[(SPEEDS.indexOf(times) + 1) % SPEEDS.length]; fast.replaceChildren(icon("fast"), times > 1 ? `${times}×` : ""); } }, icon("fast"));
   const voice = h("button", { class: "quiet small", onclick: () => { may.flip(); label(); } }), label = () => { const text = may.on ? "Turn the toy's sound off" : "Turn the toy's sound on"; voice.replaceChildren(icon(may.on ? "speaker" : "mute")); voice.title = text; voice.setAttribute("aria-label", text); };
   label();
-  const node = h("div", { class: `wait ${small ? "small-wait" : ""}` }, mark || "", canvas, h("div", { class: "wait-side" }, h("div", { class: "row" }, title, fast, voice, other, swap || ""), bar, h("div", { class: "row" }, h("div", { class: "grow" }, words), left)));
+  const node = h("div", { class: `wait ${small ? "small-wait" : ""}` }, mark || "", canvas, h("div", { class: "wait-side" }, h("div", { class: "row" }, title, fast, voice, other, swap || ""), bar, h("div", { class: "row" }, h("div", { class: "grow" }, words), left), all));
   function dress() {
     node.classList.toggle("calm", !toys);
     for (const part of [canvas, fast, voice, other]) part.hidden = !toys;
@@ -73,7 +75,7 @@ export function waiting({ small = false } = {}) {
     swap.replaceChildren(icon(toys ? "cross" : "ball"), toys ? "Hide" : "Something to watch");
     if (toys) mark.rest(); else mark.play();
   }
-  let fine = pace(), toy = null, name = "", shape = 0, running = false, mouse = null, spoken = -1e9, last = 0, now = { phase: "", part: 0 }, begun = 0, stepAt = 0, stepTime = 0, seen = -1, wide = 0;
+  let fine = pace(), toy = null, name = "", shape = 0, running = false, mouse = null, spoken = -1e9, last = 0, now = { phase: "", part: 0 }, begun = 0, stepAt = 0, stepTime = 0, seen = -1, wide = 0, pieceAt = 0, pieceTime = 0, most = 0;
 
   function choose(next) { name = lastToy = next; toy = null; fine = pace(); }   // it is built at the next frame, when the size is known
   /** How far the work is, moving on between two steps at the speed of the steps so far. Never says more than is true by a full step. */
@@ -106,6 +108,16 @@ export function waiting({ small = false } = {}) {
     bar.style.setProperty("--part", goal);
     const rest = now.steps && stepTime ? Math.max(1, Math.round((now.steps - (now.step || 0)) * stepTime / 1000 - (time - stepAt) / 1000)) : 0, text = rest ? `about ${rest} s left` : begun ? `${Math.max(0, Math.round((time - begun) / 1000))} s` : "";
     if (left.textContent !== text) left.textContent = text;
+    if (now.pieces > 1) tellAll(time, goal);
+  }
+  /** How far all pictures are together. It never goes back, and says how long it takes once the first is done. */
+  function tellAll(time, goal) {
+    most = Math.max(most, (now.piece - 1 + (now.steps ? goal : 0)) / now.pieces);
+    allBar.style.setProperty("--part", most);
+    const rest = pieceTime ? Math.max(1, (pieceTime * (now.pieces - now.piece + 1) - (time - pieceAt)) / 1000) : 0;
+    const words = `${now.piece - 1} of ${now.pieces} done`, text = rest ? `about ${rest > 90 ? `${Math.round(rest / 60)} min` : `${Math.round(rest)} s`} left in all` : "";
+    if (allWords.textContent !== words) allWords.textContent = words;
+    if (allLeft.textContent !== text) allLeft.textContent = text;
   }
   const place = (event) => { const box = canvas.getBoundingClientRect(); return { x: event.clientX - box.left - box.width / 2, y: event.clientY - box.top - box.height / 2 }; };
   canvas.addEventListener("pointermove", (event) => { mouse = { ...place(event), down: event.buttons > 0 }; });
@@ -128,7 +140,13 @@ export function waiting({ small = false } = {}) {
       const time = performance.now();
       if (small && toys !== wantsToys()) toys = !toys;
       dress();
-      if (run !== node.dataset.run) { node.dataset.run = run; begun = time; stepTime = 0; seen = -1; shape = 0; choose(pick(Object.keys(TOYS), lastToy)); }
+      if (run !== node.dataset.run) { node.dataset.run = run; begun = pieceAt = time; stepTime = pieceTime = most = 0; seen = -1; shape = 0; now = { phase: "", part: 0 }; choose(pick(Object.keys(TOYS), lastToy)); }
+      if (now.piece && next.piece > now.piece) {                 // the next picture of the same work: the toy plays on
+        const took = (time - pieceAt) / (next.piece - now.piece);
+        pieceTime = pieceTime ? (pieceTime + took) / 2 : took;
+        pieceAt = begun = time; stepTime = 0; seen = -1;
+      }
+      all.hidden = !(next.pieces > 1);
       if (next.phase !== now.phase) { spoken = -1e9; seen = -1; stepTime = 0; }
       if (next.steps && next.step !== seen) {
         if (seen >= 0 && next.step > seen) { const took = Math.max(50, (time - stepAt) / (next.step - seen)); stepTime = stepTime ? stepTime * 0.5 + took * 0.5 : took; }
@@ -137,7 +155,7 @@ export function waiting({ small = false } = {}) {
       now = next;
       if (title.textContent !== (next.title || "Busy")) title.textContent = next.title || "Busy";
       bar.classList.toggle("unknown", !next.steps && !next.part);
-      if (still.matches) { bar.style.setProperty("--part", part(time)); words.textContent ||= pick(WORDS[next.phase] || WORDS.writing); }
+      if (still.matches) { bar.style.setProperty("--part", part(time)); words.textContent ||= pick(WORDS[next.phase] || WORDS.writing); if (next.pieces > 1) tellAll(time, part(time)); }
       requestAnimationFrame(() => node.isConnected && start());
     },
   };

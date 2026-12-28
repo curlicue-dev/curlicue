@@ -139,7 +139,7 @@ class PrivateRoom(Room):
         with self.lock:
             self.check_free()
             self.drawing, self.problem = True, ""
-            self.now = {"prompt": prompt, "shape": shape, "size": size, "count": count, "number": 1, "started": time.time()}
+            self.now = {"prompt": prompt, "shape": shape, "size": size, "count": count, "number": 1, "begun": time.time(), "started": time.time()}
             self._begin(self._draw, prompt, kind, shape, size, count, seed, more)
         self._show(changed=True)
 
