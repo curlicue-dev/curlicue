@@ -218,6 +218,11 @@ def _card_used():
     return round(max(value for _, value in rows) / 2**20) if rows else None
 
 
+def free_of(kind):
+    """MB that are free now, of RAM or of a graphics card's own memory."""
+    return max(0, own_card() - (_card_used() or 0)) if kind == "VRAM" else free_mb()
+
+
 def model_room():
     """MB that a model may take on this computer, and whether the graphics chip has memory of its own."""
     memory = _Memory(C.sizeof(_Memory))

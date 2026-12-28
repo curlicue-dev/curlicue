@@ -1,4 +1,4 @@
-"""Finds the apps that use the most RAM and closes those that the user picked, so that a model fits. Nothing is closed by itself."""
+"""Finds the apps that use the most RAM, or the most memory of the graphics card, and closes those that the user picked, so that a model fits. Nothing is closed by itself."""
 import ctypes as C
 import os
 import time
@@ -50,8 +50,11 @@ def ours(rows, me=None):
     return mine, starters
 
 
-def _groups():
+def _groups(kind="RAM"):
     """{program name: [(pid, MB)]} of what may be closed: apps of this user that are no part of Windows or of Curlicue."""
+    card = {}
+    for pid, size in monitor._per_program(monitor._by_program) if kind == "VRAM" else []:
+        card[pid] = card.get(pid, 0) + size
     rows = monitor.processes()
     mine, starters = ours(rows)
     here, found = _session(os.getpid()), {}
@@ -68,15 +71,15 @@ def _groups():
                 counters = monitor._Counters(C.sizeof(monitor._Counters))
                 monitor.psapi.GetProcessMemoryInfo(handle, C.byref(counters), C.sizeof(counters))
                 size = counters.ws if name in monitor.MODEL_PROGRAMS else min(counters.ws, counters.private)
-                found.setdefault(name, []).append((pid, size / 2**20))
+                found.setdefault(name, []).append((pid, (card.get(pid, 0) if kind == "VRAM" else size) / 2**20))
         finally:
             k32.CloseHandle(handle)
     return found
 
 
-def apps():
+def apps(kind="RAM"):
     """[{key, name, mb}], the biggest first."""
-    rows = [{"key": key, "name": NAMES.get(key, key.removesuffix(".exe").capitalize()), "mb": round(sum(mb for _, mb in pids))} for key, pids in _groups().items()]
+    rows = [{"key": key, "name": NAMES.get(key, key.removesuffix(".exe").capitalize()), "mb": round(sum(mb for _, mb in pids))} for key, pids in _groups(kind).items()]
     return sorted((r for r in rows if r["mb"] >= SMALL_MB), key=lambda r: -r["mb"])[:MANY]
 
 
@@ -96,9 +99,9 @@ def _ask_to_close(pids):
     return bool(asked)
 
 
-def close(keys):
+def close(keys, kind="RAM"):
     """Closes these apps. Returns {"freed": MB, "left": [names that are still open]}."""
-    keys, before = {str(k).lower() for k in keys}, monitor.free_mb()
+    keys, before = {str(k).lower() for k in keys}, monitor.free_of(kind)
     if not keys:
         raise CommandError("Pick an app first.")
     running = lambda: {key: [pid for pid, _ in pids] for key, pids in _groups().items() if key in keys}      # looked up anew: a number can belong to another program by now
@@ -116,4 +119,4 @@ def close(keys):
     while running() and time.monotonic() < deadline:
         time.sleep(0.2)
     time.sleep(0.7)
-    return {"freed": max(0, monitor.free_mb() - before), "left": sorted(NAMES.get(key, key.removesuffix(".exe").capitalize()) for key in running())}
+    return {"freed": max(0, monitor.free_of(kind) - before), "left": sorted(NAMES.get(key, key.removesuffix(".exe").capitalize()) for key in running())}

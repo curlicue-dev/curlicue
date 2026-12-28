@@ -111,7 +111,7 @@ class Room:
                     full = None
             self._show(changed=True)
             if full and full.name:                               # the window offers to close some apps
-                self.tell({"type": "low-memory", "model": full.name, "needs": full.needs, "room": self.kind})
+                self.tell({"type": "low-memory", "model": full.name, "needs": full.needs, "kind": full.kind, "room": self.kind})
 
     def try_again(self):
         """Does the work once more that ran out of memory."""

@@ -564,12 +564,14 @@ class Handler(LocalHandler):
         return self.server.updater.view()
 
     # ------------------------------------------------------------ a model ran out of memory
-    def post_memory_apps(self, _):
-        return {"apps": make_room.apps(), "free": monitor.free_mb()}
+    def post_memory_apps(self, d):
+        kind = "VRAM" if d.get("kind") == "VRAM" else "RAM"
+        return {"apps": make_room.apps(kind), "free": monitor.free_of(kind)}
 
     def post_memory_free(self, d):
-        done = make_room.close(d.get("keys", ()))
-        return {**done, "free": monitor.free_mb()}
+        kind = "VRAM" if d.get("kind") == "VRAM" else "RAM"
+        done = make_room.close(d.get("keys", ()), kind)
+        return {**done, "free": monitor.free_of(kind)}
 
     def post_memory_again(self, d):
         room = next((r for r in self.server.rooms if r.kind == d.get("room")), None)

@@ -211,8 +211,9 @@ class RanOutOfMemory(ServerCase, unittest.TestCase):
         from harness import make_room
         ask = lambda path, body: getattr(server_handler(self.centre), "post_" + path)(body)
         app, closed = {"key": "game.exe", "name": "Game", "mb": 900}, []
-        with mock.patch.object(make_room, "apps", lambda: [app]), mock.patch.object(make_room, "close", lambda keys: closed.extend(keys) or {"freed": 900, "left": []}):
-            self.assertEqual(ask("memory_apps", {})["apps"], [app])
+        with mock.patch.object(make_room, "apps", lambda kind: [{**app, "kind": kind}]), mock.patch.object(make_room, "close", lambda keys, kind: closed.extend(keys) or {"freed": 900, "left": []}):
+            self.assertEqual(ask("memory_apps", {})["apps"], [{**app, "kind": "RAM"}])
+            self.assertEqual(ask("memory_apps", {"kind": "VRAM"})["apps"], [{**app, "kind": "VRAM"}])
             done = ask("memory_free", {"keys": ["game.exe"]})
         self.assertEqual((closed, done["freed"], done["left"]), (["game.exe"], 900, []))
         self.assertGreater(done["free"], 0)

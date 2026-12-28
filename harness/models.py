@@ -1,5 +1,6 @@
 """Starts, stops and talks to the local models. Only one is ever loaded at a time."""
 import base64
+import collections
 import http.client
 import json
 import os
@@ -25,9 +26,9 @@ class ModelError(Exception):
 class LowMemory(ModelError):
     """There is not enough free memory now. It may pass by itself."""
 
-    def __init__(self, text, name="", needs=0):
+    def __init__(self, text, name="", needs=0, kind="RAM"):
         super().__init__(text)
-        self.name, self.needs = name, needs                      # which model it was, and how many MB it wants free
+        self.name, self.needs, self.kind = name, needs, kind     # which model it was, how many MB it wants free (0: not known), and of what: RAM, or the VRAM of a graphics card
 
 
 class NeedsUser(ModelError):
@@ -39,6 +40,8 @@ class Stopped(Exception):
 
 
 STALL_SECONDS = 60                   # a reply that has begun and then stands still this long is over. MEASURED once: a model froze in the middle of a sentence and never went on
+NO_ROOM = re.compile(r"out of (device |host |video |gpu )?memory|OutOf(Device|Host)Memory|OUT_OF_(DEVICE|HOST|RESOURCES)|(unable|failed) to allocate|alloc\w* (\w+ )?failed", re.I)      # how the model programs say it
+LOW_LOADING = 3                      # seconds. MEASURED: a big model goes down to 456 MB free for a moment while it opens, and then works. One look below the limit is no reason to stop it
 KEEP_FROM = 1500                     # tokens: a shorter conversation is read again in a few seconds
 HIDDEN_TOKENS = 200                  # a reply that shows nothing new for this long is over
 
@@ -78,7 +81,7 @@ class ModelManager:
         self.name = ""               # what the running program is called for people, also while it loads or draws
         self.process = self.job = self.api_key = None
         self.lock = threading.RLock()
-        self.swaps = 0
+        self.swaps, self.began = 0, False                        # began: the last try to open a model came as far as starting its program
         self.log = None
         self.open_chat, self.open_tokens = None, 0               # the long conversation that the model has in its memory now
         self.kept = {}                                           # conversation: the model that read it, for those saved on disk
@@ -120,6 +123,18 @@ class ModelManager:
 
     def load(self, key, stop=None):
         with self.lock:
+            before = monitor.free_mb()
+            try:
+                self._load(key, stop)
+            except LowMemory as error:
+                # MEASURED: a try that failed pushes other programs out of memory, and the next one had 1.8 GB more
+                if error.kind != "RAM" or not self.began or monitor.free_mb() < before + 300:
+                    raise
+                self._load(key, stop)
+
+    def _load(self, key, stop=None):
+        with self.lock:
+            self.began = False
             if self.key == key and self.process and self.process.poll() is None:
                 return
             self._keep_open_chat()
@@ -146,30 +161,39 @@ class ModelManager:
 
             environment = {**os.environ, **model.environment, "LLAMA_API_KEY": self.api_key}      # not on the command line, where others can see it
             log = config.LOGS_DIR / f"{key}-server.log"
-            if self.quiet:
-                log = os.devnull
-            elif log.exists():                                     # the one before may show why it had to be started again
+            if not self.quiet and log.exists():                                     # the one before may show why it had to be started again
                 try:
                     log.replace(log.with_name(f"{key}-server-before.log"))
                 except OSError:
                     pass
-            self.log = open(log, "wb")
-            self.job, self.name = Job(), model.name
-            self.process = self.job.popen(command, stdout=self.log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+            self.log = None if self.quiet else open(log, "wb")
+            self.job, self.name, self.began, room = Job(), model.name, True, monitor.free_mb()
+            self.process = self.job.popen(command, stdout=self.log or subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                           env=environment, creationflags=NO_WINDOW)
-            size, least = model.path.stat().st_size, monitor.free_mb()
+            if self.quiet:
+                self._listen()
+            size, least, low_since = model.path.stat().st_size, room, None
+            # What it takes in truth, when it ran out: all that was free, and what was missing
+            short = lambda: LowMemory(f"Memory ran out while loading {model.name}. Close other apps, then press Resume.", model.name, max(model.needs_free_mb, room - least + config.MIN_FREE_MB + 400))
             try:
                 while not self._healthy():
                     self._stop_check(stop)
                     least = min(least, monitor.free_mb())
                     if self.process.poll() is not None:
-                        if least < config.MIN_FREE_MB + 400:     # it went down because there was nothing left
-                            raise LowMemory(f"Memory ran out while loading {model.name}. Close other apps, then press Resume.", model.name, model.needs_free_mb)
+                        if least < config.MIN_FREE_MB:           # it went down because there was nothing left
+                            raise short()
+                        if NO_ROOM.search(self._said(key)):
+                            if monitor.own_card():
+                                raise LowMemory(f"The graphics card has too little free memory for {model.name}. Close other apps, then press Resume.", model.name, 0, "VRAM")
+                            raise short()
                         raise ModelError(f"{model.name} stopped while loading. {self._log_tail(key)}")
                     if time.monotonic() - started > config.MODEL_LOAD_TIMEOUT:
                         raise ModelError(f"{model.name} did not load in {config.MODEL_LOAD_TIMEOUT} seconds.")
-                    if monitor.free_mb() < config.MIN_FREE_MB:
-                        raise LowMemory(f"Memory ran out while loading {model.name}. Close other apps, then press Resume.", model.name, model.needs_free_mb)
+                    free = monitor.free_mb()
+                    least = min(least, free)
+                    low_since = (low_since or time.monotonic()) if free < config.MIN_FREE_MB else None
+                    if low_since and (free < config.MIN_FREE_MB / 2 or time.monotonic() - low_since > LOW_LOADING):
+                        raise short()
                     loaded = monitor.process_mb(self.process.pid) * 2**20
                     self.on_event("model", {"state": "loading", "model": key, "progress": min(0.99, loaded / size),
                                             "seconds": round(time.monotonic() - started, 1)})
@@ -190,6 +214,32 @@ class ModelManager:
             return ok
         except OSError:
             return False
+
+    def _listen(self):
+        """Reads what a quiet model says and writes it nowhere. The last lines from while it opens are kept in memory, to see why it failed."""
+        self.heard, pipe, manager = collections.deque(maxlen=80), self.process.stdout, self
+        heard, process = self.heard, self.process
+
+        def read():
+            for line in pipe:
+                if not (manager.process is process and manager.key):      # once it is open, nothing is kept
+                    heard.append(line.decode("utf-8", "replace"))
+                elif heard:
+                    heard.clear()
+            pipe.close()
+
+        self.listener = threading.Thread(target=read, daemon=True)
+        self.listener.start()
+
+    def _said(self, key):
+        """What a model program that has ended said."""
+        if self.quiet:
+            self.listener.join(2)
+            return "".join(self.heard)
+        try:
+            return (config.LOGS_DIR / f"{key}-server.log").read_text("utf-8", "replace")
+        except OSError:
+            return ""
 
     def _log_tail(self, key):
         if self.quiet:
@@ -213,7 +263,8 @@ class ModelManager:
             except subprocess.TimeoutExpired:
                 raise ModelError("The old model would not close.") from None
             self.job.close()
-            self.log.close()
+            if self.log:
+                self.log.close()
             self.process = self.job = self.key = self.open_chat = None
             deadline = time.monotonic() + 15                     # wait until the GPU has really let go
             while before and before > 2500 and time.monotonic() < deadline:
@@ -476,6 +527,8 @@ class ModelManager:
                 reader.join(3)
                 if self.process.returncode or not output.exists():
                     problems = [line for line in lines if re.search(r"error|fail", line, re.I)]
+                    if NO_ROOM.search("\n".join(problems)):
+                        raise LowMemory(f"There was too little memory for the {what}. Close other apps, then try again.", kind.name, *((0, "VRAM") if monitor.own_card() else (kind.needs_free_mb,)))
                     raise ModelError(f"The {what} could not be made. " + " ".join(problems[-3:] or lines[-3:])[:500])
             finally:
                 job.kill()

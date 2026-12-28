@@ -466,7 +466,7 @@ class Engine:
         if self._short == 1:
             self.store.event(job["id"], "warning", {"text": f"{str(error).split('. ')[0]}. The model was closed. The job carries on by itself when there is room."})
             if getattr(error, "name", ""):
-                self.store.broadcast({"type": "low-memory", "model": error.name, "needs": error.needs, "room": "agent"})
+                self.store.broadcast({"type": "low-memory", "model": error.name, "needs": error.needs, "kind": error.kind, "room": "agent"})
         for step in self.store.steps(job["id"]):
             if step["state"] in ("running", "testing", "replanning"):
                 self._requeue(step)
