@@ -2,6 +2,18 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.20.0
+
+Help in every program, not only in Curlicue.
+
+### New
+- **Ask from any program**: mark text anywhere, hold Ctrl and press C twice, quickly. It opens in Curlicue, with one press for Explain it, Fix the writing, Make it shorter or Write a reply. It is off until you switch it on in the settings. A single copy is never read, and the text stays on your PC
+- **Find my best model** can fetch a helper for models that you downloaded yourself, where one exists. A helper is a small file that makes a model faster. Curlicue then tunes the model again with it
+
+### Fixed
+- In Squirrel slingshot and Mini golf your very first pull was lost
+- A recipe showed "1 cup | water" when a model wrote one line too many into it
+
 ## 1.19.0
 
 The same chats on all your PCs, without an account.
