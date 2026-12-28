@@ -1,4 +1,4 @@
-// The Computer side of the Agent section: say what should happen on this computer, watch it step by step, and allow what needs it.
+// Two sides of the Agent section that work alike: Computer does things on this computer, Code works on the code in a folder. Say what should happen, watch it step by step, and allow what needs it.
 import { ago, diffView, h, icon, onFrame, toast } from "./util.js";
 import { get, on, post } from "./state.js";
 import { markdown } from "./markdown.js";
@@ -14,44 +14,61 @@ const IDEAS = [["file", "Tidy my Downloads", "Look in my Downloads folder and su
   ["globe", "Look something up", "Find out on the web which films came out this week, and save the list as films.md in your folder."],
   ["box", "Check this computer", "Check how this computer is doing: free space, memory, battery and what uses the most. Tell me what I could do about it."],
   ["code", "Rename photos", "Look in my Pictures folder and suggest better names for the files there, with the date first."]];
-const SIGN = { look_in: "file", find_files: "file", find_text: "file", read_file: "file", write_file: "pencil", change_file: "pencil", make_folder: "plus", move: "next", copy: "copy", to_bin: "bin", run_command: "code", open_for_user: "play", about_computer: "box", look_at_screen: "image" };
-const kept = (name) => localStorage.getItem(`computer-${name}`) || "", keep = (name, value) => localStorage.setItem(`computer-${name}`, value);
-
-let current = "", draft = "", refresh = null, openSteps = new Set();
-on("computer", (message) => refresh?.(message));
-
+const SIGN = { look_in: "file", find_files: "file", find_text: "file", read_file: "file", write_file: "pencil", change_file: "pencil", make_folder: "plus", move: "next", copy: "copy", to_bin: "bin", run_command: "code", read: "file", glob: "file", grep: "file", write: "pencil", edit: "pencil", shell: "code", open_for_user: "play", about_computer: "box", look_at_screen: "image" };
+const CODE_IDEAS = [["file", "Explain this project", "Look through this project and tell me what it does, how it is built, and where to begin reading."],
+  ["aim", "Find a mistake", "Something is wrong: … Find the cause, mend it there, and tell me what it was."],
+  ["plus", "Add something", "Add … in the same style as the code that is there."],
+  ["flask", "Write tests", "Write tests for the most important parts of this project that have none, and run them."],
+  ["pencil", "Tidy the code", "Find the part of this project that is hardest to read and make it simpler, without changing what it does."],
+  ["spark", "Start something new", "Make a small web page in this folder: …"]];
+const SIDES = {
+  computer: { ideas: IDEAS, title: "What should I do?", about: "Files, programs, commands and web pages: a model works on this computer for you, step by step.", hint: "What should it do on this computer?", folder: "Its own folder",
+    note: "It works with your rights on your real files, and asks before it changes anything outside of its own folder. Read what it asks. Models make mistakes.",
+    test: "The test gives a model 16 jobs on a made-up computer, from easy to hard, and looks at how it left things. It takes 5 to 20 minutes for each model." },
+  coder: { ideas: CODE_IDEAS, title: "What should I build?", about: "Choose a folder with code, and say what to change, mend or build. A model works on it, step by step.", hint: "What should change in this project?", folder: "Open the folder",
+    note: "It changes files in the folder without asking, and each change has an Undo button. It asks before each command: a command can do anything that you could do. Models make mistakes.",
+    test: "The test gives a model 12 small projects, from easy to hard, and tries the code afterwards. It takes 10 to 40 minutes for each model." },
+};
+const kept = {};                                                 // for each side: the chat that is open, what is typed, and who draws it
+for (const kind of Object.keys(SIDES)) { kept[kind] = { current: "", draft: "", refresh: null, open: new Set() }; on(kind, (message) => kept[kind].refresh?.(message)); }
+const goTo = (kind) => (id) => { kept[kind].current = id; kept[kind].refresh?.({ changed: true }); };
 /** Another part of the app wants this chat on the screen. */
-export const openComputer = (id) => { current = id; refresh?.({ changed: true }); };
+export const openComputer = goTo("computer"), openCoder = goTo("coder");
+export const computer = () => build("computer"), coder = () => build("coder");
 
-export function computer() {
+function build(kind) {
+  const my = kept[kind], about = SIDES[kind], code = kind === "coder", recall = (name) => localStorage.getItem(`${kind}-${name}`) || "", keep = (name, value) => localStorage.setItem(`${kind}-${name}`, value);
+  let place = recall("place");
   const room = h("div", { class: "talk-main computer" }), list = h("div", { class: "chat", role: "log" }), inner = h("div", { class: "talk-inner" }), side = h("div", { class: "slot-list" }), under = h("div", { class: "launch" }), problem = h("div", { class: "talk-inner" });
-  let view = null, chosen = kept("model"), think = kept("think") === "1", asked = "", bottom = true, wait = null;
+  let view = null, chosen = recall("model"), think = recall("think") === "1", asked = "", bottom = true, wait = null;
   list.append(inner);
   list.addEventListener("scroll", () => { bottom = list.scrollHeight - list.scrollTop - list.clientHeight < 60; });
-  const input = h("textarea", { rows: 1, placeholder: "What should it do on this computer?", "aria-label": "What it should do", value: draft }), grow = () => { input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight, 220)}px`; };
-  input.addEventListener("input", () => { draft = input.value; grow(); });
+  const input = h("textarea", { rows: 1, placeholder: about.hint, "aria-label": "What it should do", value: my.draft }), grow = () => { input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight, 220)}px`; };
+  input.addEventListener("input", () => { my.draft = input.value; grow(); });
   input.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); } });
   const left = h("div", { class: "row wrap" }), right = h("div", { class: "row" });
   const box = h("div", { class: "talk-box" }, h("div", { class: "composer" }, input, h("div", { class: "row controls" }, left, right)));
-  const note = h("p", { class: "faint small computer-note" }, "It works with your rights on your real files, and asks before it changes anything outside of its own folder. Read what it asks. Models make mistakes.");
+  const note = h("p", { class: "faint small computer-note" }, about.note);
   room.append(h("div", { class: "air" }), list, problem, box, h("div", { class: "under" }, under, note));
 
   async function look() {
-    try { view = await get("computer", current ? { id: current } : {}); } catch (error) { return problem.replaceChildren(h("div", { class: "line warn" }, icon("alert"), error.message)); }
-    if (current && !view.chat) { current = ""; }
+    try { view = await get(kind, my.current ? { id: my.current } : {}); } catch (error) { return problem.replaceChildren(h("div", { class: "line warn" }, icon("alert"), error.message)); }
+    if (my.current && !view.chat) { my.current = ""; }
     draw();
   }
   const soon = onFrame(look);
-  const open = (id) => { current = id; bottom = true; look(); if (!id) input.focus(); };
+  const open = (id) => { my.current = id; bottom = true; look(); if (!id) input.focus(); };
 
   async function send(text = input.value.trim()) {
     if (!text) return input.focus();
     if (view?.working) return toast("It is still busy. Press Stop first.");
     if (!chosen) return models();
-    const made = await post("computer-send", { text, model: chosen, think, id: current });
+    if (code && !view.installed) return toast("Install the coding engine first.");
+    if (code && !my.current && !place) return folders();
+    const made = await post(`${kind}-send`, { text, model: chosen, think, id: my.current, place });
     if (!made) return;
-    if (text === input.value.trim()) { input.value = draft = ""; grow(); }
-    current = made.id; bottom = true;
+    if (text === input.value.trim()) { input.value = my.draft = ""; grow(); }
+    my.current = made.id; bottom = true;
     look();
   }
 
@@ -60,16 +77,17 @@ export function computer() {
     if (s.say) return h("div", { class: "prose did-say" }, markdown(s.say));
     const mark = { ok: "check", bad: "cross", no: "cross", stopped: "stop" }[s.state];
     const head = [mark ? icon(mark) : h("i", { class: "live-dot live" }), icon(SIGN[s.tool] || "globe"), h("span", { class: "grow break" }, s.what, { no: " · you said no", bad: " · did not work", asks: " · asks you" }[s.state] && h("span", { class: "faint" }, { no: " · you said no", bad: " · did not work", asks: " · asks you" }[s.state])),
-      s.undo && !view.working && h("button", { class: "quiet small", onclick: async (event) => { event.preventDefault(); if (await post("computer-undo", { id, step: s.undo })) { toast("Taken back."); look(); } } }, icon("back"), "Undo"), s.undone && h("span", { class: "faint small" }, "taken back")];
-    return s.came ? h("details", { class: `did ${s.state}`, open: openSteps.has(key), ontoggle: (event) => { openSteps[event.currentTarget.open ? "add" : "delete"](key); } }, h("summary", {}, head), h("pre", { class: "small" }, s.came)) : h("div", { class: `did ${s.state}` }, head);
+      s.undo && !view.working && h("button", { class: "quiet small", onclick: async (event) => { event.preventDefault(); if (await post(`${kind}-undo`, { id, step: s.undo })) { toast("Taken back."); look(); } } }, icon("back"), "Undo"), s.undone && h("span", { class: "faint small" }, "taken back")];
+    const more = s.diff ? diffView(s.diff) : s.came && h("pre", { class: "small" }, s.came);
+    return more ? h("details", { class: `did ${s.state}`, open: my.open.has(key), ontoggle: (event) => { my.open[event.currentTarget.open ? "add" : "delete"](key); } }, h("summary", {}, head), more) : h("div", { class: `did ${s.state}` }, head);
   };
 
   function question(ask) {
-    const say = h("input", { type: "text", placeholder: "Or say what it should do instead", "aria-label": "What it should do instead", maxlength: 500 }), reply = (yes, always = false) => async () => { await post("computer-answer", { question: ask.id, yes, always, note: yes ? "" : say.value }); look(); };
+    const say = h("input", { type: "text", placeholder: "Or say what it should do instead", "aria-label": "What it should do instead", maxlength: 500 }), reply = (yes, always = false) => async () => { await post(`${kind}-answer`, { question: ask.id, yes, always, note: yes ? "" : say.value }); look(); };
     say.addEventListener("keydown", (event) => { if (event.key === "Enter" && say.value.trim()) reply(false)(); });
     return h("div", { class: "call-ask computer-ask", role: "group", "aria-label": "It asks for permission" }, h("div", { class: "row" }, icon("shield"), h("b", { class: "grow break" }, `${ask.title}?`)),
       ask.detail && (ask.kind === "diff" ? diffView(ask.detail) : h("pre", { class: "small" }, ask.detail)),
-      h("div", { class: "row wrap" }, h("button", { class: "main", onclick: reply(true) }, "Allow"), ask.rule && h("button", { onclick: reply(true, true) }, ask.rule.startsWith("write") ? "Allow this folder in this chat" : "Allow the same in this chat"), h("button", { onclick: reply(false) }, "No")), say);
+      h("div", { class: "row wrap" }, h("button", { class: "main", onclick: reply(true) }, "Allow"), ask.rule && h("button", { onclick: reply(true, true) }, ask.rule.startsWith("write") ? "Allow this folder in this chat" : code ? "Allow exactly this in this chat" : "Allow the same in this chat"), h("button", { onclick: reply(false) }, "No")), say);
   }
 
   function entry(e, last, id, at) {
@@ -90,51 +108,69 @@ export function computer() {
     if (view.asking && view.asking.id === asked && inner.querySelector(".computer-ask")) { /* nothing moves under the mouse while it asks */ }
     else {
       asked = view.asking?.id || "";
-      inner.replaceChildren(...(fresh ? [h("div", { class: "hello" }, h("h1", {}, "What should I do?"), h("p", { class: "muted" }, "Files, programs, commands and web pages: a model works on this computer for you, step by step."))] : chat.entries.map((e, i) => entry(e, i === chat.entries.length - 1, chat.id, i))));
+      inner.replaceChildren(...(fresh ? [h("div", { class: "hello" }, h("h1", {}, about.title), h("p", { class: "muted" }, about.about))] : chat.entries.map((e, i) => entry(e, i === chat.entries.length - 1, chat.id, i))));
       if (typed && focused) { const again = inner.querySelector(".computer-ask input"); if (again) { again.value = typed; again.focus(); } }
       if (bottom) list.scrollTop = list.scrollHeight;
     }
     under.hidden = !fresh;
-    if (fresh && !under.childElementCount) under.replaceChildren(...IDEAS.map(([sign, name, text]) => h("button", { onclick: () => { input.value = draft = text; grow(); input.focus(); } }, icon(sign), h("b", { class: "clip" }, name), h("span", { class: "clip" }, text))));
-    problem.replaceChildren(...[view.testing && testLine(), !view.testing && view.problem && h("div", { class: "line warn" }, icon("alert"), h("span", { class: "break" }, view.problem)),
+    if (fresh && !under.childElementCount) under.replaceChildren(...about.ideas.map(([sign, name, text]) => h("button", { onclick: () => { input.value = my.draft = text; grow(); input.focus(); } }, icon(sign), h("b", { class: "clip" }, name), h("span", { class: "clip" }, text))));
+    problem.replaceChildren(...[code && engine(), view.testing && testLine(), !view.testing && view.problem && h("div", { class: "line warn" }, icon("alert"), h("span", { class: "break" }, view.problem)),
       !able.length && h("div", { class: "line warn" }, icon("alert"), h("span", { class: "grow" }, "None of your models can use tools. Get one under Models: the ones that are suggested there can.")),
       mine?.test && mine.test.score < GOOD && fresh && h("div", { class: "faint small center" }, `${mine.name} got ${mine.test.score} of 100 in the test, so give it small jobs and check what it did.`)].filter(Boolean));
-    left.replaceChildren(h("button", { class: "small", title: "Choose the model, and test which is best at this", onclick: models }, icon("box"), mine ? mine.name : "Choose a model", mine?.test && h("span", { class: "faint num" }, ` ${mine.test.score}`)),
-      h("button", { class: `small think ${think ? "on" : ""}`, "aria-pressed": String(think), title: "Slower, better at hard jobs", onclick: () => { think = !think; keep("think", think ? "1" : ""); draw(); } }, icon("brain"), "Think"));
-    right.replaceChildren(h("button", { class: "icon small quiet", title: "Its own folder", "aria-label": "Its own folder", onclick: () => post("computer-files") }, icon("file")),
-      here ? h("button", { class: "icon main", title: "Stop", "aria-label": "Stop", onclick: () => post("computer-stop") }, icon("stop")) : h("button", { class: "icon main", title: "Send", "aria-label": "Send", onclick: () => send() }, icon("send")));
-    swap(side, [h("button", { class: "main", "data-id": "new", onclick: () => open("") }, icon("plus"), "New"), ...view.chats.map((c) => h("div", { class: `talk ${c.id === current ? "on" : ""}`, "data-id": c.id },
-      h("button", { class: "name", title: c.title, onclick: () => open(c.id) }, h("span", { class: "clip" }, c.title), h("span", { class: "faint small" }, c.working ? "Working" : ago(c.changed))),
+    left.replaceChildren(...[code && h("button", { class: "small", title: chat ? chat.place : place || "Choose the folder with your code", disabled: Boolean(chat), onclick: folders }, icon("file"), h("span", { class: "clip" }, nameOf(chat ? chat.place : place) || "Choose a folder")), h("button", { class: "small", title: "Choose the model, and test which is best at this", onclick: models }, icon("box"), mine ? mine.name : "Choose a model", mine?.test && h("span", { class: "faint num" }, ` ${mine.test.score}`)),
+      h("button", { class: `small think ${think ? "on" : ""}`, "aria-pressed": String(think), title: "Slower, better at hard jobs", onclick: () => { think = !think; keep("think", think ? "1" : ""); draw(); } }, icon("brain"), "Think")].filter(Boolean));
+    right.replaceChildren(...[(!code || chat) && h("button", { class: "icon small quiet", title: about.folder, "aria-label": about.folder, onclick: () => post(`${kind}-files`, { id: my.current }) }, icon("file")),
+      here ? h("button", { class: "icon main", title: "Stop", "aria-label": "Stop", onclick: () => post(`${kind}-stop`) }, icon("stop")) : h("button", { class: "icon main", title: "Send", "aria-label": "Send", onclick: () => send() }, icon("send"))].filter(Boolean));
+    swap(side, [h("button", { class: "main", "data-id": "new", onclick: () => open("") }, icon("plus"), "New"), ...view.chats.map((c) => h("div", { class: `talk ${c.id === my.current ? "on" : ""}`, "data-id": c.id },
+      h("button", { class: "name", title: c.title, onclick: () => open(c.id) }, h("span", { class: "clip" }, c.title), h("span", { class: "faint small clip" }, [code && nameOf(c.place), c.working ? "Working" : ago(c.changed)].filter(Boolean).join(" · "))),
       h("button", { class: "icon quiet", title: "Delete this chat", "aria-label": `Delete ${c.title}`, onclick: (event) => remove(c.id, event.currentTarget) }, icon("bin"))))], { calm: true });
   }
   async function remove(id, button) {
     if (!button.dataset.sure) { button.dataset.sure = "1"; button.classList.add("danger"); button.title = "Press again to delete it"; toast("Press the bin again to delete this chat. The files it made stay."); return; }
-    if (await post("computer-delete", { id })) { if (id === current) current = ""; look(); }
+    if (await post(`${kind}-delete`, { id })) { if (id === my.current) my.current = ""; look(); }
+  }
+
+  // -------------------------------------------------------------- the folder and the engine of the Code side
+  const nameOf = (path) => (path || "").split("\\").filter(Boolean).pop() || "";
+  function folders() {
+    const take = (folder) => { if (!folder) return; place = folder; keep("place", folder); box_.close(); draw(); input.focus(); };
+    const box_ = showSheet("Which folder", [h("p", { class: "muted small" }, "The folder of one project. An empty one is fine too, to start something new."),
+      ...view.places.map((p) => h("button", { class: "slot-row", onclick: () => take(p) }, icon("file"), h("span", { class: "grow" }, h("b", { class: "block" }, nameOf(p)), h("span", { class: "faint small block break" }, p)))),
+      h("div", { class: "row" }, h("button", { class: "main", onclick: async () => take((await post("browse", {}))?.folder) }, icon("plus"), "Choose a folder"))]);
+  }
+  let loading = null;
+  function engine() {
+    if (view.installing) return h("div", { class: "claw-testing" }, h("div", { class: "row" }, h("div", { class: "small typing grow" }, `${view.installing.doing} the coding engine`), h("button", { class: "small", onclick: () => post("coder-stop") }, icon("stop"), "Stop")), loading = h("div", { class: "bar", vars: { "--part": view.installing.part, "--tone": "var(--accent)" } }, h("i")));
+    if (view.installed && !view.newer) return null;
+    return h("div", { class: "line" }, icon("box"), h("span", { class: "grow small" }, view.installed ? "A newer coding engine is ready." : `This side works with opencode, an open source coding agent (MIT licence). Curlicue downloads it once, ${view.megabytes} MB.`),
+      h("button", { class: "main small", onclick: async () => { await post("coder-install", {}); look(); } }, icon("save"), view.installed ? "Update it" : "Install"));
   }
 
   // -------------------------------------------------------------- which model
   let line = null, bar = null, sheet = null, shown = false;
   function testLine() {
     const t = view.testing;
-    return h("div", { class: "claw-testing" }, h("div", { class: "row" }, line = h("div", { class: "small typing grow" }, `${t.name}: ${t.doing}`), h("button", { class: "small", onclick: () => post("computer-stop") }, icon("stop"), "Stop the test")), bar = h("div", { class: "bar", vars: { "--part": t.part, "--tone": "var(--accent)" } }, h("i")));
+    return h("div", { class: "claw-testing" }, h("div", { class: "row" }, line = h("div", { class: "small typing grow" }, `${t.name}: ${t.doing}`), h("button", { class: "small", onclick: () => post(`${kind}-stop`) }, icon("stop"), "Stop the test")), bar = h("div", { class: "bar", vars: { "--part": t.part, "--tone": "var(--accent)" } }, h("i")));
   }
   const words = (m) => m.no || [m.test ? `${m.test.right} of ${m.test.of} jobs right · ${m.test.each} s each · ${m.test.speed} tokens a second` : "Not tested yet", `${Math.round(m.context / 1024)}k context`, m.sees && (m.test?.sees === false ? "missed the test picture" : "can look at the screen")].filter(Boolean).join(" · ");
   const result = ({ name, test: t }) => h("details", { class: "small", open: shown, ontoggle: (event) => { shown = event.currentTarget.open; } }, h("summary", {}, `What ${name} could do`), h("ul", { class: "claw-jobs" }, t.jobs.map((j) => h("li", { class: j.ok ? "" : "bad-text" }, icon(j.ok ? "check" : "cross"), h("span", { class: "grow" }, j.name), h("span", { class: "faint" }, ["", "Easy", "Medium", "Hard"][j.level] || "")))));
   function models() {
     const can = view.models.filter((m) => !m.no), rank = (m) => (m.no ? -2 : m.test?.score ?? -1), sorted = [...view.models].sort((a, b) => rank(b) - rank(a)), fresh = can.filter((m) => !m.test), best = can.filter((m) => m.test).sort((a, b) => b.test.score - a.test.score || a.test.each - b.test.each)[0], picked = can.find((m) => m.key === chosen);
-    const test = async (all) => { if (await post("computer-test", { keys: all.map((m) => m.key) })) { sheet?.close(); look(); } };
+    const test = async (all) => { if (await post(`${kind}-test`, { keys: all.map((m) => m.key) })) { sheet?.close(); look(); } };
     sheet = showSheet("Which model does the work", [
       h("div", { class: "claw-models", role: "group", "aria-label": "Model" }, sorted.map((m) => h("button", { disabled: Boolean(m.no), "aria-pressed": String(m.key === chosen), onclick: () => { chosen = m.key; keep("model", chosen); sheet.close(); draw(); } }, h("span", { class: "grow" }, h("b", {}, m.name), h("span", { class: "faint small block" }, words(m))),
         m === best && m.test.score >= GOOD && h("span", { class: "pill good" }, "Best at this"), m.test && h("span", { class: "claw-score", vars: { "--part": m.test.score / 100, "--tone": m.test.score >= GOOD ? "var(--good)" : "var(--warn)" } }, h("b", { class: "num" }, m.test.score), h("i"))))),
       !view.models.length && h("p", { class: "muted" }, "Add a model under Models first."),
       picked?.test && result(picked),
-      h("p", { class: "faint small" }, "The test gives a model 16 jobs on a made-up computer, from easy to hard, and looks at how it left things. It takes 5 to 20 minutes for each model."),
+      h("p", { class: "faint small" }, about.test),
       can.length > 0 && h("div", { class: "row wrap" }, fresh.length > 0 && fresh.length < can.length && h("button", { onclick: () => test(fresh) }, icon("flask"), "Test the new ones"), h("button", { onclick: () => test(can) }, icon("flask"), can.length > 1 ? "Test all" : "Test it")),
-      view.old && h("div", { class: "line" }, h("span", { class: "grow small muted" }, "OpenClaw is not needed any more: this does its work inside Curlicue. Its program still takes about 0.7 GB."), h("button", { class: "small", onclick: async () => { if (await post("computer-old")) { sheet.close(); toast("Removed. Its files and what it knew stay."); look(); } } }, "Remove it"))], true);
+      code && view.installed && h("div", { class: "line" }, h("span", { class: "grow small muted" }, `The coding engine is opencode ${view.installed}. It takes 0.3 GB.`), h("button", { class: "small", onclick: async () => { if (await post("coder-remove", {})) { sheet.close(); toast("Removed. Your chats stay."); look(); } } }, "Remove it")),
+      !code && view.old && h("div", { class: "line" }, h("span", { class: "grow small muted" }, "OpenClaw is not needed any more: this does its work inside Curlicue. Its program still takes about 0.7 GB."), h("button", { class: "small", onclick: async () => { if (await post("computer-old")) { sheet.close(); toast("Removed. Its files and what it knew stay."); look(); } } }, "Remove it"))], true);
   }
 
-  refresh = (message) => {
-    if (!room.isConnected && view) { refresh = null; return; }
+  my.refresh = (message) => {
+    if (!room.isConnected && view) { my.refresh = null; return; }
+    if (message.installing && view?.installing && loading?.isConnected && message.installing.doing === view.installing.doing) { loading.style.setProperty("--part", message.installing.part); return; }
     if (message.testing && line?.isConnected) { line.textContent = `${message.testing.name}: ${message.testing.doing}`; bar.style.setProperty("--part", message.testing.part); return; }
     if (message.part) return;                                    // single words: the answer is drawn when a step is over
     soon();

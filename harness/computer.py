@@ -40,13 +40,13 @@ def _uses_tools(path, _changed):
     return gguf.facts(path)["tools"]
 
 
-def fits(key):
+def fits(key, least=LEAST_CONTEXT):
     """Why this model cannot work with tools here, or ""."""
     model = config.MODELS[key]
     if not model.path.exists():
         return "Not on this computer"
-    if model.context < LEAST_CONTEXT:
-        return f"Remembers {model.context:,} tokens, and this needs {LEAST_CONTEXT:,}. Tune it under Models"
+    if model.context < least:
+        return f"Remembers {model.context:,} tokens, and this needs {least:,}. Tune it under Models"
     try:
         return "" if _uses_tools(model.path, model.path.stat().st_mtime) else "Cannot use tools"
     except (OSError, ValueError, CommandError):
@@ -55,6 +55,7 @@ def fits(key):
 
 class Computer(Room):
     kind = "computer"
+    VERSION_OF_TEST, JOBS = claw_test.VERSION, claw_test.JOBS
 
     def __init__(self, tell=lambda message: None, agent=None, folder=None, files=None, results=None):
         super().__init__(tell, agent, config.MODELS)
@@ -66,6 +67,9 @@ class Computer(Room):
 
     def _show(self, **data):
         super()._show(id=self.now, **data)
+
+    def fits(self, key):
+        return fits(key)
 
     # ------------------------------------------------------------ the chats
     def _file(self, key):
@@ -94,7 +98,7 @@ class Computer(Room):
         for file in self.folder.glob("*.json") if self.folder.is_dir() else ():
             try:
                 chat = json.loads(file.read_text("utf-8"))
-                found.append({"id": chat["id"], "title": chat["title"], "changed": chat["changed"], "working": self.working and chat["id"] == self.now})
+                found.append({"id": chat["id"], "title": chat["title"], "place": chat.get("place", ""), "changed": chat["changed"], "working": self.working and chat["id"] == self.now})
             except (OSError, ValueError, KeyError, TypeError):
                 continue
         return sorted(found, key=lambda c: -c["changed"])
@@ -111,7 +115,7 @@ class Computer(Room):
             tests = self.tests()
             return {"chats": self.chats(), "chat": chat, "working": self.working, "now": self.now if self.working else "", "status": self.status, "meter": self.meter, "asking": self.asking if live else None, "testing": self.testing, "problem": self.problem,
                     "files": str(self.files), "old": (config.APPS_DIR / "openclaw").exists(),
-                    "models": [{"key": k, "name": m.name, "no": fits(k), "sees": m.mmproj is not None, "context": m.context, "test": tests.get(k)} for k, m in config.MODELS.items() if m.chat_about]}
+                    "models": [{"key": k, "name": m.name, "no": self.fits(k), "sees": m.mmproj is not None, "context": m.context, "test": tests.get(k)} for k, m in config.MODELS.items() if m.chat_about]}
 
     def delete(self, key):
         with self.lock:
@@ -133,14 +137,14 @@ class Computer(Room):
         self._show(changed=True)
 
     # ------------------------------------------------------------ asking for something
-    def send(self, text, model, think=False, key=""):
+    def send(self, text, model, think=False, key="", more=None):
         text = str(text).strip()[:20_000]
         if not text:
             raise CommandError("Write what it should do.")
-        if model not in config.MODELS or fits(model):
-            raise CommandError(f"This model cannot do that. {fits(model) if model in config.MODELS else 'It is not here any more'}.")
+        if model not in config.MODELS or self.fits(model):
+            raise CommandError(f"This model cannot do that. {self.fits(model) if model in config.MODELS else 'It is not here any more'}.")
         with self.lock:
-            chat = self._read(key) if key else {"id": secrets.token_hex(6), "title": " ".join(text.split())[:60], "made": time.time(), "entries": []}
+            chat = self._read(key) if key else {"id": secrets.token_hex(6), "title": " ".join(text.split())[:60], "made": time.time(), "entries": [], **(more or {})}
             self.check_free()
             self.chat, self.now, self.problem = {k: v for k, v in chat.items() if k != "entries"} | {"model": model, "think": bool(think)}, chat["id"], ""
             self.entries = [*chat["entries"], {"who": "you", "text": text}, {"who": "model", "text": "", "steps": [], "by": config.MODELS[model].name}]
@@ -201,7 +205,7 @@ class Computer(Room):
         for step in self.entries[-1].get("steps", ()) if self.entries else ():
             if step.get("state") in ("asks", "now"):
                 step["state"] = "stopped"
-        if self.kind == "computer" and self.now:
+        if self.now:
             self._save()
 
     def _say(self, status, phase="writing"):
@@ -336,13 +340,13 @@ class Computer(Room):
         """What each model scored, by key."""
         try:
             found = json.loads(self.results.read_text("utf-8"))
-            return {k: t for k, t in found.items() if t.get("version") == claw_test.VERSION}      # older tests were easier
+            return {k: t for k, t in found.items() if t.get("version") == self.VERSION_OF_TEST}      # older tests were easier
         except (OSError, ValueError, AttributeError):
             return {}
 
     def test(self, keys):
         """Tries models with jobs on a made-up computer, one after the other."""
-        keys = [k for k in dict.fromkeys(keys) if k in config.MODELS and not fits(k)]
+        keys = [k for k in dict.fromkeys(keys) if k in config.MODELS and not self.fits(k)]
         if not keys:
             raise CommandError("There is no model to test.")
         with self.lock:
@@ -351,6 +355,9 @@ class Computer(Room):
             self._begin(self._test, keys)
         self._show(changed=True)
 
+    def _try(self, key, stop, told):
+        return claw_test.test(self.models, stop, tell=told)
+
     def _test(self, _, stop, keys):
         problems = []
         try:
@@ -358,13 +365,13 @@ class Computer(Room):
                 name = config.MODELS[key].name
 
                 def told(done, doing):
-                    self.testing = {"key": key, "name": name, "doing": doing, "part": round((n + (done + 1) / (len(claw_test.JOBS) + 2)) / len(keys), 3)}
+                    self.testing = {"key": key, "name": name, "doing": doing, "part": round((n + (done + 1) / (len(self.JOBS) + 2)) / len(keys), 3)}
                     self._show(testing=self.testing)
                 try:
                     told(-1, "Loading the model")
                     self.models.load(key, stop=stop)
                     told(0, "Reading its instructions")
-                    result = claw_test.test(self.models, stop, tell=told)
+                    result = self._try(key, stop, told)
                 except ModelError as error:                      # the next one may work
                     problems.append(f"{name}: {error}")
                     continue

@@ -2,6 +2,18 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.10.0
+
+A coding agent for your own projects, built into Curlicue.
+
+### New
+- Agent > Code: choose a folder with code and say what to change, mend or build. A model looks through it, changes files and runs commands, step by step, and you see each change as it happens
+- Every change to a file has an Undo button. It asks before each command, before it opens a web page, and before it reads a file that may hold passwords. It never writes outside of the folder
+- A test with 12 small projects, from easy to hard, scores your models out of 100, so you can see which one is best at code. Press the name of the model under the text box
+- A video or picture survives a graphics card that drops out ("device lost"). Curlicue makes it once more in small portions, and begins like that the next time. If that fails too, it says in plain words what helps
+
+The engine behind it is opencode (opencode.ai), free software (MIT licence) that is not part of Curlicue: it is downloaded from its makers when you press Install (131 MB). It works with your own rights, outside the sandbox, so read a command before you allow it.
+
 ## 1.9.0
 
 Seven new toys, and a performance mode for fast computers.
@@ -142,6 +154,7 @@ Opening Curlicue again right after closing it now works the first time.
 ### New
 - **No more "engine is not running"** when you close the app and open it again at once. It waits until the old one has finished, and new versions show up at the first start
 - **Opening it twice** no longer ends the app behind an open window
+- **Videos and pictures survive a graphics card that drops out.** When Windows resets the card in the middle ("device lost"), Curlicue makes the video once more in small portions, and begins like that the next time. If that fails too, it says in plain words what helps.
 
 New in 1.3.0: maps in Chat, connectors (MCP), and downloads that go on by themselves.
 

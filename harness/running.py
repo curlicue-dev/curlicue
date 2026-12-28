@@ -41,11 +41,13 @@ class Running:
             add("private", "image" if c.private.drawing else "chat", "Private picture" if c.private.drawing else "Private chat", c.private.status, private=True)
         if c.workshop.working:
             add("shop", "models", f"Testing {c.workshop.now.get('name', 'a model')}", c.workshop.status, _part(c.workshop.meter))
-        if c.computer.testing:
-            test = c.computer.testing
-            add("computer", "computer", f"Testing {test['name']}", test["doing"], test["part"])
-        elif c.computer.working:
-            add("computer", "computer", _short(c.computer.chat["title"], "Computer"), c.computer.status, chat=c.computer.now)
+        for kind, room in (("computer", c.computer), ("coder", c.coder)):
+            if test := room.testing:
+                add(kind, kind, f"Testing {test['name']}", test["doing"], test["part"])
+            elif room.working:
+                add(kind, kind, _short(room.chat["title"], kind.capitalize()), room.status, chat=room.now)
+        if loads := c.coder.installing:
+            add("engine", "coder", "The coding engine", loads["doing"], loads["part"])
         if c.tasks.working:
             add("tasks", "tasks", _short(next((t["name"] for t in c.tasks.tasks if t["id"] == c.tasks.now), ""), "A task"), c.tasks.status)
         load = c.shop.load
@@ -69,10 +71,12 @@ class Running:
             if state in ("running", "checking"):                 # the next one began at once
                 return "failed" if row["key"].partition(" ")[2] in [c.shop._id(i) for i in c.shop.unfinished] else "ready"
             return {"done": "ready", "failed": "failed"}.get(state)
+        if kind == "engine":
+            return "failed" if c.coder.problem else "ready"
         if kind == "job":
             state = (c.engine.current() or {}).get("state", "finished")
             return {"finished": "ready", "failed": "failed", "waiting": "asks", "asking": "asks", "approval": "asks"}.get(state)
-        room = {"talk": c.talk, "easel": c.easel, "private": c.private, "shop": c.workshop, "computer": c.computer}.get(kind)
+        room = {"talk": c.talk, "easel": c.easel, "private": c.private, "shop": c.workshop, "computer": c.computer, "coder": c.coder}.get(kind)
         return room.how if room else None                        # planned tasks tell it themselves, in a message of Windows
 
     def view(self):
@@ -84,9 +88,11 @@ class Running:
                 if how in ("ready", "failed", "asks"):
                     self.count += 1
                     self.over = [*self.over[-9:], {**{k: v for k, v in row.items() if k in ("to", "title", "chat", "private")}, "n": self.count, "how": how}]
-            asks = c.asking if (c := self.centre.computer).asking and c.asking["id"] != self.asked else None
-            if asks:                                             # it cannot go on without the user
-                self.count, self.asked = self.count + 1, asks["id"]
-                self.over = [*self.over[-9:], {"to": "computer", "title": _short(c.chat["title"]), "chat": c.now, "n": self.count, "how": "asks"}]
+            for c in (self.centre.computer, self.centre.coder):
+                asks = c.asking
+                if not asks or asks["id"] == self.asked:
+                    continue
+                self.count, self.asked = self.count + 1, asks["id"]      # it cannot go on without the user
+                self.over = [*self.over[-9:], {"to": c.kind, "title": _short(c.chat["title"]), "chat": c.now, "n": self.count, "how": "asks"}]
             self.before = now
             return {"rows": rows[:SHOWN], "more": max(0, len(rows) - SHOWN), "over": self.over, "count": self.count}

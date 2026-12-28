@@ -494,6 +494,23 @@ class ModelManager:
         return bool(config.PICTURES) and config.PICTURE_MODELS[config.PICTURES].ready()
 
     def make_image(self, prompt, output, width=512, height=512, seed=-1, stop=None, extra=(), kind=None, start=None, mask=None, strength=None, seconds=0):
+        """Makes one picture or video. When the graphics card drops out in the middle, it tries once more in small portions, and begins like that the next time.
+        Windows resets a card that works on one portion for longer than two seconds, and a video on a slow card, or one that is nearly full, takes longer."""
+        kind = kind or config.PICTURE_MODELS.get(config.PICTURES)
+        wish = (prompt, output, width, height, seed, stop, extra, kind, start, mask, strength, seconds)
+        if kind and kind.key in _gentle():
+            return self._make_image(*wish, gentle=True)
+        try:
+            return self._make_image(*wish)
+        except CardLost:
+            self._stop_check(stop)
+            time.sleep(3)                                        # the driver starts again
+            made = self._make_image(*wish, gentle=True)
+            if not self.quiet:
+                _gentle(kind.key)
+            return made
+
+    def _make_image(self, prompt, output, width, height, seed, stop, extra, kind, start, mask, strength, seconds, gentle=False):
         """Makes one picture or video, with the usual picture model or another one from config.PICTURE_MODELS. Unloads the chat model first."""
         kind = kind or config.PICTURE_MODELS.get(config.PICTURES)
         if not kind or not kind.ready():
@@ -508,12 +525,14 @@ class ModelManager:
             output = Path(output)
             output.parent.mkdir(parents=True, exist_ok=True)
             command, width, height = drawing(kind, prompt, output, width, height, seed, extra, start, mask, strength, seconds)
+            if gentle and monitor.own_card():
+                command += ["--max-vram", "-1"]                  # 1 GB stays free for Windows and the other programs
             limit, what = (config.VIDEO_TIMEOUT, "video") if kind.makes == "video" else (config.IMAGE_TIMEOUT, "picture")
             started, job = time.monotonic(), Job()
             self.job, self.name, lines = job, kind.name, []
             totals = rounds(kind, start, strength)
             self.process = job.popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                     creationflags=NO_WINDOW)
+                                     creationflags=NO_WINDOW, **({"env": {**os.environ, "GGML_VK_MAX_NODES_PER_SUBMIT": "1"}} if gentle else {}))
             try:
                 def read():
                     buffer = b""
@@ -539,6 +558,8 @@ class ModelManager:
                 reader.join(3)
                 if self.process.returncode or not output.exists():
                     problems = [line for line in lines if re.search(r"error|fail", line, re.I)]
+                    if CARD_LOST.search("\n".join(lines)):
+                        raise CardLost(f"The graphics card stopped while it made the {what}, also in small portions. Choose the smallest size{' and the shortest time' if what == 'video' else ''}, close games and browsers, and update the driver of the card.")
                     if NO_ROOM.search("\n".join(problems)):
                         raise LowMemory(f"There was too little memory for the {what}. Close other apps, then try again.", kind.name, *((0, "VRAM") if monitor.own_card() else (kind.needs_free_mb,)))
                     raise ModelError(f"The {what} could not be made. " + " ".join(problems[-3:] or lines[-3:])[:500])
@@ -551,6 +572,23 @@ class ModelManager:
                     (config.LOGS_DIR / "image.log").write_text("\n".join(lines), "utf-8")
                 self.on_event("model", {"state": "empty", "model": None})
             return {"path": str(output), "width": width, "height": height, "seconds": round(time.monotonic() - started, 1)}
+
+
+class CardLost(ModelError):
+    """Windows or the driver reset the graphics card in the middle of the work."""
+
+
+CARD_LOST = re.compile(r"device.?lost|waitSemaphores", re.I)
+
+
+def _gentle(add=""):
+    """The models that only work here in small portions."""
+    file = config.DATA_DIR / "gentle.txt"
+    known = set(file.read_text("utf-8").split()) if file.is_file() else set()
+    if add and add not in known:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("\n".join(sorted(known | {add})), "utf-8")
+    return known
 
 
 def drawing(kind, prompt, output, width, height, seed, extra=(), start=None, mask=None, strength=None, seconds=0):

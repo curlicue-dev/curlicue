@@ -92,7 +92,7 @@ class Harness:
 
     def leave_window(self):
         """What belongs to the window ends with it, and the memory is given back."""
-        for end in (self.centre.private.fire, self.centre.computer.halt):
+        for end in (self.centre.private.fire, self.centre.computer.halt, self.centre.coder.halt):
             try:
                 end()
             except CommandError:
@@ -111,6 +111,7 @@ class Harness:
         self.centre.private.fire()
         self.centre.connectors.hang_up()
         self.centre.computer.shut()
+        self.centre.coder.shut()
         self.centre.tasks.shut()
         self.centre.talk.close()
         self.centre.easel.close()

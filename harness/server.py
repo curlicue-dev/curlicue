@@ -15,6 +15,7 @@ from pathlib import Path
 
 import config
 from harness import contexts, documents, environments, extras, ideas, make_room, maps, monitor, news, notes, scheduler, speech, survey, taskbar, timers, voice
+from harness.coder import Coder
 from harness.computer import Computer
 from harness.connectors import Connectors
 from harness.easel import KINDS, ImageRoom
@@ -79,9 +80,9 @@ class ControlCentre(LocalSite):
         self.workshop, self.shop = Workshop(store.broadcast, engine), Shop(store.broadcast)
         contexts.tested = lambda key: self.workshop.results.get(key, {}).get("limit")
         self.workshop.keep, self.shop.ready = self.shop.keep, self._set_up
-        self.computer = Computer(store.broadcast, engine)
+        self.computer, self.coder = Computer(store.broadcast, engine), Coder(store.broadcast, engine)
         self.tasks = Tasks(store.broadcast, engine, self.connectors, taskbar.notify, store.folder)
-        self.rooms = [self.private, self.talk, self.easel, self.workshop, self.computer, self.tasks]
+        self.rooms = [self.private, self.talk, self.easel, self.workshop, self.computer, self.coder, self.tasks]
         for room in self.rooms:
             room.wanted_eye = lambda: store.settings().get("eyes", "")
             room.others = [r for r in self.rooms if r is not room]
@@ -274,6 +275,40 @@ class Handler(LocalHandler):
 
     def post_computer_old(self, _):
         self.server.computer.remove_old()
+
+    # ------------------------------------------------------------ code in a folder of the user
+    def get_coder(self, query):
+        return self.server.coder.view(query.get("id", ""))
+
+    def post_coder_send(self, d):
+        return self.server.coder.send(d["text"], d["model"], d.get("think"), d.get("id") or "", d.get("place") or "")
+
+    def post_coder_answer(self, d):
+        self.server.coder.answer(d["question"], d["yes"], d.get("always"), d.get("note") or "")
+
+    def post_coder_stop(self, _):
+        self.server.coder.halt()
+
+    def post_coder_delete(self, d):
+        self.server.coder.delete(d["id"])
+
+    def post_coder_undo(self, d):
+        self.server.coder.undo(d["id"], d["step"])
+
+    def post_coder_test(self, d):
+        self.server.coder.test(d["keys"])
+
+    def post_coder_install(self, _):
+        self.server.coder.install()
+
+    def post_coder_remove(self, _):
+        self.server.coder.remove()
+
+    def post_coder_files(self, d):
+        place = Path(self.server.coder._read(d["id"])["place"])
+        if not place.is_dir():
+            raise CommandError("That folder is not there any more.")
+        os.startfile(place)
 
     def post_computer_files(self, _):
         self.server.computer.files.mkdir(parents=True, exist_ok=True)
