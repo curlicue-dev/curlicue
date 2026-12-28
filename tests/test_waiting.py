@@ -136,6 +136,18 @@ class Waiting(unittest.TestCase):
         self.assertFalse(any(hidden for *_, hidden in seen))
 
     # ------------------------------------------------------------ gradual changes
+    def slowly(self):
+        """In slow motion: a busy computer leaves out pictures, and could miss a short change as a whole."""
+        self.js("(() => { const real = Element.prototype.animate; window.normal = () => { Element.prototype.animate = real; }; Element.prototype.animate = function (...how) { const run = real.apply(this, how); run.playbackRate = 0.2; return run; }; })()")
+        self.addCleanup(self.js, "normal()")
+
+    def at_rest(self, code):
+        """Waits until the change is over: until code is true for a moment."""
+        for _ in range(60):
+            self.tab.pump(0.4)
+            if self.js(code):
+                return self.tab.pump(0.4)
+
     def test_the_toy_shrinks_and_the_picture_grows(self):
         room, go = self.centre.easel, threading.Event()
 
@@ -150,10 +162,12 @@ class Waiting(unittest.TestCase):
         self.tab.pump(0.8)
         full = self.js("document.querySelector('.easel-now .wait').offsetHeight")
         self.assertGreater(full, 200)
+        self.slowly()
         self.js("window.sizes = []; (function look() { const h = (s) => Math.round(document.querySelector(s)?.getBoundingClientRect().height ?? -1); sizes.push([h('.easel-now .wait'), h('.easel-shown')]); requestAnimationFrame(look); })()")
         go.set()
         room.thread.join(10)
-        self.tab.pump(1.6)
+        self.at_rest("sizes.length > 9 && sizes.at(-1)[0] === -1 && sizes.at(-1)[1] > 200 && sizes.slice(-9).every((s) => s[1] === sizes.at(-1)[1])")
+        self.js("normal()")
         sizes = json.loads(self.js("JSON.stringify(sizes)"))
         self.assertTrue(any(20 < toy < full - 20 for toy, _ in sizes), "the toy got smaller bit by bit")
         final = sizes[-1][1]
@@ -175,8 +189,9 @@ class Waiting(unittest.TestCase):
         titles = "JSON.stringify([...document.querySelectorAll('.talk')].map((e) => [e.innerText.trim(), Math.round(e.getBoundingClientRect().height)]))"
         before = json.loads(self.js(titles))
         self.assertEqual([t for t, _ in before], [f"Chat {n}" for n in range(4)])
+        self.slowly()
         self.js("window.sizes = []; (function look() { sizes.push([...document.querySelectorAll('.talk')].map((e) => [e.innerText.trim(), Math.round(e.getBoundingClientRect().height)])); requestAnimationFrame(look); })(); document.querySelector('[aria-label=\"Delete Chat 1\"]').click()")
-        self.tab.pump(1.2)
+        self.at_rest("sizes.at(-1).length === 3")
         sizes = json.loads(self.js("JSON.stringify(sizes)"))
         self.assertEqual([t for t, _ in sizes[-1]], ["Chat 0", "Chat 2", "Chat 3"])
         between = [row for row in sizes if len(row) == 4 and 2 < row[1][1] < before[1][1] - 2]
