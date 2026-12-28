@@ -6,19 +6,16 @@
 </p>
 
 <p align="center">
-  <b>Chat, make pictures, and let an agent plan, write and test small projects.</b><br>
-  All with models that run on your own Windows PC. No account, no subscription, no cloud.
+  <b>Your own AI, on your own PC. For people who don't want to learn about AI.</b><br>
+  You press one button. Curlicue finds the best model for your computer, makes it fast, and you start talking.
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Windows-10_|_11-765e30?style=flat-square&labelColor=262522" alt="Windows 10 and 11">
-  <img src="https://img.shields.io/badge/runs-offline-765e30?style=flat-square&labelColor=262522" alt="Runs offline">
-  <img src="https://img.shields.io/badge/tracking-none-765e30?style=flat-square&labelColor=262522" alt="No tracking">
-  <img src="https://img.shields.io/badge/packages_needed-0-765e30?style=flat-square&labelColor=262522" alt="No packages needed">
+  <a href="../../releases/latest"><img src="https://img.shields.io/badge/Download_for_Windows-d9c7a3?style=for-the-badge" alt="Download for Windows" height="40"></a>
 </p>
 
 <p align="center">
-  <a href="#install"><b>Install</b></a> &nbsp;·&nbsp; <a href="#first-steps">First steps</a> &nbsp;·&nbsp; <a href="#what-is-in-it">What is in it</a> &nbsp;·&nbsp; <a href="docs/SETUP.md">Setup guide</a>
+  Free forever &nbsp;·&nbsp; Windows 10 and 11 &nbsp;·&nbsp; No account &nbsp;·&nbsp; No tracking &nbsp;·&nbsp; Works without internet
 </p>
 
 <img src="docs/art/chat.png" alt="A chat about tides, with a chart that the model drew">
@@ -31,30 +28,20 @@
   </tr>
 </table>
 
-Your chats and pictures never leave your computer, unless you set up sync between your own computers or let a connector have something. Curlicue comes without models: it helps you choose and download them.
-
-## What is in it
-
-| Section | What it does |
-|---|---|
-| **Chat** | Conversations saved on your computer. Edit any message, switch models halfway, attach pictures, PDF, Office files, code or sound, talk and be answered aloud, branch, search, export |
-| **Tools in Chat** | Switches for what the model may make: pages and small apps beside the chat, recipes that scale, with a view for cooking step by step and timers that Windows tells you about, quizzes and flash cards, charts, live sums, checklists, maps with the places you talk about, Python that runs in the sandbox. All off at first, so they take no space in a conversation |
-| **Connectors** | Tools of other services and programs, through [MCP](https://modelcontextprotocol.io): pick one from the list, or add your own by its address or as a program on your computer. You are asked before a tool is used, and see what it sends |
-| **Image** | Make pictures in three shapes and sizes, change one (all of it, or only the part you paint over), and make short videos from words or from a picture |
-| **Agent** | You describe a program or web page. It asks what it needs to know, shows you a plan, writes tests, writes the code and fixes it until the tests pass. It can also change a project you already have, and undo everything |
-| **Code** | A side of the Agent section for code that you have already: choose a folder, say what to change, mend or build, and a model does it step by step with [opencode](https://opencode.ai) as its engine. Each change to a file can be undone, and commands are asked about first. **Test** gives your models 12 small projects and scores them. |
-| **Tasks** | A side of the Agent section: a model does something at a set time and tells you what came of it, such as the morning news, a page to watch, or a price to write down each day. You choose per task whether it may search the web, read pages in a hidden browser, press and fill in there, keep files, or use your connectors. Tasks run while Curlicue is open, or in the background if you switch that on, and the computer must be awake. |
-| **Computer** | A side of the Agent section: say what should happen on this computer, and a model does it step by step: finding, reading, sorting and changing files, running commands, opening programs and pages, searching the web, and looking at the screen if it can see. It asks before it changes anything outside of its own folder, shows what it wants to do first, and changes to files can be undone. **Test** gives your models 16 jobs from easy to hard and scores them, so you can see which one suits it. |
-| **Toys** | 104 little things to play with, also while you wait |
-| **Models** | **Find my best model** gets one that suits your computer, makes it as fast as it can be while you are away, and with several of them finds out which is best for what. Or choose yourself: Curlicue suggests models that fit, or finds others on Hugging Face, and downloads them one after another. Picture and video models too: one press fetches everything that they need. **Set it up** does the rest in one press: it fetches a predictor (a tiny model that guesses the next words) if there is one, finds the fastest settings by measuring them, and tests the result. For who wants to know more: tests of knowledge and coding, a comparison, a report, and longer tuning |
-
-**Private mode** is a switch in the corner of Chat and Image. It works with every model. Nothing is saved or logged, your memory and instructions stay out of it, and leaving wipes it. Windows' own swap file is out of its reach.
+Your chats and pictures never leave your computer, unless you set up sync between your own computers, use Curlicue from your phone, or let a connector have something. Curlicue comes without models: it helps you choose and download them.
 
 ## Install
 
-**The easy way.** Get `Curlicue-…-windows.zip` from [Releases](../../releases/latest), unpack it, and open **Install Curlicue**. It brings everything it needs, except a model. The file is not signed, so Windows may ask whether you trust it: "More info", then "Run anyway".
+1. Get `Curlicue-…-windows.zip` from [Releases](../../releases/latest).
+2. Right-click it, **Extract All**, then open **Install Curlicue** in the new folder.
+3. Windows will warn you, because we have not paid for a signature yet: **More info**, then **Run anyway**.
 
-**With Git**, if you want to change the code. You need Windows 10 or 11, [Git](https://git-scm.com/download/win) and [Python 3.13](https://www.python.org/downloads/windows/):
+It brings everything it needs, except a model. That comes with your first click in the app.
+
+<details>
+<summary>With Git instead, if you want to change the code</summary>
+
+You need Windows 10 or 11, [Git](https://git-scm.com/download/win) and [Python 3.13](https://www.python.org/downloads/windows/):
 
 ```
 git clone -b stable https://github.com/curlicue-dev/curlicue.git
@@ -62,7 +49,9 @@ cd curlicue
 py -3.13 install.py
 ```
 
-Both download [llama.cpp](https://github.com/ggml-org/llama.cpp), which runs the models. Afterwards Curlicue is in the Start menu.
+</details>
+
+Both ways download [llama.cpp](https://github.com/ggml-org/llama.cpp), which runs the models. Afterwards Curlicue is in the Start menu.
 
 ## First steps
 
@@ -82,6 +71,36 @@ New copies start with the **Simple view**: switch it off in the corner to get Ag
 A laptop without a card of its own shares the computer's memory: with 16 GB, count on about 9 GB for a model.
 
 Pictures, voice, other folders and several graphics cards are covered in the [setup guide](docs/SETUP.md).
+
+## It makes your model faster
+
+A model has dozens of settings, and the best ones depend on your computer. Curlicue tries them while you are away, measures each one, and keeps what wins. On our test laptop, with 16 GB of memory and no graphics card of its own:
+
+| The same model, on the same laptop | Before | After | |
+|---|---|---|---|
+| A 27B model on eight hard tasks | 8.3 | 22.5 | **2.7 times as fast** |
+| A 12B model writing code | 10 to 11 | 24 to 30 | **2.2 to 3 times** |
+| A 12B model changing code | 10 to 11 | 37 to 47 | **3.5 to 4 times** |
+
+These are tokens a second. A token is about three quarters of a word. Your computer will give other numbers. We compare a model with itself before tuning, not with other apps.
+
+## What is in it
+
+| | |
+|---|---|
+| **Chat** | Attach pictures, PDFs, Office files, code or sound. Talk, and be answered aloud. Edit any message, switch models halfway, search everything |
+| **Tools in Chat** | Recipes you cook from, with timers. Quizzes, charts, maps, checklists, small apps, and Python that runs in a sandbox. Each one is a switch |
+| **Image** | Make pictures, change a picture or only a part of it, and make short videos |
+| **Agent** | Describe a program. It asks what it needs to know, shows a plan, writes tests, and codes until they pass. Everything can be undone |
+| **Code** | Changes a project that you have already, step by step, with [opencode](https://opencode.ai) as its engine |
+| **Computer** | Does things on this computer for you: finds, sorts and changes files, runs commands, opens programs. It asks before it changes anything outside of its own folder |
+| **Tasks** | Something at a set time: the morning news, a page to watch, a price to write down each day |
+| **Connectors** | Tools of other services, through [MCP](https://modelcontextprotocol.io). You are asked before one is used, and see what it sends |
+| **Phone** | A trial: chat, send photos and make pictures from your phone, while your PC at home does the work |
+| **Models** | **Find my best model** picks, tunes and compares. Or choose yourself, from suggestions or from all of Hugging Face, and test them: knowledge, code, and official tests such as HumanEval |
+| **Toys** | 104 little things to play with, also while you wait |
+
+**Private mode** is a switch in the corner of Chat and Image. It works with every model. Nothing is saved or logged, your memory and instructions stay out of it, and leaving wipes it. Windows' own swap file is out of its reach.
 
 ## The same chats on two computers
 
