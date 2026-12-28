@@ -53,6 +53,20 @@ class PathChecks(SandboxTest):
 
 
 class FileCommands(SandboxTest):
+    def test_comments_that_were_closed_the_html_way(self):
+        read = lambda name: (self.folder / name).read_text(encoding="utf-8")
+        self.space.write("c1.js", "<!-- @about The logic. -->\nlet a = 1;\n\n/**\n * Reads values. -->\nfunction b() { return '-->'; }\n/* one */ let c = 2;\n")
+        self.assertEqual(read("c1.js"), "// @about The logic.\nlet a = 1;\n\n/**\n * Reads values. */\nfunction b() { return '-->'; }\n/* one */ let c = 2;\n")
+        self.space.edit("c1.js", "let c = 2;", "let c = 3;\n/* now -->\nlet d = 4;")
+        self.assertIn("/* now */\nlet d = 4;", read("c1.js"))
+        arrow = "/*\n * from a -->\n * to b\n */\nlet x = 1;\nwhile (x --> 0) x;\n"
+        self.space.write("c2.js", arrow)
+        self.assertEqual(read("c2.js"), arrow)                   # an arrow in a comment is no mistake
+        self.space.write("c3.css", "<!-- colours -->\nb { top: 0; }\n")
+        self.assertEqual(read("c3.css"), "/* colours */\nb { top: 0; }\n")
+        self.space.write("c4.html", "<!-- a -->\n<b></b>\n")
+        self.assertEqual(read("c4.html"), "<!-- a -->\n<b></b>\n")
+
     def test_a_slip_in_lines_that_stay_the_same_is_forgiven(self):
         text = "a = compute_first()\nb = compute_second()\n\n# a long note\n# that was skipped\n# Wall\nx = 1\n"
         self.space.write("slip.py", text)

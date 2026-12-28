@@ -1,14 +1,16 @@
 // A tiny test framework that the harness adds to a page. Tests are plain scripts:
 //   test("snake grows", () => { assertEqual(snake.length, 4); });
 (() => {
-  const tests = [];
+  const browser = new Set(Object.getOwnPropertyNames(window)), tests = [];
+  let opened = null;                                  // the page after reopen()
   const show = (v) => { try { return typeof v === "string" ? JSON.stringify(v) : (JSON.stringify(v) ?? String(v)); } catch { return String(v); } };
   const same = (a, b) => {
     if (Object.is(a, b)) return true;
     if (Number.isFinite(a) && Number.isFinite(b)) return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));      // 379.99999999999955 is 380: adding up fractions is never exact
     if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
     if (Array.isArray(a) !== Array.isArray(b)) return false;
-    if (a instanceof Set && b instanceof Set) return a.size === b.size && [...a].every((x) => b.has(x));
+    const set = (v) => Object.prototype.toString.call(v) === "[object Set]";      // also one of a page that was opened again
+    if (set(a) && set(b)) return a.size === b.size && [...a].every((x) => b.has(x));
     const ka = Object.keys(a), kb = Object.keys(b);
     return ka.length === kb.length && ka.every((k) => Object.hasOwn(b, k) && same(a[k], b[k]));
   };
@@ -34,12 +36,13 @@
     assertThrows: (run, message) => { let threw = false; try { run(); } catch { threw = true; } if (!threw) fail(message || "expected an error, but there was none"); },
     wait: (ms) => new Promise((done) => setTimeout(done, ms)),
     pressKey: (key) => {
+      const { document, KeyboardEvent } = opened || window;
       const options = { key, code: CODES[key] || (/^[a-z]$/i.test(key) ? "Key" + key.toUpperCase() : key), keyCode: NUMBERS[key] || key.toUpperCase().charCodeAt(0), bubbles: true, cancelable: true };
       const target = document.activeElement && document.activeElement !== document.body ? document.activeElement : document.body;
       target.dispatchEvent(new KeyboardEvent("keydown", options));
       target.dispatchEvent(new KeyboardEvent("keyup", options));
     },
-    click: (selector) => { const found = document.querySelector(selector); if (!found) fail(`nothing on the page matches ${selector}`); found.click(); return found; },
+    click: (selector) => { const found = (opened || window).document.querySelector(selector); if (!found) fail(`nothing on the page matches ${selector}`); found.click(); return found; },
     // The page as somebody sees it who closes it and opens it again: a second copy that shares only what was stored. Without this, tests put a value in localStorage
     // of a page that was open already and wanted it to appear, and one coder rewired localStorage to please such a test.
     reopen: async () => {
@@ -51,11 +54,23 @@
       document.body.append(frame);
       await ready;
       await new Promise((done) => setTimeout(done, 50));
-      return frame.contentWindow;
+      opened = frame.contentWindow;
+      return opened;
     },
   });
   window.__harness = {
     done: false, results: [], loadErrors: [],
+    // Bare names in a test after reopen(): those of the new page, also its let, const and class. Never the test's own names, or the browser's.
+    inside(mine) {
+      const page = opened, theirs = new Set(["document", "window", "location"]);
+      const has = (name) => {
+        if (typeof name !== "string" || mine.includes(name) || !/^[A-Za-z_$][\w$]*$/.test(name)) return false;
+        if (theirs.has(name)) return true;
+        try { return !own.has(name) && !browser.has(name) && page.eval(`typeof ${name}`) !== "undefined"; } catch { return false; }
+      };
+      return new Proxy({}, { has: (_, name) => has(name), get: (_, name) => (name === Symbol.unscopables ? undefined : name === "window" ? page : typeof name === "string" ? page.eval(name) : page[name]),
+        set: (_, name, value) => { page.eval(`(value) => { ${name} = value; }`)(value); return true; } });
+    },
     // What modules export is made reachable by its bare name, so tests need no import. The page and the tests share the same modules.
     async reach(paths) {
       for (const path of paths) {
@@ -70,7 +85,7 @@
       if (!tests.length) this.results.push({ name: "the test file", ok: false, error: "it defines no tests. " + this.loadErrors.join(" | ") });
       for (const { name, run } of tests) {
         let timer;
-        wrong = []; right = 0;
+        wrong = []; right = 0; opened = null;
         try {
           await Promise.race([Promise.resolve().then(run), new Promise((_, no) => { timer = setTimeout(() => no(new Error("took longer than 5 seconds")), 5000); })]);
         } catch (error) { wrong.push(error); } finally { clearTimeout(timer); }

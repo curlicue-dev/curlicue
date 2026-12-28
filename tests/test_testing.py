@@ -4,7 +4,8 @@ from types import SimpleNamespace
 import unittest
 
 from harness import survey
-from harness.pages import clearer, open_page, run_page_tests
+from harness.engine import BROKEN_SCRIPT
+from harness.pages import clearer, in_the_new_page, open_page, run_page_tests
 from harness.testing import replace_shared, shared_fault, without_doubles, without_musings, TestKeeper, breakages, try_breakages, try_proof, test_blocks
 from harness.watching import passes_alone, statements, watch
 from tests.helpers import SandboxTest, config
@@ -147,6 +148,15 @@ test('other', () => { assert(true); });
         self.space.write("quits.py", "import sys\nsys.exit(0)\n")
         self.assertFalse(self.keeper.run(["test_q.py"]).ok)
 
+    def test_a_script_that_never_ends_is_explained(self):
+        self.space.write("game.js", "function move(x) {\n  if (x) {\n    return x + 1;\n}\n")
+        self.keeper.save("test_p.js", "// load: game.js\ntest('moves', () => assertEqual(move(1), 2));\n")
+        error = self.keeper.run(["test_p.js"]).rows[0]["error"]
+        self.assertIn("In game.js, the { in line 1 is never closed", error)
+        self.assertTrue(BROKEN_SCRIPT.search(error))
+        self.assertFalse(BROKEN_SCRIPT.search("a is not defined | Page errors: SyntaxError: Unexpected token (test_p.js line 3)"))
+        self.assertFalse(BROKEN_SCRIPT.search("x | Page errors: SyntaxError: Unexpected token 'a' is not valid JSON (game.js line 3)"))
+
     def test_page_tests(self):
         self.keeper.save("test_p.js", "// load: game.js\ntest('moves', () => assertEqual(move(1), 2));\n")
         self.assertEqual(without_musings("// page: a.html\n// one\ntest('a', () => {\n  // The prompt says so.\n  // Moves up\n  x();\n  // Moves\n  y();\n  // a\n  // b\n  // c\n});\n"),
@@ -226,6 +236,34 @@ class ClearPage(SandboxTest):
         self.assertEqual([t["ok"] for t in run_page_tests(self.space, {"t.js": test}).tests], [True, True, False])
         alone = run_page_tests(self.space, {"t.js": "// load: page.js\ntest('no page', async () => { await reopen(); });"}).tests
         self.assertIn("only works", alone[0]["error"])
+
+    def test_bare_names_mean_the_page_that_was_opened_again(self):
+        """A right program failed for 25 minutes: its tests filled in the new page, and then called a function of the old one."""
+        self.space.write("index.html", '<!DOCTYPE html><input id="total"><b id="out"></b><button id="go" onclick="twice()">Go</button><script src="page.js"></script>')
+        self.space.write("page.js", "let last = null; const seen = new Set([1]); class Bill { constructor(n) { this.n = n; } half() { return this.n / 2; } }\n"
+                                    "function sync() { last = new Bill(Number(document.getElementById('total').value)); document.getElementById('out').innerText = last.half(); }\n"
+                                    "function twice() { sync(); document.getElementById('out').innerText = last.n * 2; }\ndocument.addEventListener('keydown', (e) => { document.getElementById('out').innerText = e.key; });")
+        test = """// page: index.html
+test('names', async () => {
+  const total = 7, { floor } = Math;
+  const page = await reopen();
+  const out = () => page.document.getElementById('out').innerText;
+  page.document.getElementById('total').value = '10';
+  sync(); assertEqual(out(), '5'); assertEqual(last.n, 10); assertEqual(new Bill(4).half(), 2); assertEqual(seen, new Set([1]));
+  click('#go'); assertEqual(out(), '20'); pressKey('a'); assertEqual(out(), 'a');
+  assertEqual(document.getElementById('total').value, '10'); assertEqual(total, 7); assertEqual(floor(2.5), 2);
+  last = 3; assertEqual(page.eval('last'), 3); await wait(5); if (last) { assertEqual(window.document === page.document, true); }
+  assertEqual(out(), 'wrong');
+});
+test('the next test has the first page', () => { assertEqual(last, null); assertEqual(document.getElementById('total').value, ''); sync(); assertEqual(last.n, 0); });
+test('twice', async () => { sync(); let page = await reopen(); sync(); assertEqual(last.n, 0); page = await reopen(); assertEqual(last, null); });
+test('no name', async () => { sync(); await reopen(); assertEqual(last, null); });
+"""
+        rows = run_page_tests(self.space, {"t.js": test}).tests
+        self.assertEqual([r["ok"] for r in rows], [False, True, True, True], rows)
+        self.assertTrue(rows[0]["error"].startswith('expected "wrong", got "a" (t.js line 11)'), rows[0]["error"])      # all others were right, and the lines keep their numbers
+        self.assertIn("11 other checks were right", rows[0]["error"])
+        self.assertEqual(in_the_new_page("test('a', () => { x(); });"), "test('a', () => { x(); });")
 
     def test_rounding_is_no_mistake(self):
         test = ("// page: index.html\ntest('same', () => { assertEqual(0.1 + 0.2, 0.3); assertEqual({ x: 379.99999999999955 }, { x: 380 }); });\n"

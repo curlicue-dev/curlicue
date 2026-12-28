@@ -29,6 +29,20 @@ def test_script(messages, title):
 test_script.__test__ = False
 
 
+def _remove(folder):
+    data = Snapshots(folder).data
+    shutil.rmtree(folder, ignore_errors=True)
+    if data.exists():
+        shutil.rmtree(data, onexc=lambda f, p, e: (Path(p).chmod(0o600), f(p)))
+
+
+def setUpModule():
+    """A run that was cut off leaves its folders behind. Nothing but these tests makes folders with that name."""
+    for old in config.PROJECTS_DIR.glob("zz-test-job*"):
+        if time.time() - old.stat().st_mtime > 3 * 3600:
+            _remove(old)
+
+
 class EngineTest(unittest.TestCase):
     def setUp(self):
         self.temp = Path(tempfile.mkdtemp())
@@ -42,9 +56,7 @@ class EngineTest(unittest.TestCase):
         for job in self.jobs:
             shutil.rmtree(config.JOBS_DIR / job, ignore_errors=True)
         for folder in self.folders:
-            data = Snapshots(folder).data
-            shutil.rmtree(folder, ignore_errors=True)
-            shutil.rmtree(data, onexc=lambda f, p, e: (Path(p).chmod(0o600), f(p)))
+            _remove(folder)
         shutil.rmtree(self.temp, ignore_errors=True)
 
     def begin(self, scripts=None, delay=0.0):
@@ -305,6 +317,16 @@ class Repeats(EngineTest):
         self.assertEqual((len(judged), job["report"]["tests"]["passed"]), (1, 4))
         self.assertIn("TEST 2", judged[0])
         self.assertIn("judge every test on its own", judged[0].lower())
+
+    def test_no_test_is_judged_while_the_program_does_not_start(self):
+        self.begin({"judge_test": lambda m, t: self.fail("It was judged.")})
+        step = {"id": "none", "title": "a", "files": ["app.js"], "test": "page", "_failing": {"adds": "add is not defined (test_x.js line 4) | Page errors: SyntaxError: Unexpected end of input (app.js line 90). In app.js, the comment that starts in line 4 is never closed with */"}}
+        with mock.patch("harness.engine.test_blocks", lambda code: {"adds": (0, 1)}), mock.patch("harness.engine.step_context", lambda *a, **k: ""), mock.patch.object(self.engine, "_luck", lambda *a: ""), \
+                mock.patch.object(self.engine, "_fix_shared", lambda *a: False), mock.patch.object(self.engine, "keeper", mock.Mock(read=lambda f: "x"), create=True), mock.patch.object(self.engine, "space", None, create=True), \
+                mock.patch("harness.engine.test_file_name", lambda s: "test_x.js"), mock.patch.object(self.engine.store, "steps", lambda j: []):
+            said = self.engine._judge_tests({"id": "none"}, step, ["adds"])
+        self.assertIn("does not even start", said)
+        self.assertIn("starts in line 4", said)
 
     def test_the_reviewer_sends_bugs_back(self):
         reviews, told = [], []

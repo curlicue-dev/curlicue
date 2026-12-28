@@ -2,6 +2,15 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.25.1
+
+The Agent no longer looks for mistakes in code that is right.
+
+### Fixed
+- When a test opened a page again, buttons, keys and functions still belonged to the first copy of the page. Right programs failed for that, and the Agent spent up to half an hour on them
+- A comment closed the wrong way made the rest of a script a comment. It is mended when the file is saved
+- While a script has a slip and does not start, no test is thrown out for it. The message now says in which line the open comment or bracket begins
+
 ## 1.25.0
 
 Ask about a document from your phone.

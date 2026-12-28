@@ -23,6 +23,7 @@ from urllib.parse import unquote, urlsplit
 
 import config
 from harness import library, survey
+from harness.commands import brackets
 from harness.files import CommandError, Refused, Workspace
 from harness.sandbox import Job, Unseen, away
 
@@ -75,6 +76,33 @@ def clearer(code):
     return EQUALS.sub(lambda m: f"{m[1]}assertEqual({m[2]}, {m[3]}{m[4] or ''});", code)
 
 
+REOPEN = re.compile(r"(?:(?:const|let|var)\s+)?(?:\w+\s*=\s*)?await\s+reopen\(\)[ \t]*(?:;|(?=\n))")
+NAMES = re.compile(r"\b(?:const|let|var|function|class)\s+(?:([A-Za-z_$][\w$]*)|[{\[]([^}\]=]*)[}\]])")
+
+
+def in_the_new_page(code):
+    """After "const page = await reopen();" every bare name means the new page: whoever closes a page and opens it again has only that one.
+
+    MEASURED: 16 of 20 tests filled in the new page and then called sync() of the old one. Writer, checker and judge all missed it, and the
+    coder looked for the mistake in right code until the step failed. The lines keep their numbers."""
+    found = list(REOPEN.finditer(code)) if '"use strict"' not in code and "'use strict'" not in code else []
+    if not found:
+        return code
+    ends, problem = brackets(code)
+    if problem:
+        return code
+    for m in reversed(found):
+        around = max((a for a, b in ends.items() if code[a] == "{" and a < m.start() < b), default=None)
+        if around is None:
+            continue
+        top = min((a for a, b in ends.items() if a < m.start() < b), default=0)
+        own = sorted({n for d in NAMES.finditer(code, top, m.end()) for n in (d[1] or "").split() + re.findall(r"[\w$]+", d[2] or "")})
+        end = ends[around]
+        code = f"{code[:m.end()]} with (__harness.inside({json.dumps(own)})) {{{code[m.end():end]}}}{code[end:]}"
+        ends = brackets(code)[0]
+    return code
+
+
 # ---------------------------------------------------------------- the page's own little web server
 class _Site(http.server.ThreadingHTTPServer):
     def handle_error(self, request, client_address):
@@ -105,7 +133,7 @@ class _SiteHandler(http.server.BaseHTTPRequestHandler):
             return self._send(200, "text/javascript", (TOOLS / "framework.js").read_bytes())
         if path.startswith("__harness__/tests/"):
             code = self.server.tests.get(path.rsplit("/", 1)[1])
-            return self._send(200 if code else 404, "text/javascript", clearer(code or "").encode())
+            return self._send(200 if code else 404, "text/javascript", in_the_new_page(clearer(code or "")).encode())
         if path.startswith("__harness__/run/"):
             return self._runner(path.rsplit("/", 1)[1])
         if path == "favicon.ico":

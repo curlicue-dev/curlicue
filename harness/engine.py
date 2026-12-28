@@ -50,6 +50,8 @@ def add_tests(old, new):
 COMMAND_FIRST = 'root ::= "<" (' + " | ".join(f'"{name}"' for name in COMMANDS) + r') [ />] [^\x00]*'
 IMPOSSIBLE = "This check can never pass: it compares a value with itself (keep the old value in a const first), or the next check says the opposite (keep only the right one). Send the whole file again. The line: "
 # In answers the reasons come before the verdict: small models get worse when they have to decide first
+# MEASURED: a script with a slip did not load, and the judge threw two right tests out because "sync is not defined"
+BROKEN_SCRIPT = re.compile(r"Page errors: .*?(SyntaxError: (?!.{0,80}JSON)[^\n]*?\((?!test_)[\w./ -]+ line \d+\).*)", re.S)
 TEST_PROBLEMS = obj(problems={"type": "array", "maxItems": 6, "items": obj(test=TEXT, wrong=TEXT, corrected_test=TEXT)}, verdict={"enum": ["ok", "fix"]})
 JUDGED = obj(expected=TEXT, wrong={"enum": ["test", "code"]}, reason=TEXT, corrected_test=TEXT, hint=TEXT)
 JUDGED_MANY = obj(tests={"type": "array", "minItems": 1, "maxItems": 3, "items": obj(name=TEXT, expected=TEXT, wrong={"enum": ["test", "code"]}, reason=TEXT, corrected_test=TEXT, hint=TEXT)})
@@ -1877,6 +1879,9 @@ class Engine:
         names = [n for n in dict.fromkeys(names) if n in blocks][:3]
         if not names:
             return "That test was not found."
+        broken = next((m[1] for n in names if (m := BROKEN_SCRIPT.search(step.get("_failing", {}).get(n, "")))), "")
+        if broken:
+            return f"The program does not even start, so no test can pass and none was changed. Repair this first: {broken}"
         judged = self.store.step(step["id"]).get("judged") or {}
         self.store.update_step(step["id"], judged={**judged, **{n: judged.get(n, 0) + 1 for n in names}})
         step.setdefault("_judged_now", []).extend(names)

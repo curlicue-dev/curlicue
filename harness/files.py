@@ -21,6 +21,26 @@ MAX_READ_CHARS = 24_000
 MAX_FILE_BYTES = 2_000_000
 
 
+def closed_comments(name, text):
+    """Comments of a script or a style sheet that were written the HTML way. MEASURED: one "-->" in place of "*/" made the rest of a script a
+    comment. The model looked for the mistake for ten minutes, and right tests were thrown out for it."""
+    kind = Path(name).suffix.lower()
+    if kind not in (".js", ".mjs", ".css") or "-->" not in text:
+        return text
+    lines, inside = text.split("\n"), False
+    for i, line in enumerate(lines):
+        bare = line.strip()
+        if not inside and (alone := re.fullmatch(r"<!--(.*?)-->", bare)):
+            lines[i] = line[:len(line) - len(line.lstrip())] + (f"/*{alone[1]}*/" if kind == ".css" else f"//{alone[1].rstrip()}")
+            continue
+        inside = inside or bare.startswith("/*")
+        if inside and "*/" in bare:
+            inside = False
+        elif inside and bare.endswith("-->") and not next((l.strip() for l in lines[i + 1:] if l.strip()), "").startswith("*"):      # an arrow in the middle of a comment stays
+            lines[i], inside = line.rstrip()[:-3] + "*/", False
+    return "\n".join(lines)
+
+
 class Refused(Exception):
     """The request breaks a safety rule. Shown in Activity as blocked."""
 
@@ -260,6 +280,7 @@ class Workspace:
             from harness.notes import MARKS
             before, after = MARKS.get(file.suffix.lower(), ("", ""))
             content = re.sub(r"\s*(@about[^\n]*)", lambda m: f"{before}{m[1].strip()}{after}", content, count=1)
+        content = closed_comments(file.name, content)
         before = self._peek(file)
         self._save(file, content)
         return Change(self.name(file), "changed" if before is not None else "created", before, content)
@@ -281,7 +302,7 @@ class Workspace:
                 find = loose
         if find == replace:
             raise CommandError("find and replace are the same, so nothing would change: the file says this already. Change something else. If the code is right as it is, use problem to say which test is wrong and why.")
-        after = before.replace(find, replace, 1)
+        after = closed_comments(file.name, before.replace(find, replace, 1))
         if check:
             check(after)
         self._save(file, after)

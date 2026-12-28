@@ -2,9 +2,9 @@
 import unittest
 
 from harness import commands
-from harness.commands import Tools, cut_middle, finished, line_range, parse, impossible_check
+from harness.commands import Tools, cut_middle, finished, line_range, never_closed, parse, impossible_check
 from harness.files import CommandError, Refused
-from tests.helpers import SandboxTest
+from tests.helpers import SandboxTest, config
 
 
 class Parsing(unittest.TestCase):
@@ -98,6 +98,18 @@ class Running(SandboxTest):
         self.run_text(tools, '<write path="tests/test_x.py">\nx = 1\n</write>')
         with self.assertRaises(Refused):
             self.run_text(tools, '<write path="a.py">\nx\n</write>')
+
+
+class NeverClosed(unittest.TestCase):
+    def test_it_names_the_place(self):
+        for text, place in (("let a = 1;\n/* note\nlet b = 2;\n", "comment that starts in line 2"), ("function a() {\n  if (b) {\n  }\n", "the { in line 1"), ("x('}');\ny(`${z({ a: 1 })} } `);\n// {\ngo([1, 2);\n", ""),
+                            ("a(`\n text ${b} {", "the ` in line 1"), ("let s = \"it's /* fine\"; f(() => { return '\\'{'; });", ""), ("", "")):
+            found = never_closed(text)
+            self.assertTrue(found.find(place) >= 0 if place else found == "", (text, found))
+
+    def test_whole_scripts_have_nothing_open(self):
+        for file in (config.PROJECT_DIR / "ui" / "js").glob("*.js"):
+            self.assertEqual(never_closed(file.read_text(encoding="utf-8")), "", file.name)
 
 
 class OwnFormat(unittest.TestCase):

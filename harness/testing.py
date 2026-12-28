@@ -11,8 +11,8 @@ from pathlib import Path
 
 import config
 from harness import pages, sandbox
-from harness.commands import cut_middle, syntax_problem
-from harness.files import Workspace, decode
+from harness.commands import cut_middle, never_closed, syntax_problem
+from harness.files import CommandError, Refused, Workspace, decode
 
 RUNNER = Path(__file__).with_name("runner_script.py")
 RUNNER_DIR = config.DATA_DIR / "runner"
@@ -220,9 +220,20 @@ class TestKeeper:
             extra = [e for e in result.errors if not e.startswith("Missing file: favicon")]
             for row in result.tests:
                 if not row["ok"] and extra:
-                    row["error"] += " | Page errors: " + "; ".join(extra[:4])
+                    row["error"] += " | Page errors: " + "; ".join(extra[:4]) + self._never_closed(extra)
             report.rows += result.tests
         return report
+
+    def _never_closed(self, errors):
+        """Which comment or bracket of a script was never closed. The browser names only the end of the file."""
+        for file in dict.fromkeys(m[1] for e in errors if (m := re.search(r"SyntaxError: .*\(([\w./ -]+\.m?js) line \d+\)", e))):
+            try:
+                place = never_closed(self.space.read_text(file))
+            except (CommandError, Refused, OSError):
+                continue
+            if place:
+                return f". In {file}, {place}"
+        return ""
 
     def run_in_place(self, paths, python=None, limits=config.LIMITS, stop=None):
         """Runs tests that were in the project already. {(file, test): "" or the error}. One that hangs does not spoil the others."""

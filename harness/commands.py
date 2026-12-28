@@ -396,6 +396,62 @@ def syntax_problem(path, text):
     return ""
 
 
+def never_closed(text):
+    """Where a comment, a text or a bracket of a script begins that never ends, or "". A browser only says that the file ended too early."""
+    return brackets(text)[1]
+
+
+def brackets(text):
+    """({place of { ( [: place of its end}, what was never closed or "") of a script."""
+    open_, i, line, ends = [], 0, 1, {}
+    pairs = {")": "(", "]": "[", "}": "{"}
+    while i < len(text):
+        c, two = text[i], text[i:i + 2]
+        inside = bool(open_) and open_[-1][0] == "`"
+        if two == "//" and not inside:
+            i = text.find("\n", i)
+            if i < 0:
+                break
+            continue
+        if two == "/*" and not inside:
+            end = text.find("*/", i + 2)
+            if end < 0:
+                return ends, f"the comment that starts in line {line} is never closed with */"
+            line += text.count("\n", i, end)
+            i = end + 2
+            continue
+        if c == "/" and not inside and re.search(r"(^|[(,=:\[!&|?{};>+]|\breturn)\s*$", text[max(0, i - 40):i]):      # a search pattern
+            pattern = re.compile(r"/(?:[^/\\\[\n]|\\.|\[(?:[^\]\\\n]|\\.)*\])+/").match(text, i)
+            if pattern:
+                i = pattern.end()
+                continue
+        if c in "\"'" and not inside:
+            i += 1
+            while i < len(text) and text[i] not in (c, "\n"):
+                i += 2 if text[i] == "\\" else 1
+            if i < len(text) and text[i] == "\n":
+                continue
+        elif c == "`" and open_ and open_[-1][0] == "`":
+            open_.pop()
+        elif c == "`":
+            open_.append((c, line, i))
+        elif open_ and open_[-1][0] == "`":                      # inside a text: only ${ counts
+            if c == "\\":
+                i += 1
+            elif two == "${":
+                open_.append(("{", line, i + 1))
+                i += 1
+        elif c in "([{":
+            open_.append((c, line, i))
+        elif c in pairs:
+            if not open_ or open_[-1][0] != pairs[c]:
+                return ends, ""                              # more than one thing is wrong, or a pattern was read as code: rather say nothing
+            ends[open_.pop()[2]] = i
+        line += i < len(text) and text[i] == "\n"
+        i += 1
+    return ends, f"the {open_[-1][0]} in line {open_[-1][1]} is never closed" if open_ else ""
+
+
 def split_args(text):
     try:
         return [a.strip('"') for a in shlex.split(text or "", posix=False)]
