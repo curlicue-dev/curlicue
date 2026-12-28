@@ -8,7 +8,7 @@ from unittest import mock
 import tests.helpers                                        # noqa: F401  (sets the import path)
 from harness import monitor
 from harness.files import CommandError
-from harness.finder import Finder, choose
+from harness.finder import MOST, Finder, choose, family
 
 PICK = {"name": "Big One", "kind": "all", "repo": "maker/big-one", "files": ["big.gguf"], "bytes": 5 * 2**30, "about": "Good", "have": False, "fits_here": "good"}
 
@@ -35,6 +35,10 @@ class Shop:
 
     _id = staticmethod(lambda item: item["repo"])
     size_of = staticmethod(lambda path: 3000)
+    lying = ()
+
+    def loose(self, rows):
+        return [{"name": n} for n in self.lying]
 
 
 class Bench:
@@ -188,11 +192,43 @@ class FinderTests(unittest.TestCase):
         self.run_all()
         self.assertEqual((self.bench.ran, self.finder.view()["waits"]), ([], "busy"))
 
+    def test_a_model_that_came_another_way_is_not_offered_again(self):
+        self.shop.pick["files"] = ["alpha-4-26B-A4B-it-UD-IQ3_XXS.gguf"]
+        with mock.patch.object(self.finder, "_models", lambda: {"mine": ("My Alpha", Path("elsewhere/alpha-4-26b-a4b-it-Q4_K_M.gguf"))}):
+            offer = self.finder.offer()
+            self.assertEqual((offer["pick"], offer["twin"], [m["name"] for m in offer["here"]]), (None, None, ["My Alpha"]))
+            with mock.patch.object(monitor, "model_room", return_value=(2000, True)):      # it is here, but far too big
+                offer = self.finder.offer()
+                self.assertEqual((offer["pick"]["name"], offer["twin"], offer["here"]), ("Big One", {"how": "big", "name": "My Alpha"}, []))
+                with mock.patch.object(self.finder, "_shared", return_value=True):         # but it was set up to share the memory
+                    self.assertEqual((self.finder.offer()["pick"], len(self.finder.offer()["here"])), (None, 1))
+        self.shop.lying = ["alpha-4-26b-a4b-it-Q4_K_M.gguf"]
+        with mock.patch.object(self.finder, "_models", dict):
+            self.assertEqual(self.finder.offer()["twin"]["how"], "loose")
+
+    def test_ten_models_and_which_take_part(self):
+        sizes = {f"m{n}": 1000 + 400 * n for n in range(10)}
+        with mock.patch.object(self.finder, "_models", lambda: {k: (k, Path(k)) for k in sizes}), mock.patch.object(self.shop, "size_of", lambda path: sizes[path.name], create=True), mock.patch.object(monitor, "model_room", return_value=(15000, True)):
+            offer = self.finder.offer()
+            self.assertEqual((len(offer["here"]), [m["key"] for m in offer["here"] if m["chosen"]]), (10, ["m9", "m8", "m7", "m0"]))
+            self.assertEqual(MOST, 4)
+            self.finder.start("all", get=False, keys=["m2", "m5", "gone"])
+        self.assertEqual([m["key"] for m in self.finder.saved["models"]], ["m5", "m2"])
+
     def test_nothing_to_look_at(self):
         with self.assertRaises(CommandError):
             self.finder.start("all", get=False)
         with self.assertRaises(CommandError):
             self.finder.offer("everything")
+
+
+class SameModel(unittest.TestCase):
+    def test_names(self):
+        one = family("alpha-4-26B-A4B-it-UD-IQ3_XXS.gguf")
+        for name in ("alpha-4-26b-a4b-it-Q4_K_M.gguf", "Alpha_4_26B_A4B_it.Q5_K_S.gguf", "alpha-4-26B-it-A4B-qat-q4_0.gguf", "alpha-4-26B-A4B-it-UD-Q4_K_XL-00001-of-00002.gguf", "alpha 4 26b a4b.gguf", "alpha-4-26B-A4B-it-BF16.gguf"):
+            self.assertEqual(family(name), one, name)
+        for name in ("alpha-4-12b-it-Q4_K_M.gguf", "alpha-3-26B-A4B-it-Q4_K_M.gguf", "alpha-4-26B-A4B-coder-Q4_K_M.gguf", "beta-4-26B-A4B-it-Q4_K_M.gguf"):
+            self.assertNotEqual(family(name), one, name)
 
 
 class Choice(unittest.TestCase):

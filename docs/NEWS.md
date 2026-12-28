@@ -2,6 +2,15 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.13.2
+
+Find my best model knows the models that you already have.
+
+### Better
+- A model that you got in another way, or in another size, is recognised and not offered again
+- With more than one model you choose which are compared. Before, it took the four biggest
+- Models that are set up to share the work with the computer's memory take part as well
+
 ## 1.13.1
 
 A simple view for new people, and a result that you can copy.

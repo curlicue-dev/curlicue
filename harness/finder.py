@@ -4,6 +4,7 @@ After the check the model can be used. The slow part waits until nobody uses the
 somebody comes back. Every step is written down, so it goes on after Curlicue was closed.
 """
 import json
+import re
 import threading
 import time
 from pathlib import Path
@@ -20,6 +21,18 @@ MOST = 4                             # so many models are compared at most. Each
 STEPS = {"get": ("Getting it", 8), "check": ("Trying it out", 1), "tune": ("Making it faster", 8), "know": ("Asking what it knows", 2), "code": ("Letting it write code", 4)}      # words, and its share of the bar
 MODES = {"check": ("quick", "short"), "tune": ("setup", "short"), "know": ("quiz", "short"), "code": ("code", "short")}
 SLOW = 6                             # tokens a second: below this, waiting for an answer is no fun
+
+
+QUANT = re.compile(r"-(ud|i1|iq\d|q\d|tq\d|bf16|f16|f32|fp\d+|mxfp\d+|apex|qat|gguf)(-|$)")
+PIECES = re.compile(r"-\d{5}-of-\d{5}$")
+
+
+def family(name):
+    """Which model a file is, whatever its size and whoever packed it: "name-4-26B-A4B-it-UD-Q4_K_XL.gguf" and "Name_4_26b_it_a4b.Q5.gguf" are the same one."""
+    text = PIECES.sub("", re.sub(r"[_. ]+", "-", re.sub(r"\.gguf$", "", name.lower())))
+    if cut := QUANT.search(text):
+        text = text[:cut.start()]
+    return frozenset(w for w in text.split("-") if w and w not in ("it", "instruct", "chat"))
 
 
 class Finder:
@@ -42,10 +55,26 @@ class Finder:
             found.update({k: (m.name, m.path) for k, m in config.MODELS.items() if m.chat_about})
         return {k: v for k, v in found.items() if v[1].exists() and k not in config.PRIVATE_MODELS}
 
+    @staticmethod
+    def _shared(key):
+        """Is it set up to keep a part in the computer's memory? Then it may be bigger than the graphics card."""
+        return key in config.MODELS and any("cpu-moe" in str(f) or str(f) in ("-ncmoe", "-ot", "--override-tensor") for f in config.MODELS[key].flags)
+
     def here(self):
+        """All that run here, the biggest first."""
         room, _ = monitor.model_room()
         rows = [{"key": k, "name": name, "mb": round(self.shop.size_of(path))} for k, (name, path) in self._models().items()]
-        return sorted((r for r in rows if verdict(r["mb"], room) != "big"), key=lambda r: -r["mb"])[:MOST]
+        return sorted((r for r in rows if verdict(r["mb"], room) != "big" or self._shared(r["key"])), key=lambda r: -r["mb"])
+
+    def _twin(self, pick, here):
+        """The suggested model may be here in another size, or under another name: (is it in use, its name), or None."""
+        wanted, linked = family(pick["files"][0]), self._models()
+        same = [k for k, (_, path) in linked.items() if family(path.name) == wanted]
+        if same:
+            usable = next((r["name"] for r in here if r["key"] in same), None)
+            return (True, usable) if usable else ("big", linked[same[0]][0])
+        loose = next((f["name"] for f in self.shop.loose([{"file": path} for _, path in linked.values()]) if family(f["name"]) == wanted), None)
+        return ("loose", loose) if loose else None
 
     def offer(self, goal="all"):
         """The model that suits, with everything the window says about it, and the ones that are here already."""
@@ -53,17 +82,22 @@ class Finder:
             raise CommandError("Choose what it is for.")
         seen = self.shop.starters()
         pick = next((p for p in seen["picks"] if p["kind"] == goal), None) or seen["picks"][0]
-        return {"goal": goal, "pick": None if pick["have"] else pick, "here": self.here(), "chip": seen["chip"], "free": seen["free"], "program": seen["program"]}
+        here = self.here()
+        twin = None if pick["have"] else self._twin(pick, here)
+        few = {r["key"] for r in (here if len(here) <= MOST else [*here[:MOST - 1], here[-1]])}      # with many: the biggest, and the smallest for quick answers
+        return {"goal": goal, "pick": None if pick["have"] or twin and twin[0] is True else pick, "twin": {"how": twin[0], "name": twin[1]} if twin and twin[0] is not True else None,
+                "here": [{**r, "chosen": r["key"] in few} for r in here], "chip": seen["chip"], "free": seen["free"], "program": seen["program"]}
 
     # ------------------------------------------------------------ the user's buttons
-    def start(self, goal="all", get=True):
+    def start(self, goal="all", get=True, keys=None):
+        """keys: which of the models here are compared, or None for the usual ones."""
         with self.lock:
             if self.saved["state"] == "on":
                 raise CommandError("It is looking already.")
             offer = self.offer(goal)
             if not offer["program"]:
                 raise CommandError("The program that runs models is missing. Run the installer again while you are online.")
-            models = [{"key": m["key"], "name": m["name"], "done": []} for m in offer["here"]]
+            models = [{"key": m["key"], "name": m["name"], "done": []} for m in offer["here"] if (m["chosen"] if keys is None else m["key"] in keys)]
             pick = offer["pick"] if get else None
             if pick:
                 try:

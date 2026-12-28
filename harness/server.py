@@ -701,7 +701,7 @@ class Handler(LocalHandler):
     def post_finder(self, d):
         finder = self.server.finder
         if d["do"] == "start":
-            finder.start(d.get("goal", "all"), d.get("get", True))
+            finder.start(d.get("goal", "all"), d.get("get", True), d.get("keys"))
         elif d["do"] in ("hurry", "stop", "go_on", "forget"):
             getattr(finder, d["do"])()
         elif d["do"] == "use":                                   # the agent plans with the one and writes with the other
