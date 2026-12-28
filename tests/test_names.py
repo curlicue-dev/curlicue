@@ -70,5 +70,16 @@ class Names(unittest.TestCase):
             self.assertIn(words, self.config(start + text, "config.PROBLEM")[0])
 
 
+
+class Licence(unittest.TestCase):
+    def test_the_licence_and_the_credit_go_along(self):
+        import subprocess
+        import config
+        self.assertIn("Version 2.0, January 2004", (config.PROJECT_DIR / "LICENSE").read_text("utf-8"))
+        self.assertIn("Copyright 2026 Curlicue", (config.PROJECT_DIR / "NOTICE").read_text("utf-8"))
+        packed = subprocess.run([str(config.GIT), "check-attr", "export-ignore", "LICENSE", "NOTICE"], cwd=config.PROJECT_DIR, capture_output=True, text=True).stdout
+        self.assertEqual(packed.count("unspecified"), 2, packed)
+
+
 if __name__ == "__main__":
     unittest.main()

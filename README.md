@@ -108,6 +108,6 @@ They use made-up models, so they do not need yours. Some need the extra programs
 
 ## Licence
 
-Not chosen yet. Until there is a licence here, all rights are reserved.
+[Apache License 2.0](LICENSE). You may use, change and share Curlicue, also in things you sell. If you pass it on, keep the licence and the credit in [NOTICE](NOTICE), and say which files you changed.
 
 `ui/pdf` holds [PDF.js](https://github.com/mozilla/pdf.js) by Mozilla under the Apache License 2.0. Its licence files are in that folder.
