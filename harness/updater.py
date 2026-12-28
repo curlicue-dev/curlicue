@@ -75,6 +75,18 @@ class Updater:
         here, there = self.git("rev-parse", "HEAD"), self.git("rev-parse", "--verify", f"refs/remotes/origin/{BRANCH}")
         return there if here != there and self._within(here, there) else ""
 
+    def _waiting(self):
+        """An earlier new version that was tried out and is not in place yet. It stays good while a newer one is fetched, and when that one turns out to be broken."""
+        good = self._saved().get("good")
+        if not good:
+            return False
+        if self.packed():
+            return number(good) > number(config.VERSION) and (self._next / "app" / "main.py").exists()
+        return good != self.git("rev-parse", "HEAD") and self._within(good, f"refs/remotes/origin/{BRANCH}") and self._within("HEAD", good) and not self._own_changes()
+
+    def _skipped(self):
+        return {"state": "ready"} if self._waiting() else {"state": "broken", "problem": "The newest version did not start here, so it was skipped. Yours goes on working."}
+
     def _own_changes(self):
         return bool(self.git("status", "--porcelain", "--untracked-files=no"))
 
@@ -128,12 +140,12 @@ class Updater:
             elif self._saved().get("good") == new:
                 result = {"state": "ready"}
             elif self._saved().get("bad") == new:
-                result = {"state": "broken", "problem": "The newest version did not start here, so it was skipped. Yours goes on working."}
+                result = self._skipped()
             else:
                 self._show(state="trying")
                 problem = self._try(new)
                 self._save(**({"bad": new, "why": problem} if problem else {"good": new}))
-                result = {"state": "broken", "problem": "The newest version did not start here, so it was skipped. Yours goes on working."} if problem else {"state": "ready"}
+                result = self._skipped() if problem else {"state": "ready"}
             self._show(**{"problem": "", **result, "news": news, "checked": time.time()})
         except subprocess.TimeoutExpired:
             self._show(state="failed", problem="The server took too long to answer.")
@@ -166,16 +178,22 @@ class Updater:
         if number(new) <= number(config.VERSION) or not file:
             result, news = {"state": "current"}, []
         elif self._saved().get("bad") == new:
-            result = {"state": "broken", "problem": "The newest version did not start here, so it was skipped. Yours goes on working."}
+            result = self._skipped()
         elif self._saved().get("good") == new and (self._next / "app" / "main.py").exists():
             result = {"state": "ready"}
         else:
             self._show(state="trying")
-            self._save(good="")
             self._fetch(file)
-            problem = self._starts(self._next / "app")
-            self._save(**({"bad": new, "why": problem} if problem else {"good": new}))
-            result = {"state": "broken", "problem": "The newest version did not start here, so it was skipped. Yours goes on working."} if problem else {"state": "ready"}
+            problem = self._starts(self._fresh / "app")
+            if problem:
+                self._save(bad=new, why=problem)
+            else:
+                self._save(good="")                              # for the moment in which the older one makes room
+                shutil.rmtree(self._next, ignore_errors=True)
+                self._fresh.replace(self._next)
+                self._save(good=new)
+            shutil.rmtree(self._fresh, ignore_errors=True)
+            result = self._skipped() if problem else {"state": "ready"}
         self._show(**{"problem": "", **result, "news": news, "checked": time.time()})
         return result["state"]
 
@@ -183,18 +201,22 @@ class Updater:
     def _next(self):
         return self.folder.parent / "next"
 
+    @property
+    def _fresh(self):
+        return self.folder.parent / "newer"
+
     def _fetch(self, file):
         """Downloads the new files, compares them with the sum that GitHub gives, and unpacks them beside the app."""
-        shutil.rmtree(self._next, ignore_errors=True)
+        shutil.rmtree(self._fresh, ignore_errors=True)
         with self._open(file["browser_download_url"]) as answer:
             data = answer.read(200_000_000)
         if file.get("digest") != f"sha256:{hashlib.sha256(data).hexdigest()}":
             raise OSError("the download is damaged or was changed, so it was thrown away")
-        self._next.mkdir()
-        packed = self._next / "new.zip"
+        self._fresh.mkdir()
+        packed = self._fresh / "new.zip"
         packed.write_bytes(data)
         with zipfile.ZipFile(packed) as z:
-            z.extractall(self._next)                             # leaves out ".." and drive letters by itself
+            z.extractall(self._fresh)                             # leaves out ".." and drive letters by itself
         packed.unlink()
 
     def _move_in(self):
@@ -253,7 +275,7 @@ class Updater:
         if not good or not self.possible():
             return False
         try:
-            if self.git("rev-parse", "HEAD") == good or self._new() != good or self._own_changes():
+            if not self._waiting():
                 return False
             self.git("merge", "--ff-only", "--quiet", good, seconds=60)
             return True

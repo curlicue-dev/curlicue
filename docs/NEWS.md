@@ -2,6 +2,15 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.12.2
+
+One restart now brings the newest version, also when several came out.
+
+### Better
+- "Update ready: restart" first looks whether an even newer version has come out, and puts that one in. All versions in between come with it
+- "What is new" opens everything that changed since the version you had
+- When the newest version does not start on your computer, the one before it that did is still put in
+
 ## 1.12.1
 
 Problems with downloads are told in plain words, and the toys say in full how to play.

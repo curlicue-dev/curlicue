@@ -8,8 +8,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 HERE = Path(__file__).parent
-PARTS = {"test_engine.Repeats": 4, "test_existing.Existing": 4, "test_library.Shelf": 2}
-SLOW = ("test_engine", "test_existing.Existing", "test_library", "test_testing", "test_escape_pages", "test_escape_system")
+PARTS = {"test_engine.Repeats": 4, "test_existing.Existing": 4, "test_library.Shelf": 2, "test_waiting.Waiting": 4}
+SLOW = ("test_engine", "test_waiting", "test_existing.Existing", "test_library", "test_testing", "test_escape_pages", "test_escape_system")
 
 
 def run(name):

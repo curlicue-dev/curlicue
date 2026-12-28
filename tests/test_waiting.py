@@ -324,6 +324,21 @@ class Waiting(unittest.TestCase):
         """Runs code in the page of the app, with TOYS, a pen that draws nowhere anybody sees, and rest(milliseconds)."""
         return json.loads(self.js("(async () => { const { TOYS } = await import('/js/toys.js'), pen = document.createElement('canvas').getContext('2d'), rest = (ms) => new Promise((done) => setTimeout(done, ms)), frame = (toy, mouse = null) => toy.frame(pen, 0.0167, { time: performance.now(), shape: 1, mouse }); %s })().then(JSON.stringify)" % code))
 
+    def test_one_restart_brings_the_newest_version(self):
+        c, order = self.centre, []
+        c.updater.check, c.open_again = lambda: order.append("look"), lambda: order.append("again")
+        c.updater.state = {**c.updater.state, "state": "ready", "news": ["Better toys"]}
+        c.store.broadcast({"type": "update", **c.updater.state})
+        self.tab.pump(0.6)
+        self.js("[...document.querySelectorAll('button.update')][0].click()")
+        self.tab.pump(0.8)
+        self.assertEqual(order, ["look", "again"])
+        c.updater.state = {**c.updater.state, "state": "current"}
+        found = news.read()
+        self.js("import('/js/news.js').then((m) => m.newsSheet(%s))" % json.dumps(found[2]["version"]))
+        self.tab.pump(0.8)
+        self.assertEqual(self.js("document.querySelectorAll('details.news[open]').length"), 2)
+
     def test_the_readme_counts_the_toys(self):
         many = self.toy("return Object.keys(TOYS).length;")
         self.assertEqual({int(n) for n in re.findall(r"(\d+) (?:toys|little things)", (Path(__file__).parents[1] / "README.md").read_text("utf-8"))}, {many})

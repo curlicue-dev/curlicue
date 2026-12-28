@@ -805,8 +805,8 @@ class Handler(LocalHandler):
     def post_full_screen(self, _):
         return {"done": taskbar.full_screen("Curlicue")}
 
-    def post_open_again(self, _):
-        """Closes the app and opens it again, with the new version if there is one."""
+    def post_open_again(self, d):
+        """Closes the app and opens it again, with the new version if there is one. update: first looks whether an even newer one has come out since, so that one restart is enough."""
         job = self.server.engine.current()
         if job and job["state"] in AGENT_BUSY:
             raise CommandError("The agent is working on a job. Pause it first, or let it finish.")
@@ -816,6 +816,8 @@ class Handler(LocalHandler):
             raise CommandError("A model is still being downloaded. Wait for it, or stop it: it goes on from there later.")
         if self.server.private.entries or self.server.private.pictures:
             raise CommandError("There is something in private mode, and opening the app again wipes it. Leave private mode first.")
+        if d.get("update"):
+            self.server.updater.check()                          # without a connection the one that is ready goes in
         self.server.open_again()
 
     def post_check_folder(self, d):

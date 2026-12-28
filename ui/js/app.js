@@ -28,7 +28,14 @@ import { addStepSheet, environmentSheet, settingsSheet } from "./sheets.js";
 const TABS = { chat: ["Chat", (view) => { view.replaceChildren(chat()); }], details: ["Details", (view) => { view.replaceChildren(side()); }], map: ["Map", map], activity: ["Activity", activity], files: ["Files", files], gallery: ["Gallery", gallery], timeline: ["Timeline", timeline] };
 const SECTIONS = { chat: ["Chat", "chat"], image: ["Image", "image"], agent: ["Agent", "hammer"], toys: ["Toys", "ball"], models: ["Models", "box"] };
 const root = document.documentElement, nav = document.getElementById("nav"), top = document.getElementById("top"), main = document.getElementById("main");
-let pausing = false, section = "chat";
+let pausing = false, section = "chat", renewing = false;
+/** Puts the new version in. An even newer one is fetched first, which takes some seconds. */
+async function renew() {
+  if (renewing) return;
+  renewing = true; refreshTop(); refreshAbout();
+  try { await post("open-again", { update: true }); } catch (error) { toast(error.message); }
+  renewing = false; refreshTop(); refreshAbout();
+}
 
 function go(there, text = "") {
   if (there === "image") describe(text);
@@ -58,7 +65,7 @@ function drawNav() {
   const [words, tone] = JOB[job?.state] || [];
   links.replaceChildren(...Object.entries(SECTIONS).map(([key, [name, sign]]) => h("button", { class: "link", title: narrow ? name : null, "aria-label": name, "aria-current": section === key ? "page" : null, onclick: () => go(key) }, icon(sign), h("span", { class: "grow" }, name),
     key === "agent" && job && OPEN.includes(job.state) && h("i", { class: `live-dot ${tone}`, title: words }))));
-  tools.replaceChildren(...(narrow && state.update?.state === "ready" ? [h("button", { class: "icon quiet update", title: "Update ready: restart", "aria-label": "Update ready: restart", onclick: () => post("open-again") }, icon("again"))] : []), h("button", { class: "icon quiet", title: light ? "Dark theme" : "Light theme", "aria-label": "Change theme", onclick: () => post("settings", { theme: light ? "dark" : "light" }) }, icon(light ? "moon" : "sun")),
+  tools.replaceChildren(...(narrow && state.update?.state === "ready" ? [h("button", { class: "icon quiet update", title: "Update ready: restart", "aria-label": "Update ready: restart", onclick: renew }, icon("again"))] : []), h("button", { class: "icon quiet", title: light ? "Dark theme" : "Light theme", "aria-label": "Change theme", onclick: () => post("settings", { theme: light ? "dark" : "light" }) }, icon(light ? "moon" : "sun")),
     fullButton(), h("button", { class: "icon quiet", title: "Settings", "aria-label": "Settings", onclick: settingsSheet }, icon("gear")));
   drawAbout();
 }
@@ -94,7 +101,7 @@ function drawAbout() {
       h("span", { class: "split" }, rows.map((r) => h("i", { vars: { "--share": `${100 * r.mb / (total || 1)}%`, "--tone": r.tone } }))),
       !closed && rows.map((r) => h("span", { class: "row faint num who" }, h("i", { class: "dot", vars: { "--tone": r.tone } }), h("span", { class: "grow clip" }, r.name), h("span", {}, gigabytes(r.mb)))));
   };
-  about.replaceChildren(...[state.update?.state === "ready" && h("button", { class: "small update", title: state.update.news.join("\n") || null, onclick: () => post("open-again") }, icon("again"), h("span", {}, "Update ready: restart")), loaded && !opened(card ? "VRAM" : "RAM") && h("div", { class: "small clip" }, loaded),
+  about.replaceChildren(...[(renewing || state.update?.state === "ready") && h("button", { class: "small update", disabled: renewing, title: state.update.news.join("\n") || null, onclick: renew }, icon("again"), h("span", {}, renewing ? "Getting the newest version" : "Update ready: restart")), loaded && !opened(card ? "VRAM" : "RAM") && h("div", { class: "small clip" }, loaded),
     card && full("VRAM", g.gpu_used, g.gpu_total, g.users?.gpu), full("RAM", g.ram_total - g.ram_free, g.ram_total, g.users?.ram)].filter(Boolean));
 }
 

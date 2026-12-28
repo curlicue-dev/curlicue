@@ -104,6 +104,25 @@ class Updates(unittest.TestCase):
         self.updater.check()
         self.assertEqual({m["state"] for m in self.said}, {"ready"})
 
+    def test_several_versions_come_at_once(self):
+        first = self.publish("One", GOOD, one="1")
+        self.updater.check()
+        self.publish("Two", GOOD, two="2")
+        last = self.publish("Three", GOOD, three="3")
+        self.assertEqual((self.updater.check(), self.updater.state["news"]), ("ready", ["Three", "Two", "One"]))
+        self.assertTrue(self.updater.install())
+        self.assertEqual(self.here(), last)
+        self.assertNotEqual(first, last)
+
+    def test_a_ready_version_stays_good_when_a_newer_one_is_broken_or_not_tried_yet(self):
+        good = self.publish("One", GOOD, one="1")
+        self.updater.check()
+        self.publish("Two", "this is not python\n")
+        git(self.two, "fetch", "-q", "origin", "+refs/heads/stable:refs/remotes/origin/stable")
+        self.assertTrue(self.updater._waiting())                                 # only heard of
+        self.assertEqual((self.updater.check(), self.updater.check()), ("ready", "ready"))      # tried, and skipped
+        self.assertEqual((self.updater.install(), self.here()), (True, good))
+
     def test_a_version_that_does_not_start_is_skipped(self):
         old = self.here()
         self.publish("Oops", "this is not python\n")
@@ -186,6 +205,19 @@ class ZipUpdates(unittest.TestCase):
         self.assertEqual((self.home / "app" / "machine.toml").read_text(), "mine")
         self.assertFalse(self.updater.install())                 # once is enough
         self.assertFalse((self.home / "next").exists())
+
+    def test_the_newest_takes_the_place_of_one_that_was_ready(self):
+        self.publish("98.0.0")
+        self.updater.check()
+        self.publish("99.0.0")
+        self.assertEqual(self.updater.check(), "ready")
+        self.publish("99.0.1", main="this is not python\n")
+        self.assertEqual((self.updater.check(), self.updater.check()), ("ready", "ready"))      # a broken one does not spoil it
+        self.publish("99.0.2", digest="sha256:0")
+        self.assertEqual(self.updater.check(), "failed")                         # nor a damaged download
+        self.assertTrue(self.updater.install())
+        self.assertEqual((self.home / "app" / "new.js").read_text(), "99.0.0")
+        self.assertFalse((self.home / "newer").exists() and (self.home / "newer" / "app").exists())
 
     def test_an_interrupted_one_is_done_again(self):
         self.publish("99.0.0")
