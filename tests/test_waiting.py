@@ -353,10 +353,38 @@ class Waiting(unittest.TestCase):
         self.assertGreater(said[1], 40)
         self.assertEqual((said[2], said[3]), (1, 6))
 
+    def test_only_games_played_by_hand_give_a_best_score(self):
+        tools = """for (const k of Object.keys(localStorage)) if (k.startsWith('toy-')) localStorage.removeItem(k);
+            const quick = new Proxy({}, { get: (o, n) => n in o ? o[n] : n === 'getTransform' ? () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }) : n === 'measureText' ? () => ({ width: 9 }) : /^create/.test(String(n)) ? () => ({ addColorStop() {} }) : () => {}, set: (o, n, v) => { o[n] = v; return true; } });
+            const go = (t, n, mouse = null) => { for (let k = 0; k < n; k++) t.frame(quick, 1 / 60, { time: k * 16, shape: 0, mouse }); }, kept = () => Object.keys(localStorage).filter((k) => k.startsWith('toy-') && !k.includes('level')).sort();
+            """
+        alone = {}
+        for name in ("pinball", "pegshooter", "run", "stack", "tetris", "sandtetris", "chain", "merge", "hole", "bricks", "swing", "space"):
+            alone[name] = self.toy(tools + "go(TOYS.%s.make(500, 500), %d); return kept();" % (name, 600 if name == "hole" else 6000))
+        self.assertEqual({name: kept for name, kept in alone.items() if kept}, {})      # nothing that plays by itself is ever kept
+        said = self.toy(tools + """
+            const s = TOYS.stack.make(500, 500); s.poke(0, 0); let before = 9; for (let k = 0; k < 900 && s.now().floors < 4; k++) { go(s, 1); const off = s.now().off; if (off !== null && before < 0 && off >= 0) s.poke(0, 0); before = off === null ? 9 : off; }
+            const m = TOYS.merge.make(500, 500); m.poke(0, 0); for (let k = 0; k < 40; k++) { go(m, 25, { x: 0, y: 0 }); m.poke(0, 0); }
+            const c = TOYS.chain.make(500, 500); c.poke(0, 0); go(c, 1200);
+            const v = TOYS.space.make(500, 500); v.poke(0, 0); go(v, 400, { x: 0, y: 200, down: true }); const own = v.now();
+            const h = TOYS.hole.make(500, 500); h.poke(); for (let k = 0; k < 8; k++) go(h, 60, { x: k % 2 ? 200 : -200, y: k % 3 ? 100 : -100 });
+            const mine = kept(), floors = [s.now().floors, Number(localStorage.getItem('toy-stack'))]; go(s, 60 * 20); const later = Number(localStorage.getItem('toy-stack'));
+            const { scores, bestOf } = await import('/js/toybox.js'), { state } = await import('/js/state.js'); state.private = true; scores('stack').offer(999); state.private = false; const hidden = Number(localStorage.getItem('toy-stack')), text = bestOf('stack');
+            const g = TOYS.tetris.make(300, 600); go(g, 60, { x: 0, y: 0 }); g.poke(0, 0); const begun = g.now()[0].y; go(g, 5, { x: 0, y: 0 });
+            for (const k of Object.keys(localStorage)) if (k.startsWith('toy-')) localStorage.removeItem(k);
+            return { mine, floors, later, hidden, text, own, begun };""")
+        self.assertEqual(said["mine"], ["toy-chain", "toy-hole", "toy-merge", "toy-space", "toy-stack"])
+        self.assertEqual(said["floors"], [4, 4])
+        self.assertEqual((said["later"], said["hidden"]), (4, 4))                    # not when it goes on by itself, and not in private mode
+        self.assertEqual(said["text"], "Your best: 4 floors")
+        self.assertTrue(said["own"]["mine"])
+        self.assertGreater(said["own"]["score"], 0)
+        self.assertEqual(said["begun"], -2.2)                    # the first click begins a new game
+
     def test_tetris_turns_with_a_click_and_drops_with_the_right_button(self):
         for name in ("tetris", "sandtetris"):
             said = self.toy("""const t = TOYS['%s'].make(300, 600), at = (x) => ({ x, y: 0, down: false }); const wait = () => { let k = 0; while ((!t.now()[0] || t.now()[0].fast || t.now()[0].y < 0) && k++ < 900) frame(t, at(0)); };
-                let turned = 0; for (let n = 0; n < 6 && !turned; n++) { wait(); const a = t.now()[0].at; t.poke(0, 0); turned = t.now()[0].at - a; if (!turned) { t.second(0, 0); frame(t, at(0)); } }
+                t.poke(0, 0); let turned = 0; for (let n = 0; n < 6 && !turned; n++) { wait(); const a = t.now()[0].at; t.poke(0, 0); turned = t.now()[0].at - a; if (!turned) { t.second(0, 0); frame(t, at(0)); } }
                 wait(); frame(t, at(-130)); const left = t.now()[0].x; frame(t, at(130)); const right = t.now()[0].x, before = t.now()[0].fast; t.second(0, 0); const drops = t.now()[0].fast; frame(t, at(0)); wait(); frame(t, at(0)); const x = t.now()[0].x; t.key('a', true); t.key('a', false); frame(t, at(0)); return [turned, left, right, before, drops, x - t.now()[0].x, t.key('ArrowLeft', true)];""" % name)
             self.assertNotEqual(said[0], 0, name)
             self.assertLess(said[1], 2, name)

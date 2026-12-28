@@ -1,5 +1,5 @@
 // Ten toys that play by themselves: games, puzzles and music. How a toy works is told at the top of toys.js.
-import { any, between, cells, COLOURS, disc, rgb, sparks, ball, ink, streak } from "./toybox.js";
+import { any, between, cells, COLOURS, disc, rgb, sparks, ball, ink, streak, scores } from "./toybox.js";
 import { sfx } from "./sound.js";
 
 const PIECES = [[[0, 0], [1, 0], [2, 0], [3, 0]], [[0, 0], [1, 0], [0, 1], [1, 1]], [[0, 0], [1, 0], [2, 0], [1, 1]], [[1, 0], [2, 0], [0, 1], [1, 1]], [[0, 0], [1, 0], [1, 1], [2, 1]], [[0, 0], [1, 0], [2, 0], [0, 1]], [[0, 0], [1, 0], [2, 0], [2, 1]]];
@@ -9,23 +9,28 @@ const shuffled = (list) => { const a = [...list]; for (let i = a.length - 1; i >
 /** Several boards beside each other when there is room. The mouse belongs to the board that it is over. */
 const boards = (w, wide, most) => { const n = Math.max(1, Math.min(most, Math.floor(w / wide))); return Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * wide); };
 
-/** The hand on a board: the mouse says which column, a click turns the piece, the right button drops it. In the Toys section also A and D, W, S. A board that nobody touches plays by itself. */
+/** The hand on a board: the mouse says which column, a click turns the piece, the right button drops it. In the Toys section also A and D, W, S. A board that nobody touches plays by itself.
+ * The first click on a board begins a new game there, and only such a game counts. */
 function hands(games, near) {
-  let last = games[0], since = 9, before = null;
+  let last = games[0], since = 9, away = 9, before = null;
   const over = (x) => games.find((g) => Math.abs(x - g.cx) < near / 2);
   return {
-    each(dt, mouse) { since += dt; const at = mouse && over(mouse.x); if (at) last = at; const moved = mouse && mouse.x !== before; before = mouse ? mouse.x : null; return (g) => (g === at || (g === last && since < 5) ? { x: g === at && (moved || since > 5) ? mouse.x : null } : null); },
-    poke(x) { const g = over(x); if (g) { last = g; g.turn(); } }, second(x) { const g = over(x); if (g) { last = g; g.drop(); } },
-    key(name, down) { const act = { a: () => last.shift(-1), d: () => last.shift(1), w: () => last.turn(), s: () => last.drop() }[name]; if (!act) return false; if (down) { since = 0; act(); } return true; },
+    each(dt, mouse) { since += dt; away += dt; const at = mouse && over(mouse.x); if (at) { last = at; away = 0; } const moved = mouse && mouse.x !== before; before = mouse ? mouse.x : null; return (g) => (g === at || (g === last && (since < 5 || (g.mine() && away < 5))) ? { x: g === at && (moved || since > 5) ? mouse.x : null } : null); },
+    poke(x) { const g = over(x); if (g) { last = g; if (g.mine()) g.turn(); else g.begin(); } }, second(x) { const g = over(x); if (g) { last = g; if (g.mine()) g.drop(); else g.begin(); } },
+    key(name, down) { const act = { a: () => last.shift(-1), d: () => last.shift(1), w: () => last.turn(), s: () => last.drop() }[name]; if (!act) return false; if (down) { since = 0; if (last.mine()) act(); else last.begin(); } return true; },
   };
 }
+
+/** Over a board that plays by itself. */
+function startsHere(pen, x, size) { pen.textAlign = "center"; pen.textBaseline = "middle"; pen.font = `600 ${size * 0.62}px "Segoe UI", sans-serif`; const text = "Click to play your own game", wide = Math.min(size * 9.6, pen.measureText(text).width + size); pen.globalAlpha = 0.85; pen.fillStyle = "#1c1f24"; pen.beginPath(); pen.roundRect(x - wide / 2, -size * 0.65, wide, size * 1.3, size * 0.3); pen.fill(); pen.globalAlpha = 1; pen.fillStyle = "#fff"; pen.fillText(text, x, 0, wide - size * 0.6); }
 
 /** Tetris. It saves up for four lines at once. */
 function tetrisToy(w, tall) {
   const C = 10, R = 20, size = tall * 0.94 / R, left = -C * size / 2, top = -R * size / 2, bits = sparks();
   const block = (pen, x, y, colour, alpha = 1) => { pen.globalAlpha = alpha; pen.fillStyle = colour; pen.beginPath(); pen.roundRect(x + size * 0.04, y + size * 0.04, size * 0.92, size * 0.92, size * 0.2); pen.fill(); pen.fillStyle = "#ffffff38"; pen.fillRect(x + size * 0.18, y + size * 0.13, size * 0.64, size * 0.13); pen.fillStyle = "#00000026"; pen.fillRect(x + size * 0.18, y + size * 0.76, size * 0.64, size * 0.11); };
+  const best = scores("tetris");
   function game(cx) {
-    let grid, bag = [], now, clearing = null, lines = 0, over = 0, sink = Array(R).fill(0);
+    let mine = false, grid, bag = [], now, clearing = null, lines = 0, over = 0, sink = Array(R).fill(0);
     const free = (shape, x, y) => shape.every(([a, b]) => x + a >= 0 && x + a < C && y + b < R && (y + b < 0 || !grid[y + b][x + a])), landing = (shape, x, y) => { while (free(shape, x, y + 1)) y++; return y; };
     function worth(shape, x) {
       const y = landing(shape, x, -2); if (!free(shape, x, y) || y < 0) return -1e6 + y; const g = grid.map((row) => row.map(Boolean)); shape.forEach(([a, b]) => { g[y + b][x + a] = true; });
@@ -33,30 +38,31 @@ function tetrisToy(w, tall) {
       let holes = 0, sum = 0, bump = 0, before = null, high = 0; for (let c = 0; c < C; c++) { let h = 0; for (let r = 0; r < R; r++) { if (rest[r][c]) h ||= R - r; else if (h) holes++; } sum += h; high = Math.max(high, h); if (before !== null && c < C - 1) bump += Math.abs(h - before); before = h; }
       return -0.5 * sum - 4.2 * holes - 0.32 * bump + [0, 0.5, 1.2, 2.5, 14][full] - (full < 4 && high < 12 && shape.some(([a]) => x + a === C - 1) ? 6 : 0) - (high > 13 ? high : 0);
     }
-    const best = (kind) => { let top = null; SHAPES[kind].forEach((shape) => { const wide = widthOf(shape); for (let x = 0; x <= C - wide; x++) { const value = worth(shape, x) + Math.random() * 0.01; if (!top || value > top.value) top = { value, shape, x }; } }); return top; };
+    const plans = (kind) => { let top = null; SHAPES[kind].forEach((shape) => { const wide = widthOf(shape); for (let x = 0; x <= C - wide; x++) { const value = worth(shape, x) + Math.random() * 0.01; if (!top || value > top.value) top = { value, shape, x }; } }); return top; };
     const draw1 = () => { if (!bag.length) bag = shuffled([0, 1, 2, 3, 4, 5, 6]); return bag.pop(); };
-    let next = draw1(); const spawn = () => { const kind = next; next = draw1(); const plan = best(kind) || { shape: SHAPES[kind][0], x: 3 }; now = { kind, shape: plan.shape, x: plan.x, px: 3.5, y: -2.2, v: 0, at: Math.max(0, SHAPES[kind].indexOf(plan.shape)), fast: false }; if (plan.value < -9e5) { over = 0.01; now = null; sfx.boom(0.6); } };
+    let next = draw1(); const spawn = () => { const kind = next; next = draw1(); if (mine) { const shape = SHAPES[kind][0], x = Math.floor((C - widthOf(shape)) / 2); now = { kind, shape, x, px: x, y: -2.2, v: 0, at: 0, fast: false }; return; } const plan = plans(kind) || { shape: SHAPES[kind][0], x: 3 }; now = { kind, shape: plan.shape, x: plan.x, px: 3.5, y: -2.2, v: 0, at: Math.max(0, SHAPES[kind].indexOf(plan.shape)), fast: false }; if (plan.value < -9e5) { over = 0.01; now = null; sfx.boom(0.6); } };
     const reset = () => { grid = Array.from({ length: R }, () => Array(C).fill(null)); sink = Array(R).fill(0); over = 0; clearing = null; spawn(); }; reset();
     /** As far as the way is open. */
     const slide = (to) => { const x = Math.max(0, Math.min(C - widthOf(now.shape), to)), y = Math.ceil(now.y); let went = false; while (now.x !== x && free(now.shape, now.x + Math.sign(x - now.x), y)) { now.x += Math.sign(x - now.x); went = true; } if (went) sfx.tick(now.x % 5, 0.08); };
     return {
+      mine: () => mine, begin() { mine = true; lines = 0; reset(); sfx.tock(5, 0.3); },
       cx, drop() { if (now) { now.fast = true; now.px = now.x; } }, shift(n) { if (now && !now.fast) slide(now.x + n); },
       turn() { if (!now || now.fast) return; const all = SHAPES[now.kind], n = (now.at + 1) % all.length, shape = all[n], x = Math.round(now.x + (widthOf(now.shape) - widthOf(shape)) / 2); for (const k of [0, -1, 1, -2, 2]) if (free(shape, x + k, Math.ceil(now.y))) { now.px += x + k - now.x; now.at = n; now.shape = shape; now.x = x + k; sfx.tock(3, 0.2); return; } sfx.tick(0, 0.1); },
       now: () => now && { x: now.x, y: now.y, at: now.at, fast: now.fast },
       frame(pen, dt, mouse) {
-        const quick = Math.min(9, 3.4 + lines * 0.05);
+        if (!mouse) mine = false; const quick = Math.min(9, 3.4 + lines * 0.05);
         if (over) { over += dt; const r = Math.floor(over / 0.05); if (r < R) grid[R - 1 - r].forEach((c, x) => { if (c) bits.add(cx + left + (x + 0.5) * size, top + (R - r - 0.5) * size, c, 3, tall * 0.4); grid[R - 1 - r][x] = null; }); else { lines = 0; reset(); } }
-        else if (clearing) { clearing.time += dt; if (clearing.time > 0.26) { const gone = clearing.rows, kept = grid.filter((_, r) => !gone.includes(r)), fall = []; grid.forEach((_, r) => { if (!gone.includes(r)) fall.push(gone.filter((g) => g > r).length); }); grid = [...gone.map(() => Array(C).fill(null)), ...kept]; sink = [...gone.map(() => 0), ...fall]; lines += gone.length; clearing = null; sfx.thud(0.4); spawn(); } }
+        else if (clearing) { clearing.time += dt; if (clearing.time > 0.26) { const gone = clearing.rows, kept = grid.filter((_, r) => !gone.includes(r)), fall = []; grid.forEach((_, r) => { if (!gone.includes(r)) fall.push(gone.filter((g) => g > r).length); }); grid = [...gone.map(() => Array(C).fill(null)), ...kept]; sink = [...gone.map(() => 0), ...fall]; lines += gone.length; if (mine) best.offer(lines); clearing = null; sfx.thud(0.4); spawn(); } }
         else if (now) {
           if (mouse && mouse.x !== null && !now.fast) slide(Math.round((mouse.x - cx - left) / size - widthOf(now.shape) / 2));
           now.px += (now.x - now.px) * Math.min(1, dt * 16); const ready = Math.abs(now.px - now.x) < 0.08, end = landing(now.shape, now.x, Math.max(-2, Math.floor(now.y))); now.v = now.fast || !mouse && ready && now.y > -0.6 ? Math.min(70, now.v + dt * 190) : quick; now.y = Math.min(end, now.y + now.v * dt);
-          if (now.y >= end && ready) { const hard = now.v > 15; now.shape.forEach(([a, b]) => { if (end + b >= 0) grid[end + b][now.x + a] = COLOURS[now.kind]; if (hard) bits.add(cx + left + (now.x + a + 0.5) * size, top + (end + b + 1) * size, COLOURS[now.kind], 1, tall * 0.18, tall * 0.005); }); sfx.tock(now.kind - 4, 0.3); const rows = grid.map((row, r) => row.every(Boolean) ? r : -1).filter((r) => r >= 0); now = null;
-            if (rows.length) { clearing = { rows, time: 0 }; rows.forEach((r, k) => { sfx.chime(5 + k * 2, 0.3, k * 0.05); grid[r].forEach((c, x) => bits.add(cx + left + (x + 0.5) * size, top + (r + 0.5) * size, c, rows.length === 4 ? 6 : 3, tall * 0.55, tall * 0.008)); }); if (rows.length === 4) sfx.party(); } else spawn(); }
+          if (now.y >= end && ready) { const hard = now.v > 15; now.shape.forEach(([a, b]) => { if (end + b >= 0) grid[end + b][now.x + a] = COLOURS[now.kind]; if (hard) bits.add(cx + left + (now.x + a + 0.5) * size, top + (end + b + 1) * size, COLOURS[now.kind], 1, tall * 0.18, tall * 0.005); }); sfx.tock(now.kind - 4, 0.3); const rows = grid.map((row, r) => row.every(Boolean) ? r : -1).filter((r) => r >= 0), full = mine && now.shape.some(([, b]) => end + b < 0); now = null;
+            if (full) { over = 0.01; sfx.boom(0.6); } else if (rows.length) { clearing = { rows, time: 0 }; rows.forEach((r, k) => { sfx.chime(5 + k * 2, 0.3, k * 0.05); grid[r].forEach((c, x) => bits.add(cx + left + (x + 0.5) * size, top + (r + 0.5) * size, c, rows.length === 4 ? 6 : 3, tall * 0.55, tall * 0.008)); }); if (rows.length === 4) sfx.party(); } else spawn(); }
         }
         pen.globalAlpha = 0.5; pen.fillStyle = "#0000002e"; pen.fillRect(cx + left, top, C * size, R * size); pen.strokeStyle = "#858b92"; pen.lineWidth = 2; pen.strokeRect(cx + left - 2, top - 2, C * size + 4, R * size + 4);
         grid.forEach((row, r) => { sink[r] = Math.max(0, sink[r] - dt * 22); const flash = clearing?.rows.includes(r); row.forEach((c, x) => { if (!c) return; if (flash) { const t = clearing.time / 0.26, s = size * (1 - Math.max(0, t * 1.6 - 0.6 * Math.abs(x - 4.5) / 4.5)); pen.globalAlpha = 1; pen.fillStyle = "#fff"; if (s > 0) pen.fillRect(cx + left + (x + 0.5) * size - s / 2, top + (r + 0.5) * size - s / 2, s, s); } else block(pen, cx + left + x * size, top + (r - sink[r]) * size, c); }); });
         if (now) { const end = landing(now.shape, now.x, Math.max(-2, Math.floor(now.y))); for (const [a, b] of now.shape) { if (end + b >= 0) { pen.globalAlpha = 0.16; pen.fillStyle = COLOURS[now.kind]; pen.fillRect(cx + left + (now.x + a) * size, top + (end + b) * size, size, size); } if (now.y + b > -0.9) block(pen, cx + left + (now.px + a) * size, top + (now.y + b) * size, COLOURS[now.kind], Math.min(1, now.y + b + 1)); } }
-        pen.globalAlpha = 0.6; pen.fillStyle = "#858b92"; pen.font = `600 ${size * 0.85}px "Segoe UI", sans-serif`; pen.textAlign = "left"; pen.textBaseline = "top"; pen.fillText(String(lines), cx - left + size * 0.35, top); for (const [a, b] of SHAPES[next][0]) { pen.fillStyle = COLOURS[next]; pen.fillRect(cx - left + size * (0.4 + a * 0.42), top + size * (1.6 + b * 0.42), size * 0.38, size * 0.38); } pen.globalAlpha = 1;
+        if (mouse && !mine) startsHere(pen, cx, size); pen.globalAlpha = 0.6; pen.fillStyle = "#858b92"; pen.textAlign = "left"; pen.textBaseline = "top"; if (best.best) { pen.font = `600 ${size * 0.5}px "Segoe UI", sans-serif`; pen.fillText("Best", cx - left + size * 0.4, top + size * 3.4); pen.fillText(String(best.best), cx - left + size * 0.4, top + size * 4.1); } pen.font = `600 ${size * 0.85}px "Segoe UI", sans-serif`; pen.fillText(String(lines), cx - left + size * 0.35, top); for (const [a, b] of SHAPES[next][0]) { pen.fillStyle = COLOURS[next]; pen.fillRect(cx - left + size * (0.4 + a * 0.42), top + size * (1.6 + b * 0.42), size * 0.38, size * 0.38); } pen.globalAlpha = 1;
       },
     };
   }
@@ -68,11 +74,12 @@ function tetrisToy(w, tall) {
 function sandTetrisToy(w, tall) {
   const G = 6, C = 10, R = 17, cols = C * G, rows = R * G, high = tall * 0.94, px = high / rows, wide = cols * px, bits = sparks(), paints = ["#d8412f", "#eab021", "#4668d6", "#3f9b6c"], tones = paints.map(rgb), grain = new Uint8Array(cols * rows).map(() => between(0, 40));
   const BRIDGE = 9, RUN = 0.5;                                     // the colours come in runs, and a run is laid from wall to wall
+  const best = scores("sandtetris");
   function game(cx) {
-    const grid = new Uint8Array(cols * rows), look = cells(cols, rows); let now = null, due = 0, tick = 0, flash = null, drain = 0, score = 0, last = -1;
+    const grid = new Uint8Array(cols * rows), look = cells(cols, rows); let mine = false, now = null, due = 0, tick = 0, flash = null, drain = 0, score = 0, last = -1;
     const tops = () => Array.from({ length: cols }, (_, x) => { let y = 0; while (y < rows && !grid[y * cols + x]) y++; return { y, c: y < rows ? grid[y * cols + x] : 0 }; });
     function plan(shape, colour, columns, t) { let top = null; for (const x of columns) { const wideIn = widthOf(shape); if (x < 0 || x > C - wideIn) continue; let land = rows, same = 0, beside = 0; for (let a = 0; a < wideIn; a++) { const deep = Math.max(...shape.filter((c) => c[0] === a).map((c) => c[1])) + 1; for (let g = 0; g < G; g++) land = Math.min(land, t[(x + a) * G + g].y - deep * G); } for (let k = x * G; k < (x + wideIn) * G; k++) if (t[k].c === colour) same++; if (x === 0 || t[x * G - 1].c === colour) beside++; if (x + wideIn === C || t[(x + wideIn) * G]?.c === colour) beside++; const value = land * 0.55 + (1 - same / wideIn / G) * wideIn * BRIDGE + beside * 5 + Math.random(); if (!top || value > top.value) top = { value, x, shape, land }; } return top; }
-    function spawn() { const t = tops(), kind = Math.floor(Math.random() * 7); const c = last > 0 && Math.random() < RUN ? last : 1 + (Math.max(0, last) + Math.floor(Math.random() * (paints.length - 1))) % paints.length; last = c; const all = SHAPES[kind].map((s) => plan(s, c, Array.from({ length: C }, (_, i) => i), t)).sort((a, b) => b.value - a.value)[0]; if (all.land < 2) { drain = 2.6; now = null; sfx.whoosh(0.7); return; } now = { kind, c, shape: all.shape, x: all.x, px: 3.5, y: -2.5 * G, at: Math.max(0, SHAPES[kind].indexOf(all.shape)), fast: false }; }
+    function spawn() { const t = tops(), kind = Math.floor(Math.random() * 7); const c = last > 0 && Math.random() < RUN ? last : 1 + (Math.max(0, last) + Math.floor(Math.random() * (paints.length - 1))) % paints.length; last = c; if (mine) { const shape = SHAPES[kind][0], x = Math.floor((C - widthOf(shape)) / 2); now = { kind, c, shape, x, px: x, y: -2.5 * G, at: 0, fast: false }; return; } const all = SHAPES[kind].map((s) => plan(s, c, Array.from({ length: C }, (_, i) => i), t)).sort((a, b) => b.value - a.value)[0]; if (all.land < 2) { drain = 2.6; now = null; sfx.whoosh(0.7); return; } now = { kind, c, shape: all.shape, x: all.x, px: 3.5, y: -2.5 * G, at: Math.max(0, SHAPES[kind].indexOf(all.shape)), fast: false }; }
     function bridge() {                                          // is there a colour that connects both walls?
       const seen = new Uint8Array(cols * rows);
       for (let y = rows - 1; y >= 0; y--) { const first = y * cols, c = grid[first]; if (!c || seen[first]) continue; const list = [first]; seen[first] = 1; let across = false; for (let k = 0; k < list.length; k++) { const i = list[k], x = i % cols, r = (i / cols) | 0; if (x === cols - 1) across = true; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const nx = x + dx, ny = r + dy, j = ny * cols + nx; if (nx >= 0 && nx < cols && ny >= 0 && ny < rows && !seen[j] && grid[j] === c) { seen[j] = 1; list.push(j); } } } if (across) return { list, time: 0, c }; }
@@ -84,18 +91,19 @@ function sandTetrisToy(w, tall) {
     const slide = (to) => { const x = Math.max(0, Math.min(C - widthOf(now.shape), to)); let went = false; while (now.x !== x && open(now.shape, now.x + Math.sign(x - now.x))) { now.x += Math.sign(x - now.x); went = true; } if (went) sfx.tick(now.x % 5, 0.08); };
     return {
       now: () => now && { x: now.x, y: now.y, at: now.at, fast: now.fast },
+      mine: () => mine, begin() { mine = true; grid.fill(0); score = drain = 0; flash = now = null; sfx.tock(5, 0.3); },
       cx, drop() { if (now) { now.fast = true; now.px = now.x; } }, shift(n) { if (now && !now.fast) slide(now.x + n); },
       turn() { if (!now || now.fast) return; const all = SHAPES[now.kind], n = (now.at + 1) % all.length, shape = all[n], x = Math.round(now.x + (widthOf(now.shape) - widthOf(shape)) / 2); for (const k of [0, -1, 1, -2, 2]) if (open(shape, x + k)) { now.px += x + k - now.x; now.at = n; now.shape = shape; now.x = x + k; sfx.tock(3, 0.2); return; } sfx.tick(0, 0.1); },
       frame(pen, dt, mouse) {
-        due += dt; if (drain > 0) { drain -= dt; sfx.hold("sand", 0.5, 3600, 0.6); }
-        if (flash) { flash.time += dt; if (flash.time > 0.42) { flash.list.forEach((i, k) => { grid[i] = 0; if (k % 9 === 0) bits.add(cx - wide / 2 + (i % cols) * px, -high / 2 + ((i / cols) | 0) * px, paints[flash.c - 1], 1, tall * 0.5, tall * 0.008); }); score += flash.list.length; flash = null; sfx.party(); } }
+        if (!mouse) mine = false; due += dt; if (drain > 0) { drain -= dt; sfx.hold("sand", 0.5, 3600, 0.6); }
+        if (flash) { flash.time += dt; if (flash.time > 0.42) { flash.list.forEach((i, k) => { grid[i] = 0; if (k % 9 === 0) bits.add(cx - wide / 2 + (i % cols) * px, -high / 2 + ((i / cols) | 0) * px, paints[flash.c - 1], 1, tall * 0.5, tall * 0.008); }); score += flash.list.length; if (mine) best.offer(score); flash = null; sfx.party(); } }
         else {
           for (let n = 0; due > 1 / 80 && n < 4; n++) { due -= 1 / 80; settle(); if (++tick % 5 === 0 && drain <= 0 && (flash = bridge())) { for (let k = 0; k < 5; k++) sfx.chime(4 + k * 2, 0.22, k * 0.05); break; } }
           if (!now && drain <= 0 && !flash) spawn();
           if (now && !flash) {
             if (mouse && mouse.x !== null && !now.fast) slide(Math.round((mouse.x - cx + wide / 2) / (G * px) - widthOf(now.shape) / 2));
             now.px += (now.x - now.px) * Math.min(1, dt * 14); const ready = Math.abs(now.px - now.x) < 0.12, step = (now.fast ? 200 : mouse ? 32 : ready ? 95 : 40) * dt; let left = step; while (left > 0) { if (now.y + 1 >= 0 && hits(now.y)) break; now.y += Math.min(1, left); left -= 1; }
-            if (now.y >= -G && hits(now.y) && ready) { const y0 = Math.floor(now.y); for (const [a, b] of now.shape) for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const r = y0 + b * G + y, i = r * cols + (now.x + a) * G + x; if (r >= 0 && r < rows && !grid[i]) grid[i] = now.c; } now = null; sfx.thud(0.4); sfx.crackle(0.05); }
+            if (now.y >= -G && hits(now.y) && ready) { const y0 = Math.floor(now.y); if (mine && y0 + Math.min(...now.shape.map((s) => s[1])) * G < 0) { drain = 2.6; sfx.whoosh(0.7); } for (const [a, b] of now.shape) for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const r = y0 + b * G + y, i = r * cols + (now.x + a) * G + x; if (r >= 0 && r < rows && !grid[i]) grid[i] = now.c; } now = null; sfx.thud(0.4); sfx.crackle(0.05); }
           }
         }
         if (drain > 0 && !grid.some(Boolean)) { drain = 0; score = 0; }
@@ -103,6 +111,7 @@ function sandTetrisToy(w, tall) {
         const lit = flash && new Set(flash.list), t = flash ? Math.min(1, flash.time / 0.42) : 0, front = t * (cols + 14); for (let i = 0, d = 0; i < grid.length; i++, d += 4) { const c = grid[i]; if (!c) { look.data[d + 3] = 0; continue; } const p = tones[c - 1], s = grain[i] - 20, white = lit?.has(i) ? Math.max(0, 1 - Math.abs(front - i % cols) / 14) * 200 + 25 : 0; look.data[d] = p[0] + s + white; look.data[d + 1] = p[1] + s + white; look.data[d + 2] = p[2] + s + white; look.data[d + 3] = lit?.has(i) && front - i % cols > 14 ? 60 : 255; }
         pen.save(); pen.translate(cx, 0); look.draw(pen, wide, high, false); pen.restore();
         if (now) for (const [a, b] of now.shape) { const y = -high / 2 + (now.y + b * G) * px, u = G * px; if (now.y + b * G < -G * 0.9) continue; pen.fillStyle = paints[now.c - 1]; pen.fillRect(cx - wide / 2 + (now.px + a) * u, y, u + 0.5, u + 0.5); pen.fillStyle = "#ffffff30"; for (let k = 0; k < 7; k++) pen.fillRect(cx - wide / 2 + (now.px + a) * u + ((k * 37 + a * 11) % G) * px, y + ((k * 23 + b * 7) % G) * px, px, px); }
+        if (mine) { pen.globalAlpha = 0.7; pen.fillStyle = "#858b92"; pen.textAlign = "center"; pen.textBaseline = "top"; pen.font = `600 ${G * px * 0.5}px "Segoe UI", sans-serif`; pen.fillText(`${score.toLocaleString("en")}${best.best > score ? ` · best ${best.best.toLocaleString("en")}` : ""}`, cx, -high / 2 + px * 2); } else if (mouse) startsHere(pen, cx, G * px); pen.globalAlpha = 1;
       },
     };
   }
@@ -247,8 +256,8 @@ function ferroToy(w, tall) {
 }
 
 export const CLEVER = {
-  tetris: { name: "Tetris", hint: "It plays by itself. Over a board you steer: click to turn the piece, right click to drop it.", make: tetrisToy },
-  sandtetris: { name: "Sand Tetris", hint: "One colour from wall to wall disappears. Over a board you steer: click to turn, right click to drop.", make: sandTetrisToy },
+  tetris: { name: "Tetris", hint: "It plays by itself. Click a board to play your own game: then a click turns the piece, a right click drops it.", make: tetrisToy },
+  sandtetris: { name: "Sand Tetris", hint: "One colour from wall to wall disappears. Click a board to play your own game: then a click turns, a right click drops.", make: sandTetrisToy },
   snake: { name: "Snake", hint: "It never dies. Click to put the apple somewhere.", make: snakeToy },
   marimba: { name: "Marimba", hint: "Click for another ball. Run over the bars to play along.", make: marimbaToy },
   harp: { name: "Harp", hint: "Stroke the strings. Click for a chord.", make: harpToy },

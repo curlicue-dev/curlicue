@@ -1,5 +1,5 @@
 // Classics: chess against the computer, the logo that hopes for a corner, a laser between mirrors, a pinball machine, and pegs to clear.
-import { any, between, COLOURS, disc, sparks, inked, ball, streak } from "./toybox.js";
+import { any, between, COLOURS, disc, sparks, inked, ball, streak, scores } from "./toybox.js";
 import { inCheck, ended, legal, LEVELS, keyOf, nameOf, play, setUp, undo } from "./chess.js";
 import { sfx } from "./sound.js";
 
@@ -214,7 +214,7 @@ function pinballToy(w, tall) {
   for (const x of [31.75, 41.75, 51.75, 61.75]) wall([x, 23, x, 30], 0.4);
   const bumpers = [[33, 60, BRICK], [60.5, 60, PETROL], [46.75, 80, OCHRE]].map(([x, y, colour]) => ({ x, y, r: 6.8, colour, hot: 0 })), lanes = [36.75, 46.75, 56.75].map((x) => ({ x, y: 27, on: false })), drops = [6, 87.5].flatMap((x, side) => [86, 96, 106].map((y) => ({ x, y, side, down: 0 })));
   const flips = [{ x: 30, y: 157.5, way: 1 }, { x: 63.5, y: 157.5, way: -1 }].map((f) => ({ ...f, turn: 0.5, speed: 0, on: false })), LONG = 14.6;
-  let balls = [], left = 3, score = 0, best = read("pinball", 0), times = 1, pull = 0, saver = 0, over = 0, mine = false, clock = 0, shake = 0, notes = [], robot = [0, 0], flash = 0; const wheels = [0, 0, 0, 0, 0, 0];
+  let balls = [], left = 3, score = 0, times = 1, pull = 0, saver = 0, over = 0, mine = false, clock = 0, shake = 0, notes = [], robot = [0, 0], flash = 0; const wheels = [0, 0, 0, 0, 0, 0], best = scores("pinball");
   const waiting = () => balls.find((b) => !b.out && b.x > 90 && b.y > 168 && Math.abs(b.vy) < 12), serve = () => balls.push({ x: 93.2, y: 172, vx: 0, vy: 0, out: false, trail: [], still: 0 });
   const begin = () => { balls = []; left = 3; score = 0; times = 1; over = 0; pull = 0; for (const l of lanes) l.on = false; for (const d of drops) d.down = 0; serve(); };
   begin();
@@ -280,7 +280,7 @@ function pinballToy(w, tall) {
       }
       for (const b of balls) { b.still = b.out && Math.hypot(b.vx, b.vy) < 7 && !(mine && flips.some((f) => f.on)) ? b.still + dt : 0; if (b.still > 2.5) { b.vx += between(-70, 70); b.vy -= 70; b.still = 0; } b.trail.push(OX + b.x * U, OY + b.y * U); if (b.trail.length > 22) b.trail.splice(0, 2); }
       const lost = balls.filter((b) => b.y > 186 || b.x < -9 || b.x > 109 || b.y < -9); balls = balls.filter((b) => !lost.includes(b));
-      for (const b of lost) { if (saver > 0 && balls.length < 1) { serve(); win(0, 46.75, 165, "Saved"); saver = 0; sfx.chime(4); } else if (!balls.length && !over) { left--; sfx.thud(0.6); times = 1; if (left > 0) serve(); else { over = 0.01; if (score > best) { best = score; if (mine) keep("pinball", best); sfx.party(); } } } }
+      for (const b of lost) { if (saver > 0 && balls.length < 1) { serve(); win(0, 46.75, 165, "Saved"); saver = 0; sfx.chime(4); } else if (!balls.length && !over) { left--; sfx.thud(0.6); times = 1; if (left > 0) serve(); else { over = 0.01; if (mine && best.offer(score)) sfx.party(); } } }
       // ------------------------------------------------ the picture
       pen.save(); pen.translate(between(-1, 1) * shake * U * 0.4, between(-1, 1) * shake * U * 0.4); pen.drawImage(board, -w / 2, -tall / 2, w, tall); pen.textAlign = "center"; pen.textBaseline = "middle";
       const type = (text, x, y, size, colour, weight = 700) => { pen.font = `${weight} ${size * U}px ${ROCK}`; pen.fillStyle = colour; pen.fillText(text, X(x), Y(y)); }, glow = (x, y, size, colour, strong) => { pen.save(); pen.globalCompositeOperation = "lighter"; const g = pen.createRadialGradient(X(x), Y(y), 0, X(x), Y(y), size * U); g.addColorStop(0, colour); g.addColorStop(1, "#0000"); pen.globalAlpha = strong; pen.fillStyle = g; disc(pen, X(x), Y(y), size * U); pen.restore(); };
@@ -298,8 +298,8 @@ function pinballToy(w, tall) {
       for (const b of balls) { const x = X(b.x), y = Y(b.y); pen.fillStyle = "#0006"; pen.beginPath(); pen.ellipse(x + U * 0.8, y + U * 1.2, U * r, U * r * 0.9, 0, 0, 7); pen.fill(); if (Math.hypot(b.vx, b.vy) > 120) streak(pen, b.trail, U * r, "#fffaf0", 0.22); ball(pen, x, y, U * r, "#b9bcc4"); }
       if (flash > 0.02) { pen.globalAlpha = flash * 0.35; pen.fillStyle = "#ffe7a6"; pen.fillRect(X(4), Y(2), U * 93, U * 178); pen.globalAlpha = 1; }
       bits.draw(pen, dt); notes = notes.filter((k) => (k.t += dt) < 1); for (const k of notes) { const big = k.text.length > 5; pen.globalAlpha = Math.min(1, 2 - k.t * 2); pen.lineJoin = "round"; pen.font = `700 ${U * (big ? 6 : 4)}px ${ROCK}`; pen.strokeStyle = PAPER; pen.lineWidth = U * 1.1; const at = [X(clamp(k.x, 14, 80)), Y(k.y - k.t * 7)]; pen.strokeText(k.text, ...at); pen.fillStyle = big ? BRICK : BLACK; pen.fillText(k.text, ...at); } pen.globalAlpha = 1;
-      const says = over ? (score >= best && score ? "The best so far. Click to play again" : "Game over. Click to play again") : !mine ? "Click to play" : ready ? "Hold, then let go" : `Ball ${4 - left} of 3`;
-      if (roomy) { drums(pen, wheels, score, X(127), Y(43), U * 62, U * 17, dt); type(best ? `Best ${best.toLocaleString("en")}` : "Six drums, three balls", 158, 69, 4.4, PAPER, 600); for (let k = 0; k < 3; k++) { const x = X(146 + k * 12), y = Y(82); pen.fillStyle = "#17151a"; disc(pen, x, y, U * 4.1); if (k < left) ball(pen, x, y, U * 3.4, "#b9bcc4"); } type(says, 158, 97, 4.4, over ? "#ffd97a" : PAPER, 600); }
+      const says = over ? (mine && score >= best.best && score ? "The best so far. Click to play again" : "Game over. Click to play again") : !mine ? "Click to play" : ready ? "Hold, then let go" : `Ball ${4 - left} of 3`;
+      if (roomy) { drums(pen, wheels, score, X(127), Y(43), U * 62, U * 17, dt); type(best.best ? `Your best ${best.best.toLocaleString("en")}` : "Six drums, three balls", 158, 69, 4.4, PAPER, 600); for (let k = 0; k < 3; k++) { const x = X(146 + k * 12), y = Y(82); pen.fillStyle = "#17151a"; disc(pen, x, y, U * 4.1); if (k < left) ball(pen, x, y, U * 3.4, "#b9bcc4"); } type(says, 158, 97, 4.4, over ? "#ffd97a" : PAPER, 600); }
       else { drums(pen, wheels, score, X(28.75), Y(169.7), U * 36, U * 8.4, dt); if (over) { pen.fillStyle = BLACK; plate(pen, X(12), Y(94), U * 69.5, U * 13, U * 1.5); pen.fill(); type(says, 46.75, 100.6, 3.4, PAPER, 600); } }
       pen.restore();
     },
@@ -344,8 +344,8 @@ const LAYOUTS = [
 /** Clear the orange pegs with ten balls. The bucket gives a ball back, a green peg makes two more, and the fewer orange ones are left the more each counts. */
 function pegShooterToy(w, tall) {
   const u = tall / 100, wide = w / u > 128, SIDE = 17, W = wide ? Math.min(w / u * 0.985 - SIDE * 2, 128) : w / u * 0.985, sharp = Math.min(2, Math.max(1, 1200 / tall)), wheels = [0, 0, 0, 0, 0, 0], r = 1.35, R = 1.95, G = 62, bits = sparks(), top = -46;
-  let pegs, balls = [], left, score = 0, best = read("pegshooter", 0), level = 0, aim = PI / 2, clock = 0, mine = false, notes = [], clear = [], due = 0, rest = 1, state = "play", hits = 0, zoom = 0, look = 0;
-  const alive = (kind) => pegs.filter((p) => !p.gone && !p.lit && (!kind || p.kind === kind)), times = () => { const n = alive("orange").length; return n > 15 ? 1 : n > 10 ? 2 : n > 6 ? 3 : n > 3 ? 5 : 10; };
+  let pegs, balls = [], left, score = 0, level = 0, aim = PI / 2, clock = 0, mine = false, notes = [], clear = [], due = 0, rest = 1, state = "play", hits = 0, zoom = 0, look = 0;
+  const best = scores("pegshooter"), alive = (kind) => pegs.filter((p) => !p.gone && !p.lit && (!kind || p.kind === kind)), times = () => { const n = alive("orange").length; return n > 15 ? 1 : n > 10 ? 2 : n > 6 ? 3 : n > 3 ? 5 : 10; };
   const violet = () => { for (const p of pegs) if (p.kind === "purple" && !p.lit) p.kind = "blue"; const p = any(alive("blue")); if (p) p.kind = "purple"; };
   let view = null; const pins = new Map();
   /** A peg: an enamelled pin that stands off the board a little. */
@@ -389,7 +389,7 @@ function pegShooterToy(w, tall) {
       if (gone.length) { balls = balls.filter((b) => !gone.includes(b)); if (!balls.length) { clear = pegs.filter((p) => p.lit && !p.gone); due = 0; } }
       if (clear.length && (due -= dt) < 0) { due = Math.min(0.05, 0.9 / clear.length); const p = clear.shift(); p.gone = 0.01; sfx.pop(1.1); bits.add(p.x * u, p.y * u, PEGS[p.kind], 4, tall * 0.3, u * 0.4); if (!clear.length) violet(); }
       if (state === "play" && !balls.length && !clear.length && left <= 0) { state = "lost"; rest = 4; sfx.thud(0.5); }
-      if (score > best) { best = score; if (mine && !balls.length) keep("pegshooter", best); }
+      if (mine) best.offer(score);
       pen.save(); if (zoom > 0.01 && look) { const z = 1 + zoom * 0.9; pen.scale(z, z); pen.translate(-look.x * u * zoom * 0.75, -look.y * u * zoom * 0.75); }
       pen.drawImage(view, -w / 2, -tall / 2, w, tall);
       if (free && rest < 0.6) { const way = preview(aim); pen.fillStyle = "#fff"; for (let k = 0; k < way.length; k += 2) { pen.globalAlpha = 0.65 * (1 - k / way.length * 0.7); disc(pen, way[k] * u, way[k + 1] * u, u * 0.42); } pen.globalAlpha = 1; }
@@ -404,13 +404,13 @@ function pegShooterToy(w, tall) {
       bits.draw(pen, dt); notes = notes.filter((k) => (k.t += dt / (k.big ? 2 : 1)) < 1); for (const k of notes) { pen.globalAlpha = 1 - k.t ** 2; pen.lineJoin = "round"; pen.strokeStyle = "#2b221e"; pen.lineWidth = u * (k.big ? 1.3 : 0.8); pen.font = `700 ${u * (k.big ? 5 : 3)}px ${ROCK}`; pen.strokeText(k.text, k.x * u, (k.y - k.t * 6) * u); pen.fillStyle = k.big ? "#ffd97a" : "#fffaf0"; pen.fillText(k.text, k.x * u, (k.y - k.t * 6) * u); } pen.globalAlpha = 1; pen.restore();
       const n2 = alive("orange").length, line = (text, x, y, size, colour, side = "center") => { pen.textAlign = side; pen.textBaseline = "middle"; pen.fillStyle = colour; pen.font = `700 ${u * size}px ${ROCK}`; pen.fillText(text, x * u, y * u); };
       if (wide) {      // on the left the balls and the score, on the right how much each peg counts
-        const a = -W / 2 - SIDE / 2, b = W / 2 + SIDE / 2; drums(pen, wheels, score, (a - 6.6) * u, -45 * u, 13.2 * u, 5 * u, dt); line(`Best ${best.toLocaleString("en")}`, a, -36, 1.9, PAPER); pen.fillStyle = "#17110d"; plate(pen, (a - 2.6) * u, -30 * u, 5.2 * u, 74 * u, 2.6 * u); pen.fill(); for (let k = 0; k < Math.min(left, 17); k++) ball(pen, a * u, (41.4 - k * 4.25) * u, 2 * u, "#b9bcc4"); pen.fillStyle = "#ffffff1f"; plate(pen, (a - 1.9) * u, -28 * u, 0.8 * u, 70 * u, 0.4 * u); pen.fill();
+        const a = -W / 2 - SIDE / 2, b = W / 2 + SIDE / 2; drums(pen, wheels, score, (a - 6.6) * u, -45 * u, 13.2 * u, 5 * u, dt); line(best.best ? `Best ${best.best.toLocaleString("en")}` : "No best yet", a, -36, 1.9, PAPER); pen.fillStyle = "#17110d"; plate(pen, (a - 2.6) * u, -30 * u, 5.2 * u, 74 * u, 2.6 * u); pen.fill(); for (let k = 0; k < Math.min(left, 17); k++) ball(pen, a * u, (41.4 - k * 4.25) * u, 2 * u, "#b9bcc4"); pen.fillStyle = "#ffffff1f"; plate(pen, (a - 1.9) * u, -28 * u, 0.8 * u, 70 * u, 0.4 * u); pen.fill();
         ball(pen, b * u, -42 * u, 2.4 * u, PEGS.orange); line(`${n2} left`, b, -36.4, 2.6, PAPER); [10, 5, 3, 2, 1].forEach((t, k) => { const on = t === times(), y = -24 + k * 14.5; pen.fillStyle = "#17110d"; disc(pen, b * u, y * u, 5.5 * u); pen.fillStyle = on ? "#ffd97a" : "#a07c55"; disc(pen, b * u, y * u, 4.9 * u); if (on) { pen.fillStyle = "#fff6d6"; disc(pen, (b - 0.6) * u, (y - 0.8) * u, 3.4 * u); } line(`×${t}`, b, y + 0.2, 3.9, on ? "#2b221e" : "#5b3a26"); });
       } else { pen.fillStyle = "#17110dcc"; plate(pen, (-W / 2 + 3) * u, -47 * u, 24 * u, 8 * u, u); pen.fill(); plate(pen, (W / 2 - 27) * u, -47 * u, 24 * u, 8 * u, u); pen.fill(); line(score.toLocaleString("en"), -W / 2 + 15, -42.8, 4.4, "#ffd97a"); line(`${n2} left  ×${times()}`, W / 2 - 15, -42.8, 3.4, PAPER); }
       if (state === "lost") { pen.fillStyle = "#17110d"; plate(pen, -33 * u, -10 * u, 66 * u, 21 * u, u * 1.4); pen.fill(); pen.fillStyle = PAPER; plate(pen, -32 * u, -9 * u, 64 * u, 19 * u, u); pen.fill(); line(`${n2} orange ${n2 === 1 ? "peg" : "pegs"} left`, 0, -2, 5.2, BRICK); line("Click to try again", 0, 5, 3, BLACK); }
     },
     poke(x, y) {
-      if (!mine) { mine = true; score = 0; if (left < 10 || state !== "play") return build(); }
+      if (!mine) { mine = true; score = 0; return build(); }
       if (state === "lost" && rest < 3.4) { score = 0; return build(); }
       if (balls.length || clear.length || state !== "play" || left <= 0) return;
       const a = Math.atan2(y / u - top, x / u); aim = clamp(a < -PI / 2 ? PI : a, 0.06, PI - 0.06); shoot(aim);

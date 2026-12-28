@@ -1,5 +1,5 @@
 // Toys made to feel good. More of them in lively_toys.js. How a toy works is told at the top of toys.js.
-import { any, between, COLOURS, disc, sparks } from "./toybox.js";
+import { any, between, COLOURS, disc, sparks, scores } from "./toybox.js";
 import { sfx } from "./sound.js";
 
 /** Bubble wrap. Every bubble pops when the mouse goes over it. */
@@ -83,37 +83,39 @@ function gearToy(w, tall) {
 
 /** Balls of the same size melt together into a bigger one. */
 function mergeToy(w, tall) {
-  const box = Math.min(w * 0.92, tall * 1.25), floor = tall * 0.47, sizes = Array.from({ length: 9 }, (_, i) => tall * (0.026 + 0.0125 * i + 0.0009 * i * i)), bits = sparks(), rings = [], pull = tall * 2.2; let all = [], wait = 0, age = 0, next = 1, party = 0;
+  const box = Math.min(w * 0.92, tall * 1.25), floor = tall * 0.47, sizes = Array.from({ length: 9 }, (_, i) => tall * (0.026 + 0.0125 * i + 0.0009 * i * i)), bits = sparks(), rings = [], pull = tall * 2.2; let all = [], wait = 0, age = 0, next = 1, party = 0, mine = false, hands = 0, score = 0; const best = scores("merge");
   const drop = (x) => { all.push({ x: Math.max(-box / 2 + sizes[next], Math.min(box / 2 - sizes[next], x)), y: -tall * 0.42, px: 0, py: 0, vx: 0, vy: 0, k: next, grow: 0.3, new: 0 }); next = Math.floor(Math.random() ** 1.4 * 4); wait = between(0.35, 0.65); };
   const boom = (b) => { sfx.bloop(12 - b.k, 0.45); rings.push({ x: b.x, y: b.y, r: sizes[b.k], life: 1, colour: COLOURS[b.k % 7] }); bits.add(b.x, b.y, COLOURS[b.k % 7], 6 + b.k * 3, tall * (0.3 + b.k * 0.05), tall * 0.01); };
   return {
     frame(pen, dt, { mouse }) {
-      age += dt; wait -= dt; const aim = mouse ? mouse.x : Math.sin(age * 1.1) * box * 0.42 * Math.sin(age * 0.37 + 1); if (wait < 0 && party <= 0) drop(aim);
+      age += dt; wait -= dt; if (mine && (hands -= dt) < 0) mine = false; const aim = mouse ? mouse.x : mine ? 0 : Math.sin(age * 1.1) * box * 0.42 * Math.sin(age * 0.37 + 1); if (wait < 0 && party <= 0 && !mine) drop(aim);
       const steps = 4, h = dt / steps;
       for (let s = 0; s < steps; s++) {
         for (const b of all) { b.vy += pull * h; b.px = b.x; b.py = b.y; b.x += b.vx * h; b.y += b.vy * h; }
         for (let it = 0; it < 3; it++) {
-          for (let i = 0; i < all.length; i++) for (let k = i + 1; k < all.length; k++) { const a = all[i], b = all[k]; if (a.gone || b.gone) continue; const ra = sizes[a.k] * a.grow, rb = sizes[b.k] * b.grow, dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy, near = ra + rb; if (d2 >= near * near) continue; if (a.k === b.k && a.grow > 0.75 && b.grow > 0.75) { b.gone = true; a.x = a.px = (a.x + b.x) / 2; a.y = a.py = (a.y + b.y) / 2; a.vx = a.vy = 0; if (a.k === 8) { a.gone = true; sfx.party(); for (let c = 0; c < 6; c++) bits.add(a.x, a.y, any(COLOURS), 24, tall); rings.push({ x: a.x, y: a.y, r: sizes[8], life: 1, colour: "#ffd166" }); } else { a.k++; a.grow = 0.72; boom(a); } continue; } const far = Math.sqrt(d2) || 1, ma = ra * ra, mb = rb * rb, push = (near - far) / far * 0.8 / (ma + mb); a.x -= dx * push * mb; a.y -= dy * push * mb; b.x += dx * push * ma; b.y += dy * push * ma; }
+          for (let i = 0; i < all.length; i++) for (let k = i + 1; k < all.length; k++) { const a = all[i], b = all[k]; if (a.gone || b.gone) continue; const ra = sizes[a.k] * a.grow, rb = sizes[b.k] * b.grow, dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy, near = ra + rb; if (d2 >= near * near) continue; if (a.k === b.k && a.grow > 0.75 && b.grow > 0.75) { b.gone = true; score += a.k === 8 ? 100 : a.k + 1; if (mine) best.offer(score); a.x = a.px = (a.x + b.x) / 2; a.y = a.py = (a.y + b.y) / 2; a.vx = a.vy = 0; if (a.k === 8) { a.gone = true; sfx.party(); for (let c = 0; c < 6; c++) bits.add(a.x, a.y, any(COLOURS), 24, tall); rings.push({ x: a.x, y: a.y, r: sizes[8], life: 1, colour: "#ffd166" }); } else { a.k++; a.grow = 0.72; boom(a); } continue; } const far = Math.sqrt(d2) || 1, ma = ra * ra, mb = rb * rb, push = (near - far) / far * 0.8 / (ma + mb); a.x -= dx * push * mb; a.y -= dy * push * mb; b.x += dx * push * ma; b.y += dy * push * ma; }
           all = all.filter((b) => !b.gone); for (const b of all) { const r = sizes[b.k] * b.grow; b.x = Math.max(-box / 2 + r, Math.min(box / 2 - r, b.x)); b.y = Math.min(floor - r, b.y); }
         }
         for (const b of all) { b.vx = (b.x - b.px) / h * 0.995; b.vy = (b.y - b.py) / h * 0.998; const most = tall * 2, v = Math.hypot(b.vx, b.vy); if (v > most) { b.vx *= most / v; b.vy *= most / v; } }
       }
       for (const b of all) { b.grow += (1 - b.grow) * Math.min(1, dt * 9); b.new = b.y < -tall * 0.27 && Math.abs(b.vy) < tall * 0.3 ? b.new + dt : 0; }
       if (party <= 0 && all.some((b) => b.new > 1)) party = 0.05;
-      if (party > 0) { party += dt; if (party > 0.09) { party = 0.05; const b = all.pop(); if (b) boom(b); else party = 0; } }
+      if (party > 0) { party += dt; if (party > 0.09) { party = 0.05; const b = all.pop(); if (b) boom(b); else { party = score = 0; } } }
       pen.strokeStyle = "#858b92"; pen.globalAlpha = 0.5; pen.lineWidth = Math.max(2, tall * 0.008); pen.lineJoin = "round"; pen.beginPath(); pen.moveTo(-box / 2 - 2, -tall * 0.28); pen.lineTo(-box / 2 - 2, floor + 2); pen.lineTo(box / 2 + 2, floor + 2); pen.lineTo(box / 2 + 2, -tall * 0.28); pen.stroke();
       if (party <= 0) { pen.fillStyle = COLOURS[next % 7]; pen.globalAlpha = 0.6; disc(pen, Math.max(-box / 2 + sizes[next], Math.min(box / 2 - sizes[next], aim)), -tall * 0.44, sizes[next]); }
       for (const b of all) { const r = sizes[b.k] * b.grow; pen.globalAlpha = 1; pen.fillStyle = COLOURS[b.k % 7]; disc(pen, b.x, b.y, r); pen.fillStyle = "#1c1f24"; for (const s of [-1, 1]) disc(pen, b.x + s * r * 0.3, b.y - r * 0.05, r * 0.09); pen.strokeStyle = "#1c1f24"; pen.lineWidth = r * 0.07; pen.lineCap = "round"; pen.beginPath(); pen.arc(b.x, b.y + r * 0.08, r * (b.grow < 0.93 ? 0.24 : 0.16), 0.3, 2.84); pen.stroke(); pen.fillStyle = "#fff"; pen.globalAlpha = 0.35; disc(pen, b.x - r * 0.42, b.y - r * 0.48, r * 0.16); }
       for (let i = rings.length - 1; i >= 0; i--) { const g = rings[i]; if ((g.life -= dt * 2.6) <= 0) { rings.splice(i, 1); continue; } pen.globalAlpha = g.life * 0.7; pen.strokeStyle = g.colour; pen.lineWidth = tall * 0.02 * g.life; pen.beginPath(); pen.arc(g.x, g.y, g.r * (2 - g.life), 0, 6.2832); pen.stroke(); }
+      if (mine || mouse) { pen.globalAlpha = 0.6; pen.fillStyle = "#858b92"; pen.textAlign = "left"; pen.textBaseline = "top"; pen.font = `600 ${tall * 0.036}px "Segoe UI", sans-serif`; pen.fillText(mine ? `${score} ${score === 1 ? "point" : "points"}${best.best > score ? ` · your best ${best.best}` : ""}` : "Click to play your own game", -box / 2, -tall * 0.49); }
       pen.globalAlpha = 1; bits.draw(pen, dt);
     },
-    poke(x) { if (party <= 0) { drop(x); sfx.tock(6); } },
+    now: () => ({ mine, score, balls: all.length }),
+    poke(x) { hands = 25; if (!mine) { mine = true; all = []; score = party = 0; wait = 0.3; return; } if (party <= 0 && wait <= 0) { drop(x); wait = 0.3; sfx.tock(6); } },
   };
 }
 
 export const SOOTHING = {
   wrap: { name: "Bubble wrap", hint: "Move over the bubbles to pop them. Click to pop a bunch.", make: wrapToy },
   slice: { name: "Slice", hint: "Swipe through the shapes. Click to throw up more.", make: sliceToy },
-  merge: { name: "Merge", hint: "Two of the same melt together. Aim with the mouse, click to drop.", make: mergeToy },
+  merge: { name: "Merge", hint: "Two of the same melt together. Click to play yourself: aim with the mouse, click to drop.", make: mergeToy },
   gears: { name: "Gears", hint: "Drag a gear to spin them all. Click for a push.", make: gearToy },
 };

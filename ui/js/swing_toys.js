@@ -1,5 +1,5 @@
 // A stick figure that swings from hook to hook. How a toy works is told at the top of toys.js.
-import { any, between, COLOURS, disc, sparks } from "./toybox.js";
+import { any, between, COLOURS, disc, sparks, scores } from "./toybox.js";
 import { sfx } from "./sound.js";
 
 const clamp = (v, low, high) => Math.max(low, Math.min(high, v)), mix = (a, b, t) => a + (b - a) * t;
@@ -36,7 +36,7 @@ function build(n) {
 const SKIES = [["#7fd0f0", "#e6f7f2", "#7cc6b4", "#4f9f93"], ["#ffb37a", "#ffe7c2", "#e58f73", "#b8605f"], ["#8f9bf0", "#f1d9f4", "#8f7fc9", "#5f559c"], ["#7bd3b0", "#f2f6d0", "#69b27d", "#3f8562"], ["#2b3365", "#7f6fae", "#3d3f78", "#262a55"], ["#f59bb4", "#fdebd8", "#d97796", "#a64f77"]];
 function swingToy(w, tall) {
   const S = tall / 10.4, wide = w / S, bits = sparks(), sharp = Math.min(1.5, Math.max(1, 900 / tall));
-  let n = 0, level, s, sky, strips, hold = true, think = 0, touched = false, quiet = 1e9, cam = 0, camY = 0, home = 0, gone = 0, body, trail, falls = 0, rest = 0, clock = 0, ring = -1, pulse = 0, squash = [], colour;
+  let n = 0, level, s, sky, strips, hold = true, think = 0, touched = false, quiet = 1e9, cam = 0, camY = 0, home = 0, gone = 0, body, trail, falls = 0, rest = 0, clock = 0, ring = -1, pulse = 0, squash = [], colour, row = 0, own = false; const best = scores("swing");
   /** The far hills, painted once and moved past. */
   function hills(tint, high, seed) { const c = document.createElement("canvas"), W = Math.ceil(w * 1.2), H = Math.ceil(tall * 0.62 * high); c.width = Math.ceil(W * sharp); c.height = Math.ceil(H * sharp); const q = c.getContext("2d"); q.scale(sharp, sharp); q.fillStyle = tint; q.beginPath(); q.moveTo(0, H); for (let x = 0; x <= W; x += 6) { const a = (x / W) * 6.28318; q.lineTo(x, H * (1 - (0.62 + 0.2 * Math.sin(a * 2 + seed) + 0.12 * Math.sin(a * 5 + seed * 2) + 0.06 * Math.sin(a * 11 + seed * 3)))); } q.lineTo(W, H); q.fill(); return { c, W, H }; }
   function limbs() { const make = (dx, dy) => ({ x: s.x + dx, y: s.y + dy, px: s.x + dx, py: s.y + dy }); body = { hip: make(0, 0.55), kneeA: make(0.1, 0.9), footA: make(0.1, 1.3), kneeB: make(-0.1, 0.9), footB: make(-0.1, 1.3), elbowA: make(0.2, 0.2), handA: make(0.2, 0.5), elbowB: make(-0.2, 0.2), handB: make(-0.2, 0.5) }; trail = []; }
@@ -51,10 +51,10 @@ function swingToy(w, tall) {
   }
   const px = (x) => (x - cam) * S, py = (y) => (y - 5.2 - camY) * S;
   return {
-    poke() { touched = true; quiet = 0; },
-    peek: () => ({ n, s, x: s.x, y: s.y, end: level.end, home, falls }),
+    poke() { if (!(touched && quiet < 9)) { row = 0; own = true; if (!home) back(); } touched = true; quiet = 0; },
+    peek: () => ({ n, s, x: s.x, y: s.y, end: level.end, home, falls, row, own }),
     frame(pen, dt, { mouse, time }) {
-      clock += dt; quiet += dt; if (mouse?.down && touched) quiet = 0; const mine = touched && quiet < 9, slow = home ? 0.35 : 1; rest = Math.max(0, rest - dt);
+      clock += dt; quiet += dt; if (mouse?.down && touched) quiet = 0; const mine = touched && quiet < 9; if (!mine) { own = false; row = 0; } const slow = home ? 0.35 : 1; rest = Math.max(0, rest - dt);
       const steps = Math.max(1, Math.ceil((dt * slow) / 0.0084)), h = (dt * slow) / steps;
       for (let k = 0; k < steps; k++) {
         if (gone) break;
@@ -63,7 +63,7 @@ function swingToy(w, tall) {
         else if ((think -= h) <= 0) { think = 0.1; hold = rest > 0 || clever(level, s); }
         const news = step(level, s, hold, h); dangle(h);
         if (news === "hook") { ring = s.hook; pulse = 1; sfx.tick(6, 0.3); sfx.tock(5 + (s.hook % 5), 0.22); } else if (news === "free") sfx.whoosh(0.22); else if (news === "pad") { sfx.boing(4, 0.4); const i = level.pads.findIndex(([x]) => Math.abs(x - s.x) < 2); if (i >= 0) squash[i] = 1; bits.add(px(s.x), py(s.y + 0.7), "#fff", 9, 170, 3); }
-        else if (news === "home") { home = 0.001; sfx.party(); for (const c of COLOURS) bits.add(px(level.end), py(4), c, 9, 420, 5); } else if (news === "dead") { gone = 0.001; falls++; sfx.splash(0.35); bits.add(px(s.x), tall / 2 - 6, sky[1], 24, 420, 5); }
+        else if (news === "home") { home = 0.001; if (own) best.offer(++row); sfx.party(); for (const c of COLOURS) bits.add(px(level.end), py(4), c, 9, 420, 5); } else if (news === "dead") { gone = 0.001; falls++; row = 0; sfx.splash(0.35); bits.add(px(s.x), tall / 2 - 6, sky[1], 24, 420, 5); }
       }
       if (home) { home += dt; if (home > 2.5) { open(); if (mine) rest = 0; } } if (gone) { gone += dt; if (gone > 0.8) back(); }
       sfx.hold("wind", clamp((Math.hypot(s.vx, s.vy) - 6) / 34, 0, 0.3), 500 + Math.hypot(s.vx, s.vy) * 45, 0.6);
@@ -86,7 +86,7 @@ function swingToy(w, tall) {
       }
       bits.draw(pen, dt);
       const f = clamp(tall * 0.032, 10, 17), say = (text, x, y, size, align, tint = "#fff") => { pen.font = `650 ${size}px "Segoe UI", sans-serif`; pen.textAlign = align; pen.textBaseline = "middle"; pen.fillStyle = "rgba(20,24,34,.5)"; pen.fillText(text, x + 1, y + 1.5); pen.fillStyle = tint; pen.fillText(text, x, y); };
-      const line = -tall / 2 + f * 1.5, bar = Math.min(w * 0.4, 380), part = clamp(s.x / level.end, 0, 1); say(`Level ${n}`, -w / 2 + 14, line, f * 1.1, "left"); if (falls) say(`${falls} ${falls === 1 ? "fall" : "falls"}`, w / 2 - 14, line, f, "right"); pen.lineCap = "round"; pen.lineWidth = f * 0.5; pen.strokeStyle = "rgba(20,24,34,.28)"; pen.beginPath(); pen.moveTo(-bar / 2, line); pen.lineTo(bar / 2, line); pen.stroke(); pen.strokeStyle = "#fff"; pen.beginPath(); pen.moveTo(-bar / 2, line); pen.lineTo(-bar / 2 + bar * part, line); pen.stroke();
+      const line = -tall / 2 + f * 1.5, bar = Math.min(w * 0.4, 380), part = clamp(s.x / level.end, 0, 1); say(`Level ${n}`, -w / 2 + 14, line, f * 1.1, "left"); if (falls || row) say(row ? `${row} in a row` : `${falls} ${falls === 1 ? "fall" : "falls"}`, w / 2 - 14, line, f, "right"); pen.lineCap = "round"; pen.lineWidth = f * 0.5; pen.strokeStyle = "rgba(20,24,34,.28)"; pen.beginPath(); pen.moveTo(-bar / 2, line); pen.lineTo(bar / 2, line); pen.stroke(); pen.strokeStyle = "#fff"; pen.beginPath(); pen.moveTo(-bar / 2, line); pen.lineTo(-bar / 2 + bar * part, line); pen.stroke();
       if (home > 0.1) say(`Level ${n} done!`, 0, -tall * 0.12, tall * 0.1 * Math.min(1, home * 4), "center"); else if (mine && s.started !== true && !gone) say("Hold to swing, let go to fly", 0, tall * 0.36, f * 1.3, "center");
     },
   };

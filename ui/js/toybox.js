@@ -1,4 +1,6 @@
 // What all toys use: colours, chance, sparks and cell pictures.
+import { state } from "./state.js";
+
 export const COLOURS = ["#d8412f", "#eab021", "#3f9b6c", "#62b5e0", "#4668d6", "#a05cb8", "#f09aa6"];
 export const between = (a, b) => a + Math.random() * (b - a), any = (list) => list[Math.floor(Math.random() * list.length)];
 export const disc = (pen, x, y, r) => { pen.beginPath(); pen.arc(x, y, r, 0, 6.2832); pen.fill(); };
@@ -64,6 +66,20 @@ function saving() {
   const levels = [1.5, 1.2, 1, 0.8]; let level = 0, last = 0, slow = 0;
   return (time, w, tall, toy) => { const took = time - last; last = time; if (took > 0 && took < 200) slow += (took - slow) * 0.03; if (slow > (toy?.slow ? 48 : 25) && level < levels.length - 1) { level++; slow = toy?.slow ? 33 : 16; } return Math.min(levels[level], devicePixelRatio || 1, Math.sqrt((toy?.dots || 1.1e6) / (w * tall || 1))); };
 }
+
+/** The games that count something, and what. */
+const COUNTS = { pinball: "points", pegshooter: "points", run: "acorns", stack: "floors", tetris: "lines", sandtetris: "grains", chain: "%", merge: "points", hole: "points", bricks: "bricks in a row", swing: "levels in a row", space: "points" };
+/** The best that the person has reached in a game. A toy only offers what was played by hand from the start: what it reaches by itself is never kept. In private mode nothing is kept either. */
+export function scores(name) {
+  const key = `toy-${name === "run" ? "acornrun" : name}`; let best = 0;
+  try { best = Number(localStorage.getItem(key)) || 0; } catch { /* then it starts at nothing */ }
+  return {
+    get best() { return best; },
+    /** Says whether it is a new best. */
+    offer(score) { if (!(score > best)) return false; best = score; if (!state.private) try { localStorage.setItem(key, String(score)); } catch { /* it is only a score */ } return true; },
+  };
+}
+export const bestOf = (name) => { const best = COUNTS[name] ? scores(name).best : 0; return best ? `Your best: ${best.toLocaleString("en")}${COUNTS[name] === "%" ? "%" : ` ${best === 1 ? COUNTS[name].replace(/^(\w+)s\b/, "$1") : COUNTS[name]}`}` : ""; };
 
 /** Performance mode: as many pictures a second as the screen shows, and every dot of it. Without a choice it is on for a computer with a graphics card of its own.
  * free: the Toys section is open and nothing else runs. Then every computer gets the best, whatever is chosen. */

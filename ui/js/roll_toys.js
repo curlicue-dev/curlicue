@@ -1,5 +1,5 @@
 // Two toys about getting bigger: a hole that eats a city, and a sticky ball that picks up the world. How a toy works is told at the top of toys.js.
-import { any, between, COLOURS, disc, sparks } from "./toybox.js";
+import { any, between, COLOURS, disc, sparks, scores } from "./toybox.js";
 import { sfx } from "./sound.js";
 
 const clamp = (v, low, high) => Math.max(low, Math.min(high, v)), mix = (a, b, t) => a + (b - a) * t, soft = (t) => t * t * (3 - 2 * t);
@@ -27,7 +27,7 @@ function holeToy(w, tall) {
   kind("fountain", 62, 62, 34, 10, (q, W, d) => { q.fillStyle = "#a5adb4"; q.beginPath(); q.ellipse(0, 2, 31, 21, 0, 0, 6.3); q.fill(); q.fillStyle = "#c9d0d5"; q.beginPath(); q.ellipse(0, -5, 31, 21, 0, 0, 6.3); q.fill(); q.fillStyle = "#68b7dc"; q.beginPath(); q.ellipse(0, -5, 26, 17, 0, 0, 6.3); q.fill(); q.fillStyle = "#c9d0d5"; q.fillRect(-4, -26, 8, 22); q.fillStyle = "#dff2fb"; q.beginPath(); q.ellipse(0, -28, 13, 6, 0, 0, 6.3); q.fill(); });
 
   const BX = 400, BY = 360, ROAD = 92, NX = 6, NY = 5, WX = NX * BX + ROAD, WY = NY * BY + ROAD, bits = sparks(), NAMES = [["Gulp", "#eab021"], ["Pit Stop", "#3f9b6c"], ["Nibbles", "#a05cb8"], ["Vacuum Bob", "#f09aa6"]];
-  let things, holes, ground, clock, over, pops, me, cam = null, city = 0, seen = false, whole = 1, left = 1;
+  const best = scores("hole"); let things, holes, ground, clock, over, pops, me, cam = null, city = 0, seen = false, mine = false, away = 0, whole = 1, left = 1;
   function put(k, x, y, more) { things.push({ k: kinds[k], x, y, shake: 0, ...more }); }
   function start() {
     things = []; ground = []; pops = []; clock = 100; over = 0; cam = null; city++;
@@ -55,13 +55,14 @@ function holeToy(w, tall) {
   }
   return {
     slow: true, dots: 1.7e6,                                     // MEASURED with the whole city in view: 5.9% of the graphics chip at 60 pictures a second
-    poke() { if (!me.wait) { me.dash = 0.7; sfx.whoosh(0.2); } },
+    now: () => ({ mine, score: me.score, clock }),
+    poke() { if (!mine) { mine = seen = true; away = 0; start(); return; } if (!me.wait) { me.dash = 0.7; sfx.whoosh(0.2); } },
     frame(pen, dt, { mouse, time }) {
-      if (mouse) seen = true; clock = Math.max(0, clock - dt); if ((clock <= 0 || left < whole * 0.13) && !over) { over = 0.001; sfx.party(); } if (over) { over += dt; if (over > 6) { start(); } }
+      if (mouse) seen = true; away = mouse ? 0 : away + dt; if (away > 5) mine = false; if (mine) best.offer(me.score); clock = Math.max(0, clock - dt); if ((clock <= 0 || left < whole * 0.13) && !over) { over = 0.001; sfx.party(); } if (over) { over += dt; if (over > 6) { start(); } }
       for (const h of holes) {
         if (h.wait) { h.wait -= dt; if (h.wait <= 0) { h.wait = 0; h.x = between(0.05, 0.95) * WX; h.y = Math.round(between(0, NY)) * BY + ROAD / 2; h.vx = h.vy = 0; } continue; }
         let dx = 0, dy = 0; const fast = (118 + h.R * 0.62) * (h.dash > 0 ? 1.9 : 1) * (h === me ? 1.12 : 0.92); h.dash -= dt;
-        if (h === me && mouse && cam) { dx = mouse.x / cam.s + cam.x - h.x; dy = mouse.y / cam.s / LOW + cam.y - h.y; } else { steer(h, dt); if (h.goal) { dx = h.goal.x - h.x; dy = h.goal.y - h.y; } }
+        if (h === me && mouse && cam) { dx = mouse.x / cam.s + cam.x - h.x; dy = mouse.y / cam.s / LOW + cam.y - h.y; } else if (h !== me || !mine) { steer(h, dt); if (h.goal) { dx = h.goal.x - h.x; dy = h.goal.y - h.y; } }
         const far = Math.hypot(dx, dy) || 1, go = over ? 0 : Math.min(1, far / (h.R * 0.5)) * fast; h.vx += ((dx / far) * go - h.vx) * Math.min(1, dt * 5); h.vy += ((dy / far) * go - h.vy) * Math.min(1, dt * 5);
         h.x = clamp(h.x + h.vx * dt, 0, WX); h.y = clamp(h.y + h.vy * dt, 0, WY); const goal = 24 + 2.35 * Math.sqrt(h.score); if (h === me && Math.floor(goal / 14) > Math.floor(h.R / 14) && h.R > 24.5 && goal - h.R < 0.5) { sfx.bloop(Math.floor(goal / 14) % 10, 0.35); bits.add((h.x - (cam?.x || 0)) * (cam?.s || 1), (h.y - (cam?.y || 0)) * LOW * (cam?.s || 1), h.colour, 16, 260, 3); } h.R += (goal - h.R) * Math.min(1, dt * 4);
       }
@@ -168,6 +169,6 @@ function katamariToy(w, tall) {
 }
 
 export const ROLLS = {
-  hole: { name: "Hungry hole", hint: "The hole follows your mouse and swallows what fits. Click for a burst of speed. Bigger holes eat smaller ones.", make: holeToy },
+  hole: { name: "Hungry hole", hint: "Click to play your own round. The hole follows your mouse and swallows what fits, a click is a burst of speed. Bigger holes eat smaller ones.", make: holeToy },
   katamari: { name: "Sticky ball", hint: "It picks up everything smaller than itself, from ants to stars. Click to jump over big things, move the mouse right to go faster.", make: katamariToy },
 };

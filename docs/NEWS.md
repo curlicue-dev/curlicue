@@ -2,9 +2,14 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
-## 1.11.1
+## 1.12.0
 
-Downloads that stopped with a certificate error work, and the Toys section uses all that your screen can show.
+Downloads that stopped with a certificate error work, and your best scores in the toys are kept.
+
+### New
+- Twelve games keep your best score: pinball, peg shooter, acorn run, stack, both kinds of Tetris, chain reaction, merge, hungry hole, brick smash, rope swinger and space visitors. Only what you play yourself counts, never what a toy does alone. Private mode keeps none
+- In most of them the first click now begins a game of your own, from the start, and nothing plays along until you leave it
+- Space visitors can be lost: three ships, points for each visitor, and a blast every six seconds
 
 ### Better
 - While nothing else runs, toys are drawn at the full resolution and as often as your screen can show, on every computer. When a model works, it gets the graphics chip first, unless Performance is on

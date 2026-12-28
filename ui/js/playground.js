@@ -4,7 +4,7 @@ import { fullButton } from "./full.js";
 import { sound, soundChoice } from "./sound.js";
 import { running } from "./running.js";
 import { state } from "./state.js";
-import { hurry, listen, pace, power, SPEEDS } from "./toybox.js";
+import { bestOf, hurry, listen, pace, power, SPEEDS } from "./toybox.js";
 import { find, groups, inGroup, isLoved, keepGroup, lastGroup, love } from "./toy_shelf.js";
 import { lucky, TOYS } from "./toys.js";
 
@@ -12,7 +12,7 @@ let chosen = Object.keys(TOYS)[0];
 const may = soundChoice("toys-sound", true);
 
 export function toyRoom() {
-  const canvas = h("canvas", { class: "toy-canvas", role: "img", "aria-label": "A physics toy" }), pen = canvas.getContext("2d"), hint = h("div", { class: "faint grow" }), title = h("h1", {}), row = h("div", { class: "toy-row", role: "group", "aria-label": "Toys" }), kinds = h("div", { class: "toy-kinds", role: "group", "aria-label": "Kinds of toys" });
+  const canvas = h("canvas", { class: "toy-canvas", role: "img", "aria-label": "A physics toy" }), pen = canvas.getContext("2d"), hint = h("div", { class: "faint grow" }), record = h("span", { class: "toy-best num" }), title = h("h1", {}), row = h("div", { class: "toy-row", role: "group", "aria-label": "Toys" }), kinds = h("div", { class: "toy-kinds", role: "group", "aria-label": "Kinds of toys" });
   const search = h("input", { type: "text", class: "toy-search", placeholder: "Search toys (/)", "aria-label": "Search toys", oninput: () => shelf() }), star = h("button", { class: "icon", onclick: () => { love(chosen); shelf(); } });
   let group = lastGroup();
   const listed = () => (search.value.trim() ? find(search.value) : inGroup(group));
@@ -24,10 +24,11 @@ export function toyRoom() {
       ...(list.length ? [] : [h("span", { class: "faint" }, looking ? "No toy fits that." : "Press the star beside a toy's name to keep it here.")]));
     star.textContent = mine ? "★" : "☆"; star.classList.toggle("loved", mine); star.title = mine ? "One of your favourites" : "Add to favourites"; star.setAttribute("aria-label", star.title); star.setAttribute("aria-pressed", String(mine));
   }
+  const told = () => { const all = bestOf(chosen); record.title = all && `${all}. Only games that you played yourself count`; record.textContent = all && `Best ${all.match(/[\d,]+%?/)[0]}`; };
   let fine = pace(), toy = null, mouse = null, last = 0, wide = 0, high = 0, begun = performance.now();
   function show(name) {
     chosen = name; toy = null; fine = pace(); begun = performance.now();
-    title.textContent = TOYS[name].name; hint.textContent = TOYS[name].hint; hint.title = TOYS[name].hint;
+    title.textContent = TOYS[name].name; told(); hint.textContent = TOYS[name].hint; hint.title = TOYS[name].hint;
     shelf();
   }
   const voice = h("button", { class: "icon quiet", onclick: () => { may.flip(); label(); } }), label = () => { voice.replaceChildren(icon(may.on ? "speaker" : "mute")); voice.title = may.on ? "Sound is on" : "Sound is off"; voice.setAttribute("aria-label", "Sound"); voice.setAttribute("aria-pressed", String(may.on)); };
@@ -49,7 +50,7 @@ export function toyRoom() {
     if (document.hidden || time - last < power.wait(toy, working && (!power.best || model.state !== "ready"))) return;
     const dt = Math.max(0.001, Math.min(0.034, (time - last) / 1000 || 0.016)), w = canvas.clientWidth, tall = canvas.clientHeight, ratio = Math.min(working && !power.best ? 1 : 2, fine(time, w, tall, toy));
     last = time; shown++;
-    if (time - counted > 1000) { rate.textContent = `${Math.round(shown * 1000 / (time - counted))} fps`; counted = time; shown = 0; }
+    if (time - counted > 1000) { rate.textContent = `${Math.round(shown * 1000 / (time - counted))} fps`; told(); counted = time; shown = 0; }
     if (w < 50 || tall < 50) return;
     if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(tall * ratio)) { canvas.width = Math.round(w * ratio); canvas.height = Math.round(tall * ratio); }
     if (!toy || Math.abs(wide - w) > 60 || Math.abs(high - tall) > 60) { toy = TOYS[chosen].make(w, tall); [wide, high] = [w, tall]; }
@@ -66,7 +67,7 @@ export function toyRoom() {
   const keys = (event) => { if (event.target === search) { if (event.key === "Enter" && listed()[0]) { show(listed()[0]); room.focus(); } if (event.key === "Escape") { search.value = ""; shelf(); room.focus(); } return; } if (give(event, true)) return; if (event.key === "/") { event.preventDefault(); search.focus(); } if (event.key === "ArrowRight") step(1); if (event.key === "ArrowLeft") step(-1); if (event.key === "f") fast.click(); if (event.key === "r" && !event.ctrlKey) show(lucky(chosen)); };
   const side = h("div", { class: "toy-shelf", onkeydown: keys }, search, kinds, row);
   const room = h("section", { class: "toy-room", tabindex: "-1", onkeydown: keys, onkeyup: (event) => give(event, false), onfocusout: () => { for (const name of held) toy?.key?.(name, false); held.clear(); } },
-    h("div", { class: "row toy-bar" }, h("button", { class: "icon", title: "The one before (left arrow)", "aria-label": "The toy before", onclick: () => step(-1) }, icon("prev")), title, star, h("button", { class: "icon", title: "The next one (right arrow)", "aria-label": "The next toy", onclick: () => step(1) }, icon("next")), hint, fullButton(), h("button", { title: "Show a random toy (R)", onclick: () => show(lucky(chosen)) }, icon("dice"), "Random"), strong, fast, voice, h("button", { class: "icon quiet", title: "Start this toy again", "aria-label": "Start this toy again", onclick: () => show(chosen) }, icon("again"))),
+    h("div", { class: "row toy-bar" }, h("button", { class: "icon", title: "The one before (left arrow)", "aria-label": "The toy before", onclick: () => step(-1) }, icon("prev")), title, star, h("button", { class: "icon", title: "The next one (right arrow)", "aria-label": "The next toy", onclick: () => step(1) }, icon("next")), hint, record, fullButton(), h("button", { title: "Show a random toy (R)", onclick: () => show(lucky(chosen)) }, icon("dice"), "Random"), strong, fast, voice, h("button", { class: "icon quiet", title: "Start this toy again", "aria-label": "Start this toy again", onclick: () => show(chosen) }, icon("again"))),
     canvas);
   show(chosen);
   requestAnimationFrame((time) => { room.focus(); frame(time); });
