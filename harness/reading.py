@@ -5,7 +5,7 @@ import re
 from collections import Counter
 
 PIECE = 900                          # letters: about a paragraph or two
-PARTS = 8                            # of a file are read for one question. A small model on a laptop takes about 5 seconds for each
+PARTS = 5                            # of a file are read for one question. MEASURED: a 4B model on a laptop takes about 14 seconds for each
 WORD = re.compile(r"\w+")
 SMALL = 3                            # words up to this length say little, unless they are numbers
 WORDS = {"type": "object", "properties": {"about": {"enum": ["document", "something else"]}, "words": {"type": "array", "maxItems": 14, "items": {"type": "string", "maxLength": 40}}}, "required": ["about", "words"], "additionalProperties": False}
@@ -94,6 +94,12 @@ def written(files, chosen):
         out.append(text.strip())
         before = (f, n)
     return "\n".join(out)
+
+
+def left(seconds, done, every):
+    """How long the rest takes, in words. Nothing before the first part is done, and nothing about a few seconds."""
+    rest = seconds / done * (every - done) if done else 0
+    return "" if rest < 20 else f", about {round(rest, -1):.0f} seconds left" if rest < 85 else f", about {round(rest / 60)} minutes left" if rest >= 90 else ", about a minute left"
 
 
 def parts(text, letters):

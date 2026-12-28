@@ -45,6 +45,10 @@ class Finding(unittest.TestCase):
         for q in ("Thanks! And what is a lighthouse?", "Thank you very much", "Please tell me something about volcanoes"):
             self.assertFalse(reading.mentions(BOOK, q), q)
 
+    def test_how_long_it_still_takes(self):
+        self.assertEqual([reading.left(*a) for a in ((9, 0, 9), (10, 1, 2), (20, 2, 6), (60, 6, 20), (100, 4, 20), (20, 1, 5.4))],
+                         ["", "", ", about 40 seconds left", ", about 2 minutes left", ", about 7 minutes left", ", about a minute left"])
+
     def test_which_questions_need_all_of_it(self):
         for q in ("Summarise it in five points.", "summary please", "What is this document about?", "What's it about?", "What are the main points?", "tl;dr", "", "Give me an overview", "Fasse das bitte zusammen", "Fais un résumé"):
             self.assertTrue(reading.whole(q), q)
@@ -125,6 +129,10 @@ class Asking(Base):
         self.assertGreater(read, 1)
         self.say("Now an overview for a child", name)
         self.assertEqual(len(self.aside), read)
+        self.say("Where is the compass?", name)                  # and they help with every later question
+        self.assertIn("NOTES ON ALL OF log.txt", self.asked[-1][-1]["content"])
+        self.assertIn("flour barrel", self.asked[-1][-1]["content"])
+        self.say("Now an overview for a child", name)
         self.assertIn("Morrow hid the compass.", self.asked[-1][-1]["content"])
 
     def test_a_short_file_is_sent_as_it_is(self):

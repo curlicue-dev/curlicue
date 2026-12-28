@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent          # this folder
-VERSION = "1.24.0"
+VERSION = "1.24.1"
 
 # ---------------------------------------------------------------- this computer
 MACHINE_FILE = Path(os.environ.get("CURLICUE_MACHINE") or PROJECT_DIR / "machine.toml")

@@ -287,8 +287,9 @@ class Room:
             except (ModelError, ValueError, KeyError):
                 more, apart = [], False
             wanted = [(question, 1), (" ".join(map(str, more)), 0.6), (" ".join(asked[-3:-1]), 0.25)]
-            chosen, count, fitted = reading.pick(texts, wanted, letters)
-            passages, size = reading.written(texts, chosen), max(3000, (context - 1300) * 5 // 2)
+            known = "\n\n".join(f"NOTES ON ALL OF {f['name']}\n{f['notes']}" for f in files if f.get("notes"))[:letters // 2]      # from an earlier summary
+            chosen, count, fitted = reading.pick(texts, wanted, letters - len(known))
+            passages, size = "\n\n".join(filter(None, [known, reading.written(texts, chosen)])), max(3000, (context - 1300) * 5 // 2)
             if apart:                                            # the passages go along all the same, in case that was a mistake. But it is no reason to read everything
                 self.passages = "These passages of the files may or may not matter for the message. If it is about something else, answer without a word about them.\n\n" + passages
                 return
@@ -313,11 +314,13 @@ class Room:
         notes, size = [], max(3000, (context - 1300) * 5 // 2)
         for f in files:
             if not f.get("notes"):                               # they stay with the file: the next question about all of it needs no second reading
-                split, found = reading.parts(f["text"], size), []
+                split, found, began = reading.parts(f["text"], size), [], time.monotonic()
+                # MEASURED: 18 long notes took a small model 8 minutes on a laptop, and then they were shortened. They are only as long as fits in the end
+                long = max(100, min(400, letters // len(files) // len(split) // 4))
                 for n, part in enumerate(split, 1):
-                    self._step(f"Reading part {n} of {len(split)}", (n - 1) / len(split))
+                    self._step(f"Reading part {n} of {len(split)}" + reading.left(time.monotonic() - began, n - 1, len(split)), (n - 1) / len(split))
                     found.append(self._ask_aside(f"This is part {n} of {len(split)} of the document {f['name']}.\n\n{part}\n\n---\n\nWrite down what matters in this part, in short points: what happens or is said, with names, numbers and dates. "
-                                                 "Only what stands there, in the language of the document. No introduction.", stop, max_tokens=400).strip())
+                                                 f"At most {long // 2} words. Only what stands there, in the language of the document. No introduction.", stop, max_tokens=long).strip())
                 f["notes"] = "\n".join(f"[part {n}]\n{text}" for n, text in enumerate(found, 1))
             notes.append(f"FILE {f['name']}\n{f['notes']}")
         notes = "\n\n".join(notes)

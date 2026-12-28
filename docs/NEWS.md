@@ -2,6 +2,14 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.24.1
+
+Summaries of long documents in half the time.
+
+### Better
+- **Long documents**: a summary of about a hundred pages now takes under 4 minutes with a small model on a laptop. Before, it was not done after 8. While it reads, you see how much time is left
+- After a summary, later questions about the same file are answered from it too, often within seconds
+
 ## 1.24.0
 
 Ask about long documents, also with a small model.
