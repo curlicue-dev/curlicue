@@ -2,6 +2,13 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.22.1
+
+Your PCs hear from each other at once.
+
+### Better
+- **Sync without an account is quick now**: what you write on one PC is on the other within seconds when both are on. Before, it could take five minutes. For this your PCs stay connected through our server, so it can see when they are on. What they say to each other is locked
+
 ## 1.22.0
 
 Pictures travel between your PCs too, without an account.
