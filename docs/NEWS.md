@@ -2,6 +2,16 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.18.0
+
+Official tests for your models, and pictures from your phone.
+
+### New
+- **Official tests** under Models, Test: HumanEval for code and GSM8K for maths, with the questions that others use too. 50 questions give an estimate that says how sure it is, all of them give the real score. A test that you stop goes on where it was
+- **What others measured**: under Details of a model, the scores that were published for it on Hugging Face, each with its source
+- **Phone** (still a trial, off until you switch it on under Settings): send photos, make pictures and look at those you have, and see what your PC is busy with. A switch keeps the PC awake for it while it is plugged in
+- **Uninstall** from Windows Settings, Apps. Only the program goes: your chats, pictures and models stay, and it says where
+
 ## 1.17.0
 
 Fourteen new toys, and a first trial of chatting from your phone.
