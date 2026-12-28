@@ -158,7 +158,7 @@ export function talkRoom() {
   list.append(inner);
   const input = h("textarea", { rows: 1, placeholder: state.private ? "Ask anything. Nothing is saved…" : "Ask anything…", "aria-label": "Message", autocomplete: "off", spellcheck: state.private ? "false" : "true", value: draft });      // autocomplete off: or Edge keeps typed text in its session file
   const grow = () => { input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight, 220)}px`; };
-  const controls = h("div", { class: "row controls" }), added = h("div", { class: "added" });
+  const toolbox = toolMenu(), leftRow = h("div", { class: "row wrap" }), rightRow = h("div", { class: "row" }), controls = h("div", { class: "row controls" }, leftRow, rightRow), added = h("div", { class: "added" });
   const file = h("input", { type: "file", multiple: true, hidden: true, onchange: () => { [...file.files].forEach(add); file.value = ""; } });
   // One file after another, so that each knows how much room is left. reads goes up when the message is dropped: then what was being read is dropped too
   let line = Promise.resolve();
@@ -520,7 +520,7 @@ export function talkRoom() {
         model?.thinks && h("div", { class: `think thinker ${thinking ? "on" : ""}` }, h("button", { class: "quiet", "aria-pressed": String(thinking), title: thinking ? "Thinks before it answers. Press to turn it off" : "Slower, but better at hard questions", onclick: () => setThinking(!thinking) }, icon("brain"), "Think"), model.effort && effortMenu(model)),
         !state.private && h("button", { class: `think brief ${online() ? "on" : "quiet"}`, disabled: !navigator.onLine, "aria-label": "Search", "aria-pressed": String(online()), title: navigator.onLine ? "Looks things up on the internet first. The search words leave this laptop" : "You are offline", onclick: () => { searching = !searching; draw(); } }, icon("globe"), "Search"),
         !state.private && h("button", { class: `think brief ${notes ? "on" : "quiet"}`, "aria-label": "Memory", "aria-pressed": String(notes), title: "On: it adds lasting facts about you to its memory by itself. Remember and forget always work", onclick: () => { notes = !notes; keep("notes", notes ? "1" : "0"); draw(); } }, icon("note"), "Memory"),
-        view.tools?.length > 0 && toolMenu(view.tools, tools, (next) => { tools = next; keep("tools", JSON.stringify(next)); draw(); }),
+        view.tools?.length > 0 && toolbox.update(view.tools, tools, (next) => { tools = next; keep("tools", JSON.stringify(next)); draw(); }),
       ], right = [
         !state.private && ring,
         view.voices?.length > 0 && (speaking() ? h("button", { class: "icon talking", title: "Stop talking", "aria-label": "Stop talking", onclick: () => { reading = null; hush(); } }, icon("speaker")) : h("button", { class: "icon quiet", title: "Voice: when it reads aloud, and how it sounds", "aria-label": "Voice", onclick: () => voiceSheet(view.voices) }, icon("speaker"))),
@@ -528,7 +528,12 @@ export function talkRoom() {
         view.busy && h("button", { class: "icon", title: "Stop", "aria-label": "Stop", onclick: () => { reading = null; if (speaking()) hush(); order("stop"); } }, icon("stop")),
         h("button", { class: "main icon", title: view.busy && !state.private ? "Send: it waits for its turn" : "Send", "aria-label": "Send", onclick: send }, icon("send")),
       ];
-      controls.replaceChildren(h("div", { class: "row wrap" }, left), h("div", { class: "row" }, right));
+      const fresh = left.filter(Boolean);
+      if (fresh.at(-1) === toolbox.node && toolbox.node.parentNode === leftRow) {      // it stays where it is: taken out and put back, an open menu would flash
+        for (const old of [...leftRow.children]) if (old !== toolbox.node) old.remove();
+        toolbox.node.before(...fresh.slice(0, -1));
+      } else leftRow.replaceChildren(...fresh);
+      rightRow.replaceChildren(...right.filter(Boolean));
     }
     const seers = view.models.filter((m) => m.sees && m.ready && !m.only), eye = view.models.find((m) => m.key === view.eye), blind = images.length > 0 && !sees() && eye;
     const addedNow = JSON.stringify([files.map((f) => [f.name, f.note]), images.length, images.at(-1)?.length, doing, blind && eye.key, aimed]);
