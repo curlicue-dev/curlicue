@@ -1,12 +1,19 @@
 """The updater, with a server and two computers that are only folders."""
+import hashlib
+import io
+import json
 import os
 import stat
 import subprocess
 import tempfile
 import unittest
+import urllib.error
+import zipfile
 from pathlib import Path
+from unittest import mock
 
 import config
+from harness import updater
 from harness.updater import Updater
 
 GOOD = 'print("This version starts.")\n'
@@ -90,6 +97,90 @@ class Updates(unittest.TestCase):
         self.assertEqual(self.updater.check(), "failed")
         self.assertTrue(self.updater.state["problem"])
         self.assertEqual(Updater(self.home, self.home / "data").check(), "off")
+
+
+class ZipUpdates(unittest.TestCase):
+    """A copy that came as a zip. GitHub is only a table here."""
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(holder.cleanup)
+        self.home = Path(holder.name)
+        (self.home / "app").mkdir()
+        (self.home / "data").mkdir()
+        (self.home / "python").mkdir()
+        (self.home / "python" / "python.exe").write_text("")
+        for name, text in (("main.py", GOOD), ("old.js", "x"), ("machine.toml", "mine"), ("linked.json", "mine")):
+            (self.home / "app" / name).write_text(text)
+        (self.home / "files.json").write_text('["main.py", "old.js"]')
+        self.answers, self.asked = {}, []
+        patch = mock.patch.object(Updater, "_open", side_effect=self.answer)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.updater = Updater(self.home / "app", self.home / "data", machine=self.home / "app" / "machine.toml")
+
+    def answer(self, address):
+        self.asked.append(address)
+        if address not in self.answers:
+            raise urllib.error.HTTPError(address, 404, "Not Found", {}, None)
+        return io.BytesIO(self.answers[address])
+
+    def publish(self, version, main=GOOD, digest=None, name=None):
+        packed = io.BytesIO()
+        with zipfile.ZipFile(packed, "w") as z:
+            z.writestr("app/main.py", main)
+            z.writestr("app/new.js", version)
+        data = packed.getvalue()
+        self.answers = {"https://x/file": data, updater.RELEASE: json.dumps({"tag_name": f"v{version}", "body": "Hello\n- **Better** toys\n", "assets": [
+            {"name": name or f"Curlicue-{version}-update.zip", "browser_download_url": "https://x/file", "digest": digest or "sha256:" + hashlib.sha256(data).hexdigest()}]}).encode()}
+
+    def app(self):
+        return sorted(p.name for p in (self.home / "app").iterdir())
+
+    def test_a_new_version_arrives_and_what_is_yours_stays(self):
+        self.publish("99.0.0")
+        self.assertEqual((self.updater.check(), self.updater.state["news"]), ("ready", ["Better toys"]))
+        self.assertIn("old.js", self.app())                      # only tried out so far
+        self.assertEqual(self.updater.check(), "ready")
+        self.assertEqual(self.asked.count("https://x/file"), 1)  # not fetched again
+        self.assertTrue(Updater(self.home / "app", self.home / "data").install())
+        self.assertEqual(self.app(), ["linked.json", "machine.toml", "main.py", "new.js"])
+        self.assertEqual((self.home / "app" / "machine.toml").read_text(), "mine")
+        self.assertFalse(self.updater.install())                 # once is enough
+        self.assertFalse((self.home / "next").exists())
+
+    def test_an_interrupted_one_is_done_again(self):
+        self.publish("99.0.0")
+        self.updater.check()
+        with mock.patch("install.settle", side_effect=PermissionError):
+            self.assertFalse(self.updater.install())
+        self.assertTrue(self.updater.install())
+        self.assertIn("new.js", self.app())
+
+    def test_what_is_not_installed(self):
+        self.assertEqual(self.updater.check(), "none")           # nothing published
+        self.publish(config.VERSION)
+        self.assertEqual(self.updater.check(), "current")
+        self.publish("0.0.1")
+        self.assertEqual(self.updater.check(), "current")
+        self.publish("99.0.0", name="something-else.zip")
+        self.assertEqual(self.updater.check(), "current")
+        self.publish("99.0.0", digest="sha256:0")
+        self.assertEqual(self.updater.check(), "failed")
+        self.assertIn("damaged", self.updater.state["problem"])
+        self.publish("99.0.0", main="this is not python\n")
+        self.assertEqual((self.updater.check(), self.updater.check()), ("broken", "broken"))
+        self.assertFalse(self.updater.install())
+        self.assertIn("old.js", self.app())
+
+    def test_it_can_be_updated_and_offline_is_told(self):
+        self.assertTrue(self.updater.view()["possible"])
+        with mock.patch.object(Updater, "_open", side_effect=urllib.error.URLError("no route")):
+            self.assertEqual(self.updater.check(), "failed")
+        self.assertEqual(self.updater.state["problem"], "No connection to the server.")
+
+    def test_version_numbers(self):
+        self.assertTrue(updater.number("v1.10.0") > updater.number("1.9.3") > updater.number("latest") == ())
+        self.assertTrue(updater.number(config.VERSION))
 
 
 if __name__ == "__main__":

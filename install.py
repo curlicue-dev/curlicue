@@ -8,7 +8,8 @@ program that runs models, from its official page. What is there already stays as
   --offline  download nothing
 
 The file that is made for sending (tools/pack.py) brings its own Python and starts this by itself with --packed: then the app is first
-copied to a place of its own, so that the unpacked folder can be thrown away.
+copied to a place of its own, so that the unpacked folder can be thrown away. With --window it talks to setup_window.py: a line that
+starts with @part says how far a download is, and one with @ask is a question, answered with y or n.
 """
 import hashlib
 import json
@@ -24,6 +25,7 @@ from pathlib import Path
 
 HOME = Path(__file__).resolve().parent
 RELEASES = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10"
+WINDOW = "--window" in sys.argv
 BUILDS = {"--amd": r"llama-b\d+-bin-win-(rocm|hip)[\w.-]*-x64\.zip", "--nvidia": r"llama-b\d+-bin-win-cuda-[\d.]+-x64\.zip", "": r"llama-b\d+-bin-win-vulkan-x64\.zip"}
 
 
@@ -47,10 +49,14 @@ def fetch(asset, folder):
     """Downloads one file, compares it with the fingerprint that GitHub gives, and unpacks it."""
     print(f"  {asset['name']}, {asset['size'] / 2**20:.0f} MB")
     file, seen = folder / asset["name"], hashlib.sha256()
+    have = 0
     with ask(asset["browser_download_url"]) as answer, open(file, "wb") as out:
         while piece := answer.read(2**20):
             seen.update(piece)
             out.write(piece)
+            have += len(piece)
+            if WINDOW:
+                print(f"@part {have / max(1, asset['size']):.3f}")
     if asset.get("digest") != f"sha256:{seen.hexdigest()}":
         raise SystemExit("The download is damaged or was changed. Run this again.")
     with zipfile.ZipFile(file) as packed:
@@ -62,6 +68,13 @@ def place():
     return Path(os.environ["LOCALAPPDATA"]) / "Programs" / "Curlicue"
 
 
+def carefully(source, target):
+    """Copies one file so that there is always a whole one, the old or the new."""
+    fresh = f"{target}.new"
+    shutil.copyfile(source, fresh)
+    os.replace(fresh, target)
+
+
 def settle(source, target):
     """Copies a packed copy (the folders app and python) to its own place, over an older one. What belongs to this computer stays."""
     keep = {"machine.toml", "linked.json"}
@@ -71,7 +84,7 @@ def settle(source, target):
         old = set(json.loads(listed.read_text("utf-8")))
     except (OSError, ValueError):
         old = set()
-    shutil.copytree(source / "app", target / "app", dirs_exist_ok=True)
+    shutil.copytree(source / "app", target / "app", dirs_exist_ok=True, copy_function=carefully)
     if not (target / "python" / "python.exe").exists():
         shutil.copytree(source / "python", target / "python", dirs_exist_ok=True)
     home = (target / "app").resolve()
@@ -103,15 +116,22 @@ def disks():
 
 def agreed(question):
     try:
+        if WINDOW:
+            print(f"@ask {question}")
+            return input().strip().lower() == "y"
         return input(f"{question} [Y/n] ").strip().lower() in ("", "y", "yes")
     except EOFError:
         return False
 
 
-def winget(name, what):
-    done = subprocess.run(["winget", "install", "-e", "--id", name, "--accept-source-agreements", "--accept-package-agreements"]) if shutil.which("winget") else None
+def winget(name, what, page):
+    """Installs a program with the installer of Windows. Older ones do not have that: then the page of the program opens."""
+    print(f"Installing {what}")
+    done = subprocess.run(["winget", "install", "-e", "--id", name, "--accept-source-agreements", "--accept-package-agreements"],
+                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL if WINDOW else None) if shutil.which("winget") else None
     if not done or done.returncode:
-        print(f"That did not work. You can install {what} yourself later, and run this again.")
+        os.startfile(page)
+        agreed(f"Please install {what} from the page that has just opened. Go on when that is done.")
 
 
 def llama(target, kind):
@@ -132,7 +152,7 @@ def main():
     if sys.platform != "win32" or sys.version_info[:2] != (3, 13):
         raise SystemExit("This needs Windows and Python 3.13. Start it with: py -3.13 install.py")
     kinds, packed = [a for a in sys.argv[1:] if a in BUILDS], "--packed" in sys.argv
-    if len(kinds) > 1 or set(sys.argv[1:]) - {*BUILDS, "--offline", "--packed"}:
+    if len(kinds) > 1 or set(sys.argv[1:]) - {*BUILDS, "--offline", "--packed", "--window"}:
         raise SystemExit(__doc__)
     if packed and HOME != place() / "app":
         print(f"Copying Curlicue to {place()}")
@@ -167,9 +187,9 @@ def main():
     if config.LLAMA_SERVER.exists() and subprocess.run([str(config.LLAMA_SERVER), "--version"], capture_output=True).returncode == 0xC0000135:
         print("llama.cpp needs a part of Windows that is missing here: the Visual C++ runtime, from Microsoft.")
         if packed and agreed("Install it now? Windows will ask for permission."):
-            winget("Microsoft.VCRedist.2015+.x64", "it (aka.ms/vs/17/release/vc_redist.x64.exe)")
+            winget("Microsoft.VCRedist.2015+.x64", "the Visual C++ runtime", "https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist")
     if packed and not config.GIT.exists() and agreed("Git is missing. The agent uses it to undo its work, and Sync needs it. Chat works without it. Install Git now?"):
-        winget("Git.Git", "Git (git-scm.com)")
+        winget("Git.Git", "Git", "https://git-scm.com/download/win")
     print("Trying out the app")
     if subprocess.run([str(python), "main.py", "--check"], cwd=HOME).returncode:
         raise SystemExit("The app does not start. What it says is above.")

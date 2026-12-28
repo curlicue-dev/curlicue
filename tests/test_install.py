@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 import install
+from setup_window import OPEN, STEPS, Story, rounded
 
 
 def release(tag, *names):
@@ -59,6 +60,31 @@ class Installing(unittest.TestCase):
             install.settle(source, target)
             self.assertTrue((target / "outside.txt").exists())
 
+    def test_the_window_understands_the_installer(self):
+        story, before = Story(), 0
+        for line in ("Copying Curlicue to X", "Making the Python environment", "Downloading llama.cpp b9:", "@part 0.5", "@part 1.0", "Installing Git", "Trying out the app", "Ready. Open Curlicue from the Start menu."):
+            story.hear(line + "\n")
+            self.assertGreaterEqual(story.part, before, line)
+            before = story.part
+        self.assertEqual((story.part, story.ready), (1.0, False))
+        story.hear(f"@ask {OPEN}\n")
+        self.assertTrue(story.ready and OPEN in Path(install.__file__).read_text("utf-8"))
+        for start, _, _ in STEPS:                                # what the window waits for is really said
+            self.assertIn(start, Path(install.__file__).read_text("utf-8"))
+        story.end(1)
+        self.assertEqual((story.words, story.question, story.ready), ("That did not work", "", False))
+
+    def test_round_corners(self):
+        rows = rounded(60, 20, 8, "#d9c7a3", "#ffffff", "#000000")
+        self.assertEqual((len(rows), {len(r) for r in rows}), (20, {60}))
+        self.assertEqual((rows[0][0], rows[10][30], rows[0][30]), ("#000000", "#d9c7a3", "#ffffff"))
+        self.assertEqual(rows[3], rows[3][::-1])
+
+    def test_questions_for_the_window(self):
+        with mock.patch.object(install, "WINDOW", True), mock.patch("builtins.print") as said, mock.patch("builtins.input", side_effect=["y", "n", EOFError]):
+            self.assertEqual([install.agreed("Sure?") for _ in range(3)], [True, False, False])
+        said.assert_called_with("@ask Sure?")
+
     def test_the_disk_with_room_is_chosen(self):
         gb = 2**30
         for disks, wanted in (({"C:\\": 200 * gb, "D:\\": 900 * gb}, "C:\\"), ({"C:\\": 30 * gb, "D:\\": 900 * gb}, "D:\\"), ({"C:\\": 30 * gb, "D:\\": 40 * gb}, "C:\\"), ({"C:\\": 5 * gb}, "C:\\")):
@@ -74,7 +100,10 @@ class Installing(unittest.TestCase):
                 z.writestr(name, "x")
         said = lambda words, **_: mock.Mock(stdout=b"" if "status" in words else app.getvalue())
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(pack.subprocess, "run", side_effect=said):
-            with zipfile.ZipFile(pack.build(folder, io.BytesIO(runtime.getvalue()))) as z:
+            made = pack.build(folder, io.BytesIO(runtime.getvalue()))
+            with zipfile.ZipFile(made.with_name(made.name.replace("-windows", "-update"))) as z:
+                self.assertEqual(z.namelist(), ["app/install.py"])
+            with zipfile.ZipFile(made) as z:
                 names = {n.split("/", 1)[1] for n in z.namelist()}
                 self.assertEqual(names, {"START HERE.txt", "Install Curlicue.cmd", "app/install.py", "python/python.exe", "python/Lib/os.py"})
                 start = z.read(next(n for n in z.namelist() if n.endswith(".cmd")))

@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Windows-11-765e30?style=flat-square&labelColor=262522" alt="Windows 11">
+  <img src="https://img.shields.io/badge/Windows-10_|_11-765e30?style=flat-square&labelColor=262522" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/runs-offline-765e30?style=flat-square&labelColor=262522" alt="Runs offline">
   <img src="https://img.shields.io/badge/tracking-none-765e30?style=flat-square&labelColor=262522" alt="No tracking">
   <img src="https://img.shields.io/badge/packages_needed-0-765e30?style=flat-square&labelColor=262522" alt="No packages needed">
@@ -50,7 +50,7 @@ Your chats and pictures never leave your computer, unless you set up sync betwee
 
 **The easy way.** Get `Curlicue-…-windows.zip` from [Releases](../../releases/latest), unpack it, and open **Install Curlicue**. It brings everything it needs, except a model. The file is not signed, so Windows may ask whether you trust it: "More info", then "Run anyway".
 
-**With Git**, for a copy that updates itself. You need Windows 11, [Git](https://git-scm.com/download/win) and [Python 3.13](https://www.python.org/downloads/windows/):
+**With Git**, if you want to change the code. You need Windows 10 or 11, [Git](https://git-scm.com/download/win) and [Python 3.13](https://www.python.org/downloads/windows/):
 
 ```
 git clone -b stable https://github.com/curlicue-dev/curlicue.git
@@ -85,7 +85,7 @@ Pictures, voice, other folders and several graphics cards are covered in the [se
 
 ## New versions
 
-A copy that came as a zip is updated by running the installer of a newer zip: chats, models and settings stay. A copy that was cloned with git updates itself from the branch `stable`. It downloads a new version, starts it out of sight to see that it works, and installs it the next time you open the app. A version that does not start is skipped. Files you changed yourself are never touched. The switch for this is in the settings.
+Curlicue updates itself: a copy from the zip takes the newest [release](../../releases/latest), a copy that was cloned with git follows the branch `stable`. It downloads a new version, starts it out of sight to see that it works, and installs it the next time you open the app. A version that does not start is skipped. Files you changed yourself are never touched. The switch for this is in the settings.
 
 ## Good to know
 

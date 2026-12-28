@@ -1,6 +1,7 @@
 """Draws the pictures of the GitHub page from the app's own squirrel: docs/art/banner-dark.gif and -light.gif (the tail draws itself, the nut is
 tossed) social.png, the picture
-that a link to the project shows, and avatar.png, the picture of the account. Usage: python tools/banner.py"""
+that a link to the project shows, avatar.png, the picture of the account,
+and the animation of the installer in ui/setup. Usage: python tools/banner.py"""
 import struct
 import sys
 import tempfile
@@ -14,6 +15,7 @@ from harness.pages import PageResult, _Browser, _Tab        # noqa: E402
 
 WIDE, HIGH, SCALE, STEPS = 880, 260, 2, 60                  # dots, twice as fine for sharp screens, and how many pictures in a round
 LOOKS = {"dark": ("#262522", "#d9c7a3", "#fffdf8", "#f3efe6", "#aaa498"), "light": ("#f6f3ec", "#765e30", "#3a2f1a", "#2b2822", "#6d675b")}
+APP = ("#1f1e1c", "#d9c7a3", "#fffaf0", "#f0eee9", "#b8b4ac")      # the app itself in dark, for the installer
 ROUND = 4000                                                # milliseconds
 
 
@@ -87,9 +89,10 @@ def squeeze(pixels, bits):
     return bytes(out)
 
 
-def write_gif(file, whole, moving, left):
+def write_gif(file, whole, moving, left, entire=False):
     """whole: the rows of RGB of the first picture, with its time in hundredths of a second. moving: [(rows, time)] of the part that changes,
-    which starts so many dots from the left. Only what really changed from one picture to the next is stored."""
+    which starts so many dots from the left. Only what really changed from one picture to the next is stored,
+    unless entire: the installer shows them with a program that cannot put parts together."""
     colours = lambda row: [row[x:x + 3] for x in range(0, len(row), 3)]
     first, parts = [colours(row) for row in whole[0]], [([colours(row) for row in rows], wait) for rows, wait in moving]
     count = Counter()
@@ -116,9 +119,9 @@ def write_gif(file, whole, moving, left):
     for rows, wait in parts:
         now = [bytes(near[c] for c in row) for row in rows]
         other = [y for y in range(high) if now[y] != before[y]] or [0]
-        top, bottom = other[0], other[-1] + 1
+        top, bottom = (0, high) if entire else (other[0], other[-1] + 1)
         columns = [x for x in range(len(now[0])) if any(now[y][x] != before[y][x] for y in other)] or [0]
-        a, b = columns[0], columns[-1] + 1
+        a, b = (0, len(now[0])) if entire else (columns[0], columns[-1] + 1)
         add([row[a:b] for row in now[top:bottom]], left + a, top, wait)
         before = now
     file.write_bytes(bytes(out) + b"\x3B")
@@ -147,6 +150,7 @@ def main():
     from main import Harness
     art = HOME / "docs" / "art"
     art.mkdir(parents=True, exist_ok=True)
+    (HOME / "ui" / "setup").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as box:
         harness = Harness(Path(box) / "h.db", port=0)
         harness.start()
@@ -176,6 +180,16 @@ def main():
                     moving.append((read_png(picture(area))[1], round(ROUND / STEPS / 10)))
                 write_gif(art / f"banner-{name}.gif", (whole, 260), moving, area[0] * SCALE)
                 print(f"banner-{name}.gif, {(art / f'banner-{name}.gif').stat().st_size // 1024} KB, {len(moving) + 1} pictures")
+            for dots in (200, 250, 300, 400):                    # for the window of the installer, on screens of 100 to 200%
+                size(dots, dots, 1)
+                tab.evaluate(PAGE.format(look=json.dumps(APP), big="false"), 20)
+                tab.evaluate(f"one.nextSibling.remove(); one.setAttribute('width', {dots * 0.86}); one.setAttribute('height', {dots * 0.86}); one.at()")
+                shown = lambda: read_png(picture((0, 0, dots, dots)))[1]
+                whole, moving = shown(), []
+                for t in [n / 100 for n in (*range(80, 100), *range(78))]:
+                    tab.evaluate(f"one.at({t})")
+                    moving.append((shown(), ROUND // 1000))
+                write_gif(HOME / "ui" / "setup" / f"squirrel-{dots}.gif", (whole, 100), moving, 0, entire=True)
             size(1280, 640, 1)
             tab.evaluate(PAGE.format(look=json.dumps(LOOKS["dark"]), big="true"), 20)
             tab.evaluate("one.at()")

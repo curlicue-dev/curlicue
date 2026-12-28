@@ -35,7 +35,7 @@ export function settingsSheet() {
   drawFolders();
   const persistence = persistencePicker(state.job?.persistence || s.persistence, (value) => { post("settings", { persistence: value }); if (state.job) post("persistence", { value }); });
   const version = h("div", { class: "muted small" }, "Looking which version this is…"), look = h("button", { onclick: async () => { look.disabled = true; version.textContent = "Looking for a new version…"; const now = await post("update-check"); look.disabled = false; if (now) tellVersion(now); } }, "Look now");
-  const SAID = { current: "This is the newest.", ready: "A new version is ready. It is installed when you open the app again.", off: "This copy came as a file, so it cannot update itself. To update it, run the installer of a newer file: your chats and models stay." };
+  const SAID = { current: "This is the newest.", ready: "A new version is ready. It is installed when you open the app again.", none: "No version is published online yet.", off: "This copy cannot update itself." };
   function tellVersion(now) { look.hidden = !now.possible; version.textContent = [`Version ${now.number}${now.version ? ` of ${now.version}` : ""}.`, now.problem || SAID[now.possible ? now.state : "off"]].filter(Boolean).join(" "); }
   get("update").then(tellVersion).catch(() => {});
   const syncState = h("div", { class: "muted small" }), tellSync = () => { syncState.textContent = syncWords(); };

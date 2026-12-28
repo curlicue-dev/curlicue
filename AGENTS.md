@@ -34,7 +34,7 @@ The branch `stable` is what every computer installs. Work on `main`:
 ## Making a release
 
 1. Raise `VERSION` in `config.py`, commit, and run `tests/release.py`.
-2. `python tools/pack.py` makes the zip for people without Git or Python, from exactly what is committed.
-3. Try the zip in an empty folder before it goes anywhere. Then tag the commit `v` + the version, and add the zip to a release on GitHub.
+2. `python tools/pack.py` makes two zips from exactly what is committed: `-windows.zip` for people without Git or Python, and `-update.zip`, which the copies from a zip fetch by themselves.
+3. Try the zip in an empty folder before it goes anywhere. Then tag the commit `v` + the version, and add both zips to a release on GitHub. Its lines that start with `- ` are shown as the news. Copies from a zip only see it while the repository is public.
 
 `tools/banner.py` and `tools/pictures.py` make the pictures of the README. They use made-up chats only; keep it so.

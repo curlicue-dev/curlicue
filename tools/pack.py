@@ -1,4 +1,5 @@
-"""Makes the file that can be sent to somebody: Curlicue with its own Python, for a computer that has neither Python nor Git.
+"""Makes the file that can be sent to somebody: Curlicue with its own Python, for a computer that has neither Python nor Git. And a small one
+with the app alone, from which the copies that are out there update themselves. Both belong to a release on GitHub (see AGENTS.md).
 It holds exactly what git has at the last commit, so nothing private can get in. Usage: python tools/pack.py [folder for the file]"""
 import hashlib
 import io
@@ -18,24 +19,14 @@ SOURCE = f"https://www.python.org/ftp/python/{PYTHON}"
 LEFT_OUT = ("Doc/", "libs/", "include/", "__install__.json", "Lib/idlelib/", "Lib/turtledemo/")
 
 START = r"""@echo off
-title Curlicue
 cd /d "%~dp0"
-if not exist "python\python.exe" (
+if not exist "python\pythonw.exe" (
   echo Please unpack the whole zip first: right-click it and choose "Extract All...".
   echo Then open "Install Curlicue" in the folder that you get.
   pause
   exit /b 1
 )
-echo.
-echo   Curlicue is being set up. This takes a few minutes.
-echo.
-"python\python.exe" "app\install.py" --packed %*
-if errorlevel 1 (
-  echo.
-  echo   That did not work. What went wrong is above. Running this again does no harm.
-)
-echo.
-pause
+start "" "python\pythonw.exe" "app\setup_window.py" %*
 """
 
 GUIDE = """Curlicue {version}
@@ -62,7 +53,7 @@ folder and the zip.
 
 YOU NEED
 
-- Windows 11, 64-bit
+- Windows 10 or 11, 64-bit
 - 8 GB of memory at the very least, 16 GB is better
 - A graphics card helps a lot. Without one it works, but slowly.
 
@@ -70,8 +61,9 @@ YOU NEED
 GOOD TO KNOW
 
 - Chats and pictures stay on your computer.
-- To update: run the installer of a newer file. Your chats, models
-  and settings stay.
+- It looks for new versions by itself, and installs them when you
+  open it. Settings has a switch for that. Running the installer of
+  a newer file works too. Chats, models and settings stay.
 - The app is in %LOCALAPPDATA%\\Programs\\Curlicue. Models and chats
   are in C:\\Curlicue (or on another disk, if C: is nearly full).
 - To remove Curlicue: delete those two folders, and the entry in
@@ -107,13 +99,15 @@ def build(out, runtime):
     out.mkdir(parents=True, exist_ok=True)
     target = out / f"{top}-windows.zip"
     windows = lambda text: text.replace("\n", "\r\n").encode("ascii")
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+    small = zipfile.ZipFile(out / f"{top}-update.zip", "w", zipfile.ZIP_DEFLATED, compresslevel=9)
+    with small, zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.writestr(f"{top}/START HERE.txt", windows(GUIDE.format(version=config.VERSION, line="=" * (9 + len(config.VERSION)))))
         z.writestr(f"{top}/Install Curlicue.cmd", windows(START))
         with zipfile.ZipFile(io.BytesIO(git("archive", "--format=zip", "HEAD"))) as app:
             for name in app.namelist():
                 if not name.endswith("/"):
                     z.writestr(f"{top}/app/{name}", app.read(name))
+                    small.writestr(f"app/{name}", app.read(name))
         with zipfile.ZipFile(runtime) as own:
             for name in own.namelist():
                 if not name.endswith("/") and not name.startswith(LEFT_OUT):
