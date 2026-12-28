@@ -1,14 +1,16 @@
 """Web search and page reading, used only when the switch in Settings is on.
 
-Python fetches pages and passes on text only. No browser, no scripts, no cookies. Search uses the public services of
-Stack Overflow (for code) and Wikipedia (for facts), which allow programs and need no account. General search engines
-refuse programs. To use another service, change search() in this file.
+Python fetches pages and passes on text only. No browser, no scripts, no cookies. The whole web is searched through
+Parallel, and Exa if that does not answer: both offer this to programs for free, without an account. The usual search
+engines forbid it. If neither answers, there are still news feeds, Wikipedia and Stack Overflow. To use another
+service, change ENGINES in this file.
 """
 import html
 import http.client
 import ipaddress
 import json
 import re
+import secrets
 import socket
 import ssl
 import zlib
@@ -18,7 +20,7 @@ from urllib.parse import parse_qs, quote, quote_plus, urljoin, urlsplit
 
 from harness.files import CommandError, Refused
 
-AGENT = "offline-agent/1.0"
+AGENT = "curlicue"
 MAX_BYTES = 2_000_000
 
 
@@ -47,7 +49,8 @@ class _Pinned(http.client.HTTPSConnection):
         self.sock = self._context.wrap_socket(socket.create_connection((self.address, self.port), self.timeout), server_hostname=self.host)
 
 
-def fetch(address, redirects=5):
+def fetch(address, redirects=5, body=None):
+    """body: something to send along, as JSON. Such a request is never sent on to another address."""
     parts = urlsplit(address if "://" in address else "https://" + address)
     if parts.scheme == "http":
         parts = parts._replace(scheme="https", netloc=parts.hostname or "")
@@ -55,10 +58,11 @@ def fetch(address, redirects=5):
         raise Refused("Only normal https web addresses are allowed.")
     connection = _Pinned(parts.hostname, _public_address(parts.hostname, 443))
     try:
-        connection.request("GET", (parts.path or "/") + (f"?{parts.query}" if parts.query else ""),
-                           headers={"User-Agent": AGENT, "Accept": "text/html,text/plain,application/json", "Accept-Encoding": "identity"})
+        connection.request("POST" if body else "GET", (parts.path or "/") + (f"?{parts.query}" if parts.query else ""), body=json.dumps(body).encode() if body else None,
+                           headers={"User-Agent": AGENT, "Accept": "application/json, text/event-stream" if body else "text/html,text/plain,application/json", "Accept-Encoding": "identity",
+                                    **({"Content-Type": "application/json"} if body else {})})
         response = connection.getresponse()
-        if response.status in (301, 302, 303, 307, 308) and redirects:
+        if response.status in (301, 302, 303, 307, 308) and redirects and not body:
             return fetch(urljoin(parts.geturl(), response.headers.get("Location", "")), redirects - 1)
         if response.status != 200:
             raise CommandError(f"The page answered with error {response.status}.")
@@ -159,7 +163,69 @@ def _wikipedia(text):
     return [{"title": i["title"], "address": "https://en.wikipedia.org/wiki/" + quote(i["title"].replace(" ", "_")), "text": _clean(i["snippet"])} for i in items]
 
 
+VISIT = secrets.token_hex(16)            # new at every start, and says nothing about anybody. Parallel wants one to share its free searches out fairly
+
+
+def _tool(address, name, values):
+    """One question to a search service. They speak MCP, which is JSON, sometimes wrapped in an event."""
+    text = fetch(address, body={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": values}})[0]
+    try:
+        if not text.lstrip().startswith("{"):
+            text = [line[5:] for line in text.splitlines() if line.startswith("data:")][-1]
+        result = json.loads(text)["result"]
+        said = "\n".join(part["text"] for part in result["content"] if part.get("type") == "text")
+    except (ValueError, LookupError, TypeError, AttributeError):
+        raise CommandError("The search service sent something that could not be read.") from None
+    if result.get("isError"):
+        raise CommandError("The search service did not answer: " + said[:150])
+    return said
+
+
+def _parallel(words):
+    try:
+        rows = json.loads(_tool("https://search.parallel.ai/mcp", "web_search", {"objective": words, "search_queries": [words], "session_id": VISIT}))["results"]
+        return [{"title": r.get("title") or r["url"], "address": r["url"], "text": "\n".join(r.get("excerpts") or []), "date": r.get("publish_date") or ""} for r in rows]
+    except (ValueError, LookupError, TypeError, AttributeError):
+        raise CommandError("The search service sent something that could not be read.") from None
+
+
+def _exa(words):
+    said, found = _tool("https://mcp.exa.ai/mcp", "web_search_exa", {"query": words, "objective": words, "numResults": 5}), []
+    for part in re.split(r"^(?=Title: )", said, flags=re.M):
+        line = lambda name: (re.search(rf"^{name}: (.*)$", part, re.M) or ["", ""])[1].strip()
+        if line("URL"):
+            text = re.split(r"^(?:Highlights|Text):", part, maxsplit=1, flags=re.M)
+            found.append({"title": line("Title") or line("URL"), "address": line("URL"), "text": text[-1].strip() if len(text) > 1 else "", "date": line("Published")[:10].replace("N/A", "")})
+    return found
+
+
+ENGINES = (_parallel, _exa)
+LINK = re.compile(r"!?\[([^\]]*)\]\([^)\s]*\)")                 # addresses inside the text only cost room
+
+
+def web(words, most=4, letters=1300):
+    """The whole web: the first service that answers. Raises CommandError if none does."""
+    words, problem = " ".join(words.split())[:200], "The search found nothing."
+    for engine in ENGINES:
+        try:
+            rows = [r for r in engine(words) if str(r["address"]).startswith(("https://", "http://"))]
+        except (CommandError, Refused) as error:
+            problem = str(error)
+            continue
+        if rows:
+            return [{**r, "text": re.sub(r"\n{2,}", "\n", LINK.sub(r"\1", r["text"])).strip()[:letters]} for r in rows[:most]]
+    raise CommandError(problem)
+
+
 def search(text):
+    """For the agent."""
+    try:
+        return web(text)
+    except CommandError:
+        return _few_places(text)
+
+
+def _few_places(text):
     text, found, problems = " ".join(text.split())[:200], [], []
     for service in (_stack_overflow, _wikipedia):
         try:
@@ -213,6 +279,10 @@ def _one(kind, words):
     try:
         if kind == "page":
             return [{"title": words, "address": words if "://" in words else "https://" + words, "text": read(words)[:9000]}]
+        try:
+            return web(words)
+        except CommandError:
+            pass                                                 # then the places that never need a search service
         if kind == "news":
             return news(words)
         found = (_stack_overflow if kind == "code" else _wikipedia)(words)[:2]

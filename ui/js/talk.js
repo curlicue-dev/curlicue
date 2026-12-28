@@ -128,6 +128,7 @@ function remembered(change) {
 
 function searched(s) {
   if (!s) return null;
+  if (!s.words.length) return h("div", { class: "faint small" }, `Did not search: ${s.problem}`);
   if (s.problem) return h("div", { class: "faint small" }, `Searched for ${s.words.join(", ")}: ${s.problem}`);
   return h("details", { class: "small" }, h("summary", {}, `Searched for ${s.words.join(", ")} · ${s.sources.length} found`), h("ol", { class: "sources" }, s.sources.map((x) => h("li", {}, h("a", { href: x.address, target: "_blank", rel: "noreferrer noopener", title: x.address }, x.title)))));
 }

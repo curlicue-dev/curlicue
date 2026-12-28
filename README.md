@@ -90,7 +90,7 @@ Curlicue updates itself: a copy from the zip takes the newest [release](../../re
 ## Good to know
 
 - One model is loaded at a time. A job of the agent can take from 20 minutes to a few hours, depending on your computer.
-- What goes online: the look for new versions (it can be switched off), sync if you set it up, the Models section when you search, download, or set up a model (Hugging Face, and GitHub for the program that draws), and two switches that start off: Search in Chat, and web access for the agent.
+- What goes online: the look for new versions (it can be switched off), sync if you set it up, the Models section when you search, download, or set up a model (Hugging Face, and GitHub for the program that draws), and two switches that start off: Search in Chat, and web access for the agent. Search words then go to [Parallel](https://parallel.ai) or, if that does not answer, [Exa](https://exa.ai), which are free and need no account. If both are down, to Bing and Google news, Wikipedia or Stack Overflow.
 - Finished work can still have mistakes. Try it out, and read code before you run it outside the app.
 
 ## Safety

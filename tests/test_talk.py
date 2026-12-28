@@ -211,6 +211,14 @@ class Talking(unittest.TestCase):
             entry = self.room.view(self.say("Tell me about the moon", search=True))["talk"]["entries"][1]
         self.assertEqual((entry["search"]["problem"], entry["text"][:6]), ("No connection.", "answer"))
 
+    def test_it_says_when_it_did_not_search(self):
+        self.notes('{"searches": []}')
+        with mock.patch.object(web_search, "look_up") as look:
+            entry = self.room.view(self.say("Hello", search=True))["talk"]["entries"][1]
+        look.assert_not_called()
+        self.assertEqual((entry["search"]["words"], "nothing to look up" in entry["search"]["problem"]), ([], True))
+        self.assertNotIn("found nothing", str(self.asked[-1]))
+
     def test_compact_goes_on_in_a_new_chat(self):
         name = self.say("My first question " + "x" * 9000)
         self.say("The last one", name)
