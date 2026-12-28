@@ -1,0 +1,127 @@
+"""The website (cloud/www): it opens without a mistake, fits every window, says what is true, and loads nothing from others."""
+import functools
+import http.server
+import json
+import re
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+import tests.helpers                                        # noqa: F401  (sets the import path)
+import config
+from harness.pages import PageResult, _Browser, _Tab
+from tools import cloud
+
+
+class Files(http.server.SimpleHTTPRequestHandler):
+    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript"}
+
+    def do_GET(self):
+        self.server.asked.append(self.path)
+        super().do_GET()
+
+    def log_message(self, *a):
+        pass
+
+
+class Website(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        box = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.addClassCleanup(box.cleanup)
+        cls.site = cloud.build_site(Path(box.name) / "www")
+
+    def test_every_address_leads_somewhere(self):
+        for name in ("index.html", "privacy.html", "404.html"):
+            page = (self.site / name).read_text("utf-8")
+            ids = set(re.findall(r'\bid="([^"]+)"', page))
+            for link in re.findall(r'(?:href|src)="([^"]+)"', page):
+                if link.startswith("#"):
+                    self.assertIn(link[1:], ids, name)
+                elif link.startswith("/"):
+                    self.assertTrue(link in ("/", "/download") or (self.site / link[1:]).is_file() or (self.site / f"{link[1:]}.html").is_file(), f"{name}: {link}")
+                else:
+                    self.assertTrue(link.startswith("https://github.com/curlicue-dev/"), f"{name}: {link}")
+            for tag in re.findall(r"<(?:script|link|img)[^>]*>", page):
+                self.assertNotIn("https://", tag, "nothing is loaded from somebody else")
+
+    def test_the_numbers_are_those_of_the_readme(self):
+        toys = re.search(r"(\d+) little things to play with", (config.PROJECT_DIR / "README.md").read_text("utf-8"))[1]
+        page = (self.site / "index.html").read_text("utf-8")
+        self.assertEqual(set(re.findall(r"(\d+) toys", page)), {toys})
+
+    def test_the_site_is_closed_until_it_is_opened(self):
+        """The word is nowhere in the code, and without one nobody gets in."""
+        worker, settings = ((config.PROJECT_DIR / "cloud" / name).read_text("utf-8") for name in ("site-worker.js", "site.wrangler.jsonc"))
+        self.assertNotRegex(worker + settings, r'PASSWORD"?\s*[:=]\s*["\']')
+        self.assertIn('"run_worker_first": true', settings)
+
+
+@unittest.skipUnless(config.EDGE.exists(), "needs Edge")
+class OnAScreen(unittest.TestCase):
+    def walk(self, size):
+        box = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(box.cleanup)
+        house = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Files, directory=cloud.build_site(Path(box.name) / "www")))
+        house.asked, house.handle_error = [], lambda *a: None
+        threading.Thread(target=house.serve_forever, args=(0.05,), daemon=True).start()
+        self.addCleanup(house.server_close)
+        self.addCleanup(house.shutdown)
+
+        class Site:
+            origin = f"http://127.0.0.1:{house.server_port}"
+        result = PageResult()
+        browser = _Browser(Site.origin, size)
+        self.addCleanup(browser.close)
+        tab = _Tab(browser, result, Site)
+        js = lambda code: tab.evaluate(code, 20)
+
+        def wait(code, seconds=10):
+            end = time.monotonic() + seconds
+            while time.monotonic() < end and not js(code):
+                tab.pump(0.1)
+            self.assertTrue(js(code), code)
+        tab.open(Site.origin + "/index.html")
+        wait("document.querySelector('#storm')?.children.length > 20")
+        js("document.documentElement.style.scrollBehavior = 'auto'")
+        self.assertNotIn("/js/toys.js", house.asked, "the toys come only when somebody comes near them")
+        for part in range(js("document.querySelectorAll('main > section').length")):
+            js(f"document.querySelectorAll('main > section')[{part}].scrollIntoView()")
+            tab.pump(0.35)
+            self.assertEqual(js("[document.documentElement.scrollWidth, document.scrollingElement.scrollLeft]"), [js("document.documentElement.clientWidth"), 0], part)
+        wait("document.querySelectorAll('#toytabs button').length === 6")
+        self.assertEqual([str(e) for e in result.errors], [])
+        return js, wait
+
+    def test_on_a_pc(self):
+        js, wait = self.walk((1366, 768))
+        # the words nobody wants to learn fall away, and come back
+        js("document.querySelector('#find').click()")
+        self.assertEqual(json.loads(js("JSON.stringify([document.querySelector('#storm').classList.contains('gone'), document.querySelector('#find').textContent])")), [True, "Bring the words back"])
+        # the race: the tuned one is ahead, at the speeds that were measured
+        js("document.querySelector('.race').scrollIntoView()")
+        js("document.querySelector('[data-race=hard]').click()")
+        wait("+document.querySelector('.after [data-now]').textContent > 40")
+        before, after = js("[...document.querySelectorAll('[data-now]')].map((n) => +n.textContent)")
+        self.assertTrue(2 < after / before < 3.6, (before, after))
+        self.assertEqual(js("[...document.querySelectorAll('[data-speed]')].map((n) => n.textContent)"), ["8.3", "22.5"])
+        # the cable
+        js("document.querySelector('#pull').scrollIntoView()")
+        js("document.querySelector('#pull').click()")
+        self.assertEqual(js("[document.querySelector('#net').textContent, document.querySelector('#q').textContent]"), ["Internet: off. It keeps answering.", "Will you still answer without the internet?"])
+        wait("document.querySelector('#a').textContent.length > 30")
+        js("document.querySelector('#pull').click()")
+        self.assertEqual(js("document.querySelector('#net').textContent"), "Internet: on")
+        # the slider
+        js("(() => { const g = document.querySelector('#gb'); g.value = 3; g.dispatchEvent(new Event('input')); })()")
+        self.assertEqual(js("[document.querySelector('#gbout').textContent, document.querySelector('#fits').textContent]"), ["16 GB", "A bigger one that is still quick, or a strong one for code."])
+
+    def test_on_a_phone(self):
+        js, wait = self.walk((390, 780))
+        self.assertTrue(js("[...document.querySelectorAll('.steps img')].every((i) => i.getBoundingClientRect().width > 200)"))
+
+
+if __name__ == "__main__":
+    unittest.main()

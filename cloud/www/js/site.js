@@ -1,0 +1,114 @@
+// What moves on the page. Without it, everything that is to be read is there all the same.
+import { line } from "./line.js";
+import { plug } from "./plug.js";
+
+const $ = (s, from = document) => from.querySelector(s), all = (s, from = document) => [...from.querySelectorAll(s)], still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const near = (node, run, margin = "0px") => new IntersectionObserver((seen, eye) => { if (seen.some((e) => e.isIntersecting)) { eye.disconnect(); run(); } }, { rootMargin: margin }).observe(node);
+
+let light = null; try { light = line($("#line"), all("[data-line]")); } catch (error) { console.warn(error); }
+if (!light) $("#line").replaceWith(Object.assign(document.createElement("img"), { id: "line", src: "/icon.svg", alt: "", style: "opacity:.12;object-fit:contain" }));
+
+// ---------------------------------------------------------------- the words nobody wants to learn
+{
+  const storm = $("#storm"), button = $("#find"), said = $("#found");
+  const words = ["quantization", "n_gpu_layers", "KV cache", "context length", "speculative decoding", "GGUF", "flash attention", "batch size", "rope scaling", "top_p 0.95", "min_p", "MoE offload", "imatrix", "chat template", "--ubatch-size 512", "draft model", "tokens", "temperature", "ROCm or Vulkan?", "Q4_K_M", "mmproj", "repeat_penalty", "safetensors", "out of memory", "threads: 8?", "CUDA 12.8", "tensor split", "logits", "mlock", "embedding"];
+  let seed = 7; const chance = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  words.forEach((word) => { const s = document.createElement("span"), size = 15 + chance() * 25; s.textContent = word; Object.assign(s.style, { fontSize: `clamp(12px, ${size / 13}vw, ${size}px)`, fontFamily: chance() > 0.45 ? "var(--mono)" : "", rotate: `${(chance() - 0.5) * 9}deg`, opacity: 0.45 + chance() * 0.55, transitionDelay: `${chance() * 0.35}s` }); s.dataset.turn = String((chance() - 0.5) * 160); s.dataset.side = String((chance() - 0.5) * 260); storm.append(s); });
+  /** Each word where no other one is yet. Those that find no place stay away. */
+  function scatter() {
+    const w = storm.clientWidth, high = storm.clientHeight, taken = [[w / 2 - 170, high - 215, w / 2 + 170, high]]; let dice = 11; const roll = () => (dice = dice * 16807 % 2147483647) / 2147483647;
+    for (const s of storm.children) { const sw = s.offsetWidth + 14, sh = s.offsetHeight + 4; s.hidden = true; for (let k = 0; k < 90; k++) { const x = roll() * (w - sw), y = roll() * (high - sh - 10); if (taken.some(([a, b, c, d]) => x < c && x + sw > a && y < d && y + sh > b)) continue; taken.push([x, y, x + sw, y + sh]); s.style.left = `${x}px`; s.style.top = `${y}px`; s.hidden = false; break; } }
+  }
+  let last = 0; new ResizeObserver(() => { if (storm.clientWidth === last) return; last = storm.clientWidth; for (const s of storm.children) s.hidden = false; scatter(); }).observe(storm);
+  let gone = false;
+  button.addEventListener("click", () => {
+    gone = !gone; storm.classList.toggle("gone", gone); light?.burst(0.5);
+    for (const s of storm.children) s.style.transform = gone && !still ? `translate(${s.dataset.side}px, ${innerHeight * 0.75}px) rotate(${s.dataset.turn}deg)` : "";
+    button.textContent = gone ? "Bring the words back" : "Find my best model";
+    said.textContent = gone ? "That's it. In the app, Curlicue looks at your computer, downloads a model that fits, and finds its fastest settings by itself. The words are still there for people who like them." : "Press it. In the app it is one button too.";
+  });
+}
+
+// ---------------------------------------------------------------- the race
+{
+  const hard = "Two trains leave at the same time, from towns that are 300 km apart, and travel towards each other. One goes at 70 km an hour, the other at 80. A bird flies back and forth between them at 120 km an hour until they meet. How far does the bird fly?\n\nIt looks as if you had to add up every flight of the bird, each one shorter than the last. You don't. Ask how long the bird is in the air instead.\n\nThe trains come closer by 70 + 80 = 150 km every hour. They start 300 km apart, so they meet after 300 / 150 = 2 hours.\n\nThe bird flies all that time, at 120 km an hour. So it flies 2 x 120 = 240 km.\n\nIs that possible? The bird is faster than both trains, so it can always reach the other one before they meet. Yes.\n\nThe bird flies 240 km.";
+  const code = "def longest_streak(days):\n    \"\"\"The most days in a row on which something was done.\n    days: dates, in any order, some of them more than once.\"\"\"\n    best = now = 0\n    before = None\n    for day in sorted(set(days)):\n        if before and (day - before).days == 1:\n            now += 1\n        else:\n            now = 1\n        best = max(best, now)\n        before = day\n    return best\n\n\ndef test_longest_streak():\n    d = lambda n: date(2026, 3, n)\n    assert longest_streak([]) == 0\n    assert longest_streak([d(5)]) == 1\n    assert longest_streak([d(3), d(1), d(2)]) == 3\n    assert longest_streak([d(1), d(1), d(2)]) == 2\n    assert longest_streak([d(1), d(3), d(4)]) == 2\n";
+  // MEASURED: tokens a second on a laptop with 16 GB of memory and no graphics card of its own, the same model before and after
+  const races = {
+    hard: { text: hard, before: 8.3, after: 22.5, says: ["8.3", "22.5"], times: "2.7 times", of: "as fast, on the average of eight hard tasks.", how: "A 27B model" },
+    code: { text: code, code: true, before: 10.5, after: 27, says: ["10 to 11", "24 to 30"], times: "2.2 to 3 times", of: "as fast at writing code.", how: "A 12B model" },
+    edit: { text: code.replaceAll("streak", "run"), code: true, before: 10.5, after: 42, says: ["10 to 11", "37 to 47"], times: "3.5 to 4 times", of: "as fast at changing code that is already there, because most of it can be guessed ahead.", how: "A 12B model" },
+  };
+  const lanes = all(".lane").map((node) => ({ node, pre: $("pre", node), now: $("[data-now]", node), speed: $("[data-speed]", node) })); let race = "hard", begun = 0, running = false, asked = 0;
+  const pieces = (text) => text.match(/\s*[A-Za-z]{1,6}|\s*[a-z]+|\s*\d|\s*[^\sA-Za-z\d]|\s+/g) || [];                                                                   // about as long as real tokens
+  function set(name) {
+    race = name; const r = races[name]; for (const b of all("[data-race]")) b.setAttribute("aria-pressed", String(b.dataset.race === name));
+    lanes.forEach((l, i) => { l.speed.textContent = r.says[i]; l.pre.classList.toggle("code", Boolean(r.code)); }); $("#times").textContent = r.times; $("#timesof").textContent = r.of;
+    $("#method").textContent = `The text appears at the speeds that we measured. ${r.how}, on a laptop with 16 GB of memory and no graphics card of its own. The words are an example. Your computer will give other numbers. We compare a model with itself before tuning, not with other apps.`;
+    start();
+  }
+  function start() {
+    const r = races[race], parts = pieces(r.text), mine = ++asked, rates = [r.before, r.after]; begun = 0; running = true;
+    const show = (l, n) => { const text = parts.slice(0, n).join(""); if (l.shown !== n) { l.shown = n; l.pre.textContent = text; l.pre.scrollTop = l.pre.scrollHeight; l.now.textContent = String((text.match(/\S+/g) || []).length); const over = n >= parts.length; if (over && !l.node.classList.contains("done") && !still) $("header p", l.node).lastChild.textContent = ` words, done in ${((performance.now() - begun) / 1000).toFixed(0)} seconds`; else if (!over) $("header p", l.node).lastChild.textContent = " words so far"; if (over && !l.node.classList.contains("done") && l === lanes[1] && !still) light?.burst(0.22); l.node.classList.toggle("done", over); } };
+    if (still) { lanes.forEach((l) => show(l, parts.length)); return; }
+    requestAnimationFrame(function step(time) { if (mine !== asked) return; begun ||= time; const at = (time - begun) / 1000; lanes.forEach((l, i) => show(l, Math.min(parts.length, Math.floor(at * rates[i])))); if (lanes.some((l) => l.shown < parts.length)) requestAnimationFrame(step); else running = false; });
+  }
+  for (const b of all("[data-race]")) b.addEventListener("click", () => set(b.dataset.race)); $("#again").addEventListener("click", start);
+  set("hard"); if (!still) { asked++; near($(".race"), start, "-20% 0px"); }
+}
+for (const bar of all(".bar i")) { bar.style.setProperty("--w", still ? bar.dataset.w : 0); if (!still) near(bar, () => bar.style.setProperty("--w", bar.dataset.w), "-12% 0px"); }
+
+// ---------------------------------------------------------------- pull the plug
+{
+  const talk = [["What can I make with eggs, rice and half a cabbage?", "Fried rice. Slice the cabbage thinly and fry it hot for three minutes, until the edges brown. Push it aside, scramble two eggs in the gap, then add cold rice, soy sauce and a little vinegar. Ten minutes, one pan."], ["Will you still answer without the internet?", "Yes. I run on your graphics card, and everything I know is in one file on your disk. I can't look up today's news without a connection, but I can keep talking all night."], ["Explain tides to a six-year-old.", "The Moon is so big that it pulls on the sea, like a very gentle magnet. The water piles up a little on that side. As the Earth turns, your beach moves into the pile, and then out again. That's the tide coming in and going out."]];
+  const q = $("#q"), a = $("#a"), net = $("#net"), button = $("#pull"); let n = 0, seen = false, turn = 0;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function say(k) { const mine = ++turn; n = k % talk.length; const [ask, answer] = talk[n]; q.textContent = ask; a.textContent = ""; await wait(still ? 0 : 650); for (const word of answer.split(/(?<= )/)) { if (mine !== turn) return; while (!seen && !still) { await wait(300); if (mine !== turn) return; } a.textContent += word; if (!still) await wait(62); } if (still) return; await wait(4200); if (mine === turn) say(n + 1); }
+  new IntersectionObserver(([e]) => { seen = e.isIntersecting; document.body.classList.toggle("offline", seen && !cable.on); light?.flow(cable.on || !seen); }).observe($("#private"));
+  const cable = plug($("#plug"), (on) => { net.textContent = on ? "Internet: on" : "Internet: off. It keeps answering."; net.className = `net ${on ? "on" : "off"}`; button.textContent = on ? "Unplug the internet" : "Plug it back in"; button.setAttribute("aria-pressed", String(!on)); document.body.classList.toggle("offline", !on); light?.flow(on); if (!on) light?.burst(0.12); if (!on && n !== 1) say(1); });
+  button.addEventListener("click", () => cable.set(!cable.on)); say(0);
+}
+
+// ---------------------------------------------------------------- the pictures of the app
+{
+  const tilt = $(".tilt"), shots = all("[data-shot]"), steps = all("[data-step]"), show = $(".show");
+  const watch = new IntersectionObserver((seen) => { for (const e of seen) if (e.isIntersecting) { for (const s of steps) s.classList.toggle("now", s === e.target); for (const s of shots) s.classList.toggle("now", s.dataset.shot === e.target.dataset.step); } }, { rootMargin: "-48% 0px -48% 0px" }); steps.forEach((s) => watch.observe(s)); steps[0].classList.add("now");
+  if (!still) addEventListener("scroll", () => { const b = show.getBoundingClientRect(), v = Math.max(0, Math.min(1, -b.top / (b.height - innerHeight || 1))); tilt.style.setProperty("--ry", `${11 - 9 * Math.sin(v * Math.PI)}deg`); tilt.style.setProperty("--rx", `${4 - 8 * v}deg`); }, { passive: true });
+}
+
+// ---------------------------------------------------------------- real toys, fetched when somebody comes near
+near($("#toys"), async () => {
+  const canvas = $("#toy"), hint = $("#toyhint"), tabs = $("#toytabs");
+  try {
+    const [{ TOYS }, { listen }, { sound }] = await Promise.all([import("/js/toys.js"), import("/js/toybox.js"), import("/js/sound.js")]); sound(false);
+    const pen = canvas.getContext("2d"), names = ["rings", "water", "cloth", "pinball", "fractal", "dice"].filter((n) => TOYS[n]); let chosen = "", toy = null, mouse = null, last = 0, begun = 0, w = 0, high = 0, seen = false, slow = 0, sharp = Math.min(devicePixelRatio || 1, 2);
+    const coarse = matchMedia("(pointer: coarse)").matches, words = (text) => (coarse ? text.replace(/\bClick\b/g, "Tap").replace(/\bclick\b/g, "tap").replace(/your mouse|the mouse/g, "your finger") : text);
+    const show = (name) => { chosen = name; toy = null; begun = performance.now(); hint.textContent = words(TOYS[name].hint); for (const b of tabs.children) b.setAttribute("aria-pressed", String(b.dataset.toy === name)); };
+    tabs.replaceChildren(...names.map((name) => Object.assign(document.createElement("button"), { type: "button", textContent: TOYS[name].name, onclick: () => show(name) }))); [...tabs.children].forEach((b, i) => { b.dataset.toy = names[i]; });
+    const place = (e) => { const b = canvas.getBoundingClientRect(); return { x: e.clientX - b.left - b.width / 2, y: e.clientY - b.top - b.height / 2 }; };
+    listen(canvas, place, (m) => { mouse = m; }, () => toy);
+    if (coarse) { canvas.style.touchAction = "pan-y"; canvas.addEventListener("click", () => { canvas.style.touchAction = "none"; }); }           // on a phone the page scrolls over the toy until it is tapped canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    function frame(time) {
+      if (!seen || document.hidden) { last = 0; return; } requestAnimationFrame(frame);
+      if (last && time - last < 7) return; if (last && time - last > 30) { if (++slow > 60 && sharp > 1) { sharp = 1; slow = 0; } } const dt = Math.max(0.001, Math.min(0.034, (time - last) / 1000)); last = time; const cw = canvas.clientWidth, ch = canvas.clientHeight; if (cw < 50) return;
+      if (canvas.width !== Math.round(cw * sharp) || canvas.height !== Math.round(ch * sharp)) { canvas.width = Math.round(cw * sharp); canvas.height = Math.round(ch * sharp); } if (!toy || Math.abs(w - cw) > 60 || Math.abs(high - ch) > 60) { toy = TOYS[chosen].make(cw, ch); [w, high] = [cw, ch]; }
+      pen.setTransform(sharp, 0, 0, sharp, cw / 2 * sharp, ch / 2 * sharp); pen.clearRect(-cw / 2, -ch / 2, cw, ch); toy.frame(pen, dt, { time, shape: 0.5 - 0.5 * Math.cos(Math.min((time - begun) / 5000, 3.14159 + Math.max(0, (time - begun) / 5000 - 4.5))), mouse });
+    }
+    show(names[0]); new IntersectionObserver(([e]) => { const was = seen; seen = e.isIntersecting; if (!seen && coarse) canvas.style.touchAction = "pan-y"; if (seen && !was) requestAnimationFrame(frame); }).observe(canvas); document.addEventListener("visibilitychange", () => { if (!document.hidden && seen) requestAnimationFrame(frame); });
+  } catch (error) { console.warn(error); hint.textContent = "The toys did not load here. They are in the app."; }
+}, "900px");
+
+// ---------------------------------------------------------------- is my PC good enough
+{
+  const gb = $("#gb"), fits = $("#fits"), out = $("#gbout"), guess = $("#guess"), steps = [
+    ["None", "It works, slowly. A laptop shares the computer's memory: with 16 GB, count on about 9 GB for a model."], ["4 to 6 GB", "A small, quick model for short questions."], ["8 to 12 GB", "A good all-rounder for chat, writing and pictures you show it."], ["16 GB", "A bigger one that is still quick, or a strong one for code."], ["24 GB", "Big, recent models, with room for long conversations."], ["32 GB and more", "Big, recent models, with room for long conversations and to spare."]];
+  const set = () => { const [name, says] = steps[gb.value]; out.textContent = name; gb.setAttribute("aria-valuetext", name); fits.textContent = says; light?.rush([0.6, 2, 4, 7, 11, 16][gb.value]); }; gb.addEventListener("input", set); set();
+  // The usual amount of memory of a card with that name. The ones in laptops have less
+  const cards = [[/RTX (5090)/, 5], [/RTX (4090|3090)|RX (7900 XTX)/, 4], [/RTX (5080|5070 Ti|4080)|RX (9070|7800 XT|6800|6900|6950|7900 GRE)/, 3], [/RTX (5070|4070|3080|3060)\b|RX (7700 XT|6700 XT|6750)|Arc.{0,8}B580/, 2], [/RTX (4060|3070|2080|2070|3050)|RX (7600|6600|6650)|GTX 1080/, 2], [/RTX 2060|GTX (1660|1060|1650|1070)/, 1], [/Intel.*(UHD|Iris|HD Graphics|Arc.{0,8}(Graphics|1[34]0[VT]))|Radeon.*(Graphics|7[68]0M|8[89]0M)|Vega/, 0]];
+  try {
+    const gl = document.createElement("canvas").getContext("webgl"), about = gl?.getExtension("WEBGL_debug_renderer_info"), raw = about ? String(gl.getParameter(about.UNMASKED_RENDERER_WEBGL)) : "", found = cards.find(([sign]) => sign.test(raw));
+    const name = raw.replace(/^ANGLE \([^,]*, /, "").replace(/ \(0x.*| Direct3D.*| \(TM\)|\(TM\)|\(R\)/g, "").replace(/^(NVIDIA|AMD|Intel) /, "").trim().slice(0, 44);
+    if (found && /Windows/.test(navigator.userAgent)) { gb.value = /Laptop/.test(raw) && found[1] > 2 ? found[1] - 1 : found[1]; set(); guess.textContent = found[1] ? `This looks like a ${name}. Yes, that will do nicely.` : `This looks like ${name}, which shares your computer's memory. It works, with smaller models.`; }
+    else if (!/Windows/.test(navigator.userAgent)) guess.textContent = "Curlicue needs a Windows PC. Move the slider to see what yours could run.";
+  } catch { /* then the slider alone */ }
+}

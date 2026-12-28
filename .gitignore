@@ -16,5 +16,5 @@ tests/voice_options.py
 ui/cinder.ico
 
 # the page for the phone, put together by tools/cloud.py
-cloud/built/
+cloud/built*/
 cloud/.wrangler/

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Curlicue: your own AI, on your own PC</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Curlicue is a free app for Windows that runs AI on your own PC. It finds the best model for your computer, makes it faster by measuring, and keeps your chats at home.">
+<meta name="theme-color" content="#161411">
+<meta property="og:title" content="Curlicue: your own AI, on your own PC">
+<meta property="og:description" content="Free, open, and made for people who don't want to learn about AI.">
+<meta property="og:image" content="https://curlicue.dev/art/social.png">
+<link rel="icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="stylesheet" href="/site.css">
+<link rel="modulepreload" href="/js/line.js">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the text</a>
+<canvas id="line" aria-hidden="true"></canvas>
+
+<header class="top" id="top">
+  <a class="brand" href="#top"><img src="/icon.svg" alt="" width="34" height="34">Curlicue</a>
+  <nav aria-label="Main"><a href="#speed">Speed</a><a href="#private">Private</a><a href="#inside">What it does</a><a href="#mypc">My PC</a><a class="button small" href="/download">Download</a></nav>
+</header>
+
+<main id="main">
+<section class="hero" data-line="squirrel" data-at="0.47 0.0 1.42 1" data-narrow="0 0.34 0.86 1">
+  <div class="words">
+    <h1>Your own AI, on&nbsp;your own&nbsp;PC.</h1>
+    <p class="lead">Made for people who don't want to learn about AI. You press one button. Curlicue finds the best model for your computer, makes it fast, and you start talking.</p>
+    <p class="act"><a class="button big" href="/download">Download for Windows</a><a class="quiet" href="#speed">See how it works</a></p>
+    <p class="small">Free forever. Windows 10 and 11. No account.</p>
+  </div>
+</section>
+
+<section class="jargon" id="easy" data-line="galaxy" data-at="0 0 1.5 0.42" data-narrow="0 0 1.2 0.4">
+  <div class="wrap">
+    <h2>This is what running your own AI usually looks like.</h2>
+    <div class="storm" id="storm" aria-hidden="true"></div>
+    <div class="calm">
+      <button class="button big" id="find" type="button">Find my best model</button>
+      <p id="found" role="status">Press it. In the app it is one button too.</p>
+    </div>
+  </div>
+</section>
+
+<section class="speed" id="speed" data-line="tracks" data-at="0 0 1.25 0.5" data-narrow="0 0 1 0.42">
+  <div class="wrap">
+    <h2>The same AI, on the same laptop. Curlicue tuned one of them.</h2>
+    <div class="tabs" role="group" aria-label="What the AI is doing">
+      <button type="button" data-race="hard" aria-pressed="true">Hard questions</button><button type="button" data-race="code" aria-pressed="false">Writing code</button><button type="button" data-race="edit" aria-pressed="false">Editing code</button>
+    </div>
+    <div class="race">
+      <article class="lane before"><header><h3>Before</h3><p><b data-now>0</b> words so far</p></header><pre tabindex="0" aria-label="The answer before tuning"></pre><footer><b data-speed></b> tokens a second</footer></article>
+      <article class="lane after"><header><h3>After</h3><p><b data-now>0</b> words so far</p></header><pre tabindex="0" aria-label="The answer after tuning"></pre><footer><b data-speed></b> tokens a second</footer></article>
+    </div>
+    <div class="verdict"><p><strong id="times">2.7 times</strong> <span id="timesof">as fast, with nothing bought and nothing given up.</span></p><button type="button" class="button ghost" id="again">Run it again</button></div>
+    <p class="small wide" id="method"></p>
+  </div>
+</section>
+
+<section class="measure">
+  <div class="wrap two">
+    <div><h2>It doesn't believe the manual. It measures.</h2>
+    <p class="lead">One maker recommended a setting for its own model. On our test laptop, that setting made it three times slower.</p>
+    <p>So Curlicue tries the settings on your computer, one after another, while you are away from it. It keeps what wins, and checks that the answers stayed right. You do nothing.</p></div>
+    <figure aria-label="Tokens a second with and without the recommended setting: 8.7 without, 2.7 with">
+      <div class="bar good"><span>Without it</span><i data-w="100"></i><b>8.7</b></div>
+      <div class="bar bad"><span>The recommended setting</span><i data-w="31"></i><b>2.7</b></div>
+      <figcaption class="small">Tokens a second, 27B model. A token is about three quarters of a word.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="private" id="private" data-line="tracks" data-at="0 -0.35 0.8 0.75" data-narrow="0 -0.3 0.7 0.6">
+  <div class="wrap">
+    <div class="words"><h2>Pull the plug. It keeps talking.</h2>
+    <p class="lead">The AI lives on your PC, not in somebody's data centre. No internet? It doesn't notice.</p>
+    <p class="act"><button type="button" class="button" id="pull" aria-pressed="false">Unplug the internet</button><span id="net" class="net on" role="status">Internet: on</span></p></div>
+    <div class="chat" role="group" aria-label="An example of a chat"><div class="bubble" id="q"></div><div class="answer" id="a"></div><p class="small">An example, written for this page.</p></div>
+  </div>
+  <canvas id="plug" aria-label="A network cable in a socket. Drag it out." role="img"></canvas>
+</section>
+
+<section class="home" data-line="house" data-at="0.5 -0.04 0.98 1" data-narrow="0 0.4 0.5 0.8">
+  <div class="wrap"><div class="words"><h2>What you say at home stays at home.</h2>
+    <dl><dt>No account</dt><dd>There is nothing to sign up for.</dd><dt>No tracking</dt><dd>The app reports nothing about you to us.</dd><dt>Private mode</dt><dd>A switch in the corner. Nothing is saved, and leaving wipes it.</dd></dl>
+    <details><summary>So what does go online?</summary><div><p>The look for new versions, which you can switch off. The list of models, when you open that section, and the models that you download. And whatever you switch on yourself: web search, maps, connectors, tasks that read web pages, sync between your computers.</p><p>The <a href="https://github.com/curlicue-dev/curlicue#good-to-know">full list</a> says who gets what.</p></div></details></div></div>
+</section>
+
+<section class="inside" id="inside" data-line="galaxy" data-at="0.75 0 1.7 0.16" data-narrow="0 0 1.2 0.2">
+  <div class="wrap"><h2>One app for the lot.</h2></div>
+  <div class="wrap show">
+    <div class="frame" aria-hidden="true"><div class="tilt"><img src="/art/chat.png" alt="" data-shot="0" class="now" width="1920" height="1200"><img src="/art/cooking.png" alt="" data-shot="1" width="1920" height="1200" loading="lazy"><img src="/art/agent.png" alt="" data-shot="2" width="1920" height="1200" loading="lazy"><img src="/art/toys.png" alt="" data-shot="3" width="1920" height="1200" loading="lazy"></div></div>
+    <div class="steps">
+      <article data-step="0"><img src="/art/chat.png" alt="A chat about tides, with a chart that the model drew" loading="lazy" width="1920" height="1200"><h3>Talk about anything</h3><p>Give it pictures, PDFs, Office files, code or sound. Speak to it and be answered aloud. It can draw charts, maps, quizzes and small apps beside the chat.</p></article>
+      <article data-step="1"><img src="/art/cooking.png" alt="The cooking view of a recipe, with a timer" loading="lazy" width="1920" height="1200"><h3>Cook from it</h3><p>A recipe becomes a cooking view: one step at a time, in letters you can read from the stove, with timers that Windows tells you about.</p></article>
+      <article data-step="2"><img src="/art/agent.png" alt="The agent working on a Snake game" loading="lazy" width="1920" height="1200"><h3>Hand it a job</h3><p>Describe a small program. The agent asks what it needs to know, shows you a plan, writes tests, and codes until they pass. Or let it sort files on your computer: it asks before it changes anything outside of its own folder.</p></article>
+      <article data-step="3"><img src="/art/toys.png" alt="A toy with balls and rings" loading="lazy" width="1920" height="1200"><h3>Make pictures. Or just play.</h3><p>Make and change pictures, and make short videos, if your graphics card has the memory for it. And while something is cooking, there are 90 toys.</p></article>
+    </div>
+  </div>
+</section>
+
+<section class="toys" id="toys" data-line="rings" data-at="0.62 0.28 1.3 0.7" data-narrow="0 0.45 0.8 0.35">
+  <div class="wrap">
+    <div class="toyhead"><h2>These are the real ones. Go on.</h2><p class="lead">Six of the 90 toys in the app, running in this page.</p></div>
+    <div class="tabs" id="toytabs" role="group" aria-label="Toys"></div>
+    <div class="toybox"><canvas id="toy" aria-label="A toy to play with" role="img"></canvas><p class="small" id="toyhint">Loading the toys</p></div>
+  </div>
+</section>
+
+<section class="mypc" id="mypc" data-line="card" data-at="0.54 0.04 0.93 1" data-narrow="0 0.42 0.52 0.9">
+  <div class="wrap"><div class="words"><h2>Is my PC good enough?</h2>
+    <p class="lead" id="guess">Probably. It depends on the memory of your graphics card.</p>
+    <label for="gb">Memory of the graphics card <output id="gbout" for="gb">8 GB</output></label>
+    <input type="range" id="gb" min="0" max="5" step="1" value="2" list="gbs">
+    <p class="fits" id="fits" role="status"></p>
+    <p class="small">In Windows: Task Manager, Performance, GPU, "Dedicated GPU memory". This page looks at the name of your graphics card to make its guess. That stays in your browser.</p></div></div>
+</section>
+
+<section class="phone" data-line="phone" data-at="-0.45 0 1.3 1" data-narrow="0 0.38 0.56 0.9">
+  <div class="wrap"><div class="words right"><h2>Next: your PC's AI, in your pocket.</h2>
+    <p class="lead">Chat from your phone, wherever you are. Your PC at home does the thinking.</p>
+    <p>What passes between them is locked with a key that only your two devices have. Our server hands it on, and cannot read it. We are testing this now, so it is not in the download yet.</p></div></div>
+</section>
+
+<section class="free" id="free">
+  <div class="wrap">
+    <h2>Free forever.</h2>
+    <div class="cols"><p class="lead">The app on your own PC costs nothing, and nothing that is free today will move behind a price.</p>
+    <p>If we ever charge for something, it will be something new that costs us money every month to run. The code is open under the Apache licence: read it, change it, share it.</p></div>
+    <p class="act"><a class="button dark big" href="/download">Download for Windows</a><a class="quiet" href="https://github.com/curlicue-dev/curlicue">Read the code</a></p>
+    <ol class="how"><li><b>Unpack it.</b> Right-click the file, "Extract All", then open "Install Curlicue".</li><li><b>Windows will warn you.</b> We have not paid for a signature yet. Press "More info", then "Run anyway".</li><li><b>Press one button.</b> Curlicue suggests a model that fits, and downloads it: 2 GB or more, so give it a while.</li></ol>
+  </div>
+</section>
+
+<section class="faq" data-line="squirrel" data-at="0.6 0 1.05 0.9" data-narrow="0 0.5 0.6 0.35">
+  <div class="wrap"><div class="words"><h2>Fair questions</h2>
+    <details><summary>Is it as clever as the big paid ones?</summary><div><p>No. A model that fits on your PC is smaller. For everyday questions, writing, recipes, summaries and small programs you may not mind. For the hardest work, the big ones are ahead.</p></div></details>
+    <details><summary>Does it make things up?</summary><div><p>Yes, sometimes, like every AI of this kind. Check what matters.</p></div></details>
+    <details><summary>Will it slow my computer down?</summary><div><p>While it answers, it uses your graphics card and memory. The corner of the app shows how much, and which other programs take the rest.</p></div></details>
+    <details><summary>Are you faster than other apps?</summary><div><p>We have not measured that, so we don't say it. What we measured is the same model before and after Curlicue tuned it, on the same laptop.</p></div></details>
+    <details><summary>Does it work on a Mac, or on Linux?</summary><div><p>No, only on Windows 10 and 11.</p></div></details>
+    <details><summary>Why a squirrel?</summary><div><p>It keeps its own nuts. Also, it can be drawn in one line, and that line starts as a curlicue.</p></div></details>
+  </div></div>
+</section>
+</main>
+
+<footer class="bottom"><div class="wrap"><p class="brand"><img src="/icon.svg" alt="" width="34" height="34">Curlicue</p><nav aria-label="More"><a href="/download">Download</a><a href="https://github.com/curlicue-dev/curlicue">Code</a><a href="https://github.com/curlicue-dev/curlicue/releases">What is new</a><a href="https://github.com/curlicue-dev/curlicue/issues">Report a problem</a><a href="/privacy">Privacy</a></nav><p class="small">This page sets no cookies and counts no visitors.</p></div></footer>
+<script type="module" src="/js/site.js"></script>
+</body>
+</html>

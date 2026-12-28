@@ -23,6 +23,7 @@ from harness import lock, wire
 from harness.files import CommandError
 from harness.pages import PageResult, _Browser, _Tab
 from harness.phone import Phone
+from tests import test_talk
 from tools import cloud
 
 
@@ -336,6 +337,45 @@ class WhatAPhoneMayDo(Base):
         p.say("open", id=long)
         d = p.hear("chat")
         self.assertEqual((d["cut"] > 0, d["cut"] + len(d["entries"])), (True, 12))
+
+
+class WithTheRealRoom(unittest.TestCase):
+    """The Chat section itself, with a made-up model. What it tells the window reaches the phone too."""
+    until, talk_to, setUp, say, reply = Base.until, Base.talk_to, test_talk.Talking.setUp, test_talk.Talking.say, test_talk.Talking.reply
+
+    def test_a_chat_goes_both_ways(self):
+        base = Base("setUp")
+        base.setUp()
+        self.addCleanup(base.doCleanups)
+        self.server, self.box, go = base.server, base.box, threading.Event()
+
+        def reply(messages, **_):
+            for word in ("The ", "Moon"):
+                self.room._from_model("stream", {"part": "reply", "text": word})
+                time.sleep(0.5)
+            go.wait(5)
+        old = self.say("An old question")
+        here = self.say("Stays on this PC")
+        self.room.keep_here(here, True)
+        self.phone = self.talk_to(self.room)
+        self.room.models.chat = reply
+        link = Base.ready(self)
+        p = Base.pocket(self, link)
+        self.assertEqual(([t["id"] for t in self.first["talks"]], [m["key"] for m in self.first["models"]]), ([old], [c["key"] for c in self.room.choices()]))
+        p.say("open", id=old)
+        self.assertEqual([(e["who"], e["text"]) for e in p.hear("chat")["entries"]], [("you", "An old question"), ("model", "answer 1")])
+        p.say("send", id=old, text="Why are there tides?", model="big")
+        self.assertEqual(p.hear("sent", "problem")["t"], "sent")
+        text = ""
+        while text != "The Moon" and (d := p.hear("live", "chat")):        # pieces, joined as the page does it
+            text = text[:d["at"]] + d["text"] if d["t"] == "live" else d["entries"][-1]["text"]
+        self.assertEqual((text, self.room.working), ("The Moon", True))
+        go.set()
+        while (d := p.hear("chat")) and d["working"]:
+            pass
+        self.assertEqual([e["text"] for e in d["entries"]], ["An old question", "answer 1", "Why are there tides?", "The Moon"])
+        p.say("send", id=old, text="With a model that is not there", model="nobody")
+        self.assertEqual(p.hear("sent", "problem")["t"], "problem")
 
 
 @unittest.skipUnless(config.EDGE.exists(), "needs Edge")
