@@ -9,7 +9,7 @@ import { BUSY, JOB, OPEN } from "./words.js";
 import { stream, waiting } from "./waiting.js";
 import { recorder } from "./voice.js";
 import { attach, PICTURES } from "./attach.js";
-import { card, forget, inPlace, placing, runner } from "./cards.js";
+import { card, forget, inPlace, placing, resultCard, runner, typeOut } from "./cards.js";
 import { pagesOf, showable, stage, titleOf } from "./stage.js";
 import { EXAMPLES, toolMenu } from "./tools.js";
 import { choice, follower, hush, onSpeaking, readAloud, speaking, voiceSheet, warm } from "./speech.js";
@@ -34,7 +34,7 @@ const using = () => (view.tools || []).map((t) => t.key).filter((k) => tools.inc
 let writing = false;
 function block(kind, code, busy) {
   if (showable(kind, code) && (code.length > 400 || tools.includes("pages"))) return h("button", { class: "sheet-card", disabled: busy, onclick: () => act.page(code) }, icon("page"), h("span", {}, h("b", { class: "clip" }, titleOf(code)), h("span", { class: `faint small num ${busy ? "typing" : ""}` }, busy ? `Writing it: ${code.split("\n").length} lines` : `${code.split("\n").length} lines. Press to open`)));
-  return card(kind, code, busy && writing, { say: (text) => act.say(text), free: !state.private || !view.working });      // an answer that was stopped is not being written any more
+  return card(kind, code, busy && writing, { say: (text, slowly) => act.say(text, slowly), free: !state.private || !view.working });      // an answer that was stopped is not being written any more
 }
 const below = (kind, code, busy) => (busy || state.private || !/^(python|py|python3)$/.test(kind) || !view.tools?.some((t) => t.key === "code") ? null : runner(code, (text, now) => (now ? act.say(text) : act.put(text))));
 /** Saved chats and private mode have the same orders, with another name in front. */
@@ -114,7 +114,7 @@ function entry(e, last, i) {
   if (editing === i) return editor(e, i);
   const edit = tool("pencil", "Edit", () => { editing = i; draw(); });
   if (e.summary) return h("div", { class: "summed" }, h("div", { class: "row" }, icon("shrink"), h("b", { class: "grow" }, "Summary of the earlier chat"), !state.private && h("button", { class: "quiet small", onclick: () => open(e.from) }, "Open it"), !view.working && edit), h("details", { open: view.talk.entries.length < 2 }, h("summary", {}, "What it knows"), h("div", { class: "prose" }, markdown(e.text))));
-  if (e.who === "you") return h("div", { class: "mine" }, h("div", { class: "bubble you break" }, [e.image, ...(e.images || [])].filter(Boolean).map((src) => h("img", { src, alt: "Your picture" })), e.seen && h("details", { class: "seen" }, h("summary", {}, `Described by ${e.seen.by}`), h("div", { class: "small" }, e.seen.told.join("\n\n"))), (e.files || []).map((f) => h("div", { class: "file" }, icon("file"), f.name)), e.text),
+  if (e.who === "you") return h("div", { class: "mine" }, resultCard(e.text) || h("div", { class: "bubble you break" }, [e.image, ...(e.images || [])].filter(Boolean).map((src) => h("img", { src, alt: "Your picture" })), e.seen && h("details", { class: "seen" }, h("summary", {}, `Described by ${e.seen.by}`), h("div", { class: "small" }, e.seen.told.join("\n\n"))), (e.files || []).map((f) => h("div", { class: "file" }, icon("file"), f.name)), e.text),
     h("div", { class: `row tools ${view.working ? "later" : ""}` }, tool("copy", "Copy", () => copy(e.text)), edit));      // its place is kept, or everything below it would shift
   const busy = last && view.working;
   writing = busy; placing(`${current}:${i}`);
@@ -146,7 +146,7 @@ export function talkRoom() {
   const add = (chosen) => { const turn = reads; if (chosen) line = line.then(() => turn === reads && take(chosen, turn)); };
   act = {
     /** Sends this now, and leaves alone what is being typed. Answers whether it went. */
-    say(text) { if (view.working && state.private) { toast("It is still busy."); return false; } aimed = null; return send(text); },
+    say(text, slowly = false) { if (view.working && state.private) { toast("It is still busy."); return false; } aimed = null; return send(text, slowly); },
     put(text) { input.value = draft = [text, input.value.trim()].filter(Boolean).join("\n\n"); grow(); input.focus(); },
     page(code) { theatre.show(code); room.classList.add("staged"); },
   };
@@ -178,7 +178,7 @@ export function talkRoom() {
     if (turn === reads) { doing = ""; draw(); }
   }
   let sending = false, addedKey = "";
-  async function send(given) {
+  async function send(given, slowly = false) {
     const own = typeof given !== "string", typed = own ? input.value.trim() : given, text = own && aimed && typed ? `${typed}\n\nI mean this part of the page:\n\`\`\`\n${aimed.html}\n\`\`\`` : typed;
     if (own && doing) return toast("A file is still being read. One moment.");
     if ((!text && !images.length && !files.length) || sending) return false;
@@ -191,8 +191,9 @@ export function talkRoom() {
     reading = aloud ? { id: done.id, text, follow: null } : null;
     spoken = false;
     if (own) { input.value = draft = ""; images = []; files = []; aimed = null; grow(); }
+    if (slowly) typeOut(text);
     await open(done.id);
-    goal = view.queued?.length ? "end" : "mine";
+    goal = slowly ? "glide" : view.queued?.length ? "end" : "mine";
     draw();
     return true;
   }
@@ -223,17 +224,32 @@ export function talkRoom() {
   const reserve = (height) => { inner.style.minHeight = height ? `${height - (list.scrollHeight - inner.offsetHeight)}px` : ""; };
   function moveOnce() {
     if (goal === "end") { reserve(0); list.scrollTop += past(); }
-    const mine = goal === "mine" && [...inner.childNodes].filter((n) => n.classList?.contains("mine")).at(-1);
+    const mine = goal !== "end" && [...inner.childNodes].filter((n) => n.classList?.contains("mine")).at(-1);
     if (mine) {
-      const top = Math.max(0, list.scrollTop + mine.getBoundingClientRect().top - list.getBoundingClientRect().top - 14);
+      const from = list.scrollTop, top = Math.max(0, from + mine.getBoundingClientRect().top - list.getBoundingClientRect().top - 14);
       reserve(0);
       if (list.scrollHeight < top + list.clientHeight) reserve(top + list.clientHeight);
-      list.scrollTop = top;
+      if (goal === "glide" && !matchMedia("(prefers-reduced-motion: reduce)").matches) { list.scrollTop = from; glide(mine); } else list.scrollTop = top;
     }
     goal = "";
   }
+  /** Moves slowly to a message, and lets go as soon as you scroll yourself. */
+  let gliding = 0;
+  function glide(node) {
+    const run = ++gliding, begun = performance.now(), from = list.scrollTop, at = [...inner.childNodes].indexOf(node), lasts = 1300;
+    const step = (time) => {
+      const mine = inner.childNodes[at];                         // it is drawn anew when its turn comes, in the same place
+      if (run !== gliding || !mine || !list.isConnected) return;
+      const p = Math.max(0, Math.min(1, (time - begun) / lasts)), soft = p < 0.5 ? 4 * p ** 3 : 1 - (2 - 2 * p) ** 3 / 2;
+      const top = list.scrollTop + mine.getBoundingClientRect().top - list.getBoundingClientRect().top - 14;
+      list.scrollTop = from + (top - from) * soft;
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  for (const kind of ["wheel", "touchmove", "pointerdown", "keydown"]) list.addEventListener(kind, () => { gliding++; }, { passive: true });
 
-  const queuedMessage = (q) => h("div", { class: "mine" }, h("div", { class: "bubble you break queued" }, q.image && h("div", { class: "file" }, icon("file"), "A picture"), q.files.map((name) => h("div", { class: "file" }, icon("file"), name)), q.text),
+  const queuedMessage = (q) => h("div", { class: "mine" }, resultCard(q.text) || h("div", { class: "bubble you break queued" }, q.image && h("div", { class: "file" }, icon("file"), "A picture"), q.files.map((name) => h("div", { class: "file" }, icon("file"), name)), q.text),
     h("div", { class: "row small faint" }, h("span", {}, "Queued"), tool("cross", "Take it back", async () => { if (!await post("talk-unqueue", { key: q.key })) return; if (!input.value.trim()) { input.value = draft = q.text; grow(); } input.focus(); })));
   const fresh = async () => { images = []; files = []; doing = ""; reads++; await open(""); input.focus(); };
   function row(talk) {
@@ -406,7 +422,7 @@ export function talkRoom() {
     const entries = view.talk?.entries || [];
     moving();
     listen();
-    if (shown !== current) { nodes = []; shown = current; goal = "end"; if (speaking() && reading?.id !== current) hush(); }
+    if (shown !== current) { nodes = []; shown = current; goal = "end"; gliding++; if (speaking() && reading?.id !== current) hush(); }
     const next = entries.map((e, i) => {                         // only what changed is drawn again: a long reply would flicker otherwise
       const last = i === entries.length - 1, key = JSON.stringify([editing === i, editing === i || e.edited, Boolean(e.seen), view.working, e.text, e.text || !last || !view.working ? e.thinking : "live", e.note, last, last && view.working, last && view.working && view.meter?.phase === "memory", e.memory, e.search, last && picked, thinking]);
       if (nodes[i]?.key === key) return nodes[i];

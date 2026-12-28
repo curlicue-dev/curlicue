@@ -113,6 +113,50 @@ function report(title, good, picks) {
   const line = (q, i) => { const mine = q.answers[picks[i]], right = plain(q.answers.find((a) => a.right).text); return `${i + 1}. ${plain(q.ask)}\n${!mine ? `Not answered. The quiz says ${right}.` : mine.right ? `I said ${plain(mine.text)}: right.` : `I said ${plain(mine.text)}: wrong, the quiz says ${right}.`}${q.doubtful ? " But its explanation names another answer, so check this one." : ""}`; };
   return `I finished the quiz “${title}” with ${won} of ${good.length} right.\n\n${good.map(line).join("\n\n")}\n\nTell me how I did, and explain what I got wrong.`;
 }
+/** The other way round: what report() wrote, as {title, won, rows, ask}, or null when a message is something else. */
+export function readReport(text) {
+  const [head, ...parts] = String(text || "").split("\n\n"), m = /^I finished the quiz “(.*)” with (\d+) of (\d+) right\.$/.exec(head);
+  if (!m || parts.length < 2) return null;
+  const ask = parts.pop(), rows = parts.map((p) => {
+    const r = /^\d+\. (.*)\n(?:I said (.*?): (?:right\.|wrong, the quiz says (.*?)\.)|Not answered\. The quiz says (.*?)\.)( But its explanation names another answer, so check this one\.)?$/.exec(p);
+    return r && { ask: r[1], mine: r[2] ?? "", right: r[3] ?? r[4] ?? r[2], state: r[2] === undefined ? "skipped" : r[3] === undefined ? "right" : "wrong", doubtful: Boolean(r[5]) };
+  });
+  return rows.length === Number(m[3]) && rows.every(Boolean) ? { title: m[1], won: Number(m[2]), rows, ask } : null;
+}
+// The result that is being typed out now. It goes by the clock, so that drawing the message again does not start it over
+let typed = { text: "", at: 0 };
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+export function typeOut(text) { typed = { text, at: performance.now() + 550 }; }
+/** What somebody sent with Submit, as a card and not as the text that the model reads. null for any other message. */
+export function resultCard(text) {
+  const r = readReport(text);
+  if (!r) return null;
+  const leaves = [], write = (tag, words, options = {}) => { const shown = h("span"), rest = h("span", { class: "unwritten" }), node = h(tag, options, shown, rest); leaves.push({ node, shown, rest, words, seen: -1 }); return node; };
+  const marks = r.rows.map((row) => h("i", { class: row.state }));
+  const title = write("h3", r.title), rows = r.rows.map((row) => h("li", { class: row.state }, h("span", { class: "result-sign" }, icon(row.state === "right" ? "check" : row.state === "wrong" ? "cross" : "dot")),
+    h("div", {}, write("div", row.ask, { class: "small muted" }), h("div", { class: "result-said" }, row.state === "skipped" ? write("span", "Not answered", { class: "muted" }) : write(row.state === "wrong" ? "s" : "b", row.mine), row.state !== "right" && write("b", row.right)), row.doubtful && write("div", "The quiz may be wrong here", { class: "small warn" }))));
+  const node = h("section", { class: "result-card", "aria-label": `Your result: ${r.won} of ${r.rows.length} right` }, h("header", {}, icon("brain"), title, h("span", { class: "result-score num" }, h("b", {}, r.won), ` of ${r.rows.length}`)), h("div", { class: "result-marks", "aria-hidden": "true" }, marks), h("ol", {}, rows), write("p", r.ask));
+  const all = leaves.reduce((sum, l) => sum + l.words.length, 0), lasts = Math.min(5200, Math.max(1800, all * 14));
+  /** Everything has its place from the start: what is not written yet is only invisible, so nothing moves. */
+  function show(upTo) {
+    let left = upTo;
+    for (const l of leaves) {
+      const n = Math.max(0, Math.min(l.words.length, Math.floor(left))); left -= l.words.length;
+      if (n !== l.seen) { l.seen = n; l.shown.textContent = l.words.slice(0, n); l.rest.textContent = l.words.slice(n); }
+      l.node.classList.toggle("writing", n > 0 && n < l.words.length);
+    }
+    rows.forEach((row, i) => { const on = Boolean(row.querySelector("div > div > span")?.textContent); row.classList.toggle("on", on); marks[i].classList.toggle("on", on); });
+  }
+  const part = () => (performance.now() - typed.at) / lasts;
+  if (typed.text !== text || calm.matches || part() >= 1) show(all);
+  else {
+    show(Math.max(0, part()) * all);
+    let was = false;
+    const step = () => { if (node.isConnected) was = true; else if (was) return; const p = part(); show(Math.max(0, Math.min(1, p)) * all); if (p < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
+  return node;
+}
 /** A quiz stays the same piece of the page while more questions are written: made anew for every word, its buttons flicker under the mouse and lose clicks. */
 const live = new Map();
 let place = { at: "", n: 0 };
@@ -142,7 +186,7 @@ function quizCard() {
   const waits = () => busy || !free, tried = () => good.filter((_, i) => s.picks[i] !== undefined).length;
   async function send() {
     armed = false; s.sent = true; save(); paint();
-    if (!await say(report(title, good, s.picks))) { s.sent = false; save(); paint(); }
+    if (!await say(report(title, good, s.picks), true)) { s.sent = false; save(); paint(); }
   }
   function row(q, i) {
     const signs = q.answers.map(() => h("span", { class: "sign" }));
