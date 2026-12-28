@@ -7,7 +7,7 @@ The newest version comes first. Curlicue shows this after an update, and under S
 Help in every program, not only in Curlicue.
 
 ### New
-- **Ask from any program**: mark text anywhere, hold Ctrl and press C twice, quickly. It opens in Curlicue, with one press for Explain it, Fix the writing, Make it shorter or Write a reply. It is off until you switch it on in the settings. A single copy is never read, and the text stays on your PC
+- **Ask from any program**: mark text anywhere, hold Ctrl and press C twice, quickly. It opens in Curlicue, with one press for Explain it, Fix the writing, Make it shorter or Write a reply. It is off until you switch it on in the settings. A single copy is never read, and what you bring over becomes a chat like any other
 - **Find my best model** can fetch a helper for models that you downloaded yourself, where one exists. A helper is a small file that makes a model faster. Curlicue then tunes the model again with it
 
 ### Fixed

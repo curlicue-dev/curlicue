@@ -44,3 +44,4 @@ button.found-row.off { opacity: .55; }
 @media (max-width: 700px) { .find-row { grid-template-columns: minmax(0, 1fr); } }
 .finder .firsts { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
 .devices table { width: 100%; border-collapse: collapse; font-size: 13.5px; } .devices :is(th, td) { padding: 9px 12px; border-bottom: 1px solid var(--line-soft); text-align: left; vertical-align: top; } .devices .best { color: var(--accent); font-weight: 600; } .devices th button { margin: 4px 0 0 -8px; }
+.tour-switch { gap: 12px; padding: 11px 18px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }

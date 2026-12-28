@@ -58,7 +58,7 @@ try:
     press("Get this one")
     said["asked"] = asked
     said["page"] = js("document.querySelector('#sheet h2').textContent")
-    for _ in range(4):
+    for _ in range(5):
         press("Next")
     said["waits"] = js(last + ".disabled")
     (box / "a.gguf").write_bytes(b"x")

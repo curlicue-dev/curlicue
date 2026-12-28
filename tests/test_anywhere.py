@@ -75,8 +75,16 @@ try:
     js(f"{back}.click()")
     until("Boolean(window.copied)"); tab.pump(0.4)
     said["back"] = [js("window.copied"), front]
-    js("[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'New chat').click()"); tab.pump(0.5)
-    js("document.querySelector('.talk-list button').click()"); tab.pump(0.5)
+    switched = []
+    centre.anywhere.switch = switched.append                     # the real one would listen to this computer
+    js("import('/js/welcome.js').then((m) => m.welcome(false))")
+    until("Boolean(document.querySelector('.tour'))")
+    for _ in range(6):
+        if js("Boolean(document.querySelector('.tour-switch'))"): break
+        js("document.querySelector('.tour-foot .main').click()"); tab.pump(0.2)
+    if len(sys.argv) > 2: tab.screenshot(Path(sys.argv[2]))
+    js("document.querySelector('.tour-switch input').click()"); tab.pump(0.5)
+    said["tour"] = [switched, harness.store.settings()["anywhere"]]
     said["errors"] = [str(e) for e in result.errors if "400" not in str(e)]
 finally:
     browser.close()
@@ -164,6 +172,7 @@ class InTheWindow(unittest.TestCase):
         self.assertEqual(said["left"], "", "it is not kept once the window has it")
         self.assertEqual(said["sent"], ["Correct the spellin", [{"name": "Copied text", "text": "Dear all,\nthe meating is on Friday."}], "", 1])
         self.assertEqual(said["back"], ["Dear all,\nthe meeting is on Friday.", [77]])
+        self.assertEqual(said["tour"], [[True], True])
         self.assertEqual((said["after"], said["errors"]), (False, []))
 
 

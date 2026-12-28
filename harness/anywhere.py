@@ -1,6 +1,6 @@
 """Ask from any program: copy something twice, quickly (Ctrl+C, C), and it is in Curlicue.
 Off until it is switched on. Windows says when something was copied. Only then, and for less than a second, this looks at two keys: Ctrl and C.
-What was copied is read only after the second press. It is never saved here, and never leaves this computer."""
+What was copied is read only after the second press. It is not saved here: it becomes part of a chat, and only if it is sent."""
 import ctypes
 import threading
 import time

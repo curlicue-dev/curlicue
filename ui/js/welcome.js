@@ -87,6 +87,8 @@ const PAGES = [
     ["Hover over a message to copy, change or delete it, or to roll the chat back to that point.", "The paper clip adds pictures, PDFs, documents and code.", "Think lets a model take its time over hard questions."]],
   ["tools", "Give it tools", "Next to the message box, Tools has switches for more than text.",
     ["Recipes with a cooking view and timers.", "Quizzes, flash cards, charts and checklists.", "Small web pages and apps that open beside the chat."]],
+  ["copy", "Help in every program", "Mark text anywhere, hold Ctrl and press C twice. It opens here, ready to be explained, corrected or made shorter.",
+    ["Copy and go back takes you to where you were. Then press Ctrl+V.", "A single copy is never read. What you bring here becomes a chat like any other."], ["anywhere", "Ask from any program"]],
   ["eyeoff", "Private mode", "The switch in the corner of Chat and Image. Curlicue saves nothing in it, and leaving wipes it.",
     ["Everything else is kept on this computer until you delete it."]],
   ["hammer", "More rooms", "They are in the sidebar.",
@@ -114,7 +116,8 @@ export function welcome(first = Boolean(state.unlinked)) {
     if (page === "model") body.replaceChildren(h("div", { class: "row tour-head" }, hero, h("div", {}, h("h2", {}, "Welcome to Curlicue"), h("p", { class: "muted" }, "Your own AI, on your own computer. It is free, and nobody else reads along."))), start);
     else if (page === "end") body.replaceChildren(h("div", { class: "tour-one" }, hero, h("h2", {}, "That is all"), h("p", { class: "muted" }, first && load.state === "running" ? "Your model is still on its way. You can close this and look around: the Models section shows how far it is." : first && load.state === "idle" && !restart ? "You still need a model before you can chat." : "You find this tour again in the settings."),
       h("p", { class: "muted small" }, "While you are away from the computer, Curlicue finds the fastest settings for your model by itself. The Models section shows what it found.")));
-    else { const [sign, title, text, points] = page; body.replaceChildren(h("div", { class: "tour-one" }, h("span", { class: "tour-sign" }, icon(sign)), h("h2", {}, title), h("p", { class: "muted" }, text), h("ul", {}, points.map((p) => h("li", {}, p))))); }
+    else { const [sign, title, text, points, choice] = page; body.replaceChildren(h("div", { class: "tour-one" }, h("span", { class: "tour-sign" }, icon(sign)), h("h2", {}, title), h("p", { class: "muted" }, text), h("ul", {}, points.map((p) => h("li", {}, p))),
+      choice && h("label", { class: "row tour-switch" }, h("input", { type: "checkbox", role: "switch", class: "switch", checked: state.settings[choice[0]], onchange: (e) => { state.settings[choice[0]] = e.target.checked; post("settings", { [choice[0]]: e.target.checked }); } }), choice[1]))); }
     if (replay && (page === "model" || page === "end")) { hero.rest(); hero.once(); }
     under();
     if (moved && replay) box.querySelector(".tour-foot .main")?.focus({ preventScroll: true });
