@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 import config
-from harness import contexts, documents, environments, extras, ideas, make_room, maps, monitor, news, notes, scheduler, speech, survey, taskbar, timers, trust, voice
+from harness import contexts, devices, documents, environments, extras, ideas, make_room, maps, monitor, news, notes, scheduler, speech, survey, taskbar, timers, trust, voice
 from harness.coder import Coder
 from harness.computer import Computer
 from harness.connectors import Connectors
@@ -27,7 +27,7 @@ from harness.running import Running
 from harness.sandbox import NO_WINDOW
 from harness.talk import TalkRoom
 from harness.finder import Finder
-from harness.shop import Shop
+from harness.shop import Shop, verdict
 from harness.snapshots import Snapshots
 from harness.sync import Sync
 from harness.tasks import Tasks
@@ -93,6 +93,7 @@ class ControlCentre(LocalSite):
         self.open_again = open_again                         # closes the app and starts it once more
         self.updater = Updater(tell=store.broadcast)
         self.sync = Sync(self.talk, store.broadcast, store.folder / "sync")
+        self.sync.report = lambda: devices.report(self.sync.name, self.workshop.results, self.shop.size_of, store.folder / "device.json")
         store.on_broadcast = self._remember
         threading.Thread(target=self._gauges, daemon=True).start()
 
@@ -791,6 +792,15 @@ class Handler(LocalHandler):
     # ------------------------------------------------------------ the same chats and pictures on every computer
     def get_sync(self, _):
         return self.server.sync.view()
+
+    def get_devices(self, _):
+        """All computers of this person beside each other. Empty while there is only this one."""
+        sync = self.server.sync
+        others = sync.others()
+        return devices.compare(sync.report(), others, verdict) if others else {"computers": [], "rows": []}
+
+    def post_device_forget(self, d):
+        self.server.sync.forget_device(d["id"])
 
     def post_sync_connect(self, d):
         self.server.sync.connect(d["address"])

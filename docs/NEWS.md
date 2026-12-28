@@ -9,6 +9,7 @@ A simple view for new people, and a result that you can copy.
 ### New
 - **Simple view**: only Chat, Image, Toys and a short Models page. New people start with it. The switch in the corner brings Agent, tests and all settings. If you had Curlicue already, nothing changes until you switch
 - "Copy result" under **Find my best model**: what it chose and how fast it got, as text
+- **Your computers**, under Models: with sync on, each computer writes down its chip, its memory and how its models did in the tests. So you see which one is faster with a model, and whether a model should fit on the other one before you download it. It goes only into your own private repository. The sign of a computer is made up by chance, and models of private mode are left out
 
 ## 1.13.0
 

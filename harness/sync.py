@@ -1,7 +1,7 @@
 """Keeps chats and pictures the same on all computers of one person, through a private git repository of their own.
 
-Only four things can ever be sent, and collect() is the one place that reads them: saved chats, the memory, the custom
-instructions, and the pictures of the Image section. Private mode, jobs, logs and settings are not among them.
+Only five things can ever be sent. collect() is the one place that reads four of them: saved chats, the memory, the custom
+instructions, and the pictures of the Image section. The fifth is what this computer can do, with its test results (devices.py). Private mode, jobs, logs and settings are not among them.
 
 There are three versions of everything: the one here, the one in the cloud, and the one that both agreed on last time.
 So it can tell a change from a deletion. When the same chat was changed on two computers, both are kept.
@@ -23,6 +23,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 import config
+from harness import devices
 from harness.easel import ImageRoom
 from harness.files import CommandError
 from harness.room import pictures_of, with_pictures
@@ -67,7 +68,9 @@ class Sync:
         self.mirror, self.file, self.trash = self.folder / "cloud", self.folder / "agreed.json", self.folder / "removed"
         self.name = re.sub(r"[^\w -]", "", name or platform.node())[:30] or "PC"
         self.lock, self.state, self.known = threading.Lock(), {"state": "off", "problem": "", "last": 0}, {}
+        self.gone = set()                                        # computers to take off the list in the next round
         self.unsure, self.kept, self.sent = set(), set(), None   # things that could not be read just now, chats that stay on this PC, and how it looked after the last visit
+        self.report = None                                       # answers what this computer can do, for the others
         self.git_program = str(config.GIT) if config.GIT.exists() else shutil.which("git")
 
     # ------------------------------------------------------------ small things
@@ -400,14 +403,51 @@ class Sync:
         else:
             (self.mirror / "deleted.json").unlink(missing_ok=True)
         (self.mirror / "README.md").write_text(ABOUT, "utf-8")
+        self._tell_device()
         self.git("add", "-A", seconds=300)
         if self.git("status", "--porcelain"):
             if self.public(address):
                 raise CommandError("That repository is public: everybody could read your chats. Make it private first. Nothing was sent.")
             self.git("commit", "-q", "-m", f"From {self.name}", seconds=120)
             self.git("push", "-q", address, "main:main", ask=ask, seconds=1800)
+        self.gone.clear()
         self._agree(address, new)
         return changed
+
+    def _device(self):
+        """This computer's own file: (sign, contents), or None."""
+        try:
+            said = self.report and self.report()
+        except (OSError, ValueError, KeyError, TypeError):
+            return None                                          # the chats are worth more than this
+        return said and (said["id"], json.dumps(said, sort_keys=True, ensure_ascii=False, indent=0).encode())
+
+    def _tell_device(self):
+        if said := self._device():
+            file = self.mirror / "devices" / f"{said[0]}.json"
+            file.parent.mkdir(exist_ok=True)
+            file.write_bytes(said[1])
+        for key in self.gone:
+            (self.mirror / "devices" / f"{key}.json").unlink(missing_ok=True)
+
+    def others(self):
+        """The user's other computers, as they were in the last round."""
+        own, found = self._device(), []
+        for file in sorted((self.mirror / "devices").glob("*.json"))[:50] if self.address() else ():
+            try:
+                other = devices.read(file.read_bytes())
+            except OSError:
+                continue
+            if other and other["id"] == file.stem and own and other["id"] != own[0]:
+                found.append(other)
+        return found
+
+    def forget_device(self, key):
+        """A computer that is gone. If it is not, it writes itself down again."""
+        if not devices.SIGN.fullmatch(str(key)):
+            raise CommandError("There is no such computer.")
+        self.gone.add(key)
+        self.run()
 
     def _meant(self, here):
         """{chat or picture: when} of those that somebody deleted on purpose. Many at once would otherwise look like a lost folder, here and on the other computers."""
@@ -530,7 +570,7 @@ class Sync:
                     signs.append((file.name, info.st_mtime_ns, info.st_size))
                 except OSError:
                     pass
-        return hash(tuple(sorted(signs)))
+        return hash((tuple(sorted(signs)), self._device()))
 
     def watch(self):
         def look():

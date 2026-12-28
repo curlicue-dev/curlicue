@@ -188,6 +188,20 @@ function compared(models) {
   return h("details", { class: "compare", open: comparing }, h("summary", { onclick: () => { comparing = !comparing; } }, "Compare them"), h("div", { class: "table-box" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Model"), columns.map(([name]) => h("th", { class: "num" }, name)))), h("tbody", {}, rows.map((m) => h("tr", {}, h("td", {}, m.name), columns.map(([, show]) => show(m))))))), h("p", { class: "faint small" }, "Speeds are tokens a second, from the last Test. Coding counts only compare when both tests were the same length."));
 }
 
+let computers = { computers: [], rows: [] };
+async function lookAtComputers() { if (!state.sync?.address || simple()) return; try { computers = await get("devices"); draw?.(); } catch { /* it is only an extra */ } }
+on("sync", () => { if (state.sync?.state === "ok") lookAtComputers(); });
+const THERE = { good: "Should fit", tight: "Only just fits", big: "Too big" };
+/** Every model on every computer of yours: how fast it was there, or whether it should fit. */
+function sideBySide() {
+  const { computers: all, rows } = computers;
+  if (all.length < 2 || !rows.length) return null;
+  const about = (c) => [c.chip, c.card ? `${c.card} GB` : `${c.ram} GB shared`].filter(Boolean).join(", ");
+  return h("section", { class: "shop-part devices" }, h("h2", {}, "Your computers"), h("p", { class: "muted small" }, "What Test and Find my best model measured on each. Where a model was not tried, its size tells whether it should fit."),
+    h("div", { class: "table-box" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Model"), all.map((c, i) => h("th", { title: about(c) }, c.name, h("div", { class: "faint small" }, i ? about(c) : `This one · ${about(c)}`), i > 0 && h("button", { class: "quiet small", title: `Take ${c.name} off this list. It comes back when it syncs again`, onclick: async () => { await post("device-forget", { id: c.id }); lookAtComputers(); } }, "Remove"))))),
+      h("tbody", {}, rows.map((r) => { const best = Math.max(...r.cells.map((c) => c.writes)); return h("tr", {}, h("td", {}, r.name, h("div", { class: "faint small num" }, gb(r.mb))), r.cells.map((c) => h("td", { class: c.writes && c.writes === best ? "num best" : "num" }, c.writes ? [`${Math.round(c.writes)} tokens a second`, h("div", { class: "faint small" }, `${c.right} of ${c.of} right`)] : h("span", { class: c.has ? "" : "faint" }, c.has ? "There, not tested yet" : THERE[c.fits] || "–")))); })))));
+}
+
 function details(m) {
   const quick = m.results?.quick, tuned = m.results?.tuned, name = h("input", { type: "text", value: m.name, "aria-label": "Name" }), run = async (path, body) => { if (await post(path, body)) { sheet.close(); refresh(); } };
   const roles = h("div", { class: "row wrap" }, Object.entries(ROLES).map(([key, [title, about]]) => h("button", { class: "chip", title: about, "aria-pressed": String(m.roles.includes(key)), disabled: m.roles.includes(key), onclick: () => run("shop-role", { role: key, key: m.key }) }, m.roles.includes(key) && icon("check"), title)));
@@ -322,7 +336,7 @@ export function modelRoom() {
       view.restart && h("div", { class: "banner" }, h("div", { class: "grow" }, "Almost there: Curlicue has to open again to use what you added."), h("button", { class: "main", onclick: () => post("open-again") }, icon("again"), "Open again")), !(finding().state === "on" && finding().step === "get") && loadCard(), laterCard(), !(view.bench.chain && finding().state !== "off") && benchCard()].filter(Boolean));
     swap(cards, view.models.map((m) => card(m, busy)));
     yours.replaceChildren(...[h("div", { class: "row" }, h("h2", {}, "Yours"), checking), view.models.length ? cards : lost && !asking ? h("div", { class: "line warn" }, icon("alert"), h("span", { class: "grow break" }, `Your models could not be read. ${lost}`), h("button", { class: "small", onclick: refresh }, "Try again")) : !known ? h("div", { class: "model-cards", "aria-hidden": "true" }, [1, 2].map(() => h("div", { class: "card-soon" }))) : h("p", { class: "muted" }, "None yet. Pick one below: the first is a good start."),
-      !simple() && compared(view.models), view.pictures.length > 0 && h("div", { class: "model-cards" }, view.pictures.map(painter)), !simple() && view.loose.length > 0 && h("div", { class: "loose" }, h("p", { class: "muted small" }, "Also in your models folder, but not in use:"), view.loose.map((f) => h("div", { class: "size-row" }, h("span", { class: "grow break small" }, f.name), h("span", { class: "num small faint" }, gb(f.mb)), h("button", { class: "small", onclick: () => link(f.path) }, "Add")))), known && folderCard()].filter(Boolean));
+      !simple() && compared(view.models), !simple() && sideBySide(), view.pictures.length > 0 && h("div", { class: "model-cards" }, view.pictures.map(painter)), !simple() && view.loose.length > 0 && h("div", { class: "loose" }, h("p", { class: "muted small" }, "Also in your models folder, but not in use:"), view.loose.map((f) => h("div", { class: "size-row" }, h("span", { class: "grow break small" }, f.name), h("span", { class: "num small faint" }, gb(f.mb)), h("button", { class: "small", onclick: () => link(f.path) }, "Add")))), known && folderCard()].filter(Boolean));
     const have = JSON.stringify([view.models.map((m) => m.file), view.load.state, view.waiting.length, view.pictures.length]);
     if (known && have !== shown) { shown = have; firsts.look(); paints.look(); }
     kinds.replaceChildren(...[want === "words" && segments("Kind", KINDS, kind, (v) => { kind = v; })].filter(Boolean), segments("Order", ORDERS, order, (v) => { order = v; }));
@@ -332,5 +346,6 @@ export function modelRoom() {
   };
   draw();
   refresh();
+  lookAtComputers();
   return Object.assign(room, { side });
 }
