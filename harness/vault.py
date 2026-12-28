@@ -72,6 +72,7 @@ class Vault:
         self.folder, self.names = folder, lock.part(key, "curlicue vault names")
         self.path, self.word = f"/vault/{lock.part(key, 'curlicue vault').hex()[:32]}", lock.letters(lock.part(key, "curlicue vault pass"))
         self.lock, self.file = lock.Lock(lock.part(key, "curlicue vault things")), folder / "seen.json"
+        self.direct = lock.part(key, "curlicue vault direct")       # for direct.py
         self.rev, self.seen, self.sizes = 0, {}, {"used": 0, "full": 0}
 
     def sign(self, name):

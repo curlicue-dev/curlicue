@@ -111,7 +111,9 @@ These are tokens a second. A token is about three quarters of a word. Your compu
 
 Your chats, memory and instructions are then the same on all your computers. They are locked on your PC before they leave it. The server (`cloud/vault.js`, at Cloudflare) keeps them, up to 10 MB of text, and cannot read them: only your computers have the key. It does see how much there is, when it changes, and from which internet address. **Delete it from the server** removes it there, and what nobody asked for in 180 days goes by itself. If you lose all your computers, nobody can open it.
 
-Pictures stay on the computer where they are. If you want those synced as well, use a private git repository of your own: **Use a repository of your own** on the same page. Curlicue refuses one that anybody can read. Whoever runs that site could read what is in it, and only there can you send the full answers of the model tests along, by pressing a button for it.
+Pictures stay on the computer where they are, until you switch on **Pictures too**, on both computers. Then they go from one to the other while both are on, those in chats and those of the Image section. They are locked in the same way, and pass through the server without being kept there. A picture that you delete on one computer stays on the other.
+
+You can also use a private git repository of your own, which keeps the pictures as well: **Use a repository of your own** on the same page. Curlicue refuses one that anybody can read. Whoever runs that site could read what is in it, and only there can you send the full answers of the model tests along, by pressing a button for it.
 
 In both ways one small file about each computer goes along: its chip, its memory and how its models did in the tests, so that **Models** can show your computers beside each other. Private mode, jobs and settings are never sent, and a chat with the lock stays where it is. A chat that was changed on two computers at once is kept twice. A chat that was deleted on another computer can be brought back for 30 days, under the list of chats. Pictures like that are in `sync/removed` in the data folder.
 

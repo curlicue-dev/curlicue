@@ -31,6 +31,7 @@ from harness.talk import TalkRoom
 from harness.finder import Finder
 from harness.shop import Shop, verdict
 from harness.snapshots import Snapshots
+from harness.direct import Direct
 from harness.sync import Sync
 from harness.tasks import Tasks
 from harness.updater import Updater
@@ -96,6 +97,7 @@ class ControlCentre(LocalSite):
         self.updater = Updater(tell=store.broadcast)
         self.sync = Sync(self.talk, store.broadcast, store.folder / "sync")
         self.sync.report = lambda: devices.report(self.sync.name, self.workshop.results, self.shop.size_of, store.folder / "device.json")
+        self.direct = Direct(self.sync, lambda: store.settings()["sync_pictures"])
         self.phone = Phone(self.talk, store.broadcast, file=store.folder / "phone.json", easel=self.easel, work=self.running._rows)
         self.anywhere = Anywhere(self._came, lambda: taskbar.in_front("Curlicue"), where=taskbar.foremost)
         store.on_broadcast = self._remember
@@ -705,7 +707,7 @@ class Handler(LocalHandler):
         return {"text": report.write()}
 
     def post_settings(self, d):
-        choices = {"news": (config.VERSION,), "persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "simple": (True, False), "thinking": (True, False), "web": (True, False), "notes": (True, False), "toys": (True, False), "updates": (True, False), "background": (True, False), "anywhere": (True, False), "eyes": ("", *config.MODELS)}
+        choices = {"news": (config.VERSION,), "persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "simple": (True, False), "thinking": (True, False), "web": (True, False), "notes": (True, False), "toys": (True, False), "updates": (True, False), "background": (True, False), "anywhere": (True, False), "sync_pictures": (True, False), "eyes": ("", *config.MODELS)}
         for name, value in d.items():
             if name not in config.DEFAULT_SETTINGS or (name in choices and value not in choices[name]):
                 raise CommandError("Unknown setting.")

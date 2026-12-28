@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent          # this folder
-VERSION = "1.21.1"
+VERSION = "1.22.0"
 
 # ---------------------------------------------------------------- this computer
 MACHINE_FILE = Path(os.environ.get("CURLICUE_MACHINE") or PROJECT_DIR / "machine.toml")
@@ -342,6 +342,7 @@ DEFAULT_SETTINGS = {
     "step_seconds": LIMITS.seconds,
     "memory_mb": LIMITS.memory_mb,
     "notes": True,                   # leave a map, a log and short descriptions in the project
+    "sync_pictures": False,          # pictures go straight to the other computers of the user, over the server of Curlicue (harness/direct.py)
     "anywhere": False,               # Ctrl+C twice in any program brings the text here (harness/anywhere.py)
     "updates": True,                 # look for new versions of the app
     "toured": False,                 # the tour was seen, so it does not open by itself any more

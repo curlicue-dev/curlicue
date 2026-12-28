@@ -84,6 +84,13 @@ function syncWords() {
   return s.problem || (s.state === "working" ? "Syncing…" : s.last ? `Everything is synced. Last looked ${ago < 1 ? "just now" : ago < 90 ? `${ago} min ago` : "a while ago"}.` : "It starts by itself.");
 }
 
+/** How it stands with the pictures, which only travel while two computers are on. */
+function straightWords() {
+  if (!state.settings.sync_pictures) return "Off: pictures stay on the PC where they are. Switched on, they go to your other PCs while both are on, locked, and our server keeps none of them. Switch it on there as well.";
+  const { others = 0, left = 0 } = state.sync?.direct || {};
+  return !others ? "Waiting for another PC of yours that is on and has this switched on too." : left ? `Your other PC is on. ${left === 1 ? "One picture is" : `${left} pictures are`} on the way.` : "Your other PC is on, and all pictures are here.";
+}
+
 /** The oldest chats move out of sync. First it says how many. */
 function makeRoom() {
   const box = h("div", { class: "row wrap" }), ask = async (event, sure) => {
@@ -101,13 +108,15 @@ function makeRoom() {
 export function syncSheet(code = "") {
   const s = state.sync || {}, on = Boolean(s.address), words = h("div", { class: "muted small" }), text = (placeholder, name) => h("input", { type: "text", placeholder, "aria-label": name, autocomplete: "off", spellcheck: "false" });
   const act = (path, body, done) => async (event) => { const button = event.currentTarget; button.disabled = true; const answer = await post(path, body?.() ?? {}); button.disabled = false; if (answer) { const now = await get("sync").catch(() => null); if (now) state.sync = now; done?.(answer); if (!answer.code) syncSheet(); } };
-  watching = () => { words.textContent = syncWords(); };
+  const straight = h("p", { class: "muted small" }), pictures = h("input", { type: "checkbox", role: "switch", class: "switch", checked: state.settings.sync_pictures, "aria-label": "Pictures too", onchange: async (e) => { const on = e.target.checked; if (await post("settings", { sync_pictures: on })) state.settings.sync_pictures = on; else e.target.checked = !on; watching(); } });
+  watching = () => { words.textContent = syncWords(); straight.textContent = straightWords(); };
   watching();
   const sure = (first, second, run) => { let asked = false; const b = h("button", { class: "danger", onclick: (event) => { if (asked) return run(event); asked = true; b.textContent = second; } }, first); return b; };
   const said = s.detail && h("details", {}, h("summary", { class: "small faint" }, "What the program said"), h("p", { class: "mono small break muted" }, s.detail)), stop = h("button", { title: "Nothing is deleted, here or there", onclick: act("sync-off") }, "Stop syncing here");
   if (on && s.locked) return showSheet("Sync", [
     words, code ? h("div", { class: "sync-code" }, h("p", {}, "On your other PC, open Settings, Sync, and type:"), h("strong", {}, code), h("p", { class: "muted small" }, "It works once, for ten minutes. Whoever types it can read your chats, so show it to nobody.")) : h("div", { class: "row" }, h("button", { class: "main", onclick: act("sync-code", null, (answer) => syncSheet(answer.code)) }, icon("plus"), "Add another PC"), h("button", { onclick: act("sync-now") }, icon("again"), "Sync now")),
-    h("p", { class: "muted small" }, `Chats, memory, your instructions, and what this computer can do with its models. Pictures stay on the PC where they are, and private mode is never sent. The sign beside each chat shows whether it is synced. Press it to keep that chat on this PC only.`),
+    h("p", { class: "muted small" }, `Chats, memory, your instructions, and what this computer can do with its models. Private mode is never sent. The sign beside each chat shows whether it is synced. Press it to keep that chat on this PC only.`),
+    h("label", { class: "row sync-pictures" }, pictures, h("span", { class: "grow" }, "Pictures too")), straight,
     s.long?.length ? h("p", { class: "muted small" }, `Too long for sync, so ${s.long.length === 1 ? "it stays" : "they stay"} on this PC: ${s.long.slice(0, 3).join(", ")}${s.long.length > 3 ? ` and ${s.long.length - 3} more` : ""}.`) : null,
     s.crowded || s.used > s.full * 0.85 ? makeRoom() : null,
     s.full ? h("p", { class: "faint small" }, `${(s.used / 1048576).toFixed(1)} of ${Math.round(s.full / 1048576)} MB used. This computer is called ${s.name}.`) : null,

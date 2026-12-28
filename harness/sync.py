@@ -246,6 +246,47 @@ class Sync:
                 entry.pop("seen")
         return talk
 
+    # ------------------------------------------------------------ for direct.py
+    def _packed(self):
+        """[(file, chat as it is sent, its pictures)] of the chats that are as they were in the last round, and may be sent."""
+        rows = []
+        for name, (stamp, packed) in list(self.known.items()):
+            file = config.TALKS_DIR / name
+            try:
+                info = file.stat() if packed and name.endswith(".json") else None
+            except OSError:
+                continue
+            if info and stamp == (info.st_mtime_ns, info.st_size):
+                rows.append((file, *packed))
+        return rows
+
+    def blobs(self):
+        return {name: data for _, _, own in self._packed() for name, data in own.items()}
+
+    def lacking(self):
+        """Names of the pictures in chats that are only on another computer."""
+        found = {}
+        for file, data, own in self._packed():
+            if b'"blob:' in data and len(own) < len(set(BLOB.findall(data.decode()))):
+                for entry in json.loads(data)["entries"]:
+                    for image in pictures_of(entry):
+                        name = str(image).removeprefix("blob:")
+                        if BLOB.fullmatch(name) and name not in own:
+                            found[name] = None
+        return list(found)
+
+    def fill(self, blob, contents):
+        """Puts a picture that came from another computer into the chats that lack it. False: a chat was in use, so it has to wait."""
+        target, done = self.mirror / "blobs" / blob, False
+        with self.lock:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(contents)
+            for file, data, own in self._packed():
+                if blob not in own and f"blob:{blob}".encode() in data:
+                    done = self._take(f"chats/{file.name}", data, data) or done
+            self.collect()                                       # so that it is known at once what is still missing
+        return done
+
     # ------------------------------------------------------------ what is in the cloud
     def _cloud(self):
         found = {}

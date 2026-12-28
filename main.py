@@ -203,6 +203,7 @@ def main():
     harness.centre.updater.watch(lambda: harness.store.settings()["updates"])
     harness.centre.anywhere.switch(harness.store.settings()["anywhere"])
     harness.centre.sync.watch()
+    harness.centre.direct.watch()
     harness.centre.phone.watch()
     harness.centre.shop.watch()
     harness.centre.tasks.watch()

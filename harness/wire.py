@@ -26,7 +26,7 @@ class Wire:
         safe = at.scheme == "https"
         raw = socket.create_connection((at.hostname, at.port or (443 if safe else 80)), timeout)
         try:
-            self.socket = trust.context().wrap_socket(raw, server_hostname=at.hostname) if safe else raw
+            raw = self.socket = trust.context().wrap_socket(raw, server_hostname=at.hostname) if safe else raw
             self.sending, self.rest, self.closed = threading.Lock(), b"", False
             key = base64.b64encode(os.urandom(16)).decode()
             self.socket.sendall((f"GET {at.path or '/'} HTTP/1.1\r\nHost: {at.netloc}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"

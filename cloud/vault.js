@@ -1,14 +1,15 @@
 // Keeps the chats of one person for their PCs. Everything arrives locked, names too, with a key that only the PCs have.
+// live: passes locked pieces from one PC of this person to another while both are there, and keeps nothing of them.
 // What the server sees: how many things there are, how big, when they changed, and the internet address that asks.
 // Vault: one for each person. Register: counts them, so that the space is not used up by strangers.
 import { DurableObject } from "cloudflare:workers";
 
-const FULL = 10 * 1024 * 1024, ONE = 1_900_000, ONCE = 8_000_000, THINGS = 5000, VAULTS = 400, FORGET = 180 * 24 * 3600 * 1000, PAIRING = 10 * 60 * 1000;
+const FULL = 10 * 1024 * 1024, ONE = 1_900_000, ONCE = 8_000_000, THINGS = 5000, VAULTS = 400, FORGET = 180 * 24 * 3600 * 1000, PAIRING = 10 * 60 * 1000, PCS = 6, PIECE = 1_000_000;
 const hash = async (text) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const no = (status, words) => new Response(words, { status }), NAME = /^[0-9a-f]{32}$/;
 
 export async function vault(request, env, path) {
-  const at = path.match(/^\/(vault|pair)\/([0-9a-f]{32})(?:\/(get|put))?$/);
+  const at = path.match(/^\/(vault|pair)\/([0-9a-f]{32})(?:\/(get|put|live))?$/);
   if (!at || request.headers.has("Origin")) return no(404, "Nothing here.");                   // no web page has any business here
   const ip = request.headers.get("CF-Connecting-IP") || "";
   if (env.VISITS && !(await env.VISITS.limit({ key: ip })).success) return no(429, "Too often. Wait a minute.");
@@ -20,14 +21,14 @@ export async function vault(request, env, path) {
 export class Vault extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env); this.sql = ctx.storage.sql;
-    this.table();
+    this.table(); ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));     // answered without waking up
   }
   table() { this.sql.exec("CREATE TABLE IF NOT EXISTS things (name TEXT PRIMARY KEY, rev INTEGER NOT NULL, data BLOB NOT NULL)"); }
 
   async fetch(request) {
     const url = new URL(request.url), [, kind, id, what] = url.pathname.split("/"), { storage } = this.ctx;
     if (kind === "pair") return this.pair(request);
-    const pass = (request.headers.get("Authorization") || "").replace(/^Bearer /, "");
+    const pass = (request.headers.get("Authorization") || "").replace(/^Bearer /, "") || (what === "live" ? (request.headers.get("Sec-WebSocket-Protocol") || "").split(",").map((s) => s.trim())[1] || "" : "");
     if (!/^[\w-]{43}$/.test(pass)) return no(401, "No pass.");
     const mine = await hash(pass); let known = await storage.get("about");
     if (known && known.pass !== mine) return no(403, "That is not yours.");
@@ -38,12 +39,33 @@ export class Vault extends DurableObject {
       known = { pass: mine, id, rev: 0, used: 0, seen: 0 }; await storage.put("about", known);
     }
     if (Date.now() - known.seen > 24 * 3600 * 1000) { known.seen = Date.now(); await storage.put("about", known); await storage.setAlarm(Date.now() + FORGET); }
+    if (what === "live") return this.join(request);
     if (request.method === "DELETE" && !what) return this.shut(known);
     if (request.method === "GET" && !what) return Response.json({ rev: known.rev, used: known.used, full: FULL, things: this.sql.exec("SELECT name, rev, length(data) AS size FROM things").toArray().map((t) => [t.name, t.rev, t.size]) });
     if (request.method === "POST" && what === "get") return this.give(await request.json().catch(() => null));
     if (request.method === "POST" && what === "put") return this.take(Number(url.searchParams.get("base")), new Uint8Array(await request.arrayBuffer()));
     return no(405, "Not like that.");
   }
+
+  /** A PC that wants to hear the others. */
+  join(request) {
+    if (request.headers.get("Upgrade") !== "websocket") return no(426, "This address is for the app.");
+    if (this.ctx.getWebSockets().length >= PCS) return no(429, "Too many PCs.");
+    const [theirs, ours] = Object.values(new WebSocketPair()); this.ctx.acceptWebSocket(ours); this.count();
+    return new Response(null, { status: 101, webSocket: theirs, headers: { "Sec-WebSocket-Protocol": "curlicue.v1" } });
+  }
+  /** Each PC hears how many others there are. */
+  count(left) {
+    const here = this.ctx.getWebSockets().filter((s) => s !== left && s.readyState === 1);
+    for (const s of here) try { s.send(JSON.stringify({ others: here.length - 1 })); } catch { /* it has just gone */ }
+  }
+  webSocketMessage(socket, message) {
+    if (typeof message === "string") return;                       // only what is locked is passed on
+    if (message.byteLength > PIECE) return socket.close(1009, "Too big");
+    for (const other of this.ctx.getWebSockets()) if (other !== socket) try { other.send(message); } catch { /* it has just gone */ }
+  }
+  webSocketClose(socket) { this.count(socket); }
+  webSocketError(socket) { this.count(socket); }
 
   /** Several things in one answer: for each its name, its length in four bytes, and what it is. What does not fit any more is asked for again. */
   give(names) {
@@ -80,6 +102,7 @@ export class Vault extends DurableObject {
   /** Everything goes. A mark stays for a while, so that the other PCs stop too, and do not fill it again. */
   async shut(known) {
     this.sql.exec("DELETE FROM things"); await this.ctx.storage.put("about", { pass: known.pass, closed: true });
+    for (const s of this.ctx.getWebSockets()) s.close(4000, "Closed");
     await this.env.REGISTER.getByName("all").leave(known.id); await this.ctx.storage.setAlarm(Date.now() + FORGET);
     return Response.json({ closed: true });
   }

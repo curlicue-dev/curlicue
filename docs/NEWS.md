@@ -2,6 +2,13 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.22.0
+
+Pictures travel between your PCs too, without an account.
+
+### New
+- **Pictures too**: with sync switched on, pictures now go straight from one of your PCs to the other while both are on, those in chats and those of the Image section. They are locked on your PC, and our server hands them on without keeping any. It is off until you switch it on, on both PCs: Settings, Sync, Pictures too. A picture that you delete on one PC stays on the other
+
 ## 1.21.1
 
 One important repair for sync without an account.
