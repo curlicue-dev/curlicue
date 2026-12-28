@@ -17,8 +17,8 @@ function questionCard(questions) {
 function planCard(steps) {
   const waiting = state.job.state === "approval";
   return h("div", { class: "card" }, h("h3", {}, `The plan has ${plural(steps, "step")}`),
-    waiting && h("p", { class: "muted" }, "Check the map and the assumptions. To change something, click a step, or write what you want below."),
-    waiting && h("div", { class: "row" }, h("button", { class: "main", onclick: () => post("approve") }, "Approve"), h("button", { onclick: () => post("redo-plan", {}) }, "Make a different plan")));
+    waiting && h("p", { class: "muted" }, "Look at the steps on the map. To change something, press a step, or write what you want below."),
+    waiting && h("div", { class: "row wrap" }, h("button", { onclick: () => post("redo-plan", {}) }, "Make a different plan")));
 }
 
 function reportCard(r) {

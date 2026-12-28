@@ -91,6 +91,6 @@ def facts(path):
         "name": str(found.get("general.name") or Path(path).stem)[:80], "kind": kind, "type": str(found.get("general.type") or "model"),
         "context": number("context_length"), "layers": number("block_count"), "experts": number("expert_count"),
         "predicts": number("nextn_predict_layers"),          # layers that guess the next words, built into the file
-        "talks": bool(template), "thinks": any(word in template for word in ("enable_thinking", "<think", "reasoning_effort", "reasoning_content")),
+        "talks": bool(template), "tools": "tools" in template, "thinks": any(word in template for word in ("enable_thinking", "<think", "reasoning_effort", "reasoning_content")),
         "temperature": found.get("general.sampling.temp"), "top_k": found.get("general.sampling.top_k"), "min_p": found.get("general.sampling.min_p"),
     }

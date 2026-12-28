@@ -14,6 +14,7 @@ from pathlib import Path
 
 import config
 from harness import documents, environments, extras, ideas, make_room, maps, monitor, notes, scheduler, speech, survey, taskbar, timers, voice
+from harness.claw import Claw
 from harness.connectors import Connectors
 from harness.easel import KINDS, ImageRoom
 from harness.files import CommandError, Workspace, check_project_folder, inside, real
@@ -67,7 +68,8 @@ class ControlCentre(LocalSite):
         self.easel = ImageRoom(store.broadcast, engine)
         self.workshop, self.shop = Workshop(store.broadcast, engine), Shop(store.broadcast)
         self.workshop.keep, self.shop.ready = self.shop.keep, self._set_up
-        self.rooms = [self.private, self.talk, self.easel, self.workshop]
+        self.claw = Claw(store.broadcast, engine)
+        self.rooms = [self.private, self.talk, self.easel, self.workshop, self.claw]
         for room in self.rooms:
             room.wanted_eye = lambda: store.settings().get("eyes", "")
             room.others = [r for r in self.rooms if r is not room]
@@ -208,6 +210,29 @@ class Handler(LocalHandler):
 
     def post_sheet_keep(self, d):
         return {"folder": str(extras.keep_page(d["html"], d.get("title", "")))}
+
+    # ------------------------------------------------------------ OpenClaw
+    def get_claw(self, _):
+        return self.server.claw.view()
+
+    def post_claw_install(self, _):
+        self.server.claw.install()
+
+    def post_claw_remove(self, _):
+        self.server.claw.remove()
+
+    def post_claw_start(self, d):
+        self.server.claw.start(d["model"], d.get("think"))
+
+    def post_claw_open(self, _):
+        self.server.claw.show()
+
+    def post_claw_stop(self, _):
+        self.server.claw.shut()
+
+    def post_claw_files(self, _):
+        self.server.claw.files.mkdir(parents=True, exist_ok=True)
+        os.startfile(self.server.claw.files)
 
     # ------------------------------------------------------------ connectors
     def get_connectors(self, _):

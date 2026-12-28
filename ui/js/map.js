@@ -1,4 +1,4 @@
-// The plan as a map, left to right. Steps light up as they run.
+// The plan as a map, left to right or top to bottom. Steps light up as they run.
 import { h, icon, svg } from "./util.js";
 import { state } from "./state.js";
 import { modelName, modelTag, PHASE, STEP } from "./words.js";
@@ -44,6 +44,8 @@ export function map(view) {
   const edges = svg("svg", { class: "edges" }), field = h("div", { class: "map" }, edges), nodes = new Map();
   let focused = null;
   view.replaceChildren(field);
+  let size = "";                                                 // the map is laid out again when its place changes
+  new ResizeObserver((_, watcher) => { if (!field.isConnected) return watcher.disconnect(); const now = `${view.clientWidth} ${view.clientHeight}`; if (now !== size) { size = now; render(); } }).observe(view);
 
   render();
   return render;
@@ -63,26 +65,56 @@ export function map(view) {
     steps.forEach((s) => levelOf(s.id));
     const columns = [];
     for (const step of steps) (columns[level.get(step.id)] ||= []).push(step);
-    const gaps = columns.length + 1, solid = EDGE * 2 + ENDS * (steps.length ? 2 : 1) + WIDE * columns.length;
-    const ACROSS = Math.max(44, Math.min(76, (view.clientWidth - 6 - solid) / gaps)), zoom = Math.max(0.8, Math.min(1, (view.clientWidth - 6) / (solid + ACROSS * gaps)));   // squeeze the gaps first, then the cards
-    const tallest = Math.max(1, ...columns.map((c) => c?.length || 0)), height = Math.max(view.clientHeight / zoom - 4, tallest * (HIGH + DOWN) + EDGE * 2), middle = height / 2, spots = new Map();
-    let x = EDGE;
-    spots.set("start", { x, y: middle - 28, w: ENDS, h: 56 });
-    x += ENDS + ACROSS;
-    for (const column of columns) {
-      const top = middle - (column.length * (HIGH + DOWN) - DOWN) / 2;
-      column.forEach((step, i) => spots.set(step.id, { x, y: top + i * (HIGH + DOWN), w: WIDE, h: HIGH }));
-      x += WIDE + ACROSS;
+    // Left to right if that fits, else from top to bottom: then a long plan scrolls the way everything else does
+    const room = view.clientWidth - 6, gaps = columns.length + 1, solid = EDGE * 2 + ENDS * (steps.length ? 2 : 1) + WIDE * columns.length, down = steps.length > 0 && solid + 40 * gaps > room;
+    const most = Math.max(1, ...columns.map((c) => c?.length || 0)), spots = new Map();
+    let wide, height, zoom;
+    if (down) {
+      const NEXT = 34, BESIDE = 18;
+      wide = Math.max(room, EDGE * 2 + most * (WIDE + BESIDE) - BESIDE);
+      zoom = Math.max(0.7, Math.min(1, room / wide));
+      wide = Math.max(wide, room / zoom);
+      const whole = 56 * 2 + columns.length * HIGH + gaps * NEXT;
+      height = Math.max(view.clientHeight / zoom - 4, whole + EDGE * 2);
+      let y = Math.max(EDGE, (height - whole) / 2);
+      spots.set("start", { x: (wide - ENDS) / 2, y, w: ENDS, h: 56 });
+      y += 56 + NEXT;
+      for (const column of columns) {
+        const left = (wide - column.length * (WIDE + BESIDE) + BESIDE) / 2;
+        column.forEach((step, i) => spots.set(step.id, { x: left + i * (WIDE + BESIDE), y, w: WIDE, h: HIGH }));
+        y += HIGH + NEXT;
+      }
+      spots.set("end", { x: (wide - ENDS) / 2, y, w: ENDS, h: 56 });
+    } else {
+      const ACROSS = Math.max(40, Math.min(76, (room - solid) / gaps));
+      zoom = 1;
+      height = Math.max(view.clientHeight - 4, most * (HIGH + DOWN) + EDGE * 2);
+      const middle = height / 2;
+      let x = Math.max(EDGE, (room - solid - ACROSS * gaps) / 2 + EDGE);
+      if (!steps.length) x = EDGE;
+      spots.set("start", { x, y: middle - 28, w: ENDS, h: 56 });
+      x += ENDS + ACROSS;
+      for (const column of columns) {
+        const top = middle - (column.length * (HIGH + DOWN) - DOWN) / 2;
+        column.forEach((step, i) => spots.set(step.id, { x, y: top + i * (HIGH + DOWN), w: WIDE, h: HIGH }));
+        x += WIDE + ACROSS;
+      }
+      if (steps.length) { spots.set("end", { x, y: middle - 28, w: ENDS, h: 56 }); x += ENDS; }
+      wide = Math.max(room, x + EDGE);
     }
-    if (steps.length) { spots.set("end", { x, y: middle - 28, w: ENDS, h: 56 }); x += ENDS; }
-    field.style.width = `${x + EDGE}px`;
+    field.style.width = `${wide}px`;
     field.style.height = `${height - 2}px`;
     field.style.zoom = zoom;
-    edges.setAttribute("width", x + EDGE);
+    edges.setAttribute("width", wide);
     edges.setAttribute("height", height - 2);
 
     const curve = (from, to, kind) => {
-      const a = spots.get(from), b = spots.get(to), x1 = a.x + a.w, y1 = a.y + a.h / 2, y2 = b.y + b.h / 2, bend = Math.max(34, (b.x - x1) / 2);
+      const a = spots.get(from), b = spots.get(to);
+      if (down) {
+        const x1 = a.x + a.w / 2, y1 = a.y + a.h, x2 = b.x + b.w / 2, bend = Math.max(16, (b.y - y1) / 2);
+        return svg("path", { d: `M${x1} ${y1}C${x1} ${y1 + bend} ${x2} ${b.y - bend} ${x2} ${b.y}`, class: kind });
+      }
+      const x1 = a.x + a.w, y1 = a.y + a.h / 2, y2 = b.y + b.h / 2, bend = Math.max(34, (b.x - x1) / 2);
       return svg("path", { d: `M${x1} ${y1}C${x1 + bend} ${y1} ${b.x - bend} ${y2} ${b.x} ${y2}`, class: kind });
     };
     const lines = [], used = new Set();
@@ -115,8 +147,8 @@ export function map(view) {
       const model = step.phase === "code" && step.attempts >= state.secondFrom ? state.second : state.phases?.[step.phase];
       const mark = { passed: "check", failed: "cross", skipped: "alert" }[step.state], busy = now(step), parent = state.steps.find((s) => s.id === step.parent);
       node.className = `node ${step.state} ${state.picked === id ? "picked" : ""}`;
-      node.title = parent ? `Part of “${parent.title}”` : "";
-      if (busy && !past && focused !== id) { focused = id; node.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" }); }
+      node.title = parent ? `${step.title}\nPart of “${parent.title}”` : step.title;
+      if (busy && !past && focused !== id) { focused = id; node.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" }); }
       node.replaceChildren(h("span", { class: "badge" }, mark ? icon(mark) : String(number)), h("span", { class: "name" }, step.title),
         h("span", { class: "under" }, h("span", { class: "clip" }, busy && !past ? (step.state === "testing" ? "Testing" : PHASE[step.phase] || STEP[step.state]) : STEP[step.state], step.attempts > 1 && !past ? `, try ${step.attempts}` : ""),
           busy && !past && model ? modelTag(model, modelName(model).split(" ")[0]) : phases(step) || ""));

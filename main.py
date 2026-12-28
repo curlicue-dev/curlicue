@@ -74,6 +74,7 @@ class Harness:
         self.engine.shut_down()
         self.centre.private.fire()
         self.centre.connectors.hang_up()
+        self.centre.claw.shut()
         self.centre.talk.close()
         self.centre.easel.close()
         self.centre.sync.last_call()

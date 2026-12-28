@@ -4,7 +4,8 @@ import { connect, load, on, post, state, tell } from "./state.js";
 import { BUSY, JOB, OPEN } from "./words.js";
 import { home, jobsSide } from "./home.js";
 import { chat } from "./chat.js";
-import { map } from "./map.js";
+import { claw } from "./claw.js";
+import { leaves, map } from "./map.js";
 import { side } from "./side.js";
 import { activity, files, gallery, timeline } from "./tabs.js";
 import { enter } from "./private.js";
@@ -17,9 +18,10 @@ import { greetNew } from "./welcome.js";
 import "./room.js";
 import { closeDrawer } from "./step.js";
 import { squirrel } from "./squirrel.js";
+import { waiting } from "./waiting.js";
 import { addStepSheet, environmentSheet, settingsSheet } from "./sheets.js";
 
-const TABS = { map: ["Map", map], activity: ["Activity", activity], files: ["Files", files], gallery: ["Gallery", gallery], timeline: ["Timeline", timeline] };
+const TABS = { chat: ["Chat", (view) => { view.replaceChildren(chat()); }], details: ["Details", (view) => { view.replaceChildren(side()); }], map: ["Map", map], activity: ["Activity", activity], files: ["Files", files], gallery: ["Gallery", gallery], timeline: ["Timeline", timeline] };
 const SECTIONS = { chat: ["Chat", "chat"], image: ["Image", "image"], agent: ["Agent", "hammer"], toys: ["Toys", "ball"], models: ["Models", "box"] };
 const root = document.documentElement, nav = document.getElementById("nav"), top = document.getElementById("top"), main = document.getElementById("main");
 let pausing = false, section = "chat";
@@ -33,7 +35,7 @@ function go(there, text = "") {
 on("go", ({ to, text }) => go(to, text));
 
 // ---------------------------------------------------------------- the sidebar
-const studio = () => section === "agent" && Boolean(state.job);
+const studio = () => section === "agent" && Boolean(state.job) && !inClaw();
 const remember = (key, value) => { try { localStorage.setItem(key, value); } catch { /* it is only a habit */ } }, recall = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
 // The studio has columns of its own, so the sidebar starts out narrow there. Both choices are remembered
 const slim = () => (recall(studio() ? "slim-studio" : "slim") ?? (studio() ? "1" : "0")) === "1";
@@ -93,12 +95,17 @@ function drawAbout() {
 }
 
 // ---------------------------------------------------------------- the top of a job
+/** The Agent section has two sides: our own agent, and OpenClaw. */
+const inClaw = () => section === "agent" && recall("agent-side") === "claw";
+const sides = () => h("div", { class: "segments sides", role: "group", "aria-label": "Which agent" }, [["", "Projects"], ["claw", "OpenClaw"]].map(([key, name]) => h("button", { "aria-pressed": String(key === (inClaw() ? "claw" : "")), onclick: () => { remember("agent-side", key); drawAll(); } }, name)));
 function drawTop() {
   const job = state.job;
-  top.hidden = !studio();
+  top.hidden = section !== "agent";
   if (top.hidden) return;
+  if (inClaw() || !job) return top.replaceChildren(sides());
   const [text, tone] = JOB[job.state] || [], busy = BUSY.includes(job.state);
   top.replaceChildren(...[
+    sides(),
     h("h1", { class: "title clip", title: job.title }, job.title),
     h("span", { class: `pill ${tone}` }, pausing && busy ? "Pausing after this action" : text),
     h("span", { class: "grow" }),
@@ -133,44 +140,66 @@ function banner() {
 }
 
 // ---------------------------------------------------------------- the middle
-let view, tabBar, bannerSpot, current;
+let view, tabBar, bannerSpot, current, toy, toySpot;
+// Three columns need room. With less, what is on the sides becomes a tab
+const small = matchMedia("(max-width: 1240px)"), tiny = matchMedia("(max-width: 860px)"), shownTabs = () => ["chat", "map", "activity", "files", "gallery", "timeline", "details"].filter((n) => (n !== "chat" || tiny.matches) && (n !== "details" || small.matches));
+for (const size of [small, tiny]) size.addEventListener("change", () => { if (studio()) drawMain(); });
+
+/** Something to watch below the map while the agent works. It can take an hour. */
+function drawToy() {
+  if (!toySpot) return;
+  const job = state.job, on = Boolean(job && BUSY.includes(job.state) && state.tab === "map");
+  toySpot.hidden = !on;
+  if (!on) return toySpot.replaceChildren();
+  toy ||= waiting({ small: true });
+  if (!toySpot.contains(toy.node)) toySpot.replaceChildren(toy.node);
+  const steps = leaves(state.steps), done = steps.filter((s) => ["passed", "failed", "skipped"].includes(s.state)).length, now = steps.find((s) => ["running", "testing", "replanning"].includes(s.state));
+  toy.update(job.id, { phase: "writing", title: now ? `Step ${Math.min(steps.length, done + 1)} of ${steps.length}: ${now.title}` : JOB[job.state][0], part: steps.length ? done / steps.length : 0 });
+}
+
 function showTab(name) {
+  if (!shownTabs().includes(name)) name = "map";
   state.tab = name;
   for (const button of tabBar.children) button.setAttribute("aria-selected", button.dataset.tab === name);
+  view.classList.toggle("whole", name === "chat");
   current = TABS[name][1](view);
+  drawToy();
 }
 const drawBanner = () => bannerSpot?.replaceChildren(...[banner()].filter(Boolean));
 
 function drawMain() {
   closeDrawer();
   root.classList.toggle("private", state.private && ["chat", "image"].includes(section));
-  bannerSpot = current = null;
+  bannerSpot = current = toySpot = null;
   if (section !== "agent") {
     const room = ({ chat: talkRoom, image: easelRoom, toys: toyRoom, models: modelRoom })[section]();
     slot.replaceChildren(room.side);
     return main.replaceChildren(room);
   }
-  slot.replaceChildren(jobsSide(closeJob));
+  slot.replaceChildren(...(inClaw() ? [] : [jobsSide(closeJob)]));
+  if (inClaw()) return main.replaceChildren(claw());
   if (!state.job) return main.replaceChildren(home());
-  tabBar = h("div", { class: "tabs", role: "tablist" }, Object.entries(TABS).map(([name, [label]]) => h("button", { role: "tab", "data-tab": name, onclick: () => showTab(name) }, label)));
+  tabBar = h("div", { class: "tabs", role: "tablist" }, shownTabs().map((name) => [name, TABS[name]]).map(([name, [label]]) => h("button", { role: "tab", "data-tab": name, onclick: () => showTab(name) }, label)));
   view = h("div", { class: "view" });
   bannerSpot = h("div");
-  main.replaceChildren(h("div", { class: "studio" }, chat(), h("section", { class: "column" }, tabBar, bannerSpot, view), side()));
+  toySpot = h("div", { class: "studio-toy" });
+  main.replaceChildren(h("div", { class: "studio" }, !tiny.matches && chat(), h("section", { class: "column" }, tabBar, bannerSpot, view, toySpot), !small.matches && side()));
   drawBanner();
   showTab(state.tab);
 }
 const drawAll = () => { drawNav(); drawTop(); drawMain(); };
 
-const refreshTop = onFrame(() => { drawNav(); drawTop(); }), refreshTab = onFrame(() => current?.()), refreshAbout = onFrame(() => { if (!about.querySelector(":active")) drawAbout(); });      // not between pressing a bar and letting go: the press would be lost
+const refreshToy = onFrame(() => drawToy()), refreshTop = onFrame(() => { drawNav(); drawTop(); }), refreshTab = onFrame(() => current?.()), refreshAbout = onFrame(() => { if (!about.querySelector(":active")) drawAbout(); });      // not between pressing a bar and letting go: the press would be lost
 let opened = false;
 // A change of the job must not tear down a chat that is being written, so the other sections stay as they are
 on("reload", () => { pausing = false; drawNav(); drawTop(); if (section === "agent" || !opened) drawMain(); opened = true; });
-on("job", (before) => { if (before !== state.job.state) { pausing = false; drawBanner(); } refreshTop(); refreshTab(); });
+on("job", (before) => { if (before !== state.job.state) { pausing = false; drawBanner(); } refreshTop(); refreshTab(); refreshToy(); });
 on("model online settings jobs update", refreshTop);
 on("gauges", refreshAbout);
 window.addEventListener("resize", refreshAbout);
 on("pausing", () => { pausing = true; refreshTop(); });
 on("steps event queue", refreshTab);
+on("steps", refreshToy);
 on("show-tab", (name) => studio() && showTab(name));
 on("private-mode", () => { if (["chat", "image"].includes(section)) drawMain(); });
 
