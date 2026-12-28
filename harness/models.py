@@ -57,6 +57,7 @@ class Reply:
     speed: float = 0                 # tokens per second
     hidden: str = ""                 # the beginning of what the server sent, but not as text or thinking
     thought_speed: float = 0         # tokens per second while it was thinking
+    calls: list = None               # tools that the model wants to use: [{id, name, arguments}]
     settled: int = 0                 # after how many tokens the thinking was ended because the answer was there
 
 
@@ -336,7 +337,7 @@ class ModelManager:
         except (OSError, ValueError, http.client.HTTPException):
             return False
 
-    def count_tokens(self, messages, thinking=False):
+    def count_tokens(self, messages, thinking=False, tools=None):
         """Exact size of a request, using the model's own template. Pictures are estimated."""
         plain, pictures = [], 0
         if self.catalogue[self.key].native:
@@ -348,7 +349,7 @@ class ModelManager:
                 content = "\n".join(part["text"] for part in content if part["type"] == "text")
             plain.append({**message, "content": content})
         connection, response = self._post("/apply-template", {
-            "messages": plain, "chat_template_kwargs": {"enable_thinking": thinking}})
+            "messages": plain, "chat_template_kwargs": {"enable_thinking": thinking}, **({"tools": tools} if tools else {})})
         prompt = json.loads(response.read()).get("prompt", "")
         connection.close()
         connection, response = self._post("/tokenize", {"content": prompt, "add_special": True})
@@ -431,6 +432,14 @@ class ModelManager:
                     delta = choice.get("delta", {})
                     if delta.get("reasoning_content") or delta.get("content"):
                         seen_at = reply.tokens
+                    elif delta.get("tool_calls"):
+                        seen_at = reply.tokens
+                        for piece in delta["tool_calls"]:
+                            calls = reply.calls = reply.calls or []
+                            while len(calls) <= piece.get("index", 0):
+                                calls.append({"id": "", "name": "", "arguments": ""})
+                            one, said = calls[piece.get("index", 0)], piece.get("function") or {}
+                            one["id"], one["name"], one["arguments"] = piece.get("id") or one["id"], one["name"] + (said.get("name") or ""), one["arguments"] + (said.get("arguments") or "")
                     elif any(v for k, v in delta.items() if k != "role"):
                         hidden = (hidden + json.dumps(delta))[:600]
                     if delta.get("reasoning_content"):

@@ -1,0 +1,2 @@
+MapLibre GL JS 6.23.1, https://github.com/maplibre/maplibre-gl-js, under the 3-Clause BSD License (see LICENSE).
+From the package maplibre-gl on npm, compared with its sum. Unchanged, except that the two files end in .js here.

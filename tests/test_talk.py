@@ -1,6 +1,7 @@
 """The Chat section: conversations are saved, can be answered again, renamed and deleted."""
 import os
 import base64
+import json
 import tempfile
 import threading
 import time
@@ -12,6 +13,7 @@ import config
 from harness import voice, web_search
 from harness.models import LowMemory, ModelError, ModelManager, Reply
 from harness.files import CommandError
+from harness.connectors import Connectors
 from harness.easel import ImageRoom
 from harness.private import PrivateRoom
 from harness.talk import TalkRoom
@@ -21,7 +23,7 @@ PICTURE = "data:image/png;base64,iVBORw0KGgo="
 
 class Talking(unittest.TestCase):
     def setUp(self):
-        count = mock.patch.object(ModelManager, "count_tokens", lambda _, messages, thinking=False: len(str(messages)) // 4)      # no server runs here
+        count = mock.patch.object(ModelManager, "count_tokens", lambda _, messages, thinking=False, tools=None: len(str(messages)) // 4)      # no server runs here
         count.start()
         self.addCleanup(count.stop)
         folder = tempfile.TemporaryDirectory()
@@ -210,6 +212,78 @@ class Talking(unittest.TestCase):
         with mock.patch.object(web_search, "look_up", return_value=([], ["No connection."])):
             entry = self.room.view(self.say("Tell me about the moon", search=True))["talk"]["entries"][1]
         self.assertEqual((entry["search"]["problem"], entry["text"][:6]), ("No connection.", "answer"))
+
+    def connected(self, *replies):
+        """A chat with one connector, and a model that says these things: a text, or {tool: its input} for calls."""
+        row = {"key": "mcp-0000000a", "name": "Notes", "state": "ready", "tools": [{"name": "find", "description": "Finds a note"}], "always": []}
+        self.used, left, room = [], list(replies), self.room
+        room.connectors = Connectors(folder=config.TALKS_DIR)
+        room.connectors.rows = [row]
+        room.connectors.call = lambda r, tool, values, stop=None: (self.used.append((tool["name"], values)), ("The key is under the mat.", True))[1]
+        room.models.count_tokens, room.models.key = lambda *_, **__: 100, "big"
+        self.addCleanup(setattr, room.models, "key", None)
+
+        def chat(messages, extra=None, **_):
+            self.asked.append(messages)
+            self.told = extra
+            said = left.pop(0)
+            if isinstance(said, str):
+                room._from_model("stream", {"part": "reply", "text": said})
+                return Reply(said)
+            return Reply("", calls=[{"id": "c1", "name": extra["tools"][0]["function"]["name"] if k == "find" else k, "arguments": v if isinstance(v, str) else json.dumps(v)} for k, v in said.items()])
+        room.models.chat = chat
+        return row
+
+    def answer(self, text, verdict):
+        name = self.room.send(text, "big", tools=["mcp-0000000a"])["id"]
+        for _ in range(200):
+            calls = self.room.view(name)["talk"]["entries"][1].get("calls", [])
+            if calls and calls[-1]["state"] == "asking":
+                self.room.allow("an older one", "always")
+                self.assertEqual(self.used, [])
+                self.room.allow(calls[-1]["id"], verdict) if verdict else self.room.halt()
+                break
+            time.sleep(0.01)
+        self.room.thread.join(10)
+        return self.room.view(name)["talk"]["entries"][1]
+
+    def test_a_connector_is_used_only_when_allowed(self):
+        row = self.connected({"find": {"words": "key"}}, "It is under the mat.")
+        entry = self.answer("Where is the key?", "once")
+        self.assertEqual((self.used, entry["text"], entry["calls"][0]["state"], row["always"]), ([("find", {"words": "key"})], "It is under the mat.", "done", []))
+        self.assertEqual([m["role"] for m in self.asked[-1][-2:]], ["assistant", "tool"])
+        self.assertIn("under the mat", self.asked[-1][-1]["content"])
+
+    def test_no_means_no(self):
+        self.connected({"find": {}}, "Then I cannot say.")
+        entry = self.answer("Where is the key?", "no")
+        self.assertEqual((self.used, entry["calls"][0]["state"], entry["text"]), ([], "refused", "Then I cannot say."))
+        self.assertIn("did not allow", self.asked[-1][-1]["content"])
+
+    def test_stop_while_it_asks(self):
+        self.connected({"find": {}}, "Never said.")
+        entry = self.answer("Where is the key?", "")
+        self.assertEqual((self.used, entry["note"], entry["calls"][0]["state"], len(self.asked)), ([], "Stopped.", "refused", 1))
+
+    def test_always_is_remembered_and_nonsense_is_survived(self):
+        row = self.connected({"find": "not json"}, {"no_such_tool": {}}, {"find": {"a": 1}}, "Done.")
+        row["always"] = ["find"]
+        self.room.send("Go", "big", tools=["mcp-0000000a"])
+        self.room.thread.join(10)
+        self.assertEqual((len(self.used), self.room.entries[-1]["text"]), (1, "Done."))
+
+    def test_it_does_not_call_for_ever(self):
+        row = self.connected(*[{"find": {}}] * self.room.ROUNDS, "Enough.")
+        row["always"] = ["find"]
+        self.room.send("Go", "big", tools=["mcp-0000000a"])
+        self.room.thread.join(10)
+        self.assertEqual((len(self.used), self.told["tool_choice"], self.room.entries[-1]["text"]), (self.room.ROUNDS, "none", "Enough."))
+
+    def test_connectors_that_are_off_are_not_mentioned(self):
+        self.connected("Hello.")
+        self.room.models.chat = self.reply
+        self.say("Hello")
+        self.assertNotIn("find", str(self.asked[-1]))
 
     def test_it_says_when_it_did_not_search(self):
         self.notes('{"searches": []}')

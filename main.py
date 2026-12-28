@@ -13,7 +13,7 @@ import urllib.request
 from pathlib import Path
 
 import config
-from harness import taskbar
+from harness import maps, taskbar
 from harness.engine import ACTIVE, Engine
 from harness.fake_model import FakeModels
 from harness.models import ModelManager
@@ -68,6 +68,7 @@ class Harness:
         self.centre.stopping = True
         self.engine.shut_down()
         self.centre.private.fire()
+        self.centre.connectors.hang_up()
         self.centre.talk.close()
         self.centre.easel.close()
         self.centre.sync.last_call()
@@ -142,6 +143,8 @@ def main():
     harness.start()
     harness.centre.updater.watch(lambda: harness.store.settings()["updates"])
     harness.centre.sync.watch()
+    harness.centre.shop.watch()
+    threading.Thread(target=maps.tidy, daemon=True).start()
     harness.show_window()
     print("Curlicue is open. Close its window when no job is running, or press Stop here, to end it.")
     try:

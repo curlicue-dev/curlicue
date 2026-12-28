@@ -13,6 +13,7 @@ import { card, cookAt, forget, inPlace, placing, readReport, resultCard, runner,
 import { kitchen } from "./cook.js";
 import { pagesOf, showable, stage, titleOf } from "./stage.js";
 import { EXAMPLES, toolMenu } from "./tools.js";
+import { connectorSheet } from "./connectors.js";
 import { choice, follower, hush, onSpeaking, readAloud, speaking, voiceSheet, warm } from "./speech.js";
 
 const wait = waiting({ small: true }), flow = stream(), live = h("div", { class: "answer live" }, wait.node, flow.node);
@@ -77,6 +78,7 @@ function hear(message) {
 on("talk", (message) => state.private || hear(message));
 on("private", (message) => state.private && hear(message));
 on("job reload", () => redraw());
+on("connectors", () => { if (draw && !state.private) open(); });
 let syncing = "";
 on("sync", () => { const now = `${state.sync?.state}${state.sync?.last}`; if (now !== syncing && state.sync?.state !== "working" && draw && !state.private) open(); syncing = now; });      // the signs beside the chats
 on("private-wiping", () => { forget(); aimed = null; files = []; images = []; draft = doing = ""; reads++; editing = -1; if (speaking()) hush(); });
@@ -133,6 +135,15 @@ function searched(s) {
   return h("details", { class: "small" }, h("summary", {}, `Searched for ${s.words.join(", ")} · ${s.sources.length} found`), h("ol", { class: "sources" }, s.sources.map((x) => h("li", {}, h("a", { href: x.address, target: "_blank", rel: "noreferrer noopener", title: x.address }, x.title)))));
 }
 
+const CALL = { asking: "wants to use", running: "Using", done: "Used", failed: "Tried", refused: "Did not use" };
+/** What the model did with connectors, and the question whether it may. */
+function called(all) {
+  return all?.length > 0 && h("div", { class: "calls" }, all.map((c) => (c.state === "asking" ? h("div", { class: "call-ask", role: "group", "aria-label": `Permission for ${c.by}` },
+    h("div", { class: "row" }, icon("plug"), h("b", { class: "grow break" }, `Use ${c.by}: ${c.tool}?`)), h("div", { class: "faint small" }, `This is what it sends to ${c.by}:`), h("pre", { class: "small" }, c.input),
+    h("div", { class: "row wrap" }, h("button", { class: "main", onclick: () => post("talk-allow", { id: c.id, answer: "once" }) }, "Allow once"), h("button", { onclick: () => post("talk-allow", { id: c.id, answer: "always" }) }, "Always allow this tool"), h("button", { class: "quiet", onclick: () => post("talk-allow", { id: c.id, answer: "no" }) }, "Don't allow")))
+    : h("details", { class: `small call ${c.state}` }, h("summary", {}, icon("plug"), `${CALL[c.state] || "Used"} ${c.by} · ${c.tool}`), h("div", { class: "faint" }, "Sent"), h("pre", {}, c.input), c.output && h("div", { class: "faint" }, c.state === "failed" ? "It did not work" : "Came back"), c.output && h("pre", {}, c.output)))));
+}
+
 async function branch(i) {
   const made = await post("talk-branch", { id: current, index: i });
   if (made) { toast("This is a copy up to that message."); open(made.id); }
@@ -146,9 +157,10 @@ function entry(e, last, i) {
     h("div", { class: `row tools ${view.working ? "later" : ""}` }, tool("copy", "Copy", () => copy(e.text)), edit, tool("back", "Roll back to before this message", () => rollBack(e, i)), tool("bin", "Delete this message", () => drop(i))));      // its place is kept, or everything below it would shift
   const busy = last && view.working;
   writing = busy; placing(`${current}:${i}`);
-  if (busy && !e.text) return live;                               // one block that stays, so that nothing flickers
+  if (busy && !e.text) return e.calls ? h("div", { class: "answer" }, called(e.calls), e.calls.at(-1).state !== "asking" && live) : live;                               // one block that stays, so that nothing flickers
   return h("div", { class: "answer" },
     e.thinking && h("details", {}, h("summary", {}, "Thoughts"), h("div", { class: "break thoughts" }, e.thinking)),
+    called(e.calls),
     e.text && h("div", { class: "prose" }, markdown(e.text, block, below)),
     busy && view.meter?.phase === "memory" && h("div", { class: "faint small typing" }, "Making a note"),
     searched(e.search),
@@ -168,7 +180,7 @@ export function talkRoom() {
   list.append(inner);
   const input = h("textarea", { rows: 1, placeholder: state.private ? "Ask anything. Nothing is saved…" : "Ask anything…", "aria-label": "Message", autocomplete: "off", spellcheck: state.private ? "false" : "true", value: draft });      // autocomplete off: or Edge keeps typed text in its session file
   const grow = () => { input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight, 220)}px`; };
-  const toolbox = toolMenu(), leftRow = h("div", { class: "row wrap" }), rightRow = h("div", { class: "row" }), controls = h("div", { class: "row controls" }, leftRow, rightRow), added = h("div", { class: "added" });
+  const toolbox = toolMenu(connectorSheet), leftRow = h("div", { class: "row wrap" }), rightRow = h("div", { class: "row" }), controls = h("div", { class: "row controls" }, leftRow, rightRow), added = h("div", { class: "added" });
   const file = h("input", { type: "file", multiple: true, hidden: true, onchange: () => { [...file.files].forEach(add); file.value = ""; } });
   // One file after another, so that each knows how much room is left. reads goes up when the message is dropped: then what was being read is dropped too
   let line = Promise.resolve();
@@ -482,7 +494,7 @@ export function talkRoom() {
     listen();
     if (shown !== current) { nodes = []; shown = current; goal = "end"; gliding++; if (speaking() && reading?.id !== current) hush(); }
     const next = entries.map((e, i) => {                         // only what changed is drawn again: a long reply would flicker otherwise
-      const last = i === entries.length - 1, key = JSON.stringify([editing === i, editing === i || e.edited, Boolean(e.seen), view.working, e.text, e.text || !last || !view.working ? e.thinking : "live", e.note, last, last && view.working, last && view.working && view.meter?.phase === "memory", e.memory, e.search, last && picked, thinking, e.who === "model" && results().length]);
+      const last = i === entries.length - 1, key = JSON.stringify([editing === i, editing === i || e.edited, Boolean(e.seen), view.working, e.text, e.text || !last || !view.working ? e.thinking : "live", e.note, last, last && view.working, last && view.working && view.meter?.phase === "memory", e.memory, e.search, e.calls, last && picked, thinking, e.who === "model" && results().length]);
       if (nodes[i]?.key === key) return nodes[i];
       const before = nodes[i]?.node, opened = before?.querySelector("details[open]"), node = inPlace(before, entry(e, last, i));
       if (opened) node.querySelector("details")?.setAttribute("open", "");

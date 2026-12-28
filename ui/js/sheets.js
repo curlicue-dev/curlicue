@@ -43,6 +43,7 @@ export function settingsSheet() {
   watching = tellSync;
   showSheet("Settings", [
     row("Sync", syncState, h("button", { onclick: syncSheet }, state.sync?.address ? "Change" : "Set up")),
+    row("Connectors", "Tools of other services and programs, for Chat (MCP)", h("button", { onclick: async () => (await import("./connectors.js")).connectorSheet() }, "Open")),
     row("New versions", version, look),
     row("Tour", "What is where, in a minute", h("button", { onclick: () => welcome() }, "Show me")),
     toggle("updates", "Look for new versions by itself", "Now and then, online. A new version is tried out first and installed when you open the app."),

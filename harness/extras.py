@@ -6,7 +6,7 @@ import shutil
 import threading
 
 import config
-from harness import sandbox
+from harness import connectors, sandbox
 from harness.files import CommandError
 
 TOOLS = {
@@ -30,27 +30,36 @@ TOOLS = {
              "```sums\ntitle: Road trip\ndistance = 640 | km\nuse per 100 km = 7.5 | litres\nprice = 1.9 | $\nfuel cost = distance / 100 * use per 100 km * price | $\n```"),
     "lists": ("Checklists", "Plans and packing lists to tick off",
               "CHECKLISTS. When the user has things to do, pack, buy or prepare, write them as a block. A line with ## starts a group, and a detail can follow a |:\n```checklist\ntitle: Camping\n## Kitchen\n[ ] Stove | with a full gas bottle\n[ ] Matches\n```"),
+    "maps": ("Maps", "Places on a dark map or a satellite picture. Needs the internet",
+             "MAPS. When the user asks where something is, or for places to see, eat, stay or travel to, show them on a map. One line for each place: its real name with town and country, so that it can be found, then | and a few words. "
+             "Never write coordinates or links, because the app looks the places up:\n```map\ntitle: A day in Paris\nplace: Louvre Museum, Paris, France | art, go early\nplace: Jardin du Luxembourg, Paris, France | a walk\n```"),
     "code": ("Run Python", "A Run button on Python code, in the locked sandbox",
              "PYTHON. The user can press Run on a ```python block. It has Python 3.13 with only the standard library, no internet, no files of the user, no input() and 20 seconds. Write complete programs that print their result. You do not see the output unless the user sends it to you, so never make one up."),
 }
 
 
+NOT_PRIVATE = ("code", "maps")
+
+
 def valid(wanted):
-    """The tools among these that exist, always in the same order: then the model does not read everything again because the order changed."""
+    """The tools among these that exist, always in the same order: then the model does not read everything again because the order changed.
+    Connectors (harness/connectors.py) are named by their key."""
     wanted = [str(w) for w in wanted] if isinstance(wanted, (list, tuple)) else []
-    return tuple(k for k in TOOLS if k in wanted)
+    return (*(k for k in TOOLS if k in wanted), *sorted({w for w in wanted if connectors.KEY.match(w)}))
 
 
 def teach(tools):
     """What the model is told about them. Nothing at all when none is on."""
+    given, tools = tools, [t for t in tools if t in TOOLS]       # connectors are told in the way of each model
     if not tools:
         return ""
-    return ("\n\nThis app can show more than text. The user switched on the following because they want it used. When a request fits one of them, use it right away, also when they do not name it, and do not only offer it. When none fits, such as for a plain question or a talk, answer as usual. Write its block exactly in this form.\n\n" + "\n\n".join(TOOLS[t][2] for t in tools))
+    return ("\n\nThis app can show more than text. The user switched on the following because they want it used. When a request fits one of them, use it right away, also when they do not name it, and do not only offer it. When none fits, such as for a plain question or a talk, answer as usual. Write its block exactly in this form.\n\n" + "\n\n".join(TOOLS[t][2] for t in tools)
+            + ("\n\nThese blocks are text that you write in your answer, not functions. Call a function only when the question is about what that function is for." if len(given) > len(tools) else ""))
 
 
 def choices(private=False):
-    """For the window. cost: about how many tokens each one takes in the conversation. Code cannot run in private mode, because the sandbox works with files."""
-    return [{"key": k, "name": name, "about": about, "cost": round(len(text) / 4, -1)} for k, (name, about, text) in TOOLS.items() if not (private and k == "code")]
+    """For the window. cost: about how many tokens each one takes in the conversation. Code cannot run in private mode, because the sandbox works with files, and maps go online."""
+    return [{"key": k, "name": name, "about": about, "cost": round(len(text) / 4, -1)} for k, (name, about, text) in TOOLS.items() if not (private and k in NOT_PRIVATE)]
 
 
 _one = threading.Lock()

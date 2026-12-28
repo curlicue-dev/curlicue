@@ -82,6 +82,15 @@ Videos stay on the computer that made them: they are too large for sync.
 
 What usually helps: a newer llama.cpp, guessing ahead with a predictor, a small helper model (`--spec-type`, `--spec-draft-model`), and `-ctk q8_0 -ctv q8_0` for more context in the same memory. When a speed suddenly jumps, read the text too: a model that repeats itself is very fast.
 
-## 5. A shortcut *
+## 5. Connectors
+
+**Settings > Connectors**, or **Tools > Connectors** in a chat. Press one of the list, or **Add your own**:
+
+- **On the web**: the address of an MCP server (Streamable HTTP), such as `https://example.com/mcp`. Leave the key empty if it has none or if you sign in: Curlicue then opens your browser. `http://` works only for this computer and your own network.
+- **A program on this computer**: the command that starts it, as in a terminal, such as `npx -y some-mcp-server` or `py C:\tools\my_server.py`, and its settings as `NAME=value`. It runs with your own rights, outside the sandbox.
+
+Then switch it on under **Tools** in a chat. Every tool takes some room in the conversation: switch off those you do not need. Small models handle a few tools better than many. The model must know how to call tools; most recent ones do.
+
+## 6. A shortcut *
 
 `.venv\Scripts\python -m harness.taskbar` puts Curlicue in the Start menu again.

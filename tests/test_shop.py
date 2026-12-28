@@ -232,6 +232,41 @@ class Hub(Base):
         self.assertEqual((self.shop.load["state"], self.shop.view({})["unfinished"]), ("done", []))
         self.assertIn({"Range": "bytes=1000-"}, [h for _, h in self.asked])
 
+    def broken_off(self, error):
+        with mock.patch.object(shop.Shop, "_stream", side_effect=error):
+            self.fetch("Big-Q4_K_M.gguf")
+
+    def test_it_goes_on_by_itself_when_the_app_opens(self):
+        self.broken_off(CommandError("The app was closed."))
+        self.shop = Shop(self.said.append)
+        self.shop.resume()
+        self.settle()
+        self.assertEqual((self.shop.load["state"], self.shop.unfinished), ("done", []))
+
+    def test_what_the_user_stopped_stays_stopped(self):
+        def stopped(*_, **__):
+            self.shop.cancel()
+            raise CommandError("Stopped.")
+        with mock.patch.object(shop.Shop, "_stream", side_effect=stopped):
+            self.fetch("Big-Q4_K_M.gguf")
+        self.shop = Shop(self.said.append)                       # also after a restart
+        self.shop.resume()
+        self.shop.resume(lost=True)
+        self.assertEqual((self.shop.load["state"], len(self.shop.unfinished)), ("idle", 1))
+        self.shop.carry_on(self.shop.view({})["unfinished"][0]["id"])       # but its button works
+        self.settle()
+        self.assertEqual(self.shop.unfinished, [])
+
+    def test_only_a_lost_connection_is_tried_again_later(self):
+        self.broken_off(CommandError("There is not enough room on the drive."))
+        self.shop.resume(lost=True)
+        self.assertEqual(len(self.shop.unfinished), 1)
+        self.shop.unfinished = []
+        self.broken_off(shop.Lost("No connection."))
+        self.shop.resume(lost=True)
+        self.settle()
+        self.assertEqual((self.shop.load["state"], self.shop.unfinished), ("done", []))
+
     def test_a_broken_off_one_can_be_dropped(self):
         with mock.patch.object(shop.Shop, "_stream", side_effect=CommandError("gone")):
             self.fetch("Big-Q4_K_M.gguf")

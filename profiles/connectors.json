@@ -1,0 +1,9 @@
+[
+ {"name": "DeepWiki", "address": "https://mcp.deepwiki.com/mcp", "about": "Ask questions about any public project on GitHub", "sign_in": false},
+ {"name": "Context7", "address": "https://mcp.context7.com/mcp", "about": "Up to date guides for programming libraries", "sign_in": false},
+ {"name": "Microsoft Learn", "address": "https://learn.microsoft.com/api/mcp", "about": "The official guides for Windows, Azure and .NET", "sign_in": false},
+ {"name": "Notion", "address": "https://mcp.notion.com/mcp", "about": "Your notes and pages", "sign_in": true},
+ {"name": "Todoist", "address": "https://ai.todoist.net/mcp", "about": "Your to-do lists", "sign_in": true},
+ {"name": "Linear", "address": "https://mcp.linear.app/mcp", "about": "Your projects and issues", "sign_in": true},
+ {"name": "Canva", "address": "https://mcp.canva.com/mcp", "about": "Your designs", "sign_in": true}
+]

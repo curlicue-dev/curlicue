@@ -133,6 +133,7 @@ class Room:
         if work in (getattr(self, "_reply", None), self._talk) and last.get("who") == "model":
             last["text"] = ""
             last.pop("thinking", None)
+            last.pop("calls", None)
 
     def _finished(self):
         pass
@@ -189,7 +190,7 @@ class Room:
             level["budget"] = max(options.thinks, min(level["budget"], options.context - used - least))
         thoughts = (level.get("budget") or options.thinks) if thinking else 0
         # MEASURED: a small model with 1,024 tokens for its answer broke off in the middle of a page. Here everything that is left may be used
-        reply = self.models.chat(messages, thinking=bool(thinking), stop=stop, max_tokens=max(least, options.context - used - thoughts - 100), **level)
+        reply = self._converse(messages, bool(thinking), stop, lambda used: max(least, options.context - used - thoughts - 100), used, level)
         if getattr(reply, "finish", "") == "length":
             with self.lock:
                 if visit == self.visit:
@@ -197,6 +198,10 @@ class Room:
         if self.kind == "talk":                                  # private mode writes nothing down
             speeds.note(model, getattr(reply, "thought_speed", 0))
         return reply
+
+    def _converse(self, messages, thinking, stop, room, used, level):
+        """room(used): how long the answer may be."""
+        return self.models.chat(messages, thinking=thinking, stop=stop, max_tokens=room(used), **level)
 
     def _prepared(self, messages, thinking):
         """A chance to change what is sent."""

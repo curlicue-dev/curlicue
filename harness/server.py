@@ -13,7 +13,8 @@ import time
 from pathlib import Path
 
 import config
-from harness import documents, environments, extras, ideas, make_room, monitor, notes, scheduler, speech, survey, taskbar, timers, voice
+from harness import documents, environments, extras, ideas, make_room, maps, monitor, notes, scheduler, speech, survey, taskbar, timers, voice
+from harness.connectors import Connectors
 from harness.easel import KINDS, ImageRoom
 from harness.files import CommandError, Workspace, check_project_folder, inside, real
 from harness.local_site import LocalHandler, LocalSite
@@ -61,6 +62,7 @@ class ControlCentre(LocalSite):
         self.private = PrivateRoom(store.broadcast, engine)
         self.timers = timers.Timers(self.live, lambda title, text: taskbar.notify(title, text))
         self.talk = TalkRoom(store.broadcast, engine)
+        self.connectors = self.talk.connectors = Connectors(store.broadcast)
         self.speaker = speech.Speaker()
         self.easel = ImageRoom(store.broadcast, engine)
         self.workshop, self.shop = Workshop(store.broadcast, engine), Shop(store.broadcast)
@@ -151,7 +153,7 @@ class Handler(LocalHandler):
     server: ControlCentre
     big = {"/api/talk-voice": 60_000_000,                    # about twenty minutes of speech
            "/api/talk-send": 12_000_000, "/api/private-send": 12_000_000, "/api/read-file": 45_000_000, "/api/easel-make": 36_000_000, "/api/private-make": 36_000_000, "/api/sheet-show": 6_500_000, "/api/sheet-keep": 6_500_000}      # pictures and documents
-    special = {"/api/live": "_live", "/api/picture": "_picture", "/api/sheet": "_sheet", "/api/private-picture": "_private_picture", "/api/easel-picture": "_easel_picture"}
+    special = {"/api/live": "_live", "/api/picture": "_picture", "/api/sheet": "_sheet", "/api/map-piece": "_map_piece", "/api/private-picture": "_private_picture", "/api/easel-picture": "_easel_picture"}
 
     # ------------------------------------------------------------ reading
     def _live(self, _):
@@ -183,6 +185,17 @@ class Handler(LocalHandler):
         html = self.server.sheets.get(query.get("id", ""))
         self._send(200, extras.dressed(html).encode(), "text/html; charset=utf-8", policy=extras.PAGE_POLICY) if html else self._send(404, b"not found", "text/plain")
 
+    def _map_piece(self, query):
+        try:
+            data, kind = maps.piece(query.get("u", ""))
+            self._send(200, data, kind if kind.startswith(("image/", "application/")) else "application/octet-stream")
+        except (CommandError, OSError) as error:
+            self._send(502, str(error).encode(), "text/plain; charset=utf-8")
+
+    def post_map_find(self, d):
+        """Where these places are. Goes online: a map was asked for."""
+        return {"places": maps.find(d["places"])}
+
     def post_sheet_show(self, d):
         html = str(d["html"])
         if len(html.encode()) > extras.PAGE_BYTES:
@@ -195,6 +208,28 @@ class Handler(LocalHandler):
 
     def post_sheet_keep(self, d):
         return {"folder": str(extras.keep_page(d["html"], d.get("title", "")))}
+
+    # ------------------------------------------------------------ connectors
+    def get_connectors(self, _):
+        return self.server.connectors.view()
+
+    def post_connector_add(self, d):
+        return self.server.connectors.add(d.get("name", ""), d.get("address", ""), d.get("command", ""), d.get("token", ""), d.get("header", ""), d.get("env") or {})
+
+    def post_connector_check(self, d):
+        return self.server.connectors.check(d["key"])
+
+    def post_connector_sign_in(self, d):
+        self.server.connectors.sign_in(d["key"])
+
+    def post_connector_remove(self, d):
+        self.server.connectors.remove(d["key"])
+
+    def post_connector_tool(self, d):
+        self.server.connectors.set_tool(d["key"], str(d["tool"]), d.get("on"), d.get("always"))
+
+    def post_talk_allow(self, d):
+        self.server.talk.allow(d["id"], d["answer"])
 
     def post_timer_set(self, d):
         self.server.timers.set(d["key"], d["end"], d.get("title", ""), d.get("text", ""))

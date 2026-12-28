@@ -5,3 +5,6 @@ If you share Curlicue or something made from it, keep this notice with it.
 
 The folder ui/pdf holds PDF.js by Mozilla and contributors, under the Apache License 2.0,
 with its own licence files beside it.
+
+The folder ui/maplibre holds MapLibre GL JS by the MapLibre contributors, under the 3-Clause BSD License.
+Its licence text is in that folder.

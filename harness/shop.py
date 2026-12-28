@@ -52,10 +52,15 @@ def _facts(path, *_):
     return gguf.facts(path)
 
 
+class Lost(CommandError):
+    """No connection: worth another try later."""
+
+
 class Shop:
     def __init__(self, tell=lambda message: None):
         self.tell, self.lock, self.stop = tell, threading.Lock(), threading.Event()
         self.load = {"state": "idle"}                            # the download
+        self.now = {}
         self.waiting, self.unfinished = [], self._remembered()   # those after it, and those that were broken off
         self.ready = lambda key: None                            # called when a model has everything that it was waiting for, to set it up
 
@@ -68,7 +73,7 @@ class Shop:
             raise CommandError({401: "That repository does not exist, or it needs an account.", 403: "The maker of this model wants you to sign in and agree to something on Hugging Face first. Download it there, then link the file here.",
                                 404: "That repository or file does not exist.", 429: "Hugging Face asks to slow down. Try again in a few minutes."}.get(error.code, f"Hugging Face answered with error {error.code}.")) from None
         except OSError as error:
-            raise CommandError(f"Hugging Face cannot be reached. Is there a connection? ({getattr(error, 'reason', error)})") from None
+            raise Lost(f"Hugging Face cannot be reached. Is there a connection? ({getattr(error, 'reason', error)})") from None
         host = urllib.parse.urlsplit(answer.url)
         if host.scheme != "https" or not ("." + (host.hostname or "")).endswith((".huggingface.co", ".hf.co")):
             answer.close()
@@ -202,14 +207,14 @@ class Shop:
         return f"{item['repo']}|{item['files'][0]}"
 
     def _remembered(self):
-        """Downloads that were not done when the app was closed. They only go on when the user says so."""
+        """Downloads that were not done when the app was closed. They go on by themselves at the next start, see resume."""
         try:
             return [i for i in json.loads(self._list.read_text("utf-8")) if REPO.fullmatch(str(i["repo"])) and i["files"] and all(self._safe(f) for f in i["files"])]
         except (OSError, ValueError, KeyError, TypeError):
             return []
 
     def _remember(self, *now):
-        rows = [{k: v for k, v in i.items() if k != "problem"} for i in (*now, *self.waiting, *self.unfinished)]
+        rows = [{k: v for k, v in i.items() if k not in ("problem", "lost")} for i in (*now, *self.waiting, *self.unfinished)]
         try:
             if rows or self._list.exists():
                 self._list.write_text(json.dumps(rows, indent=1), "utf-8")
@@ -244,7 +249,25 @@ class Shop:
         threading.Thread(target=self._download, args=(item, self.stop), daemon=True).start()
 
     def cancel(self):
+        self.now["halted"] = True                                # the user said so: it does not start again by itself
         self.stop.set()
+
+    def resume(self, lost=False):
+        """Goes on with what was under way when the app was closed, or with lost: only what broke off without a connection. Never with what the user stopped."""
+        for item in [i for i in self.unfinished if not i.get("halted") and (i.get("lost") or not lost)]:
+            try:
+                self.carry_on(self._id(item))
+            except (CommandError, OSError):
+                pass                                             # it stays in the list, with its button
+
+    def watch(self, seconds=90):
+        """Called once, when the app starts."""
+        def run():
+            self.resume()
+            while True:
+                time.sleep(seconds)
+                self.resume(lost=True)
+        threading.Thread(target=run, daemon=True).start()
 
     def carry_on(self, which):
         """Goes on with a download that was broken off, from where it was."""
@@ -283,7 +306,7 @@ class Shop:
         problem = self._get_picture(item["picture"], stop) if item.get("picture") else self._get(item["repo"], item["files"], stop, item.get("setup", ""))
         with self.lock:
             if problem:
-                self.unfinished.append({**item, "problem": problem})
+                self.unfinished.append({**item, "problem": problem, "lost": self.load.get("lost", False)})
             if self.waiting:
                 self._begin(self.waiting.pop(0))
             else:
@@ -371,7 +394,7 @@ class Shop:
         except InterruptedError:
             self._show(state="stopped", problem="Stopped. What was fetched is kept, so it goes on from there next time.")
         except (CommandError, OSError, ValueError, zipfile.BadZipFile) as error:
-            self._show(state="failed", problem=str(error))
+            self._show(state="failed", problem=str(error), lost=isinstance(error, (OSError, Lost)))
         return self.load["problem"]
 
     def delete_picture(self, key, sure=False):
@@ -441,7 +464,7 @@ class Shop:
                 except InterruptedError:
                     raise
                 except (CommandError, OSError) as error:         # a connection that drops is normal for a file of many GB
-                    if turn == 5 or isinstance(error, CommandError):
+                    if turn == 5 or isinstance(error, CommandError) and not isinstance(error, Lost):
                         raise
                     if stop.wait(3 * (turn + 1)):
                         raise InterruptedError from None
@@ -452,7 +475,7 @@ class Shop:
                     raise CommandError(f"{target.name} arrived damaged and was thrown away. Try it again.")
                 part.replace(target)
                 return
-        raise CommandError(f"{target.name} did not arrive completely. Start it again to go on from here.")
+        raise Lost(f"{target.name} did not arrive completely. Start it again to go on from here.")
 
     def _stream(self, address, part, check, have, before, name, stop):
         with self._open(address, {"Range": f"bytes={have}-"} if have else {}, timeout=40) as answer, open(part, "ab") as out:

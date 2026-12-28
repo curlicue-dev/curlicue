@@ -3,6 +3,7 @@
 import { h, icon, svg, toast } from "./util.js";
 import { post, state } from "./state.js";
 import { copy, inline } from "./markdown.js";
+import { placeMap } from "./places.js";
 import { forgetTimers, timer } from "./timers.js";
 
 // ---------------------------------------------------------------- what somebody did with a card, so that drawing it again does not lose it
@@ -430,6 +431,16 @@ function chart(source, busy) {
   return frame("chart", "chart", p.title, h("div", { class: "plot" }, p.unit && h("div", { class: "faint small" }, p.unit), box, legend, near && h("div", { class: "faint small" }, "The scale does not start at zero."), more > 0 && h("div", { class: "faint small" }, `${more} more in the table.`), table), tools);
 }
 
+// ---------------------------------------------------------------- maps
+function map(source, busy) {
+  const all = pairs(source), title = plain(all.find(([k]) => k === "title")?.[1] || "") || "Map";
+  // "Name, town, country | a few words": the name before the first comma is what the pin is called
+  const places = all.filter(([k]) => /^(place|location|pin|stop)s?$/.test(k)).slice(0, 25).map(([, v]) => { const [where, ...note] = plain(v).split("|").map((x) => x.trim()); return { where, name: /^-?\d/.test(where) ? note[0] || where : where.split(",")[0], note: note.join(" · ") }; }).filter((p) => p.where);
+  if (!places.length) return null;
+  if (busy) return frame("map", "place", title, h("ol", { class: "map-list small" }, places.map((p) => h("li", {}, h("b", {}, p.name), " ", p.note))));
+  return frame("map", "place", title, placeMap(`${state.private ? "p" : "c"}${place.at}:${place.n++}:${mark(source)}`, places));
+}
+
 // ---------------------------------------------------------------- code that can run
 const ran = new Map();
 /** A bar below a Python block: Run, and what came out. tell(text) puts the result in the message box. */
@@ -444,7 +455,7 @@ export function runner(code, tell) {
   return h("div", { class: "run" }, h("div", { class: "row" }, button), out);
 }
 
-const KINDS = { recipe, quiz, cards: flash, checklist, sums, chart };
+const KINDS = { recipe, quiz, cards: flash, checklist, sums, chart, map };
 /** The card for a block, or null when it is another kind of block or cannot be read: then it is shown as it is. busy: it is still being written. */
 export function card(kind, source, busy = false, more = {}) {
   const make = Object.hasOwn(KINDS, kind) && KINDS[kind];

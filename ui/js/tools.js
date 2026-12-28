@@ -1,15 +1,16 @@
 // The Tools button in Chat: a menu with a switch for each. What is off is never mentioned to the model.
 import { h, icon } from "./util.js";
 
-const SIGNS = { pages: "page", recipes: "pot", study: "brain", charts: "chart", sums: "sums", lists: "choose", code: "play" };
+const SIGNS = { pages: "page", recipes: "pot", study: "brain", charts: "chart", sums: "sums", lists: "choose", maps: "place", code: "play" };
 /** Something to try, for each tool. */
-export const EXAMPLES = { pages: ["A one-page site for a small bakery", "A game where I catch falling stars", "A stopwatch with laps"], recipes: ["A quick dinner with eggs and rice"], study: ["Quiz me on the planets", "Flash cards for 15 French verbs"], charts: ["Draw the average rain per month in Sydney"], sums: ["Work out what a road trip costs"], lists: ["A packing list for a weekend of camping"], code: ["Write Python that simulates 10,000 dice rolls"] };
+export const EXAMPLES = { pages: ["A one-page site for a small bakery", "A game where I catch falling stars", "A stopwatch with laps"], recipes: ["A quick dinner with eggs and rice"], study: ["Quiz me on the planets", "Flash cards for 15 French verbs"], charts: ["Draw the average rain per month in Sydney"], sums: ["Work out what a road trip costs"], lists: ["A packing list for a weekend of camping"], maps: ["Show me five things to see in Rome on a map"], code: ["Write Python that simulates 10,000 dice rolls"] };
 
 /** One menu that stays on the page: update() changes what is different in it, so nothing flashes or scrolls back while you switch several. */
-export function toolMenu() {
+export function toolMenu(connect) {
   let on = [], change = () => {}, made = "", rows = new Map();
   const count = h("span"), button = h("button", { type: "button", "aria-haspopup": "menu", "aria-expanded": "false" }, icon("tools"), count);
   const items = h("div", { role: "presentation" }), about = h("div", { class: "menu-group" }), list = h("div", { class: "menu-list", role: "menu", "aria-label": "Tools", hidden: true }, items, about);
+  if (connect) list.append(h("div", { class: "menu-group" }, h("button", { type: "button", class: "quiet small", onclick: () => { set(false); connect(); } }, icon("plug"), "Connectors")));
   const node = h("div", { class: "menu tools-menu" }, button, list);
   const outside = (event) => { if (!node.contains(event.target)) set(false); };
   function set(to, back) {
@@ -30,7 +31,7 @@ export function toolMenu() {
     const key = JSON.stringify(all.map((t) => [t.key, t.name, t.about]));
     if (key !== made) {
       made = key;
-      rows = new Map(all.map((t) => [t.key, h("button", { type: "button", role: "menuitemcheckbox", class: "tool-row", "data-key": t.key, onclick: () => change(on.includes(t.key) ? on.filter((k) => k !== t.key) : [...on, t.key]) }, icon(SIGNS[t.key] || "spark"), h("span", { class: "menu-name" }, t.name), h("span", { class: "switch" }), h("span", { class: "menu-about" }, t.about))]));
+      rows = new Map(all.map((t) => [t.key, h("button", { type: "button", role: "menuitemcheckbox", class: "tool-row", "data-key": t.key, onclick: () => change(on.includes(t.key) ? on.filter((k) => k !== t.key) : [...on, t.key]) }, icon(t.sign || SIGNS[t.key] || "spark"), h("span", { class: "menu-name" }, t.name), h("span", { class: "switch" }), h("span", { class: "menu-about" }, t.about))]));
       items.replaceChildren(...rows.values());
     }
     for (const [k, row] of rows) row.setAttribute("aria-checked", String(on.includes(k)));

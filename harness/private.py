@@ -57,7 +57,7 @@ class PrivateRoom(Room):
         if (len(last.get("text", "")) + sum(len(f["text"]) for f in last.get("files", []))) // 4 > choice["room"]:
             raise CommandError("That is too long for this model. Send less, or pick one with more room.")
         self.entries.append({"who": "model", "model": choice["name"], "text": ""})
-        self.drawing, self.tools = False, tuple(t for t in extras.valid(tools) if t != "code")
+        self.drawing, self.tools = False, tuple(t for t in extras.valid(tools) if t in extras.TOOLS and t not in extras.NOT_PRIVATE)
         self._begin(self._talk, choice["key"], effort.chosen(thinking, self.models.catalogue[choice["key"]]))
 
     def send(self, text, model, thinking=False, image="", files=(), images=(), tools=()):

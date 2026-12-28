@@ -55,9 +55,9 @@ button.danger { color: var(--bad); }
 button.icon { padding: 6px; width: 32px; height: 32px; }
 svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
-input[type=text], textarea, select { width: 100%; background: var(--sunken); border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px; }
+input[type=text], input[type=password], textarea, select { width: 100%; background: var(--sunken); border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px; }
 textarea { resize: vertical; min-height: 64px; line-height: 1.5; }
-input[type=text]:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }
+input[type=text]:focus, input[type=password]:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }
 ::placeholder { color: var(--ink-3); }
 label { display: grid; gap: 5px; color: var(--ink-2); font-size: 13px; }
 label > :is(input, textarea, select) { color: var(--ink); font-size: 14px; }

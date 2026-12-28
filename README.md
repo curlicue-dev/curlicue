@@ -31,14 +31,15 @@
   </tr>
 </table>
 
-Your chats and pictures never leave your computer, unless you set up sync between your own computers. Curlicue comes without models: it helps you choose and download them.
+Your chats and pictures never leave your computer, unless you set up sync between your own computers or let a connector have something. Curlicue comes without models: it helps you choose and download them.
 
 ## What is in it
 
 | Section | What it does |
 |---|---|
 | **Chat** | Conversations saved on your computer. Edit any message, switch models halfway, attach pictures, PDF, Office files, code or sound, talk and be answered aloud, branch, search, export |
-| **Tools in Chat** | Switches for what the model may make: pages and small apps beside the chat, recipes that scale, with a view for cooking step by step and timers that Windows tells you about, quizzes and flash cards, charts, live sums, checklists, Python that runs in the sandbox. All off at first, so they take no space in a conversation |
+| **Tools in Chat** | Switches for what the model may make: pages and small apps beside the chat, recipes that scale, with a view for cooking step by step and timers that Windows tells you about, quizzes and flash cards, charts, live sums, checklists, maps with the places you talk about, Python that runs in the sandbox. All off at first, so they take no space in a conversation |
+| **Connectors** | Tools of other services and programs, through [MCP](https://modelcontextprotocol.io): pick one from the list, or add your own by its address or as a program on your computer. You are asked before a tool is used, and see what it sends |
 | **Image** | Make pictures in three shapes and sizes, change one (all of it, or only the part you paint over), and make short videos from words or from a picture |
 | **Agent** | You describe a program or web page. It asks what it needs to know, shows you a plan, writes tests, writes the code and fixes it until the tests pass. It can also change a project you already have, and undo everything |
 | **Toys** | 78 little things to play with, also while you wait |
@@ -91,6 +92,8 @@ Curlicue updates itself: a copy from the zip takes the newest [release](../../re
 
 - One model is loaded at a time. A job of the agent can take from 20 minutes to a few hours, depending on your computer.
 - What goes online: the look for new versions (it can be switched off), sync if you set it up, the Models section when you search, download, or set up a model (Hugging Face, and GitHub for the program that draws), and two switches that start off: Search in Chat, and web access for the agent. Search words then go to [Parallel](https://parallel.ai) or, if that does not answer, [Exa](https://exa.ai), which are free and need no account. If both are down, to Bing and Google news, Wikipedia or Stack Overflow.
+- Two tools in Chat go online as well, only when you switched them on. **Maps** sends the names of the places on a map to [Photon](https://photon.komoot.io) or [Nominatim](https://nominatim.org), and gets the map from [OpenFreeMap](https://openfreemap.org) and the satellite pictures from [EOX](https://s2maps.eu). **Connectors** send to a service what the question on your screen shows. Their keys and sign-ins are locked with your Windows account and are never synced.
+- A download that broke off, because you closed the app or lost the connection, goes on by itself.
 - Finished work can still have mistakes. Try it out, and read code before you run it outside the app.
 
 ## Safety
@@ -110,4 +113,4 @@ They use made-up models, so they do not need yours. Some need the extra programs
 
 [Apache License 2.0](LICENSE). You may use, change and share Curlicue, also in things you sell. If you pass it on, keep the licence and the credit in [NOTICE](NOTICE), and say which files you changed.
 
-`ui/pdf` holds [PDF.js](https://github.com/mozilla/pdf.js) by Mozilla under the Apache License 2.0. Its licence files are in that folder.
+`ui/pdf` holds [PDF.js](https://github.com/mozilla/pdf.js) by Mozilla under the Apache License 2.0. Its licence files are in that folder. `ui/maplibre` holds [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js), under the BSD 3-Clause License in that folder.
