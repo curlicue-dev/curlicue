@@ -2,6 +2,15 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.24.0
+
+Ask about long documents, also with a small model.
+
+### New
+- **Long documents**: until now, the end of a long file was cut off when it did not fit into the model's memory. Now the app looks up the passages that fit your question, also when you ask in other words, and if they do not answer it, the model reads on. For a summary it reads the whole file part by part. In our test, a 4B model found one sentence in a hundred pages after 15 seconds on a laptop. All of this happens on your PC
+- Under each answer stands how the file was read, for example "Looked up 13 of 262 passages in the file". So you know when something may be missing
+- **Long texts that you paste** become a file you can ask about, and no longer fill the box
+
 ## 1.23.0
 
 Small models answer in the right way more often, and money sums come out right.
