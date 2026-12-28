@@ -118,9 +118,10 @@ function mahjongToy(w, tall) {
     if (!tiles.length) { done = true; clock = 0; if (mine) best = record.offer(record.best + 1); for (const k of [2, 5, 9, 12]) sfx.chime(k, 0.26, 0.3 + (k - 2) * 0.03); }
   }
   function mixed() { const kinds = []; const count = {}; for (const t of tiles) count[t.kind] = (count[t.kind] || 0) + 1; for (const [k, n] of Object.entries(count)) for (let i = 0; i < n / 2; i++) kinds.push(Number(k)); for (let k = 0; k < 200; k++) { const found = faces(tiles, kinds); if (found) { const seen = {}; for (const t of tiles) { seen[t.kind] = (seen[t.kind] || 0) + 1; t.twin = seen[t.kind] - 1; } looks.clear(); order = found; can = null; gone = []; born = 0.4; sfx.whoosh(0.3); return true; } } return false; }
+  /** Tiles that lie on each other may have no order that works out. Then pairs come back until there is one. */
   function act(id) {
     if (id === "tip") { const c = chances(); if (c.length) { tip = any(c); clock = 0; helped = true; sfx.tick(5, 0.2); } } else if (id === "back" && gone.length) { const pair = gone.pop(); tiles.push(...pair); tiles.sort((a, b) => a.z - b.z || a.y - b.y || a.x - b.x); flying = []; can = null; tip = picked = null; sfx.tock(2, 0.2); }
-    else if (id === "mix") { if (!mixed()) act("back"); } else if (id === "new") { which = (which + 1) % 2; can = null; begin(); sfx.whoosh(0.3); }
+    else if (id === "mix") { while (!mixed() && gone.length) act("back"); } else if (id === "new") { which = (which + 1) % 2; can = null; begin(); sfx.whoosh(0.3); }
   }
   return {
     now: () => ({ left: tiles.length, mine, done, pairs: chances().map((p) => p.map((t) => { const [x, y] = spot(t); return [x + TW * 0.3, y + TH * 0.3]; })), stuck: !done && !chances().length, picked: Boolean(picked), buttons: keys.list().map((b) => [b.id, b.x, b.y, b.on]) }),

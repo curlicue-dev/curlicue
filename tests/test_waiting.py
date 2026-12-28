@@ -554,6 +554,13 @@ class Waiting(unittest.TestCase):
         self.assertEqual(said["poker"], [30, 0, [0]])
         self.assertEqual(said["leaf"], [3, True, 0])
 
+    def test_no_mahjong_board_ends_in_a_dead_end(self):
+        """Whoever always takes the first pair gets stuck now and then. Mixing the rest must help every time, also when the last tiles lie on each other."""
+        lost = self.toy("""let lost = 0; for (let g = 0; g < 100; g++) { const t = TOYS.mahjong.make(1000, 620); t.poke(0, 0); frame(t);
+            const key = (id) => { const b = t.now().buttons.find((x) => x[0] === id && x[3]); if (b) t.poke(b[1], b[2]); return Boolean(b); }; if (t.now().left !== 144) { key('new'); frame(t); }
+            for (let turns = 0; !t.now().done && turns < 400; turns++) { frame(t); const p = t.now().pairs[0]; if (p) { t.poke(...p[0]); t.poke(...p[1]); } else if (!key('mix')) break; } if (!t.now().done) lost++; } return lost;""")
+        self.assertEqual(lost, 0)
+
     def test_curldle_takes_letters_only_after_a_click_on_the_word_field(self):
         said = self.toy("""const { marks } = await import('/js/puzzle_toys.js'), { FIVE } = await import('/js/five_words.js'), judged = [['aabbb', 'ccaad'], ['apple', 'apple'], ['speed', 'erase'], ['geese', 'eagle'], ['zzzzz', 'crane']].map((p) => marks(...p).join(''));
             const { toyRoom } = await import('/js/playground.js'), room = toyRoom(), main = document.querySelector('main') || document.body; localStorage.removeItem('toy-curldle'); room.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;z-index:99'; main.append(room);

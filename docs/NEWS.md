@@ -8,6 +8,7 @@ One important repair for sync without an account.
 
 ### Repaired
 - **Pictures in chats could get lost with the new sync** (since 1.19.0). It happened when two PCs already had the same chat, for example after moving over from a repository or after connecting anew, and the chat then changed on the other PC. Now each PC always keeps the pictures that it has. Please update both PCs before you switch the new sync on. Sync through a repository was not affected
+- **Mahjong**: "Mix the rest" always helps now. About one of 25 big boards could end with tiles that nothing got rid of
 
 ## 1.21.0
 
