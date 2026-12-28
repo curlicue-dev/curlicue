@@ -40,9 +40,11 @@ const using = () => (view.tools || []).map((t) => t.key).filter((k) => tools.inc
 let writing = false;
 /** The results of quizzes that are in this chat. */
 const results = () => [...(view.talk?.entries || []).filter((e) => e.who === "you"), ...(view.queued || [])].map((e) => readReport(e.text)?.fixed).filter(Boolean);
+/** What was said in this chat before the answer with this block. */
+const saidBefore = (code) => { const all = view.talk?.entries || [], at = all.findIndex((e) => e.text?.includes(code.trim())); return all.slice(0, at < 0 ? all.length : at).map((e) => e.text).join("\n"); };
 function block(kind, code, busy) {
   if (showable(kind, code) && (code.length > 400 || tools.includes("pages"))) return h("button", { class: "sheet-card", disabled: busy, onclick: () => act.page(code) }, icon("page"), h("span", {}, h("b", { class: "clip" }, titleOf(code)), h("span", { class: `faint small num ${busy ? "typing" : ""}` }, busy ? `Writing it: ${code.split("\n").length} lines` : `${code.split("\n").length} lines. Press to open`)));
-  return card(kind, code, busy && writing, { say: (text, slowly) => act.say(text, slowly), cook: (recipe, step) => act.cook(recipe, step), chat: () => current, free: !state.private || !view.working, sent: (fixed) => results().includes(fixed) });      // an answer that was stopped is not being written any more
+  return card(kind, code, busy && writing, { say: (text, slowly) => act.say(text, slowly), cook: (recipe, step) => act.cook(recipe, step), chat: () => current, before: () => saidBefore(code), free: !state.private || !view.working, sent: (fixed) => results().includes(fixed) });      // an answer that was stopped is not being written any more
 }
 const below = (kind, code, busy) => (busy || state.private || !/^(python|py|python3)$/.test(kind) || !view.tools?.some((t) => t.key === "code") ? null : runner(code, (text, now) => (now ? act.say(text) : act.put(text))));
 /** Saved chats and private mode have the same orders, with another name in front. */

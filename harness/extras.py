@@ -18,7 +18,10 @@ TOOLS = {
               "Make it look finished: a clear layout, good spacing, a few colours that fit together, and it works on a phone too. To change a page, send the whole file again with only that change. Outside the block write at most two sentences."),
     "recipes": ("Recipes", "Cards that scale the amounts and time each step",
                 "RECIPES. When the user wants to cook or bake something, write the recipe as a block like this, one thing on each line, amounts first, and the minutes of a step first (or - when it has none):\n"
-                "```recipe\ntitle: Lemon pasta\nserves: 2\ntime: 15 min\ningredient: 200 g | spaghetti\ningredient: 1 | lemon\nstep: 9 | Boil the spaghetti in salted water.\nstep: - | Stir in the lemon juice.\ntip: Keep some of the water.\n```"),
+                "```recipe\ntitle: Lemon pasta\nserves: 2\ntime: 15 min\ningredient: 200 g | spaghetti\ningredient: 1 | lemon\nstep: 9 | Boil the spaghetti in salted water.\nstep: - | Stir in the lemon juice.\ntip: Keep some of the water.\n```\n"
+                # MEASURED: a small model that had to work out the amounts for 7 instead of 4 got them wrong
+                "For a recipe that they have and want for another number of people, do not calculate: copy their amounts and serves, add the wanted number, and the app does the rest:\n"
+                "serves: 4\nwanted: 7"),
     "study": ("Study cards", "Quizzes and flash cards you can answer",
               # MEASURED: when the model had to mark the right one in a list, in a different place each time, it put the mark on a wrong answer in 2 of 5 questions. The app mixes them
               "STUDY. For trivia, a quiz, a test or practice, write a quiz as a block, and for words or facts to learn, flash cards. Put all questions into one block, one after another, with the title only once at the top. In a quiz each question has one right answer, first, and 1 to 3 wrong ones. The app mixes them:\n"
@@ -27,9 +30,15 @@ TOOLS = {
                "CHARTS. When numbers are easier to see than to read, draw them. type is bar, line (over time) or share (parts of a whole). Each further line is a series with as many numbers as there are labels. Only use numbers that the user gave or that you are sure of:\n"
                "```chart\ntitle: Rain in 2025\ntype: bar\nunit: mm\nlabels: Jan, Feb, Mar\nSydney: 90, 131, 120\nPerth: 17, 14, 16\n```"),
     "sums": ("Live sums", "Budgets and calculations where you can change the numbers",
-             "SUMS. For a calculation, budget or comparison write the formulas in a block and let the app work them out. Do not work out any result yourself and never write one outside the block, because the app shows the right one. "
-             "One line each: name = number or formula | unit. Formulas use names from other lines, + - * / ^ ( ) and min, max, round, sqrt:\n"
-             "```sums\ntitle: Road trip\ndistance = 640 | km\nuse per 100 km = 7.5 | litres\nprice = 1.9 | $\nfuel cost = distance / 100 * use per 100 km * price | $\n```"),
+             "SUMS. For a calculation, budget or comparison write the formulas in a block and let the app work them out. Do not work out any result yourself and never write one, in the block or outside it, because the app shows the right one. "
+             # MEASURED: without the next two lines a small model wrote Python with input() and loops, or left the answer out
+             "No input(), print or loops: the user can change each number later, so put in the given or usual ones, and one line for the answer, not one for every year. "
+             "Each line: name = number or formula | unit. Formulas use names of other lines, + - * / ^ ( ) and min, max, round, sqrt:\n"
+             "```sums\ntitle: Road trip\ndistance = 640 | km\nuse per 100 km = 7.5 | litres\nprice = 1.9 | $\nfuel cost = distance / 100 * use per 100 km * price | $\n```\n"
+             # MEASURED: with only + - * / ^ its formulas for savings and loans were wrong, so the app has them
+             "For yearly growth or loss, savings and loans use these, with the rate in % a year:\n"
+             "grow(start, rate, years) is the value then, save(each month, rate, years) the sum saved, pay(loan, rate, years) the payment each month, until(start, goal, rate) the years it takes. A loss has a rate below 0:\n"
+             "```sums\ntitle: Car loan\nloan = 18000 | $\nrate = 5 | %\nyears = 4 | years\neach month = pay(loan, rate, years) | $\nin total = each month * 12 * years | $\n```"),
     "lists": ("Checklists", "Plans and packing lists to tick off",
               "CHECKLISTS. When the user has things to do, pack, buy or prepare, write them as a block. A line with ## starts a group, and a detail can follow a |:\n```checklist\ntitle: Camping\n## Kitchen\n[ ] Stove | with a full gas bottle\n[ ] Matches\n```"),
     "maps": ("Maps", "Places on a dark map or a satellite picture. Needs the internet",

@@ -70,11 +70,17 @@ export function good(line) {
   return /^(m?g|kg|m?l|[cd]l|oz|lbs?|cups?|tbsps?|tsps?|tablespoons?|teaspoons?|pinch(es)?|cans?|tins?|cloves?|slices?|handfuls?|pieces?|bunch(es)?|packs?|packets?)\.?$/i.test(first) ? [`${amount} ${first}`.trim(), rest.join(", ")] : [amount, [first, ...rest].join(", ")];
 }
 let asking = false;
-function recipe(source, busy, { say, cook, chat } = {}) {
+/** Whether a model already worked out the amounts for the wanted number of people, although the app does that: then they fit what was said in the chat only when they are turned back. */
+export function already(amounts, base, wanted, said) {
+  if (base === wanted) return false;
+  const known = new Set((said.match(/\d+(?:\.\d+)?/g) || []).map(Number)), hits = (by) => amounts.filter((a) => { const n = /\d+(?:\.\d+)?/.exec(scaled(a, by)); return n && known.has(Number(n[0])); }).length;
+  return hits(base / wanted) > hits(1);
+}
+function recipe(source, busy, { say, cook, chat, before } = {}) {
   const all = pairs(source), one = (name) => plain(all.find(([k]) => k === name)?.[1] || ""), many = (...names) => all.filter(([k]) => names.includes(k)).map(([, v]) => split(plain(v)));
   const goods = all.filter(([k]) => k === "ingredient" || k === "ingredients").map(([, v]) => good(plain(v))), steps = many("step", "steps"), tips = all.filter(([k]) => k === "tip" || k === "tips").map(([, v]) => v), title = one("title") || "Recipe";
   if (!goods.length && !steps.length) return null;
-  const base = Math.max(1, parseInt(one("serves") || one("servings"), 10) || 2), m = memory(source, () => ({ serves: base, have: [], done: [] })), s = m.all, body = h("div", { class: "recipe" });
+  const given = Math.max(1, parseInt(one("serves") || one("servings"), 10) || 2), wanted = Math.min(99, parseInt(one("wanted"), 10) || given), base = already(goods.map(([a]) => a), given, wanted, before?.() || "") ? wanted : given, m = memory(source, () => ({ serves: wanted, have: [], done: [] })), s = m.all, body = h("div", { class: "recipe" });
   const id = `${state.private ? "p" : "c"}${mark(source)}`, amount = (i) => scaled(goods[i][0], s.serves / base);
   const line = (i) => h("span", {}, goods[i][0] && h("b", { class: "num" }, `${amount(i)} `), goods[i][1]);
   const clock = (i, words) => { const long = parseFloat(steps[i][0]); return long > 0 && long < 1000 && timer(`${id}${i}`, long, steps[i][1].slice(0, 60), title, words?.(long), { id, step: i, chat: chat?.() }); };
@@ -330,9 +336,16 @@ function checklist(source, busy) {
 }
 
 // ---------------------------------------------------------------- live sums. A small calculator of its own: nothing that a model writes is run as code
-const DOES = { min: Math.min, max: Math.max, round: (n, d = 0) => Math.round(n * 10 ** d) / 10 ** d, sqrt: Math.sqrt, abs: Math.abs, floor: Math.floor, ceil: Math.ceil, sum: (...all) => all.reduce((a, b) => a + b, 0), average: (...all) => all.reduce((a, b) => a + b, 0) / all.length };
-/** Works out a formula. value(name) answers what another line is worth. Throws when it is not understood. */
-export function work(text, names, value) {
+const DOES = { min: Math.min, max: Math.max, round: (n, d = 0) => Math.round(n * 10 ** d) / 10 ** d, sqrt: Math.sqrt, abs: Math.abs, floor: Math.floor, ceil: Math.ceil, sum: (...all) => all.reduce((a, b) => a + b, 0), pow: (a, b) => a ** b, ln: Math.log, log: Math.log, log10: Math.log10, average: (...all) => all.reduce((a, b) => a + b, 0) / all.length };
+/** Interest: small models get these formulas wrong, so they only have to name them. The rate is always per year. [which of the numbers is the rate, the formula with the rate as a part of 1] */
+const MONEY = {
+  grow: [1, (start, r, years) => start * (1 + r) ** years],
+  save: [1, (monthly, r, years) => { const m = r / 12, n = Math.round(years * 12); return m ? monthly * ((1 + m) ** n - 1) / m : monthly * n; }],      // paid in at the end of each month
+  pay: [1, (loan, r, years) => { const m = r / 12, n = Math.round(years * 12); return m ? loan * m / (1 - (1 + m) ** -n) : loan / n; }],
+  until: [2, (start, goal, r) => Math.log(goal / start) / Math.log(1 + r)],
+};
+/** Works out a formula. value(name) answers what another line is worth, part(name) whether that is a part of 1 already, such as 0.05 for 5%. Throws when it is not understood. */
+export function work(text, names, value, part = () => false) {
   let i = 0;
   const source = text.replace(/[×·]/g, "*").replace(/÷/g, "/").replace(/[−–]/g, "-").replace(/(\d),(?=\d{3}\b)/g, "$1"), low = source.toLowerCase(), order = [...names].sort((a, b) => b.length - a.length);
   const gap = () => { while (/\s/.test(source[i] || "")) i++; }, wrong = () => { throw new Error("This line is not understood"); };
@@ -348,6 +361,11 @@ export function work(text, names, value) {
     const digits = /^[$€£]?\s*(\d+(?:\.\d+)?|\.\d+)/.exec(source.slice(i));
     if (digits) { i += digits[0].length; return hundredth(Number(digits[1])); }
     const call = /^([a-z]+)\s*\(/.exec(low.slice(i));
+    if (call && Object.hasOwn(MONEY, call[1])) {
+      const [at, does] = MONEY[call[1]], all = []; i += call[0].length;
+      do { gap(); const from = i, a = sum(), words = source.slice(from, i).trim(); all.push(all.length === at && !(/%$|\/\s*100\)*$/.test(words) || part(words.toLowerCase())) ? a / 100 : a); } while (eat(","));
+      if (!eat(")") || all.length !== 3) wrong(); return does(...all);
+    }
     if (call && Object.hasOwn(DOES, call[1])) { i += call[0].length; const all = []; do all.push(sum()); while (eat(",")); if (!eat(")")) wrong(); return DOES[call[1]](...all); }
     return wrong();
   }
@@ -358,8 +376,21 @@ export function work(text, names, value) {
 }
 const money = /^[$€£¥]/;
 const said = (n, unit) => { const text = n.toLocaleString("en", money.test(unit) ? { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 } : { maximumFractionDigits: Math.abs(n) < 1 ? 4 : 2 }); return money.test(unit) ? `${n < 0 ? "−" : ""}${unit[0]}${text.replace("-", "")}${unit.slice(1)}` : `${text}${unit ? (unit === "%" ? "%" : ` ${unit}`) : ""}`; };
+/** Some models write the result, or "(4%)", where the unit belongs. */
+const unitOf = (text) => { const unit = plain(text); return /^[$€£¥]?[\d.,\s]+[%$€£¥]?$|^\(.*\)$/.test(unit) ? "" : unit; };
 export function lines(source) {
-  return source.replace(/(?<=\w)_+(?=\w)/g, " ").split("\n").map((l) => /^\s*(?:[-*•]\s+)?([^=|#]+?)\s*=\s*(.+)$/.exec(l)).filter(Boolean).map((m) => { const at = m[2].indexOf("|"), rule = plain(at < 0 ? m[2] : m[2].slice(0, at)), fixed = /^[$€£]?\s*(-?[\d,]*\.?\d+)\s*(%?)$/.exec(rule); return { name: plain(m[1]), rule, unit: at < 0 ? fixed?.[2] || (/^[$€£]/.exec(rule)?.[0] ?? "") : plain(m[2].slice(at + 1)), number: fixed ? Number(fixed[1].replace(/,/g, "")) : null, hundred: fixed?.[2] === "%" }; });
+  const now = new Map(), many = new Map();                       // {a name: what it is called from here on}, {a name: how often it was given}
+  const all = source.replace(/(?<=\w)_+(?=\w)/g, " ").split("\n").map((l) => /^\s*(?:[-*•]\s+)?([^=|#]+?)\s*=\s*(.+)$/.exec(l) || /^()\s*([a-z]+\d*\(.+\)\s*(?:\|.*)?)$/.exec(l)).filter(Boolean).map((m) => {
+    const at = m[2].indexOf("|"), named = plain(m[1]) || "Result", low = named.toLowerCase(), nth = (many.get(low) || 0) + 1; let rule = plain(at < 0 ? m[2] : m[2].slice(0, at));
+    for (const [old, fresh] of now) if (rule.toLowerCase().includes(old)) rule = rule.replace(new RegExp(`(?<!\\w)${old.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`, "gi"), () => fresh);
+    const fixed = /^[$€£]?\s*(-?[\d,]*\.?\d+)\s*(%?)$/.exec(rule), name = nth > 1 ? `${named} (${nth})` : named; many.set(low, nth); if (nth > 1) now.set(low, name);
+    return { name, rule, unit: at < 0 ? fixed?.[2] || (/^[$€£]/.exec(rule)?.[0] ?? "") : unitOf(m[2].slice(at + 1)), number: fixed ? Number(fixed[1].replace(/,/g, "")) : null, hundred: fixed?.[2] === "%" };
+  });
+  // "rent after 2 years = grow(rent, rate, years)" and the same for 3 and 4: small models write that, and every line would show the same year
+  const year = (r) => /^(grow|save)\((.+),\s*[a-z][\w ]*\)$/i.exec(r.rule) && /(?:^|\D)(\d+)\D*$/.exec(r.name), shape = (r) => `${r.rule}|${r.name.replace(/\d+(\D*)$/, "#").replace(/s$/, "")}`;
+  for (const r of all) if (year(r) && all.some((o) => o !== r && year(o) && shape(o) === shape(r) && year(o)[1] !== year(r)[1])) r.years = year(r)[1];
+  for (const r of all) if (r.years) { r.rule = r.rule.replace(/,[^,]*\)$/, `, ${r.years})`); delete r.years; }
+  return all;
 }
 /** What every line is worth: {name: number, or an Error}. given: numbers that the user changed. */
 export function worth(rows, given = {}) {
@@ -369,7 +400,7 @@ export function worth(rows, given = {}) {
     const r = by.get(name);
     if (going.has(name)) throw new Error("This goes round in a circle");
     going.add(name);
-    try { const v = r.number !== null ? (given[name] ?? r.number) / (r.hundred ? 100 : 1) : work(r.rule, by.keys(), value); out.set(name, v); return v; } catch (error) { out.set(name, error); throw error; } finally { going.delete(name); }
+    try { const v = r.number !== null ? (given[name] ?? r.number) / (r.hundred ? 100 : 1) : work(r.rule, by.keys(), value, (n) => { const o = by.get(n); return Boolean(o && (o.hundred || (o.unit !== "%" && o.number !== null && Math.abs(o.number) < 0.3))); }); out.set(name, v); return v; } catch (error) { out.set(name, error); throw error; } finally { going.delete(name); }
   };
   for (const name of by.keys()) try { value(name); } catch { /* it is told beside the line */ }
   return out;

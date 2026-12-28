@@ -175,6 +175,16 @@ test("it rings and then dies out", () => {
                  same("percent and money", 'value("price = $1,200 | $\\ntip = 10%\\ntotal = price * (1 + tip)\\nhalf = price * 50%")', [1200, 0.1, 1320, 600]),
                  same("names with underscores", '[value("fuel_cost = trip_km * 2\\ntrip km = 4"), lines("fuel_cost = trip_km * 2 | $").map((r) => [r.name, r.rule])]', [[8, 4], [["fuel cost", "trip km * 2"]]]),
                  same("functions", 'value("a = max(1, 5, 3)\\nb = round(2.678, 1)\\nc = sqrt(81) + min(2, 1)")', [5, 2.7, 10]),
+                 same("interest", 'value("a = grow(1200, 4, 5)\\nrate = 5 | %\\nb = save(300, rate, 10)\\nc = pay(20000, 7%, 5)\\nd = until(5000, 5000 * 2, 6)\\ne = save(100, 0, 1)\\nf = pay(1200, 0, 1)\\ng = grow(100, -50, 1)")',
+                      [1459.983, 5, 46584.684, 396.024, 11.896, 1200, 100, 50]),
+                 same("a rate in other words is the same rate", '["r = 5 | %\\nx = grow(100, r, 1)", "r = 5%\\nx = grow(100, r, 1)", "r = 0.05\\nx = grow(100, r, 1)", "r = 5\\nx = grow(100, r / 100, 1)", "r = 0.25 | %\\nx = grow(100, r, 1)", "x = grow(100, 5)"].map((t) => value(t).at(-1))', [105, 105, 105, 105, 100.25, "wrong"]),
+                 same("a result in the place of the unit", 'lines("a = 2 * 3 | 450\\nb = 4 | (4%)\\nc = 5 | %\\nd = 6 | $\\ne = 7 | $/l").map((r) => r.unit)', ["", "", "%", "$", "$/l"]),
+                 same("a formula without a name is the answer", 'lines("title: Savings\\nsave(300, 5, 10) | $\\nnote (see above)").map((r) => [r.name, r.rule, r.unit])', [["Result", "save(300, 5, 10)", "$"]]),
+                 same("a name that is given again counts from there on", 'value("rent = 100\\nyears = 1\\na = grow(rent, 10, years)\\nyears = 2\\nb = grow(rent, 10, years)\\nx = 3\\nx = x * 2\\ny = x")', [100, 1, 110, 2, 121, 3, 6, 6]),
+                 same("and has a name of its own", 'lines("Years = 1\\nyears = 2\\nb = years * 2").map((r) => [r.name, r.rule])', [["Years", "1"], ["years (2)", "2"], ["b", "years (2) * 2"]]),
+                 same("lines for several years show their own year", 'value("rent = 1200\\nrate = 4\\nyears = 1\\nrent after 1 year = grow(rent, rate, years)\\nrent after 2 years = grow(rent, rate, years)\\nrent after 3 years = grow(rent, rate, years)").slice(3)', [1248, 1297.92, 1349.837]),
+                 same("two loans or one line stay as they are", 'lines("years = 7\\nvalue 1 = grow(5, 4, years)\\nother 2 = grow(5, 4, years)\\neach month 1 = pay(9, 4, years)\\neach month 2 = pay(9, 4, years)").slice(1).map((r) => r.rule.slice(-6))', ["years)"] * 4),
+                 same("amounts that a model already worked out are not worked out twice", '[already(["625 g", "7.5", "1.25 l"], 4, 10, "250 g flour, 3 eggs, 500 ml milk for 4, I need 10"), already(["250 g", "3", "500 ml"], 4, 10, "250 g flour, 3 eggs, 500 ml milk for 4, I need 10"), already(["250 g"], 4, 10, ""), already(["250 g"], 4, 4, "100")]', [True, False, False, False]),
                  same("mistakes are said and stop nothing", 'value("a = b\\nb = a\\nc = 1 / 0\\nd = window.close()\\ne = 4 + 1")', ["wrong", "wrong", "wrong", "wrong", 5]),
                  same("a changed number", 'value("a = 2\\nb = a * 10", { a: 5 })', [5, 50]),
                  same("charts", '(({ type, series, labels }) => [type, labels.length, series.map((s) => s.values)])(plot("type: pie\\nlabels: A, B, C\\nX: 1,200, 90, -3.5\\nnote: hello"))', ["share", 3, [[1200, 90, -3.5]]]),
@@ -195,7 +205,7 @@ test("it rings and then dies out", () => {
                  same("another question under a result, or none", '((text) => { const { fixed } = readReport(text); return [readReport(`${fixed}\\n\\nWhy?\\n\\nReally?`).ask, readReport(fixed).ask, readReport(fixed).rows.length]; })(report("Sky", questions(pairs("q: Ours?\\na*: Earth\\na: Pluto")), { 0: 0 }))', ["Why?\n\nReally?", "", 1]),
                  same("another message is no result", '[readReport("I finished the quiz, it was fun.\\n\\n1. a\\n\\nb"), readReport("")]', [None, None])]
         rows = run_page_tests(Workspace(self.home), {"test_cards.js": "\n".join(tests)}, 30).tests
-        self.assertEqual(([(r["name"], r["error"]) for r in rows if not r["ok"]], len(rows)), ([], 22))
+        self.assertEqual(([(r["name"], r["error"]) for r in rows if not r["ok"]], len(rows)), ([], 31))
 
 
 if __name__ == "__main__":
