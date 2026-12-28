@@ -11,6 +11,7 @@ const WORDS = {
   loading: ["Digging that one up", "Waking it up with a gentle poke", "Carrying seven gigabytes upstairs", "Looking for its glasses", "Making it a tiny cup of coffee", "Untangling some neurons", "Reminding it what words are", "Warming up the fan"],
   drawing: ["Shaking the noise until it looks like something", "Mixing the colours", "Arguing about the light", "Counting fingers, to be safe", "Stepping back to squint at it", "Painting the happy little details", "Blowing on it so it dries"],
   search: ["Asking the outside world", "Flipping through the encyclopedia", "Following a trail of links", "Sending out a pigeon"],
+  reading: ["Putting on its reading glasses", "Following the lines with one finger", "Folding down the corner of a page", "Going back a page, to be sure"],
   compact: ["Folding it up neatly", "Sitting on the suitcase to close it", "Keeping the good bits"],
   room: ["Looking under the cushions", "Checking who is hogging the sofa", "Counting tabs, and there are many", "Clearing a corner of the desk"],
   memory: ["Tying a knot in its handkerchief", "Writing it on a sticky note", "Looking for the notebook"],

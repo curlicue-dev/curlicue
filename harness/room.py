@@ -4,7 +4,7 @@ import threading
 import time
 
 import config
-from harness import effort, extras, report, speeds
+from harness import effort, extras, reading, report, speeds
 from harness.files import CommandError
 from harness.models import LowMemory, ModelError, ModelManager, Stopped
 
@@ -53,6 +53,7 @@ class Room:
         self.wanted_eye, self.aside = lambda: "", False          # which model describes pictures, by the settings. aside: it does so now, and that is no answer
         self.tools = ()                                          # what the user switched on for the answer that is being written: extras.TOOLS
         self.entries = []
+        self.passages = ""                                       # what was read in long files for the question that is being answered
         self.meter = {"phase": "loading", "part": 0}             # how far the work is, for the picture that the window shows meanwhile
         self.working, self.status, self.visit = False, "", 0     # visit goes up when the conversation is wiped, so that late answers are dropped
         self.stop, self.lock, self.thread = threading.Event(), threading.RLock(), None
@@ -197,6 +198,7 @@ class Room:
     def _talk(self, visit, stop, model, thinking):
         self._see(visit, stop, model)
         self.models.load(model, stop=stop)
+        self._read(stop, model)
         with self.lock:
             if visit != self.visit:
                 return
@@ -225,7 +227,108 @@ class Room:
 
     def _prepared(self, messages, thinking):
         """A chance to change what is sent."""
+        return self._before_question(messages, [self.passages] if self.passages else [])
+
+    @staticmethod
+    def _before_question(messages, extra):
+        if extra:
+            last, extra = messages[-1], "\n\n---\n\n".join(extra)
+            if isinstance(last["content"], str):
+                last["content"] = f"{extra}\n\n---\n\nThe message of the user:\n{last['content']}"
+            else:
+                last["content"].insert(0, {"type": "text", "text": extra})
         return messages
+
+    # ------------------------------------------------------------ long files
+    @staticmethod
+    def mark_long(files, tokens, room):
+        """Files that would fill the memory of the model are read in passages. tokens: what is in the chat already."""
+        size = sum(len(f["text"]) for f in files) // 3           # MEASURED: 2.9 to 4 letters for each token
+        for f in files:
+            if tokens + size > room * 0.7 and len(f["text"]) > 3 * reading.PIECE:
+                f["long"] = True
+
+    def _ask_aside(self, prompt, stop, **options):
+        self.aside = True
+        try:
+            return self.models.chat([{"role": "user", "content": prompt}], temperature=0.1, stop=stop, **options).text
+        finally:
+            self.aside = False
+
+    def _answers(self, passages, question, stop):
+        """Whether the passages that were looked up are enough."""
+        try:
+            return json.loads(self._ask_aside(f"{passages}\n\n---\n\nTHE QUESTION\n{question}\n\nDo these passages of a longer document say the answer? answered is true only if it stands there. Reply in JSON.", stop, schema=reading.THERE, max_tokens=30))["answered"]
+        except (ModelError, ValueError, KeyError):
+            return True
+
+    def _step(self, words, part=0):
+        self.status, self.meter = words, {"phase": "reading", "part": part}
+        self._show(status=words, meter=self.meter)
+
+    def _read(self, stop, model):
+        """Finds what matters for the question in the long files of this conversation."""
+        self.passages, files = "", [f for e in self.entries for f in e.get("files", ()) if f.get("long")]
+        if not files:
+            return
+        context = self.models.catalogue[model].context
+        rest = context - config.REPLY_ROOM.get(model, 4096) - 700 - len(self.system + extras.teach(self.tools)) // 3
+        letters = max(2500, min(60_000, int(rest * 0.6 * 3)))
+        asked = [e.get("text", "") for e in self.entries if e["who"] == "you"]
+        question, texts = asked[-1] if asked else "", [(f["name"], f["text"]) for f in files]
+        # "Who has a spare?" means nothing without the question before it
+        full = f"{question[:1500]}\n(Just before, they asked: {asked[-2][:300]})" if len(asked) > 1 and asked[-2].strip() else question[:1500]
+        if not reading.whole(question):
+            self._step("Looking in the file")
+            try:
+                found = json.loads(self._ask_aside(f"Somebody asks about a long document called {files[-1]['name']}. It begins like this:\n{files[-1]['text'][:500]}\n\nTHE QUESTION\n{full}\n\n"
+                                                  "about: something else, only if the question has nothing to do with the document, such as thanks, small talk or general knowledge.\nwords: which words may stand in the passage that answers it? Give up to 12 single words in the language of the document: also other words for the same thing. Reply in JSON.", stop, schema=reading.WORDS, max_tokens=220))
+                more, apart = found["words"], found["about"] != "document" and not reading.mentions("\n".join(text for _, text in texts), question)
+            except (ModelError, ValueError, KeyError):
+                more, apart = [], False
+            wanted = [(question, 1), (" ".join(map(str, more)), 0.6), (" ".join(asked[-3:-1]), 0.25)]
+            chosen, count, fitted = reading.pick(texts, wanted, letters)
+            passages, size = reading.written(texts, chosen), max(3000, (context - 1300) * 5 // 2)
+            if apart:                                            # the passages go along all the same, in case that was a mistake. But it is no reason to read everything
+                self.passages = "These passages of the files may or may not matter for the message. If it is about something else, answer without a word about them.\n\n" + passages
+                return
+            if fitted and self._answers(passages, full, stop):
+                self.entries[-1]["read"] = {"parts": len(chosen), "of": count}
+                self.passages = "The files are too long to read at once. These are the passages that fit the question, looked up just now, not the whole files. Answer from them.\n\n" + passages
+                return
+            # MEASURED: "Did anybody get hurt?" did not find "broke his left arm". Then everything is read, with the question in mind
+            split, found = [(name, part) for name, text in texts for part in reading.parts(text, size)], []
+            every, rated = len(split), reading.rate([part for _, part in split], wanted)
+            split = [split[i] for i in sorted(sorted(range(every), key=lambda i: -rated[i])[:reading.PARTS])]
+            for n, (name, part) in enumerate(split, 1):
+                self._step(f"Reading {'all of it' if len(split) == every else 'what fits best'}: part {n} of {len(split)}", (n - 1) / len(split))
+                told = self._ask_aside(f"This is a part of the document {name}.\n\n{part}\n\n---\n\nTHE QUESTION\n{full}\n\nCopy every sentence of this part that helps to answer the question, also when it uses other words for it. "
+                                       "Write nothing else. If there is none, write only: NOTHING", stop, max_tokens=300).strip()
+                if told and not told.upper().strip(" .*").startswith("NOTHING"):
+                    found.append(f"[{name}, part {n}]\n{told}")
+            self.entries[-1]["read"] = {"whole": True} if len(split) == every else {"parts": len(split), "of": every, "read": True}
+            self.passages = (f"The files are too long to read at once, so you read {'all of them' if len(split) == every else 'the parts that fit best'} for this question. " + ("This is what you found. Answer from it, and say so if it does not answer the question.\n\n" + "\n\n".join(found)[:letters] if found
+                             else "There was nothing in them that answers it. Say that, and do not guess."))
+            return
+        notes, size = [], max(3000, (context - 1300) * 5 // 2)
+        for f in files:
+            if not f.get("notes"):                               # they stay with the file: the next question about all of it needs no second reading
+                split, found = reading.parts(f["text"], size), []
+                for n, part in enumerate(split, 1):
+                    self._step(f"Reading part {n} of {len(split)}", (n - 1) / len(split))
+                    found.append(self._ask_aside(f"This is part {n} of {len(split)} of the document {f['name']}.\n\n{part}\n\n---\n\nWrite down what matters in this part, in short points: what happens or is said, with names, numbers and dates. "
+                                                 "Only what stands there, in the language of the document. No introduction.", stop, max_tokens=400).strip())
+                f["notes"] = "\n".join(f"[part {n}]\n{text}" for n, text in enumerate(found, 1))
+            notes.append(f"FILE {f['name']}\n{f['notes']}")
+        notes = "\n\n".join(notes)
+        if len(notes) > letters:                                 # many parts: the notes are shortened in the same way
+            split, found = reading.parts(notes, size), []
+            for n, part in enumerate(split, 1):
+                self._step("Putting the notes together", (n - 1) / len(split))
+                found.append(self._ask_aside(f"These are notes on a long document.\n\n{part}\n\n---\n\nKeep the most important points, in the same order, in at most {max(60, letters // len(split) // 8)} words. No introduction.", stop, max_tokens=max(120, letters // len(split) // 4)).strip())
+            notes = "\n".join(found)[:letters]
+        self.entries[-1]["read"] = {"whole": True}
+        self.passages = "The files are too long to read at once, so you read all of them part by part and took these notes. Answer from them.\n\n" + notes
 
     def _messages(self, entries, model, room=None):
         """The conversation as the model wants it: the two sides take turns, and the oldest part goes when it gets too long."""
@@ -234,7 +337,7 @@ class Room:
             role = "user" if e["who"] == "you" else "assistant"
             images = pictures_of(e) if sees else []
             seen = [] if sees else [f"A picture that the user added, as {e['seen']['by']} described it to you:\n{told}" for told in e["seen"]["told"]] if e.get("seen") else ["(The user added a picture here that you cannot see.)"] * len(pictures_of(e))
-            files = [f"File {f['name']}:\n```\n{f['text']}\n```" for f in e.get("files", [])]
+            files = [f"(The user added the long file {f['name']}. What matters in it for the last message is given there.)" if f.get("long") else f"File {f['name']}:\n```\n{f['text']}\n```" for f in e.get("files", [])]
             if not e.get("text") and not images and not files and not seen:
                 continue
             if not turns or turns[-1][0] != role:

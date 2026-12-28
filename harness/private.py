@@ -56,7 +56,8 @@ class PrivateRoom(Room):
     def _answer(self, choice, thinking, tools=()):
         """Call this with the lock held. The question is the last entry."""
         last = self.entries[-1]
-        if (len(last.get("text", "")) + sum(len(f["text"]) for f in last.get("files", []))) // 4 > choice["room"]:
+        TalkRoom.mark_long(last.get("files", []), sum(len(e.get("text", "")) + sum(len(f["text"]) for f in e.get("files", []) if not f.get("long")) for e in self.entries[:-1]) // 4, choice["room"])
+        if (len(last.get("text", "")) + sum(len(f["text"]) for f in last.get("files", []) if not f.get("long"))) // 4 > choice["room"]:
             raise CommandError("That is too long for this model. Send less, or pick one with more room.")
         self.entries.append({"who": "model", "model": choice["name"], "text": ""})
         self.drawing, self.tools = False, tuple(t for t in extras.valid(tools) if t in extras.TOOLS and t not in extras.NOT_PRIVATE)

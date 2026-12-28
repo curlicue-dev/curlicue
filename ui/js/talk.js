@@ -21,7 +21,7 @@ import { trouble } from "./trouble.js";
 const wait = waiting({ small: true }), flow = stream(), live = h("div", { class: "answer live" }, wait.node, flow.node);
 const keep = (name, value) => { if (state.private) return; try { localStorage.setItem(`talk-${name}`, value); } catch { /* it is only a habit */ } };
 const kept = (name) => { try { return localStorage.getItem(`talk-${name}`); } catch { return null; } };
-const SAY = { loading: "Loading the model", writing: "Reading what you wrote", memory: "Making a note", search: "Searching the internet", compact: "Summing up the chat", looking: "Describing the picture" };
+const SAY = { loading: "Loading the model", writing: "Reading what you wrote", memory: "Making a note", search: "Searching the internet", compact: "Summing up the chat", reading: "Reading the file", looking: "Describing the picture" };
 
 /** How hard each model is asked to think: {model: level}. Without an entry it is the usual level. */
 const savedEfforts = () => { try { const all = JSON.parse(kept("effort") || "{}"); return all && typeof all === "object" ? all : {}; } catch { return {}; } };
@@ -148,6 +148,9 @@ function remembered(change) {
   return h("div", { class: "noted small" }, icon("note"), h("div", { class: "break" }, [...(change.added || []).map((x) => h("div", {}, `Remembered: ${x}`)), ...(change.removed || []).map((x) => h("div", {}, `Forgotten: ${x}`))]));
 }
 
+/** How a file was read that is too long for the model: what it did not see matters as much as the answer. */
+const wasRead = (r) => r && h("div", { class: "faint small", title: r.whole ? "The file is too long for this model at once, so it read all of it part by part and took notes" : "The file is too long for this model at once, so the app looked up what fits your question. If something is missing, ask for it in other words, or ask it to read all of it" },
+  r.whole ? "Read the whole file, part by part" : r.read ? `Read ${r.parts} of ${r.of} parts of the file, those that fit best` : `Looked up ${r.parts} of ${r.of} passages in the file`);
 function searched(s) {
   if (!s) return null;
   if (!s.words.length) return h("div", { class: "faint small" }, `Did not search: ${s.problem}`);
@@ -183,7 +186,7 @@ function entry(e, last, i) {
     called(e.calls),
     e.text && h("div", { class: "prose" }, markdown(e.text, block, below)),
     busy && view.meter?.phase === "memory" && h("div", { class: "faint small typing" }, "Making a note"),
-    searched(e.search),
+    searched(e.search), wasRead(e.read),
     remembered(e.memory),
     !busy && trouble(e, last ? () => order("again", { id: current, model: picked, thinking: think(), search: online(), tools: using() }) : null),
     !busy && !view.working && last && e.text && goback && goback === current && h("div", { class: "row" }, h("button", { class: "main", onclick: async () => { if (await copy(e.text)) post("anywhere-back"); } }, icon("copy"), "Copy and go back"), h("span", { class: "faint small" }, "Then press Ctrl+V")),
@@ -241,11 +244,11 @@ export function talkRoom() {
   let blankBefore = true;
   const sees = () => view.models.find((m) => m.key === picked)?.sees;
   async function take(chosen, turn) {
-    const tell = (text) => { if (turn === reads) { doing = `${chosen.name || "Picture"}: ${text}`; draw(); } }, model = view.models.find((m) => m.key === picked);
-    const left = ((model?.room || 8000) - (view.used?.tokens || 0) - images.length * 1000) * 2.9 - files.reduce((all, f) => all + f.text.length, 0) - input.value.length;
+    const tell = (text) => { if (turn === reads) { doing = `${chosen.name || "Picture"}: ${text}`; draw(); } };
+    const left = 385000 - files.reduce((all, f) => all + f.text.length, 0);      // more than the model can hold is read in passages (harness/reading.py)
     tell("Opening it");
     try {
-      const got = await attach(chosen, { letters: Math.max(0, Math.min(380000, Math.floor(left - 1500))), pictures: PICTURES - images.length, tell, hears: view.hears });
+      const got = await attach(chosen, { letters: Math.max(0, left), pictures: PICTURES - images.length, tell, hears: view.hears });
       if (turn !== reads) return;
       images.push(...got.images);
       if (got.file) files.push(got.file);
@@ -277,7 +280,9 @@ export function talkRoom() {
   }
   input.addEventListener("input", () => { draft = input.value; grow(); if (!input.value.trim()) spoken = false; });
   input.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); } });
-  input.addEventListener("paste", (event) => { const items = [...event.clipboardData.files]; if (items.length) { event.preventDefault(); items.forEach(add); } });
+  input.addEventListener("paste", (event) => { const items = [...event.clipboardData.files]; if (items.length) { event.preventDefault(); return items.forEach(add); }
+    const text = event.clipboardData.getData("text/plain");      // a very long text is a file to talk about, and not a question
+    if (text.length > 6000 && text.length + files.reduce((all, f) => all + f.text.length, 0) < 385000) { event.preventDefault(); files.push({ name: files.some((f) => f.name === "Pasted text") ? `Pasted text ${files.length + 1}` : "Pasted text", text, note: `${text.trim().split(/\s+/).length} words` }); draw(); } });
   const drop = (event) => { if (event.dataTransfer?.types.includes("Files")) { event.preventDefault(); if (event.type === "drop") [...event.dataTransfer.files].forEach(add); } };
   const search = h("input", { type: "text", placeholder: "Search", "aria-label": "Search in chats", autocomplete: "off" }), shelf = h("div", { class: "talk-list" }), foot = h("div", { class: "row side-foot" });
   const several = h("button", { class: "icon quiet", title: "Choose several chats", "aria-label": "Choose several chats", onclick: () => choose(chosen ? null : new Set()) }, icon("choose")), finder = h("div", { class: "row finder" }, search, several);
@@ -458,7 +463,7 @@ export function talkRoom() {
     box.focus();
   }
 
-  const moving = () => { const last = view.talk?.entries.at(-1); if (!view.working || !last || last.text) return; flow.set(last.thinking || ""); wait.update(`${current} ${view.talk.entries.length} ${view.talk.updated}`, { ...view.meter, title: last.thinking ? "Thinking it over" : SAY[view.meter?.phase] || "Busy" }); };
+  const moving = () => { const last = view.talk?.entries.at(-1); if (!view.working || !last || last.text) return; flow.set(last.thinking || ""); wait.update(`${current} ${view.talk.entries.length} ${view.talk.updated}`, { ...view.meter, title: last.thinking ? "Thinking it over" : (view.meter?.phase === "reading" && view.status) || SAY[view.meter?.phase] || "Busy" }); };
   /** Reads the answer to the last spoken message while it is written. */
   const listen = () => {
     if (!reading || reading.id !== current) return;
@@ -522,7 +527,7 @@ export function talkRoom() {
     listen();
     if (shown !== current) { nodes = []; shown = current; goal = "end"; gliding++; if (speaking() && reading?.id !== current) hush(); }
     const next = entries.map((e, i) => {                         // only what changed is drawn again: a long reply would flicker otherwise
-      const last = i === entries.length - 1, key = JSON.stringify([editing === i, editing === i || e.edited, Boolean(e.seen), view.working, e.text, e.text || !last || !view.working ? e.thinking : "live", e.note, last, last && view.working, last && view.working && view.meter?.phase === "memory", e.memory, e.search, e.calls, last && picked, thinking, e.who === "model" && results().length]);
+      const last = i === entries.length - 1, key = JSON.stringify([editing === i, editing === i || e.edited, Boolean(e.seen), view.working, e.text, e.text || !last || !view.working ? e.thinking : "live", e.note, last, last && view.working, last && view.working && view.meter?.phase === "memory", e.memory, e.search, e.read, e.calls, last && picked, thinking, e.who === "model" && results().length]);
       if (nodes[i]?.key === key) return nodes[i];
       const before = nodes[i]?.node, opened = before?.querySelector("details[open]"), node = inPlace(before, entry(e, last, i));
       if (opened) node.querySelector("details")?.setAttribute("open", "");

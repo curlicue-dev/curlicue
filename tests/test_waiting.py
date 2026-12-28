@@ -269,6 +269,27 @@ class Waiting(unittest.TestCase):
         self.assertEqual(self.js("document.querySelector('.easel-now .wait').offsetHeight"), full)
         go.set()
 
+    def test_a_long_text_is_pasted_as_a_file(self):
+        def until(code):
+            end = time.monotonic() + 8
+            while time.monotonic() < end and not self.js(f"Boolean({code})"):
+                self.tab.pump(0.1)
+            self.assertTrue(self.js(f"Boolean({code})"), code)
+        name = "f" * 15 + "1"
+        self.centre.talk._save({"id": name, "title": "Long", "created": 1, "updated": 2e9, "entries": [{"who": "you", "text": "x", "files": [{"name": "a.pdf", "text": "b", "long": True}]},
+            {"who": "model", "text": "One.", "read": {"parts": 9, "of": 41}}, {"who": "you", "text": "All"}, {"who": "model", "text": "Two.", "read": {"whole": True}}]})
+        self.addCleanup(self.centre.talk._file(name).unlink, missing_ok=True)
+        self.centre.store.broadcast({"type": "talk", "changed": True})
+        self.js("location.hash = '#/talk'")
+        until("[...document.querySelectorAll('.talk button')].some((b) => b.textContent.includes('Long'))")
+        self.js("[...document.querySelectorAll('.talk button')].find((b) => b.textContent.includes('Long')).click()")
+        until("document.body.textContent.includes('Looked up 9 of 41 passages in the file') && document.body.textContent.includes('Read the whole file, part by part')")
+        paste = """(() => { const data = new DataTransfer(); data.setData('text/plain', %s); const box = document.querySelector('textarea[aria-label]'), e = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+          box.dispatchEvent(e); return [e.defaultPrevented, [...document.querySelectorAll('.pill')].filter((p) => p.textContent.includes('Pasted text')).map((p) => p.textContent)]; })()"""
+        self.assertEqual(self.js(paste % "'short text'"), [False, []])
+        self.assertEqual(self.js(paste % "'word '.repeat(2000)"), [True, ["Pasted text2000 words"]])
+        self.js("[...document.querySelectorAll('.pill button')].at(-1).click()")
+
     def test_a_deleted_chat_shrinks_away_where_it_was(self):
         for n in range(4):
             self.centre.talk._save({"id": f"{n:016x}", "title": f"Chat {n}", "created": n + 1, "updated": 2e9 - n, "entries": [{"who": "you", "text": "x"}]})
