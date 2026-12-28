@@ -159,6 +159,14 @@ test("it rings and then dies out", () => {
         extras.type_in(after)
         self.assertTrue(until(lambda: heard[-1].get("done")))
 
+    def test_every_kind_is_in_the_list_at_the_end(self):
+        """Small models follow what stands last: it says which block is for what, and that the rest is plain text."""
+        self.assertEqual(set(extras.FOR), set(extras.TOOLS))
+        end = extras.teach(("pages", "maps")).split("WHICH KIND: ")[1]
+        self.assertTrue(end.index("```map") < end.index("```html") < end.index("plain text"))
+        self.assertNotIn("```sums", end)
+        self.assertNotIn("WHICH KIND", extras.teach(("maps",)))
+
     def test_the_cards_count_right(self):
         """The part of cards.js that calculates, as a plain script in the hidden browser."""
         source = (config.UI_DIR / "js" / "cards.js").read_text("utf-8")

@@ -474,6 +474,7 @@ function map(source, busy) {
   // "Name, town, country | a few words": the name before the first comma is what the pin is called
   const places = all.filter(([k]) => /^(place|location|pin|stop)s?$/.test(k)).slice(0, 25).map(([, v]) => { const [where, ...note] = plain(v).split("|").map((x) => x.trim()); return { where, name: /^-?\d/.test(where) ? note[0] || where : where.split(",")[0], note: note.join(" · ") }; }).filter((p) => p.where);
   if (!places.length) return null;
+  for (let i = places.length - 1; i > 0; i--) if (places.findIndex((p) => p.name.toLowerCase() === places[i].name.toLowerCase()) < i) places.splice(i, 1);      // small models name a place twice
   if (busy) return frame("map", "place", title, h("ol", { class: "map-list small" }, places.map((p) => h("li", {}, h("b", {}, p.name), " ", p.note))));
   return frame("map", "place", title, placeMap(`${state.private ? "p" : "c"}${place.at}:${place.n++}:${mark(source)}`, places));
 }

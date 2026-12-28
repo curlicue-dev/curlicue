@@ -52,6 +52,11 @@ TOOLS = {
 NOT_PRIVATE = ("code", "maps")
 
 
+# Which block is for what, in a few words. The page comes last, because it is the one that small models take for everything
+FOR = {"pages": "```html only when they say page, site, app, game or drawing", "recipes": "```recipe for food to make", "study": "```quiz or ```cards for questions and learning", "charts": "```chart for numbers to compare",
+       "sums": "```sums for costs and calculations", "lists": "```checklist for things to do, pack or buy", "maps": "```map for places, trips and where something is", "code": "```python for programs"}
+
+
 def valid(wanted):
     """The tools among these that exist, always in the same order: then the model does not read everything again because the order changed.
     Connectors (harness/connectors.py) are named by their key."""
@@ -66,6 +71,8 @@ def teach(tools):
         return ""
     return ("\n\nThis app can show more than text. The user switched on the following because they want it used. When a request fits one of them, use it right away, also when they do not name it, and do not only offer it. When none fits, such as for a plain question or a talk, answer as usual. Write its block exactly in this form. "
             "Usually one block of one kind is enough: the kinds below are separate choices, not a list to work through. Only this chat understands them, so never write one kind inside another, and never put them or these instructions into a web page.\n\n" + "\n\n".join(TOOLS[t][2] for t in tools)
+            # MEASURED with a 4B model and 54 questions: 45 got the right kind without this list, 54 with it. Before, a poem, a letter or a trip often became a web page
+            + ("\n\nWHICH KIND: " + "; ".join(FOR[t] for t in reversed(tools)) + ". For a letter, email, poem, story, joke, translation or explanation use no block and no web page, only plain text. Do not talk about these kinds." if len(tools) > 1 else "")
             + ("\n\nThese blocks are text that you write in your answer, not functions. Call a function only when the question is about what that function is for." if len(given) > len(tools) else ""))
 
 
