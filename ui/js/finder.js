@@ -1,0 +1,96 @@
+// "Find my best model": one question, one suggestion, and then it does everything by itself.
+import { h, icon, onFrame, size, toast } from "./util.js";
+import { get, on, post, state } from "./state.js";
+import { chatWith } from "./talk.js";
+
+const GOALS = [["all", "chat", "A bit of everything", "Questions, writing, ideas"], ["code", "code", "Writing code", "Programs and web pages"], ["small", "fast", "Quick answers", "Small, and light on this computer"], ["pictures", "image", "Making pictures", "It draws what you describe"]];
+const WAITS = { busy: "It goes on when nothing else runs.", away: "It goes on by itself when you are away from the computer for two minutes.", power: "It goes on when the computer is plugged in.", online: "No connection just now. It tries again by itself." };
+let now = { state: "off" }, load = {}, watching = new Set();
+const redraw = onFrame(() => { watching = new Set([...watching].filter((draw) => draw() !== false)); });
+export const finding = () => now;
+export async function lookAtFinder() { try { now = await get("finder"); } catch { /* the next message brings it */ } redraw(); }
+on("finder", (message) => {
+  const over = now.state === "on" && message.state === "done";
+  now = message;
+  if (over) toast("Curlicue found out what is best for this computer.");
+  redraw();
+});
+on("shop", (message) => { if (message.load) { load = message.load; redraw(); } });
+
+/** How fast, in words that need no explaining. */
+export const pace = (speed) => speed >= 25 ? "Answers faster than you can read" : speed >= 10 ? "Answers about as fast as you read" : speed >= 5 ? "Answers a little slower than you read" : "Answers slowly";
+const faster = (r) => r?.gain > 1.05 ? `${r.gain.toFixed(1).replace(/\.0$/, "")} times as fast as when it arrived` : "It was already as fast as it gets here";
+const named = (key) => now.models.find((m) => m.key === key)?.name || "";
+
+/** others: draws the full list, for "Show others". chat(key): opens the chat. begun(): something is on its way. */
+export function finderPanel({ others, pictures, chat = (key) => state.unlinked ? post("open-again") : chatWith(key), begun = () => {}, closed = () => false }) {
+  const box = h("section", { class: "finder", "aria-live": "polite" });
+  let there = false, opened = false, goal = "", offer = null, problem = "", listed = false, seen = "";
+  const act = (what, more) => async () => { const made = await post("finder", { do: what, ...more }); if (made) { now = made; redraw(); } return made; };
+  async function choose(which) {
+    goal = which; offer = null; listed = false; problem = ""; draw(true);
+    if (which === "pictures") return;
+    try { offer = await get("finder-offer", { goal: which }); } catch (error) { problem = error.message; }
+    draw(true);
+  }
+  const begin = (fetch) => async () => { if (await act("start", { goal, get: fetch })()) { goal = ""; offer = null; begun(); draw(true); } };
+
+  function question() {
+    if (closed() && !opened) return [h("div", { class: "row wrap" }, h("div", { class: "grow" }, h("h2", {}, "Which model is best here?"), h("p", { class: "muted small" }, "Curlicue can find out by itself, and make it as fast as it gets.")), h("button", { class: "main", onclick: () => { opened = true; draw(true); } }, icon("fast"), "Find my best model"))];
+    return [h("h2", {}, "What do you want it for?"), h("p", { class: "muted" }, "Curlicue looks at your computer and finds the model that suits it. A model is the part that thinks. It stays on your computer."),
+      h("div", { class: "goals" }, GOALS.map(([key, sign, name, about]) => h("button", { class: "goal", onclick: () => choose(key) }, icon(sign), h("b", {}, name), h("span", { class: "small muted" }, about))))];
+  }
+  function suggestion() {
+    const back = h("button", { class: "quiet", onclick: () => { goal = ""; draw(true); } }, icon("back"), "Back");
+    if (goal === "pictures") return [h("div", { class: "row" }, h("h2", { class: "grow" }, "To make pictures"), back), pictures()];
+    if (problem) return [h("div", { class: "line warn" }, icon("alert"), problem), h("div", { class: "row" }, h("button", { onclick: () => choose(goal) }, "Try again"), back)];
+    if (!offer) return [h("span", { class: "checking muted", role: "status" }, h("i"), "Looking at your computer")];
+    const p = offer.pick, have = offer.here;
+    return [
+      h("div", { class: "row" }, h("h2", { class: "grow" }, p ? "This one suits your computer" : have.length > 1 ? "You have good ones already" : "You have the right one already"), back),
+      p && h("article", { class: "first-card best" }, h("h3", {}, p.name), h("p", {}, `${p.about}.`),
+        p.fits_here !== "good" && h("div", { class: "line warn small" }, icon("alert"), p.fits_here === "big" ? "This computer has little memory, so it will answer slowly." : "It only just fits, so close big programs while you use it."),
+        h("p", { class: "small faint num" }, `${size(p.bytes)} to download, once. ${size(offer.free)} of your disk is free.`)),
+      have.length > 0 && h("p", { class: "muted" }, p ? `It is compared with what you have: ${have.map((m) => m.name).join(", ")}.` : have.length > 1 ? `Curlicue finds out which is best for what: ${have.map((m) => m.name).join(", ")}.` : `Curlicue makes ${have[0].name} as fast as it can be here.`),
+      !offer.program && h("div", { class: "line warn" }, icon("alert"), "The program that runs models is missing. Run the installer again while you are online."),
+      h("div", { class: "row wrap" }, h("button", { class: "main", disabled: !offer.program, onclick: begin(Boolean(p)) }, icon(p ? "save" : "fast"), p ? "Get this one" : have.length > 1 ? "Compare them" : "Make it fast"),
+        p && have.length > 0 && h("button", { disabled: !offer.program, onclick: begin(false) }, have.length > 1 ? "Only compare what I have" : "Only use what I have"),
+        others && h("button", { class: "quiet", "aria-expanded": String(listed), onclick: () => { listed = !listed; draw(true); } }, listed ? "Hide the others" : "Show others")),
+      listed && others()];
+  }
+  function working() {
+    const item = now.models.find((m) => m.steps.some((s) => s.state === "now")) || now.models.find((m) => !m.failed && m.steps.some((s) => s.state !== "done")), usable = now.models.find((m) => m.usable), getting = now.step === "get" && ["running", "checking"].includes(load.state);
+    const inner = getting && load.total ? load.done / load.total : 0, left = getting && load.speed ? (load.total - load.done) / load.speed : 0, stopped = now.state === "stopped";
+    return [
+      h("div", { class: "row" }, h("h2", { class: "grow" }, stopped ? "Not finished yet" : usable ? "You can start. The rest happens by itself" : "Getting your model ready"), !stopped && h("button", { class: "quiet", onclick: act("stop") }, icon("stop"), "Stop")),
+      h("div", { class: "bar", role: "progressbar", "aria-label": "Everything together", "aria-valuenow": Math.round((now.part + now.weight * inner) * 100), "aria-valuemin": 0, "aria-valuemax": 100, vars: { "--part": now.part + now.weight * inner } }, h("i")),
+      now.models.map((m) => h("div", { class: "find-row" }, h("b", { class: "clip" }, m.name), m.failed ? h("span", { class: "small muted" }, "Does not run well here, so it is left out") : h("span", { class: "row wrap small find-steps" }, m.steps.map((s) => h("span", { class: s.state }, s.state === "done" ? icon("check") : h("i"), s.name))))),
+      getting && h("p", { class: "small faint num" }, load.total ? [`${size(load.done)} of ${size(load.total)}`, left && (left > 90 ? `about ${Math.round(left / 60)} min left` : `about ${Math.max(1, Math.round(left))} s left`)].filter(Boolean).join(" · ") : "Starting the download"),
+      stopped ? h("div", { class: `line ${now.problem ? "warn" : ""} small` }, icon(now.problem ? "alert" : "pause"), now.problem || "You stopped it. What is done is kept.") : now.waits ? h("p", { class: "small muted" }, now.waits === "away" && item ? `${WAITS.away} It makes ${item.name} faster then, so nothing slows you down now.` : WAITS[now.waits]) : null,
+      h("div", { class: "row wrap" }, usable && h("button", { class: "main", onclick: () => chat(usable.key) }, icon("chat"), "Start chatting"), stopped && h("button", { class: usable ? "" : "main", onclick: act("go_on") }, icon("play"), "Go on"),
+        !stopped && ["away", "power"].includes(now.waits) && h("button", { onclick: act("hurry") }, icon("fast"), "Do it now"), stopped && h("button", { class: "quiet", onclick: act("forget") }, "Start over"))];
+  }
+  function result() {
+    const { chat: talk, code, quick } = now.chosen, one = new Set([talk, code, quick]).size === 1, jobs = one ? [[talk, "For everything"]] : [[talk, "For chatting"], [code, "For writing code"], [quick, "For quick answers"]];
+    return [h("h2", {}, "This is best on your computer"),
+      h("div", { class: "firsts" }, jobs.map(([key, what]) => { const r = now.found[key]; return h("article", { class: "first-card" }, h("span", { class: "small muted" }, what), h("h3", {}, named(key)), h("p", { class: "small" }, `${pace(r?.speed || 0)}.`),
+        r?.tuned && h("p", { class: "small find-gain" }, r.gain > 1.05 && icon("fast"), `${faster(r)}.`), h("div", { class: "row card-foot" }, h("button", { class: key === talk ? "main" : "", onclick: () => chat(key) }, icon("chat"), "Chat"))); })),
+      !one && h("p", { class: "small faint" }, "Found with short tests on this computer. Small differences are partly chance."),
+      h("div", { class: "row wrap" }, !one && h("button", { onclick: async () => { if (await act("use")()) { localStorage.setItem("talk-model", talk); localStorage.setItem("coder-model", code); toast("Chat and Code use these now."); } } }, icon("check"), "Use these everywhere"), h("button", { class: "quiet", onclick: act("forget") }, "Look for another"))];
+  }
+  function draw(forced) {
+    if (!box.isConnected && there) return false;                 // the page was left
+    there = there || box.isConnected;
+    const next = JSON.stringify([now, goal, load.state, load.done, state.unlinked, closed()]);
+    if (!forced && next === seen) return true;
+    const focus = seen && box.contains(document.activeElement) ? document.activeElement.textContent : "";
+    seen = next;
+    box.replaceChildren(...(goal ? suggestion() : now.state === "off" ? question() : now.state === "done" ? result() : working()).flat(Infinity).filter(Boolean));
+    if (focus) [...box.querySelectorAll("button")].find((b) => b.textContent === focus)?.focus({ preventScroll: true });
+    return true;
+  }
+  draw(true);
+  watching.add(draw);
+  lookAtFinder();
+  return Object.assign(box, { redraw: () => draw(true) });
+}

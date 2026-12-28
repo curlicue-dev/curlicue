@@ -5,6 +5,7 @@ import { showSheet } from "./sheets.js";
 import { copy } from "./markdown.js";
 import { chatWith } from "./talk.js";
 import { pictureStart, quickStart } from "./welcome.js";
+import { finderPanel, finding } from "./finder.js";
 
 import { swap } from "./motion.js";
 const KINDS = { chat: "Chat", code: "Code", sees: "Sees pictures" }, ORDERS = { trendingScore: "Popular now", downloads: "Most downloaded", createdAt: "Newest" };
@@ -299,7 +300,8 @@ export function modelRoom() {
   const text = h("input", { type: "text", value: words, placeholder: "Search, or paste owner/name", "aria-label": "Search models on Hugging Face", autocomplete: "off", spellcheck: "false", oninput: () => { words = text.value; }, onkeydown: (event) => { if (event.key === "Enter") search(); } });
   const segments = (label, options, value, set) => h("div", { class: "segments", role: "group", "aria-label": label }, Object.entries(options).map(([key, name]) => h("button", { "aria-pressed": String(key === value), onclick: () => { set(key); search(); } }, name)));
   const chip = h("p", { class: "muted" });
-  const room = h("section", { class: "shop-room" }, h("div", { class: "shop-inner" }, h("header", {}, h("h1", {}, "Models"), chip), now, yours,
+  const finder = finderPanel({ others: () => quickStart(() => { toTop(); refresh(); }, true), pictures: () => pictureStart(() => { toTop(); refresh(); }), begun: () => refresh(), closed: () => view.models.length > 0 || !known });
+  const room = h("section", { class: "shop-room" }, h("div", { class: "shop-inner" }, h("header", {}, h("h1", {}, "Models"), chip), finder, now, yours,
     h("section", { class: "shop-part" }, h("div", { class: "row" }, h("h2", { class: "grow" }, "Get a model"), h("button", { onclick: browse }, icon("file"), "Add a file you have")), sort, choice), others));
   const title = h("h2");
   others.append(title, h("div", { class: "row shop-search" }, text, h("button", { class: "main", onclick: () => search() }, "Search")), kinds, results);
@@ -313,10 +315,11 @@ export function modelRoom() {
   draw = () => {
     if (!room.isConnected && draw.done) return;
     draw.done = true;
+    finder.redraw();
     const busy = view.bench.working || false;
     chip.textContent = known ? `${view.chips[0] || "This computer"}: room for a model of up to about ${gb(Math.max(0, view.room * 0.9 - 1000))}.` : "";
     now.replaceChildren(...[!view.program && known && h("div", { class: "banner warn" }, icon("alert"), h("div", { class: "grow" }, "The program that runs models is missing. Run the installer again while you are online.")),
-      view.restart && h("div", { class: "banner" }, h("div", { class: "grow" }, "Almost there: Curlicue has to open again to use what you added."), h("button", { class: "main", onclick: () => post("open-again") }, icon("again"), "Open again")), loadCard(), laterCard(), benchCard()].filter(Boolean));
+      view.restart && h("div", { class: "banner" }, h("div", { class: "grow" }, "Almost there: Curlicue has to open again to use what you added."), h("button", { class: "main", onclick: () => post("open-again") }, icon("again"), "Open again")), !(finding().state === "on" && finding().step === "get") && loadCard(), laterCard(), !(view.bench.chain && finding().state !== "off") && benchCard()].filter(Boolean));
     swap(cards, view.models.map((m) => card(m, busy)));
     yours.replaceChildren(...[h("div", { class: "row" }, h("h2", {}, "Yours"), checking), view.models.length ? cards : lost && !asking ? h("div", { class: "line warn" }, icon("alert"), h("span", { class: "grow break" }, `Your models could not be read. ${lost}`), h("button", { class: "small", onclick: refresh }, "Try again")) : !known ? h("div", { class: "model-cards", "aria-hidden": "true" }, [1, 2].map(() => h("div", { class: "card-soon" }))) : h("p", { class: "muted" }, "None yet. Pick one below: the first is a good start."),
       compared(view.models), view.pictures.length > 0 && h("div", { class: "model-cards" }, view.pictures.map(painter)), view.loose.length > 0 && h("div", { class: "loose" }, h("p", { class: "muted small" }, "Also in your models folder, but not in use:"), view.loose.map((f) => h("div", { class: "size-row" }, h("span", { class: "grow break small" }, f.name), h("span", { class: "num small faint" }, gb(f.mb)), h("button", { class: "small", onclick: () => link(f.path) }, "Add")))), known && folderCard()].filter(Boolean));

@@ -42,13 +42,19 @@ def download(repo, files, setup=''):
     asked.append([repo, files])
     shop._show(state="running", repo=repo, done=0, total=1000, speed=0, file="")
 shop.download = download
+real = shop.starters
+shop.starters = lambda gb=0: {**real(gb), 'program': True}             # nothing is installed in this made-up home
 harness.centre.open_again = lambda: again.append(1)
 said = {"unlinked": config.NO_MODELS}
 try:
     tab.open(harness.centre.launch_address())
     tab.pump(1.5)
-    said["cards"] = js("document.querySelectorAll('.first-card').length")
-    press("Download")
+    said["goals"] = js("document.querySelectorAll('#sheet .goal').length")
+    js("document.querySelector('#sheet .goal').click()")
+    tab.pump(0.8)
+    press("Show others")
+    said["cards"] = js("document.querySelectorAll('#sheet .firsts .first-card').length")
+    press("Get this one")
     said["asked"] = asked
     said["page"] = js("document.querySelector('#sheet h2').textContent")
     for _ in range(4):
@@ -61,6 +67,22 @@ try:
     tab.pump(0.6)
     press("Start chatting")
     tab.pump(0.3)
+    # the same card under Models, from the first step to the result
+    finder = harness.centre.finder
+    js("[...document.querySelectorAll('#nav button')].find((b) => b.textContent.includes('Models')).click()")
+    tab.pump(0.6)
+    card = lambda: js("document.querySelector('.finder h2').textContent")
+    finder.workshop.results = {"a": {"quick": {"right": 8, "of": 8, "writing": 27}, "tuned": {"better": {"x": 1}, "gain": 2.6}}}
+    finder.saved = {"state": "on", "goal": "all", "now": False, "models": [{"key": "a", "name": "A", "done": ["check"]}]}
+    finder.waits = "away"
+    finder._changed()
+    tab.pump(0.6)
+    said["usable"] = card()
+    finder.saved.update(state="done", chosen={"chat": "a", "code": "a", "quick": "a"})
+    finder.saved["models"][0]["done"].append("tune")
+    finder._changed()
+    tab.pump(0.6)
+    said["result"] = [card(), js("document.querySelector('.find-gain').textContent")]
     said.update(again=again, toured=harness.store.settings()["toured"], errors=[str(e) for e in result.errors])
 finally:
     browser.close()
@@ -104,6 +126,8 @@ class FirstStart(unittest.TestCase):
         self.assertIn("SAID", done.stdout, done.stderr[-2000:])
         said = json.loads(done.stdout.split("SAID")[1])
         self.assertTrue(said["unlinked"] and said["cards"])
+        self.assertEqual(said["goals"], 4)
+        self.assertEqual((said["usable"], said["result"]), ("You can start. The rest happens by itself", ["This is best on your computer", "2.6 times as fast as when it arrived."]))
         self.assertEqual(len(said["asked"]), 1)
         self.assertIn(len(said["asked"][0][1]), (2, 3))          # the model, its eyes, and its predictor if there is room
         self.assertEqual(said["page"], "Just ask")

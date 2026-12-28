@@ -26,6 +26,7 @@ from harness.room import AGENT_BUSY
 from harness.running import Running
 from harness.sandbox import NO_WINDOW
 from harness.talk import TalkRoom
+from harness.finder import Finder
 from harness.shop import Shop
 from harness.snapshots import Snapshots
 from harness.sync import Sync
@@ -88,11 +89,17 @@ class ControlCentre(LocalSite):
             room.others = [r for r in self.rooms if r is not room]
         engine.real_models.make_room = lambda: [room.release() for room in self.rooms]
         self.running = Running(self)
+        self.finder = Finder(self.shop, self.workshop, store.broadcast, self._occupied)
         self.open_again = open_again                         # closes the app and starts it once more
         self.updater = Updater(tell=store.broadcast)
         self.sync = Sync(self.talk, store.broadcast, store.folder / "sync")
         store.on_broadcast = self._remember
         threading.Thread(target=self._gauges, daemon=True).start()
+
+    def _occupied(self):
+        """Does anything use a model just now?"""
+        job = self.engine.current()
+        return bool(job and job["state"] in AGENT_BUSY) or any(room.working for room in self.rooms)
 
     def _set_up(self, key):
         """A model has everything that it was waiting for."""
@@ -683,6 +690,27 @@ class Handler(LocalHandler):
     def post_shop_download(self, d):
         self.server.shop.download(d["repo"], d["files"], d.get("setup", ""))
 
+    # ------------------------------------------------------------ the best model for this computer
+    def get_finder(self, _):
+        return self.server.finder.view()
+
+    def get_finder_offer(self, query):
+        return self.server.finder.offer(query.get("goal") or "all")
+
+    def post_finder(self, d):
+        finder = self.server.finder
+        if d["do"] == "start":
+            finder.start(d.get("goal", "all"), d.get("get", True))
+        elif d["do"] in ("hurry", "stop", "go_on", "forget"):
+            getattr(finder, d["do"])()
+        elif d["do"] == "use":                                   # the agent plans with the one and writes with the other
+            for role, job in (("planner", "chat"), ("coder", "code")):
+                if key := finder.saved.get("chosen", {}).get(job):
+                    self.server.shop.give_role(role, key)
+        else:
+            raise CommandError("That is not known.")
+        return finder.view()
+
     def post_shop_cancel(self, _):
         self.server.shop.cancel()
 
@@ -753,6 +781,8 @@ class Handler(LocalHandler):
                 room.models.unload()
 
     def post_bench_start(self, d):
+        self.server.finder.give_way()
+        self.server.workshop.gives_way = False
         self.server.workshop.start(d["key"], d.get("mode", "quick"), d.get("length", "medium"))
 
     def post_bench_stop(self, _):
@@ -810,6 +840,7 @@ class Handler(LocalHandler):
         job = self.server.engine.current()
         if job and job["state"] in AGENT_BUSY:
             raise CommandError("The agent is working on a job. Pause it first, or let it finish.")
+        self.server.finder.give_way()                            # it goes on after the start
         if any(room.working for room in self.server.rooms):
             raise CommandError("A model is still busy. Wait for it, or press Stop first.")
         if self.server.shop.load["state"] in ("running", "checking"):

@@ -233,6 +233,20 @@ def model_room():
     return min(config.GPU_LIMIT_MB or total * 0.57, total * 0.7), False      # 57%: what Windows lets such a chip have
 
 
+class _LastInput(C.Structure):
+    _fields_ = [("size", C.c_uint), ("time", C.c_uint)]
+
+
+def away(seconds):
+    """Has nobody used mouse or keys for so long? A film or a game over the whole screen counts as somebody."""
+    last, screen = _LastInput(C.sizeof(_LastInput)), C.c_int(0)
+    if not C.windll.user32.GetLastInputInfo(C.byref(last)):
+        return False
+    if C.windll.shell32.SHQueryUserNotificationState(C.byref(screen)) == 0 and screen.value in (2, 3, 4):      # busy, a full screen game, a presentation
+        return False
+    return ((k32.GetTickCount() - last.time) & 0xFFFFFFFF) >= seconds * 1000
+
+
 def reading():
     memory = _Memory(C.sizeof(_Memory))
     k32.GlobalMemoryStatusEx(C.byref(memory))

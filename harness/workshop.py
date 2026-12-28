@@ -8,6 +8,7 @@ import json
 import re
 import shutil
 import subprocess
+import threading
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -143,6 +144,7 @@ class Workshop(Room):
         super().__init__(tell, agent, {})
         self.now = {}                                            # {key, name, mode, plan, trials: [...]}
         self.span = (0, 1)                                       # the piece of the bar that the running part of the work fills
+        self.gives_way, self.pushed = False, False               # the finder works with it: then everything else goes first
         self.keep = lambda key, better: None                     # Shop.keep, for the settings that "Set up" finds
         try:
             self.results = json.loads(RESULTS.read_text("utf-8"))
@@ -153,7 +155,7 @@ class Workshop(Room):
         self.tell({"type": self.kind, "bench": self.view()})
 
     def view(self):
-        return {"working": self.working, "status": self.status, "meter": self.meter, **self.now}
+        return {"working": self.working, "chain": self.gives_way, "status": self.status, "meter": self.meter, **self.now}
 
     def start(self, key, mode="quick", length="medium"):
         model = config.MODELS.get(key) if not config.NO_MODELS else None
@@ -169,7 +171,15 @@ class Workshop(Room):
             self.models.quiet = key in config.PRIVATE_MODELS     # otherwise the log says why a setting did not work
             self.now = {"key": key, "name": model.name, "mode": mode, "length": length if length in LENGTHS else "medium", "begun": time.time(), "battery": not monitor.reading()["plugged_in"], "rows": [], "trials": [], "problem": "", "better": None}
             self.span = (0, 1)
+            self.pushed = False
             self._begin({"setup": self._set_up, "tune": self._tune, "code": self._code, "quiz": self._quiz, "context": self._context}.get(mode, self._quick), model)
+
+    def step_aside(self):
+        """The user starts something else. A test that they began themselves is not thrown away for it."""
+        if self.gives_way and self.working and self.thread is not threading.current_thread():
+            self.pushed = True
+            self.stop.set()
+            self._join(20)
 
     def _note(self, text):
         self.now["problem"] = text

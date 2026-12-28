@@ -76,6 +76,8 @@ class Running:
         if kind == "job":
             state = (c.engine.current() or {}).get("state", "finished")
             return {"finished": "ready", "failed": "failed", "waiting": "asks", "asking": "asks", "approval": "asks"}.get(state)
+        if kind == "shop" and c.workshop.gives_way:
+            return None                                          # only one step of the finder, which tells the end itself
         room = {"talk": c.talk, "easel": c.easel, "private": c.private, "shop": c.workshop, "computer": c.computer, "coder": c.coder}.get(kind)
         return room.how if room else None                        # planned tasks tell it themselves, in a message of Windows
 

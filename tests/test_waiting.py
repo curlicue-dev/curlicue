@@ -415,6 +415,20 @@ class Waiting(unittest.TestCase):
             self.assertGreater(said[2], 5, name)
             self.assertEqual(said[3:], [False, True, 1, False], name)
 
+    def test_kept_dice_stand_on_the_shelf_from_low_to_high(self):
+        said = self.toy("""const t = TOYS.dice.make(900, 600), settle = () => { for (let k = 0; k < 1500 && (t.now().state === 'roll' || !k); k++) frame(t); }, run = (n) => { for (let k = 0; k < n; k++) frame(t); };
+            t.poke(0, 0); for (let n = 0; n < 3; n++) t.poke(-900 / 2 + 42 + 600 * 0.13 * 0.3 * 5, 300 - 39); settle(); const many = t.now().dice.length, seen = [];
+            for (let k = 0; k < many - 1; k++) { t.poke(...t.now().dice[k].at); run(90); const s = t.now(); seen.push([s.shelf, s.dice.filter((d) => d.kept).sort((a, b) => a.at[0] - b.at[0]).map((d) => d.value), Math.min(...s.dice.filter((d) => d.kept).map((d) => d.at[1])), Math.max(...s.dice.filter((d) => !d.kept).map((d) => d.at[1]))]); }
+            const before = t.now().shelf; t.poke(0, 290); settle(); const after = t.now(), one = after.dice.findIndex((d) => d.kept); t.poke(...after.dice[one].at); run(90); const back = t.now();
+            const gaps = back.dice.filter((d) => !d.kept).map((d) => d.at); return { seen, before, after: after.shelf, back: [back.shelf.length, back.dice[one].kept, Math.hypot(gaps[0][0] - gaps[1][0], gaps[0][1] - gaps[1][1])] };""")
+        for number, (shelf, shown, highest, lowest) in enumerate(said["seen"]):
+            self.assertEqual((len(shelf), shelf, shown), (number + 1, sorted(shelf), shelf))
+            self.assertGreater(highest, lowest + 10)             # below all that lie in the tray
+        self.assertGreater(len(said["seen"]), 3)
+        self.assertEqual(said["after"], said["before"])          # another throw leaves them alone
+        self.assertEqual(said["back"][:2], [len(said["before"]) - 1, False])
+        self.assertGreater(said["back"][2], 20)                  # not on top of another one
+
     def test_dice_lie_flat_and_a_kept_one_stays(self):
         said = self.toy("""const t = TOYS.dice.make(900, 600), all = []; const settle = () => { for (let k = 0; k < 1500 && (t.now().state === 'roll' || !k); k++) frame(t); return t.now(); }; t.poke(0, 0);
             for (let n = 0; n < 12; n++) { all.push(settle()); t.poke(0, 280); } const a = settle(), d = a.dice[0]; t.poke(...d.at); t.poke(0, 280); const b = settle(); return [all, d, b.dice[0]];""")

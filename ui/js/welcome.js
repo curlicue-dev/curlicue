@@ -2,6 +2,7 @@
 import { h, icon, onFrame, size } from "./util.js";
 import { get, on, post, state, tell } from "./state.js";
 import { squirrel } from "./squirrel.js";
+import { finderPanel } from "./finder.js";
 
 const KINDS = { all: "For everything", code: "For code", small: "Small and quick" };
 let load = { state: "idle" }, restart = false, watching = null;
@@ -95,7 +96,8 @@ const PAGES = [
 /** first: the very first start, so it begins with the choice of a model. */
 export function welcome(first = Boolean(state.unlinked)) {
   const holder = document.getElementById("sheet"), pages = [...(first ? ["model"] : []), ...PAGES, "end"], body = h("div", { class: "tour-page" }), foot = h("div", { class: "row tour-foot" }), strip = h("div");
-  const hero = squirrel(72, "hero"), start = first && quickStart(() => { at = 1; show(); });
+  const hero = squirrel(72, "hero"), list = first && quickStart(() => { at = 1; show(); }), begin = async () => { if (restart) { await post("settings", { toured: true }); post("open-again"); } else { close(); tell("go", { to: "chat", text: "" }); } };
+  const start = first && finderPanel({ others: () => list, pictures: () => pictureStart(() => { at = 1; show(); }), chat: begin, begun: () => { at = 1; show(); } });
   let at = 0, moved = false;
   const close = () => { watching = null; holder.onclick = null; holder.hidden = true; holder.replaceChildren(); if (!state.settings.toured) post("settings", { toured: true }); };
   const box = h("div", { class: "sheet wide tour", role: "dialog", "aria-modal": "true", "aria-label": "Welcome to Curlicue" }, body, strip, foot);
@@ -104,20 +106,20 @@ export function welcome(first = Boolean(state.unlinked)) {
     strip.replaceChildren(...(now && (first || ["running", "checking"].includes(load.state)) ? [now] : []));
     foot.replaceChildren(...[h("button", { class: "quiet", onclick: close }, last ? "Close" : "Skip"), h("span", { class: "grow dots", "aria-label": `Page ${at + 1} of ${pages.length}`, role: "img" }, pages.map((_, i) => h("i", { class: i === at ? "on" : "" }))),
       at > 0 && h("button", { onclick: () => turn(-1) }, "Back"),
-      last ? first && !done && load.state === "idle" ? h("button", { class: "main", onclick: () => { at = 0; show(); } }, "Pick a model") : h("button", { class: "main", disabled: ["running", "checking"].includes(load.state), onclick: async () => { if (restart) { await post("settings", { toured: true }); post("open-again"); } else { close(); tell("go", { to: "chat", text: "" }); } } }, "Start chatting") : h("button", { class: at || !first ? "main" : "", onclick: () => turn(1) }, at || !first ? "Next" : "Look around first")].filter(Boolean));
+      last ? first && !done && load.state === "idle" ? h("button", { class: "main", onclick: () => { at = 0; show(); } }, "Pick a model") : h("button", { class: "main", disabled: ["running", "checking"].includes(load.state), onclick: begin }, "Start chatting") : h("button", { class: at || !first ? "main" : "", onclick: () => turn(1) }, at || !first ? "Next" : "Look around first")].filter(Boolean));
   };
   const turn = (by) => { at = Math.max(0, Math.min(pages.length - 1, at + by)); moved = true; show(); };
   function show(replay = true) {
     const page = pages[at];
-    if (page === "model") body.replaceChildren(h("div", { class: "row tour-head" }, hero, h("div", {}, h("h2", {}, "Welcome to Curlicue"), h("p", { class: "muted" }, "Your own AI, on your own computer. It needs a model to think with, so pick your first one."))), start);
+    if (page === "model") body.replaceChildren(h("div", { class: "row tour-head" }, hero, h("div", {}, h("h2", {}, "Welcome to Curlicue"), h("p", { class: "muted" }, "Your own AI, on your own computer. It is free, and nobody else reads along."))), start);
     else if (page === "end") body.replaceChildren(h("div", { class: "tour-one" }, hero, h("h2", {}, "That is all"), h("p", { class: "muted" }, first && load.state === "running" ? "Your model is still on its way. You can close this and look around: the Models section shows how far it is." : first && load.state === "idle" && !restart ? "You still need a model before you can chat." : "You find this tour again in the settings."),
-      h("p", { class: "muted small" }, "One more tip: press “Set it up” on your model under Models. It finds the fastest settings for your computer.")));
+      h("p", { class: "muted small" }, "While you are away from the computer, Curlicue finds the fastest settings for your model by itself. The Models section shows what it found.")));
     else { const [sign, title, text, points] = page; body.replaceChildren(h("div", { class: "tour-one" }, h("span", { class: "tour-sign" }, icon(sign)), h("h2", {}, title), h("p", { class: "muted" }, text), h("ul", {}, points.map((p) => h("li", {}, p))))); }
     if (replay && (page === "model" || page === "end")) { hero.rest(); hero.once(); }
     under();
     if (moved && replay) box.querySelector(".tour-foot .main")?.focus({ preventScroll: true });
   }
-  watching = () => { if (!box.isConnected) { watching = null; return; } start?.redraw?.(); if (pages[at] === "end") show(false); else under(); };
+  watching = () => { if (!box.isConnected) { watching = null; return; } list?.redraw?.(); if (pages[at] === "end") show(false); else under(); };
   box.addEventListener("keydown", (event) => { if (event.key === "ArrowRight" && at < pages.length - 1) turn(1); if (event.key === "ArrowLeft" && at > 0) turn(-1); });
   holder.replaceChildren(box);
   holder.hidden = false;

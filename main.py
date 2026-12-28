@@ -107,6 +107,7 @@ class Harness:
 
     def stop(self):
         self.centre.stopping = True
+        self.centre.finder.close()
         self.engine.shut_down()
         self.centre.private.fire()
         self.centre.connectors.hang_up()
@@ -191,6 +192,7 @@ def main():
     harness.centre.sync.watch()
     harness.centre.shop.watch()
     harness.centre.tasks.watch()
+    harness.centre.finder.watch()
     threading.Thread(target=maps.tidy, daemon=True).start()
     harness.show_window()
     print("Curlicue is open. Close its window when no job is running, or press Stop here, to end it.")

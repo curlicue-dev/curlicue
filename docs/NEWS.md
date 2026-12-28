@@ -2,6 +2,20 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.13.0
+
+Curlicue finds the best model for your computer by itself.
+
+### New
+- **Find my best model**: say what you want it for, and Curlicue suggests the one model that suits your computer, with its size. One press gets it, tries it out and makes it as fast as it can be
+- You can chat as soon as it is tried out. The slow part happens while you are away from the computer and it is plugged in, and stops when you are back. "Do it now" does not wait
+- With several models it finds out which is best for chatting, for writing code and for quick answers, and shows how much faster they got here
+- The first start asks one question instead of showing a list
+
+### Better
+- It goes on where it was after Curlicue was closed, and what you do yourself always goes first
+- Dice: the ones you keep go to a shelf below the tray, in order from low to high
+
 ## 1.12.2
 
 One restart now brings the newest version, also when several came out.

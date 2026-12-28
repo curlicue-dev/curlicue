@@ -113,16 +113,32 @@ const axesOf = ([a, b, c, d]) => [[1 - 2 * (c * c + d * d), 2 * (b * c + a * d),
 const topOf = (d) => { let best = 0, value = 1; for (const [axis, sign, n] of FACES) { const up = d.m[axis][2] * sign; if (up > best) { best = up; value = n; } } return { value, flat: best }; };
 const NAMES = (list) => { const n = [0, 0, 0, 0, 0, 0, 0]; for (const v of list) n[v]++; const most = Math.max(...n), sorted = n.filter(Boolean).sort((a, b) => b - a), row = n.slice(1).map((k) => (k ? 1 : 0)).join(""); if (list.length > 1 && most === list.length) return list.length === 2 ? "A pair" : "All the same!"; if (list.length < 5) return most === 3 ? "Three of a kind" : ""; return row.includes("11111") ? "A long straight" : sorted[0] === 3 && sorted[1] === 2 && list.length === 5 ? "Full house" : most >= 4 ? `${["Four", "Five"][most - 4]} of a kind` : row.includes("1111") ? "A short straight" : most === 3 ? "Three of a kind" : ""; };
 
-/** Real cubes with weight that tumble in a tray. A half die is one unit. A click throws them; a click on a die that lies keeps it for the next throw. */
+/** Real cubes with weight that tumble in a tray. A half die is one unit. A click throws them; a click on a die that lies keeps it: it slides down to the shelf, where the kept ones stand from low to high. */
 function diceToy(w, tall) {
-  const bar = Math.max(34, tall * 0.13), field = tall - bar, tilt = 0.5, co = Math.cos(tilt), si = Math.sin(tilt), Y = 7.6, far = 34, focus = field / (Y * 2 * co + 3.6) * far, X = clamp((w * 0.475) * (far - Y * si - 1.7 * co) / focus - 0.4, 5, 14), midY = -bar / 2, sharp = Math.min(2, Math.max(1, 1000 / tall));
+  const bar = Math.max(34, tall * 0.13), SHELF = 2.9, room = (tall - bar) / (1 + SHELF / 16.94), field = room, tilt = 0.5, co = Math.cos(tilt), si = Math.sin(tilt), Y = 7.6, far = 34, focus = field / (Y * 2 * co + 3.6) * far, X = clamp((w * 0.445) * (far - Y * si - 1.7 * co) / focus - 0.4, 5, 14), deck = tall - bar - field, midY = -(bar + deck) / 2, shelfY = tall / 2 - bar - deck * 0.55, sharp = Math.min(2, Math.max(1, 1000 / tall));
   const flat = (p) => { const deep = far + p[1] * si - p[2] * co; return [p[0] * focus / deep, midY - (p[1] * co + p[2] * si) * focus / deep + focus * 0.012]; }, unit = focus / far;
+  /** Where the kept dice stand: in the middle, from low to high, and smaller when they would not fit. */
+  const line = () => { const list = dice.filter((d) => d.kept && d.p).sort((a, b) => topOf(a).value - topOf(b).value || dice.indexOf(a) - dice.indexOf(b)), size = Math.min(0.88, w * 0.9 / (Math.max(1, list.length) * 2.55 * unit)), step = 2.55 * unit * size; return list.map((d, k) => ({ d, x: (k - (list.length - 1) / 2) * step, y: shelfY, size })); };
+  const spin = (d, turn) => { const c = Math.cos(turn / 2), s = Math.sin(turn / 2), [a, x, y, z] = d.q; d.q = [c * a - s * z, c * x - s * y, c * y + s * x, c * z + s * a]; d.m = axesOf(d.q); };
+  function keep(d) {
+    d.kept = true; const flatAxis = d.m.find((m) => Math.abs(m[2]) < 0.5); const off = Math.atan2(flatAxis[1], flatAxis[0]), quarter = PI / 2; d.turn = Math.round(off / quarter) * quarter - off; [d.x, d.y] = flat(d.p); d.size = 1; d.seen = [...d.p];      // it turns straight on its way
+  }
+  /** Back in the tray, where nothing else lies. */
+  function putBack(d) {
+    const others = dice.filter((o) => o !== d && o.p && !o.kept), free = (x, y) => others.every((o) => Math.hypot(o.p[0] - x, o.p[1] - y) > 3); d.kept = false; d.turn = 0; d.away = true; if (free(d.p[0], d.p[1])) return;
+    for (let y = -Y + 1.8; y <= Y - 1.8; y += 1.5) for (let x = 0; x <= X - 1.8; x += 1.5) for (const s of [1, -1]) if (free(x * s, y)) { d.p = [x * s, y, 1]; return; }
+  }
+  /** The way to the shelf and back. Answers whether it is on the way or there. */
+  function glide(dt) {
+    const near = 1 - Math.exp(-dt * 13); for (const { d, x, y, size } of line()) { d.x += (x - d.x) * near; d.y += (y - d.y) * near; d.size += (size - d.size) * near; d.seen = d.seen.map((v, k) => v + ([0, 0, 1][k] - v) * near); if (d.turn) { const part = Math.abs(d.turn) < 0.002 ? d.turn : d.turn * near; spin(d, part); d.turn -= part; } }
+    for (const d of dice) if (d.away) { const [x, y] = flat(d.p); d.x += (x - d.x) * near; d.y += (y - d.y) * near; d.size += (1 - d.size) * near; d.seen = d.seen.map((v, k) => v + (d.p[k] - v) * near); if (Math.hypot(x - d.x, y - d.y) < 0.6) d.away = false; }
+  }
   let dice = [], many = 5, state = "rest", total = 0, note = "", clock = 0, wait = 0.6, mine = false, throws = 0, shown = 0;
   const lamp = (() => { const l = [-0.35, 0.45, 0.82], n = Math.hypot(...l); return l.map((v) => v / n); })();
   const turnRandom = () => { const q = [0, 0, 0, 0].map(() => between(-1, 1)), n = Math.hypot(...q) || 1; return q.map((v) => v / n); };
   function toss() {
     while (dice.length < many) dice.push({ kept: false }); dice.length = many; if (dice.every((d) => d.kept)) for (const d of dice) d.kept = false;
-    const side = any([-1, 1]); let k = 0; for (const d of dice) { if (d.kept && d.p) continue; d.kept = false; d.p = [side * (X - 1.9 - (k % 2) * 2.1), -Y * 0.55 + (k % 3) * 2.4, 3 + k * 1.25]; d.v = [-side * between(15, 24), between(2, 13), between(-3, 3)]; d.q = turnRandom(); d.o = [between(-16, 16), side * -between(6, 18), between(-10, 10)]; d.m = axesOf(d.q); d.still = 0; d.asleep = false; d.age = 0; d.wake = 0; k++; }
+    const side = any([-1, 1]); let k = 0; for (const d of dice) { if (d.kept && d.p) continue; d.kept = d.away = false; d.p = [side * (X - 1.9 - (k % 2) * 2.1), -Y * 0.55 + (k % 3) * 2.4, 3 + k * 1.25]; d.v = [-side * between(15, 24), between(2, 13), between(-3, 3)]; d.q = turnRandom(); d.o = [between(-16, 16), side * -between(6, 18), between(-10, 10)]; d.m = axesOf(d.q); d.still = 0; d.asleep = false; d.age = 0; d.wake = 0; k++; }
     state = "roll"; note = ""; throws++; sfx.whoosh(0.3);
   }
   const push = (d, r, j) => { d.v = plus(d.v, j); d.o = plus(d.o, cross(r, j), 1 / 0.667); };
@@ -154,7 +170,7 @@ function diceToy(w, tall) {
   const tray = sheet(w, tall, sharp, (p) => {
     p.translate(w / 2, tall / 2); const wood = p.createLinearGradient(0, -tall / 2, 0, tall / 2); wood.addColorStop(0, "#5b3a26"); wood.addColorStop(1, "#3f2718"); p.fillStyle = wood; p.fillRect(-w / 2, -tall / 2, w, tall); p.globalAlpha = 0.1; for (let k = 0; k < tall / 3; k++) { const y = -tall / 2 + k * 3 + Math.random() * 2; p.strokeStyle = k % 3 ? "#1d0f07" : "#c99b6c"; p.lineWidth = between(0.5, 1.6); p.beginPath(); p.moveTo(-w / 2, y); p.bezierCurveTo(-w / 6, y + between(-6, 6), w / 6, y + between(-6, 6), w / 2, y + between(-3, 3)); p.stroke(); } p.globalAlpha = 1;
     const floor = [[-X, -Y, 0], [X, -Y, 0], [X, Y, 0], [-X, Y, 0]].map(flat), rim = [[-X - 0.25, -Y - 0.2, 1.7], [X + 0.25, -Y - 0.2, 1.7], [X + 0.25, Y + 0.25, 1.7], [-X - 0.25, Y + 0.25, 1.7]].map(flat); p.lineJoin = "round"; p.fillStyle = "#2a170d"; trace(p, rim); p.fill();
-    for (const [i, j, c] of [[2, 3, "#22463c"], [3, 0, "#1f4037"], [1, 2, "#2a5447"], [0, 1, "#2f5e4f"]]) { p.fillStyle = c; trace(p, [rim[i], rim[j], floor[j], floor[i]]); p.fill(); } p.fillStyle = "#336455"; trace(p, floor); p.fill(); p.save(); p.clip(); for (let k = 0; k < w * tall / 22; k++) { p.fillStyle = k % 2 ? "#ffffff0d" : "#00000014"; p.fillRect(between(-w / 2, w / 2), between(-tall / 2, tall / 2), 1.3, 1.3); } const g = p.createRadialGradient(-w * 0.1, midY - field * 0.1, field * 0.1, 0, midY, field * 0.95); g.addColorStop(0, "#fff1c92b"); g.addColorStop(1, "#00000057"); p.fillStyle = g; p.fillRect(-w / 2, -tall / 2, w, tall); p.restore(); p.strokeStyle = "#8a5f3e"; p.lineWidth = unit * 0.16; trace(p, rim); p.stroke();
+    for (const [i, j, c] of [[2, 3, "#22463c"], [3, 0, "#1f4037"], [1, 2, "#2a5447"], [0, 1, "#2f5e4f"]]) { p.fillStyle = c; trace(p, [rim[i], rim[j], floor[j], floor[i]]); p.fill(); } p.fillStyle = "#336455"; trace(p, floor); p.fill(); p.save(); p.clip(); for (let k = 0; k < w * tall / 22; k++) { p.fillStyle = k % 2 ? "#ffffff0d" : "#00000014"; p.fillRect(between(-w / 2, w / 2), between(-tall / 2, tall / 2), 1.3, 1.3); } const g = p.createRadialGradient(-w * 0.1, midY - field * 0.1, field * 0.1, 0, midY, field * 0.95); g.addColorStop(0, "#fff1c92b"); g.addColorStop(1, "#00000057"); p.fillStyle = g; p.fillRect(-w / 2, -tall / 2, w, tall); p.restore(); { const wide = Math.min(w * 0.94, 8 * 2.55 * unit + unit), high = deck * 0.84, left = -wide / 2, top = shelfY - high / 2; p.fillStyle = "#2a170d"; p.beginPath(); p.roundRect(left, top, wide, high, high * 0.18); p.fill(); p.strokeStyle = "#7a5236"; p.lineWidth = Math.max(1, unit * 0.08); p.stroke(); const deepen = p.createLinearGradient(0, top, 0, top + high); deepen.addColorStop(0, "#0000006b"); deepen.addColorStop(0.35, "#00000000"); p.fillStyle = deepen; p.fill(); } p.strokeStyle = "#8a5f3e"; p.lineWidth = unit * 0.16; trace(p, rim); p.stroke();
   });
   function paint(pen, d) {
     const seen = [], eye = [0, -far * si, far * co];
@@ -169,23 +185,25 @@ function diceToy(w, tall) {
   const buttons = () => { const y = tall / 2 - bar / 2, s = bar * 0.3, x = -w / 2 + Math.max(bar * 0.75, w * 0.07); return { less: [x, y, s], more: [x + s * 5, y, s], middle: x + s * 2.5 }; };
   return {
     /** How it stands, for the tests. */
-    now: () => ({ state, total, throws, dice: dice.filter((d) => d.p).map((d) => ({ value: topOf(d).value, flat: topOf(d).flat, p: d.p, kept: d.kept, at: flat(d.p) })) }),
+    now: () => ({ state, total, throws, dice: dice.filter((d) => d.p).map((d) => ({ value: topOf(d).value, flat: topOf(d).flat, p: d.p, kept: d.kept, at: d.kept || d.away ? [d.x, d.y] : flat(d.p) })), shelf: line().map(({ d }) => topOf(d).value) }),
     frame(pen, dt) {
       clock += dt; if (!mine && (wait -= dt) < 0 && state === "rest") { toss(); wait = 4.4; }
       if (state === "roll") { const n = Math.max(1, Math.ceil(dt / 0.0042)); for (let k = 0; k < n; k++) move(dt / n); for (const d of dice) { if (d.knock) { sfx.clack(Math.min(0.55, d.knock / 34)); d.knock = 0; } } if (dice.every((d) => d.asleep || d.kept)) { state = "rest"; wait = Math.max(wait, 2.2); const list = dice.map((d) => topOf(d).value); total = list.reduce((a, b) => a + b, 0); note = NAMES(list); shown = clock; if (note.endsWith("!") || note === "Full house" || note.includes("long")) sfx.party(); else sfx.chime(4, 0.2); } }
-      pen.drawImage(tray, -w / 2, -tall / 2, w, tall); const list = dice.filter((d) => d.p).sort((a, b) => b.p[1] - b.p[2] * 0.5 - a.p[1] + a.p[2] * 0.5); for (const d of list) shadow(pen, d);
-      for (const d of list) { if (d.kept) { const [x, y] = flat([d.p[0], d.p[1], 0]); pen.strokeStyle = "#e6b85c"; pen.lineWidth = unit * 0.2; pen.beginPath(); pen.ellipse(x, y, unit * 1.95, unit * 1.7, 0, 0, 7); pen.stroke(); } paint(pen, d); }
+      pen.drawImage(tray, -w / 2, -tall / 2, w, tall); glide(dt); const list = dice.filter((d) => d.p && !d.kept && !d.away).sort((a, b) => b.p[1] - b.p[2] * 0.5 - a.p[1] + a.p[2] * 0.5), moved = dice.filter((d) => d.p && (d.kept || d.away)); for (const d of list) shadow(pen, d);
+      if (!moved.length && state === "rest" && total) { pen.fillStyle = "#e9d3b0"; pen.globalAlpha = 0.45; pen.textAlign = "center"; pen.textBaseline = "middle"; pen.font = `italic ${clamp(unit * 0.95, 11, 20)}px ${SERIF}`; pen.fillText("Click a die to keep it here", 0, shelfY); pen.globalAlpha = 1; }
+      for (const d of list) paint(pen, d);
+      for (const d of moved) { const lies = d.p; d.p = d.seen; const [x, y] = flat(d.p); pen.save(); pen.translate(d.x, d.y); pen.scale(d.size, d.size); pen.translate(-x, -y); shadow(pen, d); paint(pen, d); pen.restore(); d.p = lies; }
       const { less, more, middle } = buttons(), y = less[1], small = bar * 0.3; pen.textAlign = "center"; pen.textBaseline = "middle"; pen.lineCap = "round"; for (const [[x, , s], plusSign, can] of [[less, false, many > 1], [more, true, many < 8]]) { pen.globalAlpha = can ? 1 : 0.35; pen.fillStyle = "#2a170d"; disc(pen, x, y, s); pen.strokeStyle = "#e9d3b0"; pen.lineWidth = s * 0.16; pen.beginPath(); pen.moveTo(x - s * 0.4, y); pen.lineTo(x + s * 0.4, y); if (plusSign) { pen.moveTo(x, y - s * 0.4); pen.lineTo(x, y + s * 0.4); } pen.stroke(); } pen.globalAlpha = 1; pen.fillStyle = "#e9d3b0"; pen.font = `600 ${small}px ${SERIF}`; pen.fillText(`${many} ${many === 1 ? "die" : "dice"}`, middle, y);
       if (state === "rest" && total) { const pop = Math.min(1, (clock - shown) * 5); pen.fillStyle = "#f6e7cb"; pen.font = `600 ${bar * 0.62 * (0.8 + 0.2 * pop)}px ${SERIF}`; pen.fillText(String(total), 0, y); if (note) { pen.textAlign = "right"; pen.font = `italic ${bar * 0.33}px ${SERIF}`; pen.fillStyle = "#e6b85c"; pen.fillText(note, w / 2 - Math.max(14, w * 0.035), y); } }
     },
     poke(x, y) {
       mine = true; const { less, more } = buttons(); for (const [[bx, by, s], step] of [[less, -1], [more, 1]]) if (Math.hypot(x - bx, y - by) < s * 1.5) { const next = clamp(many + step, 1, 8); if (next !== many) { many = next; sfx.tick(many, 0.25); toss(); } return; }
-      if (state !== "rest") return; const d = dice.filter((k) => k.p).find((k) => { const [dx, dy] = flat(k.p); return Math.hypot(dx - x, dy - y) < unit * 1.5; }); if (d) { d.kept = !d.kept; sfx.tock(d.kept ? 6 : 2, 0.3); return; } toss();
+      if (state !== "rest") return; const d = dice.filter((k) => k.p).find((k) => { const [dx, dy] = k.kept || k.away ? [k.x, k.y] : flat(k.p); return Math.hypot(dx - x, dy - y) < unit * 1.4 * (k.kept ? k.size : 1); }); if (d) { if (d.kept) putBack(d); else keep(d); sfx.tock(d.kept ? 6 : 2, 0.3); return; } toss();
     },
   };
 }
 
 export const TABLES = {
-  dice: { name: "Dice", hint: "Click to throw. Click a die to keep it for the next throw, and choose how many with − and +.", make: diceToy },
+  dice: { name: "Dice", hint: "Click to throw. Click a die to keep it: it waits on the shelf, from low to high. Click it there to put it back. Choose how many with − and +.", make: diceToy },
   patience: { name: "Solitaire", hint: "It plays by itself, and always wins. Hold to hurry it. When the cards fly, a click sends the next one.", make: patienceToy },
 };

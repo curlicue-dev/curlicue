@@ -1,0 +1,296 @@
+"""Finds the best model for this computer: fetches one that fits, checks it, makes it faster, and with several of them finds out which is good for what.
+
+After the check the model can be used. The slow part waits until nobody uses the computer and it is plugged in, and stops when
+somebody comes back. Every step is written down, so it goes on after Curlicue was closed.
+"""
+import json
+import threading
+import time
+from pathlib import Path
+
+import config
+from harness import monitor
+from harness.files import CommandError
+from harness.shop import verdict
+
+FILE = config.DATA_DIR / "finder.json"
+GOALS = ("all", "code", "small")
+AWAY, BACK = 120, 5                  # seconds without mouse and keys: then nobody is there, and then somebody is back
+MOST = 4                             # so many models are compared at most. Each takes about a quarter of an hour
+STEPS = {"get": ("Getting it", 8), "check": ("Trying it out", 1), "tune": ("Making it faster", 8), "know": ("Asking what it knows", 2), "code": ("Letting it write code", 4)}      # words, and its share of the bar
+MODES = {"check": ("quick", "short"), "tune": ("setup", "short"), "know": ("quiz", "short"), "code": ("code", "short")}
+SLOW = 6                             # tokens a second: below this, waiting for an answer is no fun
+
+
+class Finder:
+    def __init__(self, shop, workshop, tell=lambda message: None, busy=lambda: False, file=None):
+        self.shop, self.workshop, self.tell, self.busy, self.file = shop, workshop, tell, busy, file or FILE
+        self.lock, self.wake, self.closing = threading.RLock(), threading.Event(), False
+        self.waits = ""                                          # what it waits for: busy, away, power or online
+        self.doing = None                                        # (key, step) that runs now
+        try:
+            self.saved = json.loads(self.file.read_text("utf-8"))
+        except (OSError, ValueError):
+            self.saved = {"state": "off"}
+
+    # ------------------------------------------------------------ what is there, and what would be good
+    @staticmethod
+    def _models():
+        """All models to talk to that are here, by their keys: {key: (name, path)}. Private ones are left alone."""
+        found = {k: (t["name"], Path(t["path"])) for k, t in config.linked().get("models", {}).items()}
+        if not config.NO_MODELS:
+            found.update({k: (m.name, m.path) for k, m in config.MODELS.items() if m.chat_about})
+        return {k: v for k, v in found.items() if v[1].exists() and k not in config.PRIVATE_MODELS}
+
+    def here(self):
+        room, _ = monitor.model_room()
+        rows = [{"key": k, "name": name, "mb": round(self.shop.size_of(path))} for k, (name, path) in self._models().items()]
+        return sorted((r for r in rows if verdict(r["mb"], room) != "big"), key=lambda r: -r["mb"])[:MOST]
+
+    def offer(self, goal="all"):
+        """The model that suits, with everything the window says about it, and the ones that are here already."""
+        if goal not in GOALS:
+            raise CommandError("Choose what it is for.")
+        seen = self.shop.starters()
+        pick = next((p for p in seen["picks"] if p["kind"] == goal), None) or seen["picks"][0]
+        return {"goal": goal, "pick": None if pick["have"] else pick, "here": self.here(), "chip": seen["chip"], "free": seen["free"], "program": seen["program"]}
+
+    # ------------------------------------------------------------ the user's buttons
+    def start(self, goal="all", get=True):
+        with self.lock:
+            if self.saved["state"] == "on":
+                raise CommandError("It is looking already.")
+            offer = self.offer(goal)
+            if not offer["program"]:
+                raise CommandError("The program that runs models is missing. Run the installer again while you are online.")
+            models = [{"key": m["key"], "name": m["name"], "done": []} for m in offer["here"]]
+            pick = offer["pick"] if get else None
+            if pick:
+                try:
+                    self.shop.download(pick["repo"], pick["files"])
+                except CommandError as error:
+                    if "on its way" not in str(error):
+                        raise
+                models.insert(0, {"key": "", "name": pick["name"], "repo": pick["repo"], "files": pick["files"], "done": []})
+            if not models:
+                raise CommandError("There is no model here yet.")
+            self.saved = {"state": "on", "goal": goal, "models": models, "now": False, "begun": time.time()}
+            self._changed()
+        self.wake.set()
+
+    def hurry(self):
+        """Somebody wants it now, and does not mind that the computer is busy."""
+        self.saved["now"] = True
+        self._changed()
+        self.wake.set()
+
+    def stop(self):
+        with self.lock:
+            if self.saved["state"] == "on":
+                self.saved.update(state="stopped", problem="")
+                if (item := self._next()[0]) and not item["key"] and self.shop.load["state"] == "running" and self.shop.load.get("repo") == item["repo"]:
+                    self.shop.cancel()
+            self._changed()
+        self.give_way()
+
+    def go_on(self):
+        with self.lock:
+            if self.saved["state"] != "stopped":
+                raise CommandError("There is nothing to go on with.")
+            item, step = self._next()
+            if step == "get":
+                for left in [i for i in self.shop.unfinished if i["repo"] == item["repo"] and i["files"] == item["files"]]:
+                    self.shop.carry_on(self.shop._id(left))
+            self.saved.update(state="on", problem="")
+            self._changed()
+        self.wake.set()
+
+    def forget(self):
+        """Back to the question. What was measured stays with the models."""
+        self.stop()
+        self.saved = {"state": "off"}
+        self._changed()
+
+    def give_way(self):
+        """Something else wants the model now."""
+        if self.doing:
+            self.workshop.step_aside()
+
+    def close(self):
+        self.closing = True
+        self.wake.set()
+        self.give_way()
+
+    # ------------------------------------------------------------ the work
+    def watch(self):
+        """Called once, when the app starts."""
+        def run():
+            while not self.closing:
+                try:
+                    again = self.turn()
+                except Exception as error:                       # noqa: BLE001  (whatever it is: the window says it, and the button tries again)
+                    self.saved.update(state="stopped", problem=str(error)[:300])
+                    self._changed()
+                    again = False
+                if not again:
+                    self.wake.wait(5 if self.saved["state"] == "on" else 3600)
+                    self.wake.clear()
+        threading.Thread(target=run, daemon=True).start()
+
+    def _steps(self, item):
+        steps = (["get"] if "repo" in item else []) + ["check", "tune"]
+        if len(self.saved["models"]) > 1:                        # with only one there is nothing to compare
+            steps += ["know", "code"]
+        return steps
+
+    def _next(self):
+        """The first steps of all models come before the slow ones."""
+        items = [i for i in self.saved.get("models", []) if not i.get("failed")]
+        for wanted in STEPS:
+            for item in items:
+                if wanted in self._steps(item) and wanted not in item["done"]:
+                    return item, wanted
+        return None, ""
+
+    def turn(self):
+        """Does the next step, if it is time for it. True: another one may follow at once."""
+        if self.saved["state"] != "on":
+            return False
+        item, step = self._next()
+        if not item:
+            self._choose()
+            return False
+        if step == "get":
+            return self._arrived(item)
+        if self._known(item["key"], step):
+            return self._tick_off(item, step)
+        waits = self._waits_for(step)
+        if waits != self.waits:
+            self.waits = waits
+            self._changed()
+        return False if waits else self._run(item, step)
+
+    def _waits_for(self, step):
+        if self.busy() or self.shop.load["state"] in ("running", "checking") and step != "check":
+            return "busy"
+        if step == "check" or self.saved["now"]:                 # it takes a minute, and somebody waits for it
+            return ""
+        return "away" if not monitor.away(AWAY) else "" if monitor.reading()["plugged_in"] else "power"
+
+    def _known(self, key, step):
+        """It was measured before, here or with the buttons under Models."""
+        had = self.workshop.results.get(key, {})
+        return bool({"check": had.get("quick"), "tune": had.get("tuned"), "know": had.get("quiz"), "code": had.get("code")}[step])
+
+    def _tick_off(self, item, step):
+        with self.lock:
+            item["done"].append(step)
+            self._changed()
+        return True
+
+    def _arrived(self, item):
+        """Is the download here?"""
+        key = next((k for k, (_, path) in self._models().items() if path.name == Path(item["files"][0]).name and path.parent.name == item["repo"].split("/")[1].lower()), "")
+        load, mine = self.shop.load, [i for i in (*self.shop.unfinished, *self.shop.waiting) if i["repo"] == item["repo"]]
+        running = load["state"] in ("running", "checking") and load.get("repo") == item["repo"]
+        if key and not running and not mine:
+            item["key"], self.waits = key, ""
+            return self._tick_off(item, "get")
+        if self.closing:
+            return False                                         # it was only broken off for the end
+        if not running and mine and mine[0] in self.shop.unfinished and not mine[0].get("lost") and (mine[0].get("halted") or mine[0].get("problem")):
+            self.saved.update(state="stopped", problem=mine[0].get("problem") or "The download was stopped.")
+        elif not running and not mine and not key:
+            self.saved.update(state="stopped", problem=load.get("problem") or "The download is not there any more. Start again to fetch it.")
+        self.waits = "online" if not running and mine and mine[0].get("lost") else ""
+        self._changed()
+        return False
+
+    def _run(self, item, step):
+        mode, length = MODES[step]
+        shop, self.doing = self.workshop, (item["key"], step)
+        shop.gives_way = True
+        try:
+            try:
+                shop.start(item["key"], mode, length)
+            except CommandError as error:
+                if self.busy():                                  # somebody was quicker
+                    return False
+                item["failed"] = str(error)
+                self._changed()
+                return True
+            self._changed()
+            while shop.working:
+                time.sleep(0.2)
+                if step != "check" and not self.saved["now"] and not monitor.away(BACK):
+                    shop.step_aside()                            # somebody is back
+            if self.closing or self.saved["state"] != "on":
+                return False
+            if shop.how == "ready":
+                return self._tick_off(item, step)
+            if shop.how == "stopped":
+                if not shop.pushed:                              # the Stop button under Models
+                    self.saved.update(state="stopped", problem="")
+                return False
+            if step == "check":                                  # it does not run at all
+                item["failed"] = shop.now.get("problem") or "It does not run here."
+            else:                                                # then it is used as it is
+                item.setdefault("missed", {})[step] = shop.now.get("problem", "")
+                item["done"].append(step)
+            return True
+        finally:
+            self.doing = None
+            self._changed()
+
+    # ------------------------------------------------------------ the choice
+    def _choose(self):
+        with self.lock:
+            rows = [self._row(i) for i in self.saved["models"] if not i.get("failed")]
+            if not rows:
+                self.saved.update(state="stopped", problem=self.saved["models"][0].get("failed", ""))
+            else:
+                self.saved.update(state="done", ended=time.time(), chosen=choose(rows))
+            self.waits = ""
+            self._changed()
+
+    def _row(self, item):
+        had = self.workshop.results.get(item["key"], {})
+        quick, tuned, quiz, code = had.get("quick") or {}, had.get("tuned") or {}, (had.get("quiz") or {}).get("rows"), (had.get("code") or {}).get("rows")
+        return {"key": item["key"], "name": item["name"], "speed": quick.get("writing") or 0, "right": quick.get("right", 0), "of": quick.get("of", 0),
+                "gain": tuned.get("gain") if tuned.get("better") else None, "tuned": bool(tuned),
+                "knows": sum(r["right"] for r in quiz) / len(quiz) if quiz else None,
+                "solved": sum(bool(r["passed_on"]) for r in code) / len(code) if code else None, "tries": sum(r["passed_on"] or 3 for r in code or ()), "seconds": sum(r.get("seconds", 0) for r in code or ())}
+
+    # ------------------------------------------------------------ what the window shows
+    def _changed(self):
+        try:
+            self.file.write_text(json.dumps(self.saved, indent=1), "utf-8")
+        except OSError:                                          # then it is only not remembered
+            pass
+        self.tell({"type": "finder", **self.view()})
+
+    def view(self):
+        saved = self.saved
+        if saved["state"] == "off":
+            return {"state": "off"}
+        rows, whole, over = [], 0, 0
+        for item in saved["models"]:
+            steps = self._steps(item)
+            whole += sum(STEPS[s][1] for s in steps)
+            over += sum(STEPS[s][1] for s in steps if s in item["done"] or item.get("failed"))
+            rows.append({"key": item["key"], "name": item["name"], "failed": item.get("failed", ""), "usable": "check" in item["done"],
+                         "steps": [{"id": s, "name": STEPS[s][0], "state": "done" if s in item["done"] else "now" if self.doing == (item["key"], s) or s == "get" and saved["state"] == "on" else "later"} for s in steps]})
+        _, step = self._next()
+        found = {r["key"]: r for r in (self._row(i) for i in saved["models"] if i["key"] and "check" in i["done"])}
+        return {"state": saved["state"], "goal": saved["goal"], "problem": saved.get("problem", ""), "waits": self.waits if saved["state"] == "on" else "", "now": saved["now"], "models": rows, "step": step,
+                "weight": STEPS[step][1] / whole if step else 0, "part": over / whole, "chosen": saved.get("chosen", {}), "found": found, "ready": any(r["usable"] for r in rows)}
+
+
+def choose(rows):
+    """The best key for each job: {chat, code, quick}. A small lead in a short test is chance, so then the quicker one wins."""
+    able = [r for r in rows if r["right"] >= 5] or rows
+    pleasant = [r for r in able if r["speed"] >= SLOW] or able
+    top = max(r["knows"] or 0 for r in pleasant)
+    chat = max((r for r in pleasant if (r["knows"] or 0) >= top - 0.07), key=lambda r: r["speed"])
+    code = max(able, key=lambda r: (r["solved"] or 0, -r["tries"], -r["seconds"]))
+    return {"chat": chat["key"], "code": code["key"], "quick": max(able, key=lambda r: r["speed"])["key"]}
