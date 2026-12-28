@@ -16,6 +16,7 @@ import config
 from harness import maps, taskbar
 from harness.engine import ACTIVE, Engine
 from harness.fake_model import FakeModels
+from harness.files import CommandError
 from harness.models import ModelManager
 from harness.server import ControlCentre
 from harness.store import Store
@@ -65,6 +66,21 @@ class Harness:
         """Edge may hand a window over to a process that is there already, and then the one we started ends at once. So a page that listens counts as well."""
         return self.window.poll() is not None and not self.store.listeners and time.monotonic() - self.opened > GRACE
 
+    def in_background(self):
+        """Planned tasks go on without a window, if the user wants that."""
+        return self.store.settings()["background"] and self.centre.tasks.any_on()
+
+    def leave_window(self):
+        """What belongs to the window ends with it, and the memory is given back."""
+        for end in (self.centre.private.fire, self.centre.claw.shut):
+            try:
+                end()
+            except CommandError:
+                pass
+        for room in self.centre.rooms:
+            if not room.working:
+                room.models.unload()
+
     def start(self):
         threading.Thread(target=self.centre.serve_forever, args=(0.2,), daemon=True).start()
         self.engine.start()
@@ -75,6 +91,7 @@ class Harness:
         self.centre.private.fire()
         self.centre.connectors.hang_up()
         self.centre.claw.shut()
+        self.centre.tasks.shut()
         self.centre.talk.close()
         self.centre.easel.close()
         self.centre.sync.last_call()
@@ -151,6 +168,7 @@ def main():
     harness.centre.updater.watch(lambda: harness.store.settings()["updates"])
     harness.centre.sync.watch()
     harness.centre.shop.watch()
+    harness.centre.tasks.watch()
     threading.Thread(target=maps.tidy, daemon=True).start()
     harness.show_window()
     print("Curlicue is open. Close its window when no job is running, or press Stop here, to end it.")
@@ -162,7 +180,13 @@ def main():
             if harness.window_closed():
                 job = harness.engine.current()
                 if job is None or job["state"] not in ACTIVE:
-                    break
+                    if not harness.in_background():
+                        break
+                    harness.leave_window()
+                    taskbar.notify("Curlicue keeps running", "Your planned tasks go on. Open Curlicue to see them, or to switch this off under Agent, Tasks.")
+                    while harness.window_closed() and harness.in_background() and not harness.again.is_set():
+                        time.sleep(1)
+                    continue
                 print("The window is closed but a job is still running. Run main.py again to see it, or press Stop here to end it.")
                 while harness.window_closed():
                     time.sleep(1)

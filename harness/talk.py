@@ -7,7 +7,7 @@ import threading
 import time
 
 import config
-from harness import connectors, effort, extras, web_search
+from harness import connectors, contexts, effort, extras, web_search
 from harness.files import CommandError
 from harness.models import ModelError, Stopped
 from harness.room import Room, pictures_of, with_pictures
@@ -33,7 +33,7 @@ class TalkRoom(Room):
     kind = "talk"
 
     def __init__(self, tell=lambda message: None, agent=None):
-        super().__init__(tell, agent, config.MODELS)
+        super().__init__(tell, agent, contexts.Catalogue())
         self.hush = False                                        # True while the model writes something that is not an answer
         self.known = {}                                          # the chat list, so that not every file is read again
         self.queue, self.runner, self.closing = [], None, False  # messages that wait for their turn
@@ -291,7 +291,12 @@ class TalkRoom(Room):
 
     def _reply(self, visit, stop, model, thinking, notes, search):
         self._see(visit, stop, model)
-        self.models.load(model, stop=stop)
+        try:
+            self.models.load(model, stop=stop)
+        except ModelError as error:
+            if self.models.catalogue[model].context > config.MODELS[model].context:
+                error.args = (f"{error} You chose a longer context for this model. A shorter one may fit: the menu with the number, below.",)
+            raise
         if search:
             self._look_up(stop)
         said = next((e.get("text", "") for e in reversed(self.entries) if e["who"] == "you"), "")
@@ -322,7 +327,15 @@ class TalkRoom(Room):
 
     @staticmethod
     def choices():
-        return [{"key": k, "name": config.MODELS[k].name, "about": config.MODELS[k].chat_about, "sees": config.MODELS[k].mmproj is not None, "context": config.MODELS[k].context, "room": config.MODELS[k].context - config.REPLY_ROOM.get(k, 4096) - COMPACT_ROOM, "kept": config.REPLY_ROOM.get(k, 4096) + COMPACT_ROOM, "thinks": config.MODELS[k].can_think, "effort": effort.choices(config.MODELS[k]), "ready": config.MODELS[k].path.exists()} for k in config.MODELS if config.MODELS[k].chat_about]
+        rows = []
+        for key in config.MODELS:
+            m = contexts.model(key)
+            if m.chat_about:
+                kept = config.REPLY_ROOM.get(key, 4096) + COMPACT_ROOM
+                kept = min(kept, m.context // 2)                 # a short context would have no room left for the chat
+                rows.append({"key": key, "name": m.name, "about": m.chat_about, "sees": m.mmproj is not None, "context": m.context, "contexts": contexts.options(key), "room": m.context - kept, "kept": kept,
+                             "thinks": m.can_think, "effort": effort.choices(m), "ready": m.path.exists()})
+        return rows
 
     # ------------------------------------------------------------ the saved conversations
     @staticmethod

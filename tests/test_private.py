@@ -7,8 +7,8 @@ from pathlib import Path
 from unittest import mock
 
 import config
-from harness.models import ModelManager
-from harness import web_search
+from harness.models import ModelManager, Reply
+from harness import easel, web_search
 from harness.easel import SIZES, size_of
 from harness.files import CommandError
 from harness.private import PrivateRoom
@@ -57,6 +57,16 @@ class Private(unittest.TestCase):
 
     def files(self):
         return [f for f in self.folder.rglob("*") if f.is_file()]
+
+    def test_a_better_description_leaves_nothing_behind(self):
+        self.patch(easel, "writers", lambda: [{"key": self.model}])
+        self.patch(self.room.models, "chat", lambda messages, **_: Reply("Better words", finish="stop"))
+        self.room.improve(SECRET, "draw")
+        self.finish()
+        self.assertEqual(self.room.easel()["better"], {"text": "Better words", "of": SECRET})
+        self.assertEqual(self.files(), [])
+        self.room.fire()
+        self.assertIsNone(self.room.better)
 
     # ------------------------------------------------------------ every model
     def test_every_model_of_the_chat_is_there_and_the_private_ones_only_here(self):

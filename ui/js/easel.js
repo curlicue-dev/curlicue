@@ -6,7 +6,7 @@ import { privateSide, roomBar } from "./private.js";
 import { waiting } from "./waiting.js";
 import { starter } from "./alter.js";
 
-const SAVED = { load: "easel", make: "easel-make", stop: "easel-stop", drop: "easel-delete", see: "easel-picture" }, SECRET = { load: "private-easel", make: "private-make", stop: "private-stop", drop: "private-delete", see: "private-picture" };
+const SAVED = { load: "easel", make: "easel-make", stop: "easel-stop", drop: "easel-delete", improve: "easel-improve", see: "easel-picture" }, SECRET = { load: "private-easel", make: "private-make", stop: "private-stop", drop: "private-delete", improve: "private-improve", see: "private-picture" };
 const from = () => (state.private ? SECRET : SAVED);
 const SHAPES = { square: ["Square", 1], wide: ["Wide", 1.4], tall: ["Tall", 0.71] }, SIZES = { small: ["Small", "The fastest"], medium: ["Medium", "About twice the work"], large: ["Large", "About four times the work"] };
 const WISHES = ["A lighthouse in a storm, oil painting", "A tiny village inside a teapot, soft light", "A red fox asleep in autumn leaves, close up", "A quiet street in the rain at night, neon signs"];
@@ -20,7 +20,8 @@ const isVideo = (p) => p.name.endsWith(".webm");
 const models = {}; let mode = "draw", strength = null, seconds = 0;
 /** A video plays by itself, without sound, while it is looked at. */
 const shows = (p, more = {}) => (isVideo(p) ? h("video", { src: address(p), loop: true, muted: true, playsinline: true, "aria-label": p.prompt || "Video", ...more }) : h("img", { src: address(p), alt: p.prompt || "Picture", ...more }));
-let arrived = "", view = empty, model = "", shape = "square", size = "small", count = 1, shown = "", draw = null, words = "", asked = 0;
+let arrived = "", view = empty, model = "", shape = "square", size = "small", count = 1, shown = "", draw = null, words = "", asked = 0, improving = false, improved = null, helper = "";
+try { helper = localStorage.getItem("picture-words") || ""; } catch { /* only a habit */ }
 const address = (p) => `/api/${from().see}?name=${encodeURIComponent(p.name)}`;
 const form = (p) => (p.shape === "large" ? ["square", "large"] : [SHAPES[p.shape] ? p.shape : "square", SIZES[p.size] ? p.size : "small"]);      // large was a shape of its own once
 
@@ -32,6 +33,7 @@ async function fetchAll() {
   view = next;
   if (state.private) state.holds = view.holds;
   if (busy && view.pictures[0] && view.pictures[0].name !== newest) shown = arrived = view.pictures[0].name;
+  if (improving && !view.working) { improving = false; if (view.better) improved?.(view.better); }
   choose();
   draw?.();
 }
@@ -63,6 +65,13 @@ export function easelRoom() {
   const make = async (extra = {}) => { if (mode === "edit" && !start.has && !extra.prompt) return toast("Choose a picture first."); if (!model) return toast(MODES[mode].none || "Link a model first."); if (!view.working && (await post(from().make, { prompt: text.value, model, shape, size, count, ...more(), ...extra }))) { shown = ""; scroll.scrollTop = 0; fetchAll(); } };
   const reuse = (p) => { if (isVideo(p) !== (mode === "video") || p.edited) turn(isVideo(p) ? "video" : "draw"); text.value = words = p.prompt || ""; [shape, size] = form(p); draw(); };
   text.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); make(); } });
+  /** A text model writes a better description. The old one is one press away. */
+  const improve = async () => {
+    const before = text.value;
+    if (before.trim().length < 3) { text.focus(); return toast("Write a few words first."); }
+    if (await post(from().improve, { prompt: before, mode, model: helper })) { improving = true; fetchAll(); }
+  };
+  improved = ({ text: next, of }) => { text.value = words = next; toast("The description is improved.", () => { text.value = words = of; }); };
   const segments = (label, options, value, set) => h("div", { class: "segments", role: "group", "aria-label": label }, options.map(([key, name, about]) => h("button", { title: about, "aria-pressed": String(key === value), onclick: () => { set(key); draw(); } }, name)));
 
   /** The words and buttons that go with a picture. done runs when it is left. */
@@ -92,9 +101,17 @@ export function easelRoom() {
     box.focus({ preventScroll: true });
   }
 
-  let controlsKey = "", sideKey = "";
+  let controlsKey = "", sideKey = "", betterKey = "";
+  const better = h("div", { class: "row small better" });
   draw = () => {
     if (!room.isConnected && controlsKey) return;
+    const newBetter = JSON.stringify([view.writers, helper, view.working, view.now.improving]);
+    if (newBetter !== betterKey) {
+      betterKey = newBetter;
+      better.hidden = !view.writers?.length;
+      better.replaceChildren(h("button", { class: "small", disabled: view.working, title: "A text model writes a better description of what you typed", onclick: improve }, icon("spark"), view.working && view.now.improving ? "Improving…" : "Improve the words"),
+        picker({ label: "Model that improves the words", value: view.writers?.some((w) => w.key === helper) ? helper : view.writers?.[0]?.key, down: true, options: view.writers || [], pick: (key) => { helper = key; try { localStorage.setItem("picture-words", key); } catch { /* only a habit */ } draw(); } }));
+    }
     const now = view.now, chosen = view.pictures.find((p) => p.name === shown), none = !view.pictures.length && !view.working;
     room.classList.toggle("fresh", none);
     const kind = usual(), film = mode === "video", [dw, dh] = dims();
@@ -117,7 +134,7 @@ export function easelRoom() {
         mode === "edit" && start.has && kind.edit === "start" && h("label", { class: "row small" }, h("span", { class: "muted" }, "Keep most of it"), slider, h("span", { class: "muted" }, "Change a lot"))].filter(Boolean));
       below.hidden = !below.children.length;
     }
-    if (view.working) wait.update(`${now.started}`, { ...view.meter, title: `${now.count > 1 ? `${film ? "Video" : "Picture"} ${now.number} of ${now.count}: ` : ""}${view.meter?.phase === "drawing" ? `step ${view.meter.step} of ${view.meter.steps}` : now.video ? "loading the model" : "getting the paint out"}` });
+    if (view.working) wait.update(`${now.started}`, { ...view.meter, title: `${now.count > 1 ? `${film ? "Video" : "Picture"} ${now.number} of ${now.count}: ` : ""}${view.meter?.phase === "drawing" ? `step ${view.meter.step} of ${view.meter.steps}` : now.improving ? "Finding better words" : now.video ? "loading the model" : "getting the paint out"}` });
     const key2 = JSON.stringify([view.problem, view.working, chosen?.name, none, mode]);
     if (easel.dataset.key !== key2) easel.dataset.key = key2, easel.replaceChildren(...[
       view.problem && h("div", { class: "banner bad" }, icon("alert"), h("span", { class: "grow break" }, view.problem)),
@@ -137,7 +154,7 @@ export function easelRoom() {
       side.replaceChildren(...(state.private ? [privateSide()] : [h("h2", { class: "slot-title" }, "Used before"), ...(said.length ? said.map((p) => h("button", { class: "slot-row", title: p.prompt, onclick: () => { reuse(p); text.focus(); } }, h("span", { class: "clip" }, p.prompt))) : [h("p", { class: "faint small" }, "Descriptions you used will be here, to use again.")])]));
     }
   };
-  const scroll = h("div", { class: "easel-scroll" }, h("div", { class: "easel-inner" }, heading, switcher, h("div", { class: "composer" }, start.node, below, text, controls), easel), wall);
+  const scroll = h("div", { class: "easel-scroll" }, h("div", { class: "easel-inner" }, heading, switcher, h("div", { class: "composer" }, start.node, below, text, better, controls), easel), wall);
   const room = h("section", { class: "easel-room" }, bar, scroll);
   room.addEventListener("dragover", (event) => { if ([...event.dataTransfer.types].includes("Files")) event.preventDefault(); });
   room.addEventListener("drop", (event) => { const file = [...event.dataTransfer.files].find((f) => f.type.startsWith("image/")); if (!file) return; event.preventDefault(); if (mode === "draw") turn("edit"); start.take(file); });

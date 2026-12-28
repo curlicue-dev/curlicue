@@ -5,6 +5,7 @@ import { BUSY, JOB, OPEN } from "./words.js";
 import { home, jobsSide } from "./home.js";
 import { chat } from "./chat.js";
 import { claw } from "./claw.js";
+import { tasks } from "./tasks.js";
 import { leaves, map } from "./map.js";
 import { side } from "./side.js";
 import { activity, files, gallery, timeline } from "./tabs.js";
@@ -35,7 +36,7 @@ function go(there, text = "") {
 on("go", ({ to, text }) => go(to, text));
 
 // ---------------------------------------------------------------- the sidebar
-const studio = () => section === "agent" && Boolean(state.job) && !inClaw();
+const studio = () => section === "agent" && Boolean(state.job) && !otherSide();
 const remember = (key, value) => { try { localStorage.setItem(key, value); } catch { /* it is only a habit */ } }, recall = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
 // The studio has columns of its own, so the sidebar starts out narrow there. Both choices are remembered
 const slim = () => (recall(studio() ? "slim-studio" : "slim") ?? (studio() ? "1" : "0")) === "1";
@@ -95,14 +96,14 @@ function drawAbout() {
 }
 
 // ---------------------------------------------------------------- the top of a job
-/** The Agent section has two sides: our own agent, and OpenClaw. */
-const inClaw = () => section === "agent" && recall("agent-side") === "claw";
-const sides = () => h("div", { class: "segments sides", role: "group", "aria-label": "Which agent" }, [["", "Projects"], ["claw", "OpenClaw"]].map(([key, name]) => h("button", { "aria-pressed": String(key === (inClaw() ? "claw" : "")), onclick: () => { remember("agent-side", key); drawAll(); } }, name)));
+/** The Agent section has three sides: projects of our own agent, planned tasks, and OpenClaw. */
+const OTHER = { tasks, claw }, otherSide = () => (section === "agent" && recall("agent-side") in OTHER ? recall("agent-side") : "");
+const sides = () => h("div", { class: "segments sides", role: "group", "aria-label": "Which agent" }, [["", "Projects"], ["tasks", "Tasks"], ["claw", "OpenClaw"]].map(([key, name]) => h("button", { "aria-pressed": String(key === otherSide()), onclick: () => { remember("agent-side", key); drawAll(); } }, name)));
 function drawTop() {
   const job = state.job;
   top.hidden = section !== "agent";
   if (top.hidden) return;
-  if (inClaw() || !job) return top.replaceChildren(sides());
+  if (otherSide() || !job) return top.replaceChildren(sides());
   const [text, tone] = JOB[job.state] || [], busy = BUSY.includes(job.state);
   top.replaceChildren(...[
     sides(),
@@ -176,8 +177,8 @@ function drawMain() {
     slot.replaceChildren(room.side);
     return main.replaceChildren(room);
   }
-  slot.replaceChildren(...(inClaw() ? [] : [jobsSide(closeJob)]));
-  if (inClaw()) return main.replaceChildren(claw());
+  slot.replaceChildren(...(otherSide() ? [] : [jobsSide(closeJob)]));
+  if (otherSide()) return main.replaceChildren(OTHER[otherSide()]());
   if (!state.job) return main.replaceChildren(home());
   tabBar = h("div", { class: "tabs", role: "tablist" }, shownTabs().map((name) => [name, TABS[name]]).map(([name, [label]]) => h("button", { role: "tab", "data-tab": name, onclick: () => showTab(name) }, label)));
   view = h("div", { class: "view" });

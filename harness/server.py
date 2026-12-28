@@ -3,6 +3,7 @@ import base64
 import binascii
 import json
 import mimetypes
+import os
 import queue
 import re
 import secrets
@@ -13,7 +14,7 @@ import time
 from pathlib import Path
 
 import config
-from harness import documents, environments, extras, ideas, make_room, maps, monitor, notes, scheduler, speech, survey, taskbar, timers, voice
+from harness import contexts, documents, environments, extras, ideas, make_room, maps, monitor, notes, scheduler, speech, survey, taskbar, timers, voice
 from harness.claw import Claw
 from harness.connectors import Connectors
 from harness.easel import KINDS, ImageRoom
@@ -26,6 +27,7 @@ from harness.talk import TalkRoom
 from harness.shop import Shop
 from harness.snapshots import Snapshots
 from harness.sync import Sync
+from harness.tasks import Tasks
 from harness.updater import Updater
 from harness.workshop import Workshop
 
@@ -67,9 +69,11 @@ class ControlCentre(LocalSite):
         self.speaker = speech.Speaker()
         self.easel = ImageRoom(store.broadcast, engine)
         self.workshop, self.shop = Workshop(store.broadcast, engine), Shop(store.broadcast)
+        contexts.tested = lambda key: self.workshop.results.get(key, {}).get("limit")
         self.workshop.keep, self.shop.ready = self.shop.keep, self._set_up
         self.claw = Claw(store.broadcast, engine)
-        self.rooms = [self.private, self.talk, self.easel, self.workshop, self.claw]
+        self.tasks = Tasks(store.broadcast, engine, self.connectors, taskbar.notify, store.folder)
+        self.rooms = [self.private, self.talk, self.easel, self.workshop, self.claw, self.tasks]
         for room in self.rooms:
             room.wanted_eye = lambda: store.settings().get("eyes", "")
             room.others = [r for r in self.rooms if r is not room]
@@ -211,6 +215,30 @@ class Handler(LocalHandler):
     def post_sheet_keep(self, d):
         return {"folder": str(extras.keep_page(d["html"], d.get("title", "")))}
 
+    # ------------------------------------------------------------ planned tasks
+    def get_tasks(self, _):
+        return self.server.tasks.view()
+
+    def post_task_save(self, d):
+        return self.server.tasks.save(d)
+
+    def post_task_switch(self, d):
+        self.server.tasks.switch(d["id"], d["on"])
+
+    def post_task_delete(self, d):
+        self.server.tasks.delete(d["id"])
+
+    def post_task_run(self, d):
+        self.server.tasks.run(d["id"])
+
+    def post_task_stop(self, _):
+        self.server.tasks.halt()
+
+    def post_task_files(self, d):
+        folder = self.server.tasks.folder(d["id"])
+        folder.mkdir(parents=True, exist_ok=True)
+        os.startfile(folder)
+
     # ------------------------------------------------------------ OpenClaw
     def get_claw(self, _):
         return self.server.claw.view()
@@ -223,6 +251,9 @@ class Handler(LocalHandler):
 
     def post_claw_start(self, d):
         self.server.claw.start(d["model"], d.get("think"))
+
+    def post_claw_test(self, d):
+        self.server.claw.test(d["keys"])
 
     def post_claw_open(self, _):
         self.server.claw.show()
@@ -381,6 +412,15 @@ class Handler(LocalHandler):
     def post_easel_make(self, d):
         self.server.easel.make(d["prompt"], d.get("model", ""), d.get("shape", "square"), d.get("count", 1), d.get("seed"), d.get("size", "small"),
             start=d.get("start", ""), mask=d.get("mask", ""), strength=d.get("strength"), seconds=d.get("seconds", 0))
+
+    def post_easel_improve(self, d):
+        self.server.easel.improve(d["prompt"], d.get("mode", "draw"), d.get("model", ""))
+
+    def post_private_improve(self, d):
+        self.server.private.improve(d["prompt"], d.get("mode", "draw"), d.get("model", ""))
+
+    def post_talk_context(self, d):
+        contexts.choose(d["model"], d["size"])
 
     def post_easel_stop(self, _):
         self.server.easel.halt()
@@ -548,7 +588,7 @@ class Handler(LocalHandler):
         self.server.engine.undo(d["id"])
 
     def post_settings(self, d):
-        choices = {"persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "thinking": (True, False), "web": (True, False), "notes": (True, False), "toys": (True, False), "updates": (True, False), "eyes": ("", *config.MODELS)}
+        choices = {"persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "thinking": (True, False), "web": (True, False), "notes": (True, False), "toys": (True, False), "updates": (True, False), "background": (True, False), "eyes": ("", *config.MODELS)}
         for name, value in d.items():
             if name not in config.DEFAULT_SETTINGS or (name in choices and value not in choices[name]):
                 raise CommandError("Unknown setting.")

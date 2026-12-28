@@ -110,6 +110,29 @@ class Restart(unittest.TestCase):
         self.threads[0].join(20)
         self.assertFalse(self.threads[0].is_alive())
 
+    def test_planned_tasks_go_on_without_a_window(self):
+        told = []
+        with mock.patch.object(main.taskbar, "notify", lambda *words: told.append(words)):
+            self.start()
+            self.assertTrue(until(lambda: self.windows and self.looked))
+            one = self.copies[0]
+            one.store.set_settings({"background": True})
+            one.centre.tasks.save({"name": "Plants", "prompt": "Water them", "when": {"kind": "every", "minutes": 60}})
+            self.windows[0].shut = True
+            self.assertTrue(until(lambda: told))
+            self.assertFalse(one.centre.stopping)
+            one.centre.tasks.tasks[0]["next"] = 5                # it is time
+            self.assertTrue(until(lambda: ("Plants", "Water them") in told))
+            self.assertTrue(main.already_running())              # opened again: a window comes, and no second copy
+            self.assertEqual((len(self.windows), len(self.copies)), (2, 1))
+            time.sleep(1.5)
+            self.windows[1].shut = True
+            self.assertTrue(until(lambda: len(told) == 3))
+            one.store.set_settings({"background": False})        # switched off: it ends
+            self.slow.set()
+            self.threads[0].join(20)
+            self.assertFalse(self.threads[0].is_alive())
+
 
 if __name__ == "__main__":
     unittest.main()

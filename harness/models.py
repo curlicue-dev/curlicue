@@ -82,6 +82,7 @@ class ModelManager:
         self.name = ""               # what the running program is called for people, also while it loads or draws
         self.process = self.job = self.api_key = None
         self.lock = threading.RLock()
+        self.context = 0                                         # the length of memory it was loaded with
         self.swaps, self.began = 0, False                        # began: the last try to open a model came as far as starting its program
         self.log = None
         self.open_chat, self.open_tokens = None, 0               # the long conversation that the model has in its memory now
@@ -136,7 +137,7 @@ class ModelManager:
     def _load(self, key, stop=None):
         with self.lock:
             self.began = False
-            if self.key == key and self.process and self.process.poll() is None:
+            if self.key == key and self.process and self.process.poll() is None and self.context == self.catalogue[key].context:
                 return
             self._keep_open_chat()
             self.unload()
@@ -147,7 +148,7 @@ class ModelManager:
                 raise NeedsUser(f"{model.name} is missing: {model.path}")
             self.make_room()
             self.check_free()
-            started = time.monotonic()
+            started, self.context = time.monotonic(), model.context
             self.on_event("model", {"state": "loading", "model": key})
             self._wait_for_memory(model.needs_free_mb, model.name, stop)
             for old in config.CHATS_DIR.glob("*.bin"):           # left behind by a crash
@@ -390,6 +391,8 @@ class ModelManager:
         if stop_words:
             body["stop"] = stop_words
         body.update(extra or {})                                 # for trials: a seed or other sampling
+        if body.get("tools"):
+            body.pop("logit_bias", None)                         # MEASURED: a model whose own tool words were forbidden, for the agent, only talked about using tools
         started = time.monotonic()
         reply, text, thoughts, last = Reply(""), [], [], 0.0
         seen_at, looked, hidden = 0, 0, ""

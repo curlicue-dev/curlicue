@@ -20,6 +20,9 @@ export function picker({ label, value, options, pick, down = false, text }) {
   button.addEventListener("click", () => {
     if (!list.hidden) return close();
     shut(); shut = close;
+    list.style.maxHeight = "";
+    const at = button.getBoundingClientRect(), free = (down ? innerHeight - at.bottom : at.top) - 20;      // never past the edge of the window
+    if (free < Math.min(420, innerHeight * 0.6)) list.style.maxHeight = `${Math.max(140, free)}px`;
     list.hidden = false; button.setAttribute("aria-expanded", "true");
     (list.querySelector("[aria-selected=true]:not(:disabled)") || rows()[0])?.focus();
   });

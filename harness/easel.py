@@ -3,12 +3,14 @@ import base64
 import binascii
 import json
 import random
+import re
 import tempfile
 import time
 from pathlib import Path
 
 import config
 from harness.files import CommandError, inside, real
+from harness.models import ModelError
 from harness.room import Room
 
 SIZES = {"small": {"square": (512, 512), "wide": (768, 512), "tall": (512, 768)},
@@ -98,12 +100,56 @@ def told(kind, more):
     return {**({"seconds_long": more["seconds"]} if "seconds" in more else {}), **({"edited": True} if "start" in more and kind.makes == "picture" else {})}
 
 
+# What makes a description better, for each way to use it
+BETTER = {"draw": "Rewrite the description of a picture below, for a program that draws it. Keep everything the user asked for: the same subject, number, names, colours and style, and words in quotation marks letter by letter. "
+                  "Add what is missing: where it is, how the picture is composed, the light, the colours and the materials. Write one paragraph of 40 to 90 words of plain, exact description.",
+          "edit": "Rewrite the wish below for a program that changes a picture. Keep exactly what the user wants and add no other changes. Say clearly what changes, how it then looks, and that everything else stays as it is. One to three sentences.",
+          "video": "Rewrite the description of a short video below, for a program that makes it. Keep everything the user asked for. Add what moves and how, what the camera does, the place and the light. It lasts a few seconds, so only one thing happens. "
+                   "Write one paragraph of 40 to 90 words of plain, exact description."}
+
+
+def writers():
+    """The models that can improve a description, the smallest first: it is quick work."""
+    ready = [m for m in config.MODELS.values() if m.chat_about and m.path.exists()]
+    return [{"key": m.key, "name": m.name, "about": m.chat_about} for m in sorted(ready, key=lambda m: m.path.stat().st_size)]
+
+
+def writer(wanted=""):
+    keys = [w["key"] for w in writers()]
+    if not keys:
+        raise CommandError("This needs a model to talk to. Get one under Models.")
+    return wanted if wanted in keys else keys[0]
+
+
+def check_words(prompt):
+    prompt = " ".join(str(prompt).split())
+    if not 3 <= len(prompt) <= 2000:
+        raise CommandError("Write a few words first.")
+    return prompt
+
+
+def improved(models, prompt, mode, model, stop):
+    """A better description by a text model. It leaves the memory again, because the picture model needs it."""
+    try:
+        models.load(model, stop=stop)
+        said = models.chat([{"role": "user", "content": f"{BETTER.get(mode, BETTER['draw'])} Write in English, no list and no title. Give only the new text.\n\nTHE USER WROTE\n{prompt}"}], max_tokens=600, temperature=0.7, stop=stop).text
+    finally:
+        models.unload()
+    said = re.sub(r"^(?:here(?:'s| is)[^\n:]*:|(?:new |improved |rewritten )?(?:description|prompt|text):)\s*", "", said.strip(), flags=re.I).strip()
+    if said and said[:1] in "\"“" and said[-1:] in "\"”" and said.count(said[0]) <= 2:
+        said = said[1:-1]
+    said = " ".join(said.split())[:1990]
+    if len(said) < 3:
+        raise ModelError("The model gave no answer. Try it again, or pick another model for this.")
+    return said
+
+
 class ImageRoom(Room):
     kind = "easel"
 
     def __init__(self, tell=lambda message: None, agent=None):
-        super().__init__(tell, agent, {})
-        self.now, self.problem = {}, ""
+        super().__init__(tell, agent, config.MODELS)
+        self.now, self.problem, self.better = {}, "", None       # better: the last improved description, {"text", "of"}
 
     def _from_model(self, kind, data):
         if kind == "model" and data["state"] in ("loading", "drawing"):
@@ -123,7 +169,7 @@ class ImageRoom(Room):
 
     def view(self):
         with self.lock:
-            return {"pictures": self.pictures(), "working": self.working, "status": self.status, "meter": self.meter, "now": dict(self.now), "problem": self.problem, "folder": str(config.PICTURES_DIR), "models": painters(), "sizes": SIZES, "video_sizes": VIDEO_SIZES}
+            return {"pictures": self.pictures(), "working": self.working, "status": self.status, "meter": self.meter, "now": dict(self.now), "problem": self.problem, "better": self.better, "writers": writers(), "folder": str(config.PICTURES_DIR), "models": painters(), "sizes": SIZES, "video_sizes": VIDEO_SIZES}
 
     def make(self, prompt, model="", shape="square", count=1, seed=None, size="small", **more):
         prompt, model, count = check_picture(prompt, model, shape, size, count)
@@ -135,6 +181,18 @@ class ImageRoom(Room):
             self.problem, self.now = "", {"prompt": prompt, "shape": shape, "size": size, "count": count, "number": 1, "started": time.time(), "step": 0, "steps": kind.steps}
             self._begin(self._draw, prompt, kind, shape, size, count, seed, more)
         self._show(changed=True)
+
+    def improve(self, prompt, mode="draw", model=""):
+        """Lets a text model write a better description. The window puts it in place of the old one."""
+        prompt, model = check_words(prompt), writer(model)
+        with self.lock:
+            self.check_free()
+            self.problem, self.now, self.better = "", {"improving": True, "started": time.time()}, None
+            self._begin(self._improve, prompt, mode, model)
+        self._show(changed=True)
+
+    def _improve(self, visit, stop, prompt, mode, model):
+        self.better = {"text": improved(self.models, prompt, mode, model, stop), "of": prompt}
 
     def _draw(self, visit, stop, prompt, kind, shape, size, count, seed, more):
         for number in range(count):

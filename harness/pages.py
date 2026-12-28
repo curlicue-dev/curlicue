@@ -182,7 +182,8 @@ class Froze(Exception):
 class _Browser:
     """Talks to Edge over two private pipes (Chrome DevTools Protocol)."""
 
-    def __init__(self, origin, size=(1100, 760)):
+    def __init__(self, origin, size=(1100, 760), online=False):
+        """online: the port of origin is a door to the internet (harness/surf.py), and not a page of ours."""
         self.profile = config.SANDBOX_DIR / f"page-{secrets.token_hex(6)}"
         self.job = Job(memory_mb=3000, processes=40, below_normal=True)
         self.waiting, self.events, self.counter = {}, [], 0
@@ -198,7 +199,7 @@ class _Browser:
                 str(config.EDGE), "--headless=new", f"--user-data-dir={self.profile}",
                 "--remote-debugging-pipe", f"--remote-debugging-io-pipes={handles[0]},{handles[1]}",
                 f"--window-size={size[0]},{size[1]}", "--hide-scrollbars", "--mute-audio",
-                "--proxy-server=http://127.0.0.1:9", f"--proxy-bypass-list=<-loopback>;127.0.0.1:{port}",
+                *([f"--proxy-server=http://127.0.0.1:{port}", "--proxy-bypass-list=<-loopback>"] if online else ["--proxy-server=http://127.0.0.1:9", f"--proxy-bypass-list=<-loopback>;127.0.0.1:{port}"]),
                 "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
                 "--webrtc-ip-handling-policy=disable_non_proxied_udp",
                 "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic",

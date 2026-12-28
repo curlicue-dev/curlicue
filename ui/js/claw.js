@@ -8,7 +8,7 @@ on("claw", (message) => refresh?.(message));
 
 export function claw() {
   const page = h("section", { class: "claw" });
-  let view = null, line = null, again = 0;
+  let view = null, line = null, bar = null, again = 0;
   async function look() {
     try { view = await get("claw"); } catch (error) { return page.replaceChildren(h("div", { class: "line warn" }, icon("alert"), error.message)); }
     draw();
@@ -38,20 +38,28 @@ export function claw() {
         h("p", { class: "muted small" }, "It takes turns with Chat and Image, because one model fits in memory at a time. It stops when you close Curlicue."));
       told(view.working ? "Answering" : "");
     } else {
-      parts.push(h("h3", {}, "Model"), h("div", { class: "claw-models", role: "group", "aria-label": "Model" }, models.map((m) => h("button", { disabled: Boolean(m.no), "aria-pressed": String(m.key === chosen), onclick: () => { chosen = m.key; draw(); } }, h("span", { class: "grow" }, m.name), h("span", { class: "faint small" }, m.no)))),
+      const testing = view.testing, best = [...can].filter((m) => m.test).sort((a, b) => b.test.right - a.test.right || a.test.each - b.test.each)[0], fresh = can.filter((m) => !m.test);
+      const words = (m) => m.no || [m.test ? `${m.test.right} of ${m.test.of} jobs right · ${m.test.each} s each · ${m.test.speed} tokens a second` : "Not tested yet", `${Math.round(m.context / 1024)}k context`, m.sees && (m.test?.sees === false ? "missed the test picture" : "sees pictures")].filter(Boolean).join(" · ");
+      parts.push(h("div", { class: "row wrap" }, h("h3", { class: "grow" }, "Model"), testing ? h("button", { class: "small", onclick: act("claw-stop") }, icon("stop"), "Stop the test") : can.length > 0 && h("button", { class: "small", onclick: act("claw-test", { keys: (fresh.length ? fresh : can).map((m) => m.key) }) }, icon("flask"), fresh.length && fresh.length < can.length ? "Test the new ones" : can.length > 1 ? "Test them all" : "Test it")),
+        testing && h("div", { class: "claw-testing" }, line = h("div", { class: "small typing" }, `${testing.name}: ${testing.doing}`), bar = h("div", { class: "bar", vars: { "--part": testing.part, "--tone": "var(--accent)" } }, h("i"))),
+        h("div", { class: "claw-models", role: "group", "aria-label": "Model" }, models.map((m) => h("button", { disabled: Boolean(m.no), "aria-pressed": String(m.key === chosen), onclick: () => { chosen = m.key; draw(); } }, h("span", { class: "grow" }, h("b", {}, m.name), h("span", { class: "faint small block" }, words(m))), m === best && h("span", { class: "pill good" }, "Best here")))),
+        chosen && models.find((m) => m.key === chosen)?.test && result(models.find((m) => m.key === chosen).test),
+        h("p", { class: "faint small" }, "The test gives a model eight small jobs with made-up tools, in about a minute each. Using tools reliably matters most, then a long context and speed. Seeing pictures is only needed for screenshots and photos: files and web pages reach it as text."),
         !models.length && h("div", { class: "empty" }, "Add a model under Models first."),
         h("label", { class: "row" }, h("input", { type: "checkbox", role: "switch", class: "switch", checked: think, onchange: (event) => { think = event.currentTarget.checked; } }), h("span", {}, "Think before answering ", h("span", { class: "faint small" }, "slower, better at hard tasks"))),
-        h("div", { class: "row wrap" }, h("button", { class: "main", disabled: !chosen, onclick: () => act("claw-start", { model: chosen, think })({ currentTarget: page.querySelector("button.main") }) }, icon("play"), "Start"), h("button", { onclick: act("claw-files") }, icon("file"), "Its folder"),
+        h("div", { class: "row wrap" }, h("button", { class: "main", disabled: !chosen || Boolean(view.testing), onclick: () => act("claw-start", { model: chosen, think })({ currentTarget: page.querySelector("button.main") }) }, icon("play"), "Start"), h("button", { onclick: act("claw-files") }, icon("file"), "Its folder"),
           view.newer && h("button", { onclick: act("claw-install") }, icon("again"), `Change to version ${view.offered}`), twice("Remove", "Remove the program? Press again", "claw-remove")));
     }
     parts.push(h("div", { class: "line warn" }, icon("shield"), h("span", {}, "OpenClaw is not in Curlicue's sandbox: it runs with your own rights. It starts with careful settings: it works in its own folder and asks before new commands. Read what it asks before you allow it.")),
       h("p", { class: "faint small" }, "OpenClaw is free software (MIT licence) by the OpenClaw Foundation. Curlicue is not made by them. ", link("openclaw.ai", "https://openclaw.ai"), " · ", link("Its guide", "https://docs.openclaw.ai"), version && ` · version ${version}`));
     page.replaceChildren(...parts.filter(Boolean));
   }
+  const result = (t) => h("details", { class: "small" }, h("summary", {}, "What it could do"), h("ul", { class: "claw-jobs" }, t.jobs.map((j) => h("li", { class: j.ok ? "" : "bad-text" }, icon(j.ok ? "check" : "cross"), j.name))), h("p", { class: "faint" }, `The first message takes about ${Math.round(t.first)} s, because it reads long instructions first.`));
   function told(words) { if (line) line.replaceChildren(words && h("span", { class: "typing small muted" }, words)); }
   refresh = (message) => {
     if (!page.isConnected) { refresh = null; return; }
     if (message.state === "installing" && view?.state === "installing" && !message.problem) { view.told = message.told; return wait?.update("claw", { phase: "loading", title: message.told, part: 0 }); }
+    if (message.testing && view?.testing && bar?.isConnected) { line.textContent = `${message.testing.name}: ${message.testing.doing}`; bar.style.setProperty("--part", message.testing.part); return; }
     if (message.state) { clearTimeout(again); again = setTimeout(look, 60); return; }
     if (message.working !== undefined || message.note) told(message.note || (message.working ? "Answering" : ""));
   };

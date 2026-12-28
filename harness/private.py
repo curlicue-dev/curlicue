@@ -10,8 +10,8 @@ import time
 from collections import ChainMap
 
 import config
-from harness import effort, extras
-from harness.easel import SIZES, VIDEO_SIZES, check_more, check_picture, draw, painters, told
+from harness import contexts, effort, extras
+from harness.easel import SIZES, VIDEO_SIZES, check_more, check_picture, check_words, draw, improved, painters, told, writer, writers
 from harness.files import CommandError
 from harness.room import Room, with_pictures
 from harness.talk import FILE_LETTERS, TalkRoom
@@ -23,9 +23,9 @@ class PrivateRoom(Room):
     kind = "private"
 
     def __init__(self, tell=lambda message: None, agent=None):
-        super().__init__(tell, agent, ChainMap(config.MODELS, config.PRIVATE_MODELS))
+        super().__init__(tell, agent, ChainMap(contexts.Catalogue(), config.PRIVATE_MODELS))
         self.pictures, self.data = [], {}                        # what is known about each picture, newest first, and the pictures themselves
-        self.drawing, self.now, self.problem = False, {}, ""
+        self.drawing, self.now, self.problem, self.better = False, {}, "", None
         self._empty_folder()                                     # left behind if the computer went off in the middle of a picture
 
     @staticmethod
@@ -41,7 +41,7 @@ class PrivateRoom(Room):
 
     def easel(self):
         with self.lock:
-            return {"pictures": [dict(p) for p in self.pictures], "working": self.working and self.drawing, "status": self.status, "meter": self.meter, "now": dict(self.now), "problem": self.problem, "models": painters(), "sizes": SIZES, "video_sizes": VIDEO_SIZES,
+            return {"pictures": [dict(p) for p in self.pictures], "working": self.working and self.drawing, "status": self.status, "meter": self.meter, "now": dict(self.now), "problem": self.problem, "better": self.better, "writers": writers(), "models": painters(), "sizes": SIZES, "video_sizes": VIDEO_SIZES,
                     "holds": bool(self.entries or self.pictures)}
 
     # ------------------------------------------------------------ talking
@@ -143,6 +143,20 @@ class PrivateRoom(Room):
             self._begin(self._draw, prompt, kind, shape, size, count, seed, more)
         self._show(changed=True)
 
+    def improve(self, prompt, mode="draw", model=""):
+        prompt, model = check_words(prompt), writer(model)
+        with self.lock:
+            self.check_free()
+            self.drawing, self.problem, self.now, self.better = True, "", {"improving": True, "started": time.time()}, None
+            self._begin(self._improve, prompt, mode, model)
+        self._show(changed=True)
+
+    def _improve(self, visit, stop, prompt, mode, model):
+        text = improved(self.models, prompt, mode, model, stop)
+        with self.lock:
+            if visit == self.visit:
+                self.better = {"text": text, "of": prompt}
+
     def _draw(self, visit, stop, prompt, kind, shape, size, count, seed, more):
         for number in range(count):
             name, turn = f"{secrets.token_hex(8)}.{'webm' if kind.makes == 'video' else 'png'}", (seed + number) % 2**31
@@ -192,7 +206,7 @@ class PrivateRoom(Room):
             self.visit += 1
             self.stop.set()
             self.short = self.taken = None
-            self.entries, self.pictures, self.data, self.now = [], [], {}, {}
+            self.entries, self.pictures, self.data, self.now, self.better = [], [], {}, {}, None
             self.working, self.drawing, self.status, self.problem = False, False, "", ""
         ended = self._join()
         self.models.unload()

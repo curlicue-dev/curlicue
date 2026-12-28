@@ -13,9 +13,9 @@ from dataclasses import replace
 from pathlib import Path
 
 import config
-from harness import exercises, gguf, knowledge, languages, monitor, sandbox, speeds
+from harness import contexts, exercises, gguf, knowledge, languages, monitor, sandbox, speeds
 from harness.files import CommandError
-from harness.models import LowMemory, ModelError
+from harness.models import LowMemory, ModelError, Stopped
 from harness.room import Room
 from harness.sandbox import NO_WINDOW
 from harness.shop import HELPER, Shop
@@ -169,7 +169,7 @@ class Workshop(Room):
             self.models.quiet = key in config.PRIVATE_MODELS     # otherwise the log says why a setting did not work
             self.now = {"key": key, "name": model.name, "mode": mode, "length": length if length in LENGTHS else "medium", "begun": time.time(), "battery": not monitor.reading()["plugged_in"], "rows": [], "trials": [], "problem": "", "better": None}
             self.span = (0, 1)
-            self._begin({"setup": self._set_up, "tune": self._tune, "code": self._code, "quiz": self._quiz}.get(mode, self._quick), model)
+            self._begin({"setup": self._set_up, "tune": self._tune, "code": self._code, "quiz": self._quiz, "context": self._context}.get(mode, self._quick), model)
 
     def _note(self, text):
         self.now["problem"] = text
@@ -207,10 +207,59 @@ class Workshop(Room):
         if better:
             self.keep(model.key, better)
             model = replace(model, program=Path(better["program"]), flags=tuple(better["flags"]), context=better["context"])
-        self.now["kept"], self.span = bool(better), (0.8, 1)
+        self.span = (0.8, 0.9)                                   # how much it can remember here. Up to 32k, which is plenty for a chat and does not take long to find out
+        found = self._limit(stop, model, 32768, patience=60, slowest=0.6)
+        if found["most"] and found["most"] != model.context:     # a longer one is only taken when it held with room to spare
+            model = replace(model, context=found["most"])
+            better = self.now["better"] = {"program": str(model.program or config.LLAMA_SERVER), "flags": list(model.flags), "context": model.context}
+            self.keep(model.key, better)
+        self.now["kept"], self.span = bool(better), (0.9, 1)
         self.models.unload()
         self._quick(visit, stop, model)
         self.now["done"] = True
+
+    # ------------------------------------------------------------ how much it can remember on this computer
+    def _context(self, visit, stop, model):
+        self.now["plan"] = 6
+        self._limit(stop, model, 262144, patience=400)
+        self.now["done"] = True
+
+    def _limit(self, stop, model, cap, patience, slowest=0):
+        """Fills longer and longer contexts nearly full, until one does not fit, does not stay safe or takes longer than patience (seconds). When not even the usual one holds, it goes down."""
+        most = min(cap, contexts.trained(model) or model.context)
+        rows, found = [], {"most": 0, "clear": 0, "failed": 0}
+
+        def holds(size):
+            self.now["held"] = None
+            good, held = self._fill(stop, replace(model, context=size)), self.now.get("held") or {}
+            rows.append({"context": size, "ok": good, **{k: held.get(k) for k in ("seconds", "found", "speed", "free")}})
+            if good and slowest and (held.get("speed") or 0) < (rows[0]["speed"] or 0) * slowest:
+                return False                                     # it fits, but only because a part went to slower memory
+            if good:
+                found["most"] = max(found["most"], size)
+                if held["found"] == len(FACTS):
+                    found["clear"] = max(found["clear"], size)
+            else:
+                found["failed"] = min(found["failed"] or size, size)
+            return good
+
+        try:
+            if holds(model.context):
+                for size in (s for s in contexts.SIZES if model.context < s <= most):
+                    if (rows[-1]["seconds"] or 0) > patience or not holds(size):
+                        break
+            else:
+                for size in reversed([s for s in contexts.SIZES if s < model.context]):
+                    if holds(size):
+                        break
+        except Stopped:                                          # what was found until then is true all the same
+            if found["most"]:
+                self._keep(model.key, limit={**found, "rows": rows})
+            raise
+        found["rows"] = rows
+        self.now["limit"] = found
+        self._keep(model.key, limit=found)
+        return found
 
     # ------------------------------------------------------------ a quick test
     def _ask(self, stop, text, tokens, **options):
@@ -419,7 +468,7 @@ class Workshop(Room):
             self._say(self.now["doing"], phase="writing")
             begun = time.monotonic()
             reply = self._ask(stop, "\n".join(lines) + "\n\nHidden above are the secret numbers of four things. List each thing with its number.", 120, temperature=0)
-            held = {"tokens": reply.prompt_tokens, "seconds": round(time.monotonic() - begun), "found": sum(number in reply.text for _, number in FACTS), "free": monitor.free_mb()}
+            held = {"tokens": reply.prompt_tokens, "seconds": round(time.monotonic() - begun), "found": sum(number in reply.text for _, number in FACTS), "speed": reply.speed, "free": monitor.free_mb()}
             row.update(state="done", won=False, note=f"Held: read in {held['seconds']} s, {held['found']} of 4 hidden facts found, {held['free'] / 1024:.1f} GB still free")
             self.now["held"] = held
         except (LowMemory, ModelError) as error:

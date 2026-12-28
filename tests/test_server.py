@@ -182,6 +182,22 @@ class Restarting(unittest.TestCase):
         self.assertLess(time.monotonic() - begun, 6)
 
 
+class Folders(ServerCase, unittest.TestCase):
+    setUpClass = classmethod(lambda cls: cls.begin())
+    tearDownClass = classmethod(lambda cls: cls.end())
+
+    def test_the_folder_buttons_open_the_folder(self):
+        import os
+        from harness import tasks
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(os, "startfile", create=True) as opened, mock.patch.object(self.centre.claw, "files", Path(folder) / "claw"), \
+                mock.patch.object(self.centre.tasks, "files", Path(folder) / "tasks"), mock.patch.object(self.centre.tasks, "file", Path(folder) / "tasks.json"), mock.patch.object(tasks, "_uses_tools", lambda *_: True):
+            key = self.centre.tasks.save({"prompt": "Water the plants", "when": {"kind": "every", "minutes": 60}})["id"]
+            self.ask("POST", "/api/claw-files", {})
+            self.ask("POST", "/api/task-files", {"id": key})
+            self.centre.tasks.tasks.clear()
+            self.assertEqual([Path(c.args[0]).parent.name if "tasks" in str(c.args[0]) else Path(c.args[0]).name for c in opened.call_args_list], ["claw", "tasks"])
+
+
 class Memory(unittest.TestCase):
     def test_a_graphics_card_is_shown_with_its_own_memory(self):
         import os

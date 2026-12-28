@@ -18,6 +18,7 @@ import config
 from harness import claw
 from harness.claw import Claw
 from harness.files import CommandError
+from harness.models import ModelError, Reply as ModelReply, Stopped
 from tests.test_shop import model_file
 
 # Plays npm, the gateway and the window's link, in one
@@ -49,6 +50,10 @@ class Reply:
         return self.pieces.pop(0) if self.pieces else b""
 
 
+def Reply_(text):
+    return ModelReply(text, finish="stop", speed=9)
+
+
 class ClawTest(unittest.TestCase):
     def setUp(self):
         box = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -69,6 +74,43 @@ class ClawTest(unittest.TestCase):
         self.claw = Claw(self.said.append, None, self.box / "program", self.box / "data", self.box / "files")
         self.claw._command = lambda *words: [sys.executable, "-I", str(self.box / "play.py"), *words]
         self.addCleanup(self.claw.shut)
+
+    # ------------------------------------------------------------ testing the models
+    def try_models(self, keys, chat):
+        self.asked = []
+        self.claw.models.load = lambda key, stop=None: (self.asked.append(key), setattr(self.claw.models, "key", key))
+        self.claw.models.unload = lambda: self.asked.append(None)
+        self.claw.models.chat = chat
+        self.claw.test(keys)
+        self.claw.busy.join(20)
+
+    def test_models_are_tried_with_small_jobs(self):
+        self.try_models(["good", "short", "nobody"], lambda messages, **_: Reply_("I will do it"))
+        row = next(m for m in self.claw.view()["models"] if m["key"] == "good")
+        self.assertEqual((self.asked, row["test"]["of"], row["test"]["speed"], self.claw.working), (["good", None], 8, 9, False))
+        self.assertLess(row["test"]["right"], 3)                 # only talking about it is not doing it
+        self.assertIsNone(self.claw.view()["testing"])
+        self.assertGreater(len({m["testing"]["doing"] for m in self.said if m.get("testing")}), 7)
+
+    def test_one_that_fails_is_told_and_not_kept(self):
+        def chat(*_, **__):
+            raise ModelError("It stopped")
+        self.try_models(["good"], chat)
+        self.assertIn("It stopped", self.claw.view()["problem"])
+        self.assertIsNone(next(m for m in self.claw.view()["models"] if m["key"] == "good")["test"])
+
+    def test_the_test_can_be_stopped(self):
+        def chat(*_, **__):
+            threading.Thread(target=self.claw.shut).start()
+            self.assertTrue(self.claw.stop.wait(5))
+            raise Stopped()
+        self.try_models(["good"], chat)
+        self.assertEqual((self.claw.working, self.claw.view()["problem"], self.asked[-1]), (False, "", None))
+
+    def test_nothing_to_test(self):
+        for keys in ([], ["short"], ["gone"]):
+            with self.assertRaises(CommandError):
+                self.claw.test(keys)
 
     def pretend_installed(self):
         app = self.box / "program" / "app" / "node_modules" / "openclaw"

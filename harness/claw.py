@@ -27,7 +27,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import config
-from harness import gguf
+from harness import claw_test, gguf
 from harness.files import CommandError
 from harness.models import ModelError, Stopped
 from harness.room import Room
@@ -68,6 +68,7 @@ class Claw(Room):
         self.job = self.process = self.door = None
         self.port, self.model, self.think, self.turn = 0, "", False, threading.Lock()
         self.window = None                                       # its own window, with a browser profile of its own
+        self.testing = None
         self.halt, self.busy = threading.Event(), None           # halt: stop installing. busy: what installs or starts now
 
     def _from_model(self, kind, data):
@@ -84,9 +85,9 @@ class Claw(Room):
     def view(self):
         if self.state == "running" and self.process.poll() is not None:
             self._down("OpenClaw has ended. " + self._last_words())
-        version = self.installed()
+        version, tests = self.installed(), self._tests()
         return {"state": self.state, "problem": self.problem, "told": self.told, "version": version, "newer": bool(version) and version != VERSION, "offered": VERSION, "model": self.model, "think": self.think, "working": self.working, "files": str(self.files),
-                "models": [{"key": k, "name": m.name, "no": fits(k)} for k, m in config.MODELS.items() if m.chat_about]}
+                "testing": self.testing, "models": [{"key": k, "name": m.name, "no": fits(k), "sees": m.mmproj is not None, "context": m.context, "test": tests.get(k)} for k, m in config.MODELS.items() if m.chat_about]}
 
     def _tell(self, **changes):
         for name, value in changes.items():
@@ -336,8 +337,63 @@ class Claw(Room):
         if self.state == "running":
             self._down()
         elif self.busy:
+            self.stop.set()                                      # a test of the models
             self.busy.join(10)
         self.models.unload()
+
+    # ------------------------------------------------------------ which model suits it
+    def _tests(self):
+        try:
+            return json.loads((self.data.parent / "claw-tests.json").read_text("utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def test(self, keys):
+        """Tries models with small jobs like those of OpenClaw, one after the other."""
+        keys = [k for k in dict.fromkeys(keys) if k in config.MODELS and not fits(k)]
+        if not keys:
+            raise CommandError("There is no model to test.")
+        if self.state != "off":
+            raise CommandError("Stop OpenClaw first.")
+        with self.lock:
+            self.check_free()
+            if self.busy and self.busy.is_alive():
+                raise CommandError("One moment, it is still busy.")
+            self.halt, self.stop, self.working = threading.Event(), threading.Event(), True
+            self.testing, self.problem = {"key": keys[0], "name": config.MODELS[keys[0]].name, "doing": "Loading the model", "part": 0}, ""
+            self._in_background(self._test, keys)
+        self._show(state=self.state)
+
+    def _test(self, keys):
+        problems = []
+        try:
+            for room in self.others:
+                room.models.unload()                             # only one model fits
+            if self.agent:
+                self.agent.models.unload()
+            for n, key in enumerate(keys):
+                name = config.MODELS[key].name
+
+                def told(done, doing):
+                    self.testing = {"key": key, "name": name, "doing": doing, "part": round((n + (done + 1) / (len(claw_test.JOBS) + 2)) / len(keys), 3)}
+                    self._show(testing=self.testing)
+                try:
+                    told(-1, "Loading the model")
+                    self.models.load(key, stop=self.stop)
+                    told(0, "Reading its instructions")
+                    result = claw_test.test(self.models, self.stop, tell=told)
+                except ModelError as error:                      # the next one may work
+                    problems.append(f"{name}: {error}")
+                    continue
+                file = self.data.parent / "claw-tests.json"
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(json.dumps({**self._tests(), key: result}, indent=1), "utf-8")
+        except Stopped:
+            pass
+        finally:
+            self.models.unload()
+            self.working, self.testing, self.problem = False, None, " ".join(problems)
+            self._show(state=self.state)
 
     # ------------------------------------------------------------ answering
     def answer(self, path, body, send):

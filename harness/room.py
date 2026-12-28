@@ -78,6 +78,8 @@ class Room:
         job = self.agent.current() if self.agent else None
         if job and job["state"] in AGENT_BUSY:
             raise CommandError("The agent is working on a job, and only one model fits in memory. Pause the job first.")
+        for room in self.others:
+            room.step_aside()
         if self.working or any(room.working for room in self.others):
             raise CommandError("A model is still busy. Press Stop first.")
 
@@ -258,6 +260,9 @@ class Room:
     # ------------------------------------------------------------ ending
     def halt(self):
         self.stop.set()
+
+    def step_aside(self):
+        """Another room wants the model. Only planned tasks give way: they can begin again later."""
 
     def release(self):
         """The agent needs the memory."""

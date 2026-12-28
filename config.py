@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent          # this folder
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 
 # ---------------------------------------------------------------- this computer
 MACHINE_FILE = Path(os.environ.get("CURLICUE_MACHINE") or PROJECT_DIR / "machine.toml")
@@ -322,6 +322,7 @@ DEFAULT_SETTINGS = {
     "persistence": "normal",
     "thinking": True,
     "web": False,
+    "background": False,             # goes on without a window while there are planned tasks
     "theme": "dark",
     "eyes": "",                      # the model that describes pictures for those that cannot see; "" is the usual one
     "toys": True,                    # a toy to play with while a chat waits, or else the squirrel

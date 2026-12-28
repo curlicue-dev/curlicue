@@ -7,7 +7,7 @@ from unittest import mock
 import config
 from harness import workshop
 from harness.files import CommandError
-from harness.models import LowMemory, Reply
+from harness.models import LowMemory, Reply, Stopped
 from harness.workshop import Workshop, value, with_flags
 
 ANSWERS = {"17 + 26": "43", "Australia": "Canberra", "largest in our": "Jupiter", "backwards": "enots", "Tom": "Black", "Eiffel": '{"city": "Paris"}', "print(len": "4", "German": "Guten Morgen"}
@@ -35,6 +35,7 @@ class Tuning(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         self.builds, self.here = [], holder.name
+        workshop.contexts._trained.cache_clear()
         self.room = Workshop()
         self.room.models.count_tokens = lambda messages: 4000
         self.speed = lambda flags, context: 20
@@ -101,13 +102,49 @@ class Tuning(unittest.TestCase):
         self.room.models.load = load
         self.speed = lambda flags, context: 20 * (2 if "draft-mtp" in flags else 1)
         now = self.run_it("setup")
-        self.assertEqual((now["better"]["context"], now["gain"] > 1.5, now["done"]), (8192, True, True))
+        self.assertEqual((now["better"]["context"], now["gain"] > 1.5, now["done"]), (16384, True, True))
 
     def test_set_up_with_nothing_to_gain(self):
         kept = []
         self.room.keep = lambda *a: kept.append(a)
+        self.trouble = "LONG"                                    # and a longer context does not hold either
         now = self.run_it("setup")
         self.assertEqual((now["done"], now["kept"], kept), (True, False, []))
+
+    def test_set_up_takes_the_longest_context_that_holds(self):
+        kept = []
+        self.room.keep = lambda key, better: kept.append(better["context"])
+        self.assertEqual((self.run_it("setup")["limit"]["most"], kept), (16384, [16384]))
+
+    def test_set_up_leaves_a_context_that_is_much_slower(self):
+        kept = []
+        self.room.keep = lambda key, better: kept.append(better["context"])
+        self.speed = lambda flags, context: 20 if context <= 8192 else 5
+        self.assertEqual((self.run_it("setup")["limit"]["most"], kept), (8192, []))
+
+    def test_how_much_it_can_remember(self):
+        with mock.patch.object(workshop.gguf, "facts", lambda p: {"context": 65536}):
+            workshop.contexts._trained.cache_clear()
+            limit = self.run_it("context")["limit"]
+        workshop.contexts._trained.cache_clear()
+        self.assertEqual((limit["most"], limit["clear"], limit["failed"]), (16384, 0, 32768))      # the made-up answers name no secret number
+        self.assertEqual(Workshop().results[self.key]["limit"]["most"], 16384)
+
+    def test_stopped_it_keeps_what_it_found(self):
+        real = self.room.models.chat
+
+        def chat(messages, **options):
+            if self.model.context > 8192:
+                raise Stopped()
+            return real(messages, **options)
+        self.room.models.chat = chat
+        self.assertNotIn("limit", self.run_it("context"))
+        self.assertEqual(Workshop().results[self.key]["limit"]["most"], 8192)
+
+    def test_too_much_already(self):
+        with mock.patch.dict(config.MODELS, {self.key: workshop.replace(config.MODELS[self.key], context=65536)}):
+            limit = self.run_it("context")["limit"]
+        self.assertEqual((limit["most"], limit["failed"]), (16384, 32768))      # it goes down until one holds
 
     def test_fast_but_wrong_does_not_win(self):
         self.speed = lambda flags, context: 90 if "draft-mtp" in " ".join(flags) else 20
