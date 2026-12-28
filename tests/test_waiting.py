@@ -540,6 +540,8 @@ class Waiting(unittest.TestCase):
             let t = TOYS.blackjack.make(900, 560); go(t, 4000); out.alone = localStorage.getItem('toy-blackjack'); t.poke(0, 0); frame(t); out.sat = [t.now().chips, t.now().state]; let rounds = 0, wrong = 0, most = 500;
             for (let k = 0; k < 9000 && rounds < 40; k++) { frame(t); const n = t.now(); if (n.state === 'bet') { if (n.chips + n.on !== n.chips) wrong++; most = Math.max(most, n.chips); if (n.chips < 10) break; if (key(t, 'deal')) rounds++; } else if (n.state === 'play' && n.still) key(t, n.mine_n < 16 ? 'hit' : 'stand'); }
             out.jack = [rounds > 9, wrong]; frame(t); out.kept = [Number(localStorage.getItem('toy-blackjack')), most];
+            let low = 0, proud = 0; for (let g = 0; g < 60 && low < 3; g++) { localStorage.removeItem('toy-blackjack'); t = TOYS.blackjack.make(900, 560); t.poke(0, 0); let dealt = 0, top = 500; for (let k = 0; k < 1500 && dealt < 4; k++) { frame(t); const n = t.now(); top = Math.max(top, n.chips + n.on); if (n.state === 'bet') { if (top > 500) break; if (/for you|You win/.test(n.words)) { low++; if (localStorage.getItem('toy-blackjack') !== null) proud++; break; } if (key(t, 'deal')) dealt++; } else if (n.state === 'play' && n.still) key(t, n.mine_n < 16 ? 'hit' : 'stand'); } }
+            out.low = [low, proud];
             t = TOYS.poker.make(900, 560); go(t, 5000); out.alone2 = localStorage.getItem('toy-poker'); t.poke(0, 0); let mine = 0, peeked = 0, sums = new Set(); for (let k = 0; k < 30000 && mine < 30; k++) { frame(t); const n = t.now(); if (!n.words && !n.over && n.up.some(([who, up]) => who && up)) peeked++; if (n.over && n.words) sums.add(n.chips.reduce((a, b) => a + b, 0) % 1000); if (n.yours) { frame(t); if (key(t, 'call')) mine++; } else if (n.words) key(t, n.lost ? 'fresh' : 'next'); }
             out.poker = [mine, peeked, [...sums]];
             t = TOYS.lastleaf.make(900, 560); go(t, 3000); t.poke(0, 0); let laid = 0, games = 0, refused = 0; for (let k = 0; k < 60000 && games < 3; k++) { frame(t); const n = t.now(); if (n.ended) { games++; go(t, 60); t.poke(0, 0); continue; } if (!n.yours) continue; if (n.asks) { t.poke(...n.petals[2]); frame(t); if (t.now().leaf !== 2) refused++; continue; } const c = n.hand.find((x) => x.fits), no = n.hand.find((x) => !x.fits); if (no) { t.poke(no.x - 20, no.y); if (t.now().counts[0] !== n.counts[0]) refused += 10; } if (c) { t.poke(c.x - 24, c.y); laid++; } else t.poke(...n.stock); }
@@ -548,6 +550,7 @@ class Waiting(unittest.TestCase):
         self.assertEqual(said["sat"], [500, "bet"])
         self.assertEqual(said["jack"], [True, 0])
         self.assertEqual(said["kept"][0], said["kept"][1] if said["kept"][1] > 500 else 0)
+        self.assertEqual(said["low"], [3, 0], "a win that only makes good what was lost is no record")
         self.assertEqual(said["poker"], [30, 0, [0]])
         self.assertEqual(said["leaf"], [3, True, 0])
 

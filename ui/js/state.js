@@ -95,7 +95,7 @@ function receive(message) {
   } else if (["private", "talk", "easel", "shop", "finder", "low-memory", "code"].includes(kind)) { tell(kind, message);
   } else if (kind === "download") { tell("download", message);
   } else if (kind === "update") { state.update = message; tell("update");
-  } else if (kind === "phone") { state.phone = { ...state.phone, state: message.state, phones: message.phones }; tell("phone"); } else if (kind === "sync") { state.sync = { ...state.sync, ...message }; tell("sync"); if (message.changed) { tell("talk", { changed: true }); tell("easel", { changed: true }); } }
+  } else if (kind === "phone") { const { type, ...now } = message; state.phone = now; tell("phone"); } else if (kind === "sync") { state.sync = { ...state.sync, ...message }; tell("sync"); if (message.changed) { tell("talk", { changed: true }); tell("easel", { changed: true }); } }
 }
 
 export function connect() {

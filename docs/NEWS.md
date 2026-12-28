@@ -10,7 +10,11 @@ Official tests for your models, and pictures from your phone.
 - **Official tests** under Models, Test: HumanEval for code and GSM8K for maths, with the questions that others use too. 50 questions give an estimate that says how sure it is, all of them give the real score. A test that you stop goes on where it was
 - **What others measured**: under Details of a model, the scores that were published for it on Hugging Face, each with its source
 - **Phone** (still a trial, off until you switch it on under Settings): send photos, make pictures and look at those you have, and see what your PC is busy with. A switch keeps the PC awake for it while it is plugged in
+- **A code for each phone**: the code changes when a phone is in, and you can remove one phone without the others. Press the bell on the phone, and it tells you when an answer or a picture is ready (an iPhone allows that once the page is on the home screen)
 - **Uninstall** from Windows Settings, Apps. Only the program goes: your chats, pictures and models stay, and it says where
+
+### Fixed
+- Blackjack and poker no longer call it your best when you have fewer chips than at the start
 
 ## 1.17.0
 

@@ -114,7 +114,8 @@ function blackjackToy(w, tall) {
   function finish() {
     const times = paid(plain(1), plain(0)), back = Math.floor(on * times), win = back - on; chips += back; state = "bet"; clock = 0; good = win > 0;
     words = total(plain(1)).n > 21 ? "Too many" : natural(plain(1)) && win > 0 ? `Blackjack! ${money(win)} chips for you` : win > 0 ? (total(plain(0)).n > 21 ? `The dealer has too many. ${money(win)} for you` : `You win ${money(win)}`) : win === 0 ? "A draw. Your chips come back" : "The dealer wins"; on = 0;
-    if (win > 0) { bits.add(0, rowY[1] - ch * 0.4, GOLD, 26, 260 * u, 3 * u); for (const k of [4, 7, 9]) sfx.chime(k, 0.26, (k - 4) * 0.04); if (mine) best = record.offer(chips); } else if (win < 0) sfx.thud(0.3); else sfx.tock(3, 0.2);
+    if (win > 0) { bits.add(0, rowY[1] - ch * 0.4, GOLD, 26, 260 * u, 3 * u); for (const k of [4, 7, 9]) sfx.chime(k, 0.26, (k - 4) * 0.04); if (mine) best = chips > 500 && record.offer(chips); }      // less than at the start is no record
+    else if (win < 0) sfx.thud(0.3); else sfx.tock(3, 0.2);
     if (chips < 10) words += ". That was the last chip";
   }
   function act(what) {
@@ -170,7 +171,7 @@ function pokerToy(w, tall) {
     if (game.shown) for (const f of hold) if (!game.players[f.who].out) f.up = true;
     words = won.length > 1 && won[1][0] === n ? "They share the pot" : `${name} ${i ? "wins" : "win"} ${money(n)}${value ? ` with ${value}` : ""}`; clock = 0;
     if (game.won[0] > 0) { bits.add(0, seats[0].y - ch * 0.5, GOLD, 24, 260 * u, 3 * u); for (const k of [2, 5, 9]) sfx.chime(k, 0.25, (k - 2) * 0.04); } else sfx.tock(2, 0.22);
-    if (mine) { best = game.won[0] > 0 && record.offer(game.players[0].chips); lost = game.players[0].chips < 20; }
+    if (mine) { best = game.won[0] > 0 && game.players[0].chips > 1000 && record.offer(game.players[0].chips); lost = game.players[0].chips < 20; }
   }
   fresh();
   const yours = () => mine && !game.over && game.turn === 0 && fly.still() && board.length === game.board.length;

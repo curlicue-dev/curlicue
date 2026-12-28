@@ -421,6 +421,10 @@ class Handler(LocalHandler):
         self.server.phone.fresh_link()
         return self.server.phone.view()
 
+    def post_phone_remove(self, d):
+        self.server.phone.remove(str(d["sign"]))
+        return self.server.phone.view()
+
     def get_talk_search(self, query):
         return {"found": self.server.talk.search(query.get("words", ""))}
 

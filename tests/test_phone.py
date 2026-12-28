@@ -1,6 +1,7 @@
 """Chat from the phone: the lock, what a phone may do and see, and the whole way to a page in a hidden browser. A small stand-in plays the server
 (cloud/worker.js), which needs programs that a computer with Curlicue does not have."""
 import base64
+import contextlib
 import functools
 import hashlib
 import http.server
@@ -19,7 +20,7 @@ from unittest import mock
 
 import tests.helpers                                        # noqa: F401  (sets the import path)
 import config
-from harness import lock, wire
+from harness import lock, push, wire
 from harness.files import CommandError
 from harness.pages import PageResult, _Browser, _Tab
 from harness import phone as phones
@@ -250,10 +251,15 @@ class Base(unittest.TestCase):
         self.assertTrue(self.until(lambda: self.phone.state == "ready"), self.phone.state)
         return self.phone.view()["link"]
 
-    def pocket(self, link):
+    def last_link(self):
+        """The code of the moment, when its line is up."""
+        self.assertTrue(self.until(lambda: (line := self.phone.lines.get(self.phone.saved["key"])) and line.state == "ready"))
+        return self.phone.view()["link"]
+
+    def pocket(self, link, device="iPhone"):
         p = Pocket(self.server, link)
         self.addCleanup(p.wire.close)
-        p.say("hello")
+        p.say("hello", device=device)
         self.first = p.hear("state")
         self.assertTrue(self.until(lambda: self.phone.phones > 0))
         return p
@@ -380,7 +386,7 @@ class WhatAPhoneMayDo(Base):
 
     def test_nothing_else_is_possible(self):
         p = self.pocket(self.ready())
-        for what in ("switch", "close", "fresh_link", "_keep", "say", "computer", "settings", "", None):
+        for what in ("switch", "close", "fresh_link", "remove", "keep_awake", "_keep", "say", "computer", "settings", "", None):
             p.say(what, on=False)
         p.say("send", text="too much", model="good")
         self.assertEqual(p.hear("state", "problem", "sent", "chat")["text"], "This chat is full.")
@@ -415,17 +421,136 @@ class WhatAPhoneMayDo(Base):
             self.assertNotIn(word.encode(), seen)
         self.assertGreater(len(self.house.seen), 3)
 
-    def test_a_new_code_shuts_the_old_phones_out(self):
-        link = self.ready()
-        p = self.pocket(link)
+    def test_each_phone_has_its_own_code_and_can_be_removed(self):
+        first = self.ready()
+        one = self.pocket(first, "iPhone")
+        self.assertTrue(self.until(lambda: self.phone.view()["link"] not in ("", first)), "the code is for one phone")
+        second = self.phone.view()["link"]
+        self.assertTrue(self.until(lambda: second.split("#k=")[1] in self.phone.lines and self.phone.lines[second.split("#k=")[1]].state == "ready"))
+        two = self.pocket(second, "iPhone")
+        three = self.pocket(self.last_link(), "<b>Evil\u202e</b> phone with a very long name")
+        self.assertEqual([p["name"] for p in self.phone.view()["list"]], ["iPhone", "iPhone 2", "bEvilb phone with a very"])
+        self.assertTrue(self.until(lambda: self.phone.phones == 3))
+        self.assertNotIn(first.split("#k=")[1], json.dumps(self.phone.view()), "the window gets no keys of phones that are in")
+        # what is for one phone goes to that phone only
+        one.say("open", id=self.talk.known)
+        self.assertTrue(one.hear("chat"))
+        self.assertIsNone(two.hear("chat", seconds=0.4))
+        # one is removed. It hears that, and is out; the other one stays
+        sign = self.phone.view()["list"][0]["sign"]
+        self.phone.remove(sign)
+        self.assertTrue(one.hear("removed"))
+        self.assertTrue(self.until(lambda: self.phone.phones == 2))
+        chats = len(self.talk.all)
+        with contextlib.suppress(OSError, wire.Refused):
+            one.say("send", text="still here", model="good")
+        two.say("open", id=self.talk.known)
+        self.assertTrue(two.hear("chat"))
+        self.assertEqual(len(self.talk.all), chats)
+        self.assertRaises(CommandError, self.phone.remove, sign)
+        # after a start of the app they are all still known
+        again = Phone(self.talk, server=self.server, file=self.box / "phone.json")
+        self.assertEqual([p["name"] for p in again.view()["list"]], ["iPhone 2", "bEvilb phone with a very"])
+        # another code leaves those that are in alone
+        link = self.last_link()
         self.phone.fresh_link()
-        self.assertTrue(self.until(lambda: self.phone.state == "ready" and self.phone.phones == 0))
-        p.say("send", text="still here", model="good")
-        self.assertIsNone(p.hear("sent", seconds=0.8))
         self.assertNotEqual(self.phone.view()["link"], link)
-        self.pocket(self.phone.view()["link"])
+        self.assertEqual(self.phone.phones, 2)
+        two.say("open", id=self.talk.known)
+        self.assertTrue(two.hear("chat"))
         self.phone.switch(False)
         self.assertTrue(self.until(lambda: self.phone.state == "off" and not any(role == "pc" for _, role, _ in self.house.here)))
+        self.assertIsNotNone(three)
+
+    def test_it_says_when_something_is_done(self):
+        """Only to a phone that asked for it, wants to hear, and does not look at the page just now. And the message is empty."""
+        sent, answers = [], []
+
+        class Service:
+            def open(self, ask, timeout):
+                sent.append(ask)
+                if answers:
+                    raise answers.pop()
+                return contextlib.nullcontext()
+        patch = mock.patch.object(push.urllib.request, "build_opener", lambda *a: Service())
+        patch.start()
+        self.addCleanup(patch.stop)
+        p, where = self.pocket(self.ready()), "https://web.push.apple.com/abc-1"
+        listed = lambda: self.phone.saved["phones"][0]["push"]
+        self.assertEqual(len(lock.from_letters(self.first["sender"])), 65)
+        for wrong in ("http://web.push.apple.com/x", "https://127.0.0.1/x", "https://push.apple.com.evil.org/x", "https://a@push.apple.com/x", "https://push.apple.com:8080/x", "file:///c:/x"):
+            p.say("notify", address=wrong)
+            self.assertIn("does not know", p.hear("problem")["text"])
+        p.say("notify", address=where)
+        self.assertTrue(self.until(lambda: listed() == where))
+        self.assertNotIn(where, json.dumps(self.phone.view()))
+
+        def ask():
+            p.say("send", text="Hello", model="good")
+            self.assertTrue(p.hear("sent"))
+        self.talk.pause = 0.001
+        ask()                                                    # looked at: no message
+        self.assertTrue(self.until(lambda: not self.talk.working and not next(iter(self.phone.lines.values())).waits))
+        self.assertEqual(sent, [])
+        ask()
+        p.say("away")
+        self.assertTrue(self.until(lambda: len(sent) == 1))
+        head = dict(sent[0].header_items())
+        self.assertEqual((sent[0].full_url, sent[0].data, head["Ttl"]), (where, b"", "3600"))
+        self.assertNotIn("Hello", str(head))
+        p.say("back")
+        ask()
+        answers.append(push.urllib.error.HTTPError(where, 410, "Gone", {}, None))
+        p.wire.close()                                           # the phone sleeps, and then it has forgotten this address
+        self.assertTrue(self.until(lambda: len(sent) == 2 and listed() == ""))
+
+    def test_the_ticket_is_one_that_browsers_accept(self):
+        """Signed by Windows, and checked here with the arithmetic of the curve itself."""
+        key, where = push.new_key(), "https://fcm.googleapis.com/fcm/send/x"
+        head, said, signed = push.ticket(key, where, 1000).split(".")
+        self.assertEqual(json.loads(lock.from_letters(said)), {"aud": "https://fcm.googleapis.com", "exp": 44200, "sub": "https://curlicue.dev"})
+        P, N = 2**256 - 2**224 + 2**192 + 2**96 - 1, 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+        G = (0x6B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C296, 0x4FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5)
+
+        def add(a, b):
+            if a is None or b is None:
+                return a or b
+            if a[0] == b[0] and (a[1] + b[1]) % P == 0:
+                return None
+            k = ((3 * a[0] ** 2 - 3) * pow(2 * a[1], -1, P) if a == b else (b[1] - a[1]) * pow(b[0] - a[0], -1, P)) % P
+            x = (k * k - a[0] - b[0]) % P
+            return x, (k * (a[0] - x) - a[1]) % P
+
+        def times(k, a):
+            out = None
+            while k:
+                out, a, k = add(out, a) if k & 1 else out, add(a, a), k >> 1
+            return out
+        number = lambda b: int.from_bytes(b, "big")
+        q, s_ = lock.from_letters(push.public(key)), lock.from_letters(signed)
+        rr, ss, e = number(s_[:32]), number(s_[32:]), number(hashlib.sha256(f"{head}.{said}".encode()).digest())
+        w = pow(ss, -1, N)
+        self.assertEqual(add(times(e * w % N, G), times(rr * w % N, (number(q[1:33]), number(q[33:]))))[0] % N, rr)
+        self.assertEqual((q[0], len(q), len(s_)), (4, 65, 64))
+
+    def test_no_more_than_six(self):
+        self.ready()
+        for _ in range(phones.MOST_PHONES):
+            self.pocket(self.last_link())
+        self.assertEqual((len(self.phone.view()["list"]), self.phone.view()["link"], len(self.phone.lines)), (6, "", 6))
+        self.phone.remove(self.phone.view()["list"][3]["sign"])
+        self.assertTrue(self.phone.view()["link"])
+        self.pocket(self.last_link())
+
+    def test_a_file_from_before(self):
+        """The first trial had one key for all phones. It becomes the code for the next one, so the phone that has it simply gets in."""
+        key = lock.letters(bytes(range(32)))
+        (self.box / "phone.json").write_text(json.dumps({"on": True, "key": key}), "utf-8")
+        self.phone = self.talk_to(self.talk)
+        link = self.ready()
+        self.assertTrue(link.endswith(key))
+        self.pocket(link, "iPhone")
+        self.assertEqual([p["name"] for p in self.phone.view()["list"]], ["iPhone"])
 
     def test_it_comes_back_after_a_broken_line(self):
         self.ready()
@@ -533,8 +658,10 @@ class ThePage(Base):
             wait("document.querySelector('.where').textContent === 'PC is off'")
             self.phone.switch(True)
             wait("document.querySelector('.where').textContent === 'Your PC'")
-            self.phone.fresh_link()
-            wait("document.querySelector('.where').textContent === 'PC is off'")
+            self.assertEqual([p["name"] for p in self.phone.view()["list"]], ["Browser"])
+            self.phone.remove(self.phone.view()["list"][0]["sign"])
+            wait("document.querySelector('h2')?.textContent === 'This phone was removed'")
+            self.assertEqual(js("[location.hash, localStorage.getItem('key')]"), ["", None])
         finally:
             browser.close()
         self.assertEqual([e for e in result.errors if "favicon" not in e], [])

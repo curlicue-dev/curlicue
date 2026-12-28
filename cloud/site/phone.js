@@ -3,6 +3,7 @@ import { h, icon, onFrame, toast } from "./js/util.js";
 import { markdown } from "./js/markdown.js";
 import { squirrel } from "./js/squirrel.js";
 import { gallery } from "./pictures.js";
+import { bells } from "./bell.js";
 
 const text = new TextEncoder(), words = new TextDecoder(), NAME = "curlicue.v1";
 const letters = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -12,7 +13,8 @@ const read = (name) => { try { return localStorage.getItem(name); } catch { retu
 // The link holds the key. The home screen of a phone keeps the whole address, so it stays there.
 const given = /[#&]k=([\w-]{43})(?!\w)/.exec(location.hash)?.[1];
 if (given) keep("key", given); else if (read("key")) history.replaceState(null, "", `#k=${read("key")}`);
-const secret = given || read("key");
+let secret = given || read("key"), removed = false;
+const device = /iPhone/.test(navigator.userAgent) ? "iPhone" : /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? "iPad" : /Android/.test(navigator.userAgent) ? "Android phone" : "Browser";      // the name in the list on the PC
 
 const me = letters(crypto.getRandomValues(new Uint8Array(12)));
 let keys = null, socket = null, boot = "", number = 0, heard = 0, tries = 0, timer = null, alive = 0, refused = false;
@@ -51,17 +53,21 @@ async function connect() {
 function told(data) {
   if (data === "pong") return;
   let d; try { d = JSON.parse(data); } catch { return; }
-  if (typeof d.pc === "boolean") { const back = d.pc && !state.pc; state.pc = d.pc; if (back) { heard = 0; say("hello"); } draw(); }
+  if (typeof d.pc === "boolean") { const back = d.pc && !state.pc; state.pc = d.pc; if (back) { heard = 0; say("hello", { device }); } draw(); }
 }
 async function open(data) {
   const all = new Uint8Array(data); let d;
   try { d = JSON.parse(words.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: all.slice(0, 12) }, keys.into, all.slice(12)))); } catch { return; }      // not from the own PC
+  if (d.t === "removed") {                                         // the PC wants this phone no more: the key goes, and the address with it
+    secret = null; removed = true; state.talks = state.chat = null; state.id = null; state.list = true; state.pictures = false; looks.clear(); try { localStorage.removeItem("key"); } catch { /* it was not kept */ }
+    history.replaceState(null, "", location.pathname); bell.off(); const was = socket; socket = null; was.onclose = null; was.close(); state.line = false; state.pc = null; draw(); return;
+  }
   if (d.boot !== boot) { if (d.t !== "state") return; boot = d.boot; heard = 0; if (state.id) say("open", { id: state.id }); if (state.pictures) { paint.lost(); say("pictures"); } }
   if (d.n <= heard) return; heard = d.n;
   if (d.phone && d.phone !== me) return;
   if (paint.hear(d)) return;
   if (d.t === "work") { state.work = d.work; if (state.list && !state.pictures) draw(); return; }
-  if (d.t === "state") { state.work = d.work || []; state.talks = d.talks; state.models = d.models; paint.models(d.painters); if (state.pictures && !paint.ready) state.pictures = false; if (!state.models.some((m) => m.key === model)) model = state.models[0]?.key || ""; draw(); }
+  if (d.t === "state") { bell.sender(d.sender); state.work = d.work || []; state.talks = d.talks; state.models = d.models; paint.models(d.painters); if (state.pictures && !paint.ready) state.pictures = false; if (!state.models.some((m) => m.key === model)) model = state.models[0]?.key || ""; draw(); }
   else if (d.t === "sent") { waits = null; if (pictures.length) { sent = { id: d.id, pictures }; pictures = []; } if (state.id === "" || state.id === d.id) { state.id = d.id; input.value = ""; grow(); } draw(); }
   else if (d.t === "chat" && d.id === state.id) {
     if (sent?.id === d.id) { const at = d.entries.findLastIndex((e) => e.who === "you"); if (d.entries[at]?.pictures === sent.pictures.length) { sent.pictures.forEach((data, i) => looks.set(`${at + d.cut}/${i}`, photo(data))); sent = null; } }
@@ -76,7 +82,7 @@ async function open(data) {
 // A phone that slept has a dead line without knowing it
 setInterval(() => { if (document.hidden || !socket || socket.readyState !== 1) return; if (Date.now() - alive > 50000) { socket.close(); return; } if (Date.now() - alive > 25000) socket.send("ping"); }, 5000);
 const again = () => { if (document.hidden || !secret) return; if (!socket || socket.readyState > 1) { tries = 0; connect(); } else if (socket.readyState === 1) { socket.send("ping"); const asked = Date.now(), was = socket; setTimeout(() => { if (was === socket && alive < asked) { was.onclose = null; was.close(); socket = null; state.line = false; connect(); } }, 2500); } };
-document.addEventListener("visibilitychange", again); addEventListener("online", again); addEventListener("pageshow", again);
+document.addEventListener("visibilitychange", () => { if (boot) say(document.hidden ? "away" : "back"); again(); }); addEventListener("online", again); addEventListener("pageshow", again);
 
 // ---------------------------------------------------------------- what is seen
 let pictures = [], sent = null; const looks = new Map();             // pictures to send, those just sent, and those that are shown
@@ -137,12 +143,12 @@ const turn = (to) => { if (state.pictures === to) return; state.pictures = to; s
 let shown = "";
 function draw() {
   const off = !state.line ? "Connecting" : state.pc === false ? "PC is off" : state.pc && boot ? "Your PC" : "Connecting";
-  head.replaceChildren(...[!state.list && h("button", { class: "plain round", "aria-label": "All chats", onclick: () => show(null) }, icon("prev")), state.list && paint.ready ? h("div", { class: "tabs", role: "group", "aria-label": "Section" }, [["Chats", false], ["Pictures", true]].map(([name, to]) => h("button", { "aria-pressed": String(Boolean(state.pictures) === to), onclick: () => turn(to) }, name))) : h("h1", {}, state.list ? "Curlicue" : state.chat?.title || (state.id ? state.talks?.find((t) => t.id === state.id)?.title : "New chat") || ""), h("span", { class: `where ${ready() ? "on" : state.pc === false ? "off" : ""}` }, off), state.list && !state.pictures && h("button", { class: "plain round", "aria-label": "New chat", onclick: () => show("") }, icon("plus"))].filter(Boolean));
+  head.replaceChildren(...[!state.list && h("button", { class: "plain round", "aria-label": "All chats", onclick: () => show(null) }, icon("prev")), state.list && paint.ready ? h("div", { class: "tabs", role: "group", "aria-label": "Section" }, [["Chats", false], ["Pictures", true]].map(([name, to]) => h("button", { "aria-pressed": String(Boolean(state.pictures) === to), onclick: () => turn(to) }, name))) : h("h1", {}, state.list ? "Curlicue" : state.chat?.title || (state.id ? state.talks?.find((t) => t.id === state.id)?.title : "New chat") || ""), h("span", { class: `where ${ready() ? "on" : state.pc === false ? "off" : ""}` }, off), state.list && !state.pictures && bell.button(), state.list && !state.pictures && h("button", { class: "plain round", "aria-label": "New chat", onclick: () => show("") }, icon("plus"))].filter(Boolean));
   const own = state.list && state.pictures; foot.hidden = !secret || (state.list && !own); if (foot.firstChild !== (own ? paint.foot : box)) foot.replaceChildren(own ? paint.foot : box); if (own) paint.buttons(); else buttons();
   const lost = refused || !secret ? "link" : state.pc === false && !state.talks ? "off" : !state.talks ? "wait" : "", key = JSON.stringify([lost, state.list, state.id, state.list && state.talks, !state.list && state.chat && state.chat.entries.length]);
   if (lost || state.list || !state.chat || key !== shown) {
     const before = state.list ? main.scrollTop : 0;
-    if (lost) main.replaceChildren(lost === "link" ? middle(secret ? "This link has ended" : "Hello", h("p", {}, "On your PC, open Curlicue, then Settings, Phone. Point the camera of this phone at the code there.")) : lost === "off" ? middle("Your PC is off", h("p", {}, "Turn it on and open Curlicue. This page connects by itself.")) : shown === key ? main.firstChild : middle("One moment", h("p", {}, "Looking for your PC.")));
+    if (lost) main.replaceChildren(lost === "link" ? middle(removed ? "This phone was removed" : secret ? "This link has ended" : "Hello", h("p", {}, "On your PC, open Curlicue, then Settings, Phone. Point the camera of this phone at the code there.")) : lost === "off" ? middle("Your PC is off", h("p", {}, "Turn it on and open Curlicue. This page connects by itself.")) : shown === key ? main.firstChild : middle("One moment", h("p", {}, "Looking for your PC.")));
     else if (own) { const page = paint.page(); if (main.firstChild !== page) main.replaceChildren(page); }
     else if (state.list) { main.replaceChildren(atWork(), state.talks.length ? h("div", { class: "talks" }, state.talks.map((t) => h("button", { onclick: () => show(t.id) }, h("b", {}, t.title || "Chat"), h("span", {}, t.state === "running" ? "Answering…" : t.state === "queued" ? "Waiting" : when(t.updated))))) : middle("No chats yet", h("button", { class: "main", onclick: () => show("") }, icon("plus"), "New chat"))); main.scrollTop = before; }
     else if (!state.chat) main.replaceChildren(state.id === "" ? middle("What is on your mind?") : h("p", { class: "busy" }, "Fetching the chat"));
@@ -153,6 +159,7 @@ function draw() {
 }
 const soon = onFrame(draw);
 
+const bell = bells(say, () => draw());
 const paint = gallery(say, () => { if (state.list && state.pictures) draw(); });
 draw();
 if (secret) connect();
