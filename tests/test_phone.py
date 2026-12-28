@@ -1,0 +1,405 @@
+"""Chat from the phone: the lock, what a phone may do and see, and the whole way to a page in a hidden browser. A small stand-in plays the server
+(cloud/worker.js), which needs programs that a computer with Curlicue does not have."""
+import base64
+import functools
+import hashlib
+import http.server
+import json
+import os
+import secrets
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import tests.helpers                                        # noqa: F401  (sets the import path)
+import config
+from harness import lock, wire
+from harness.files import CommandError
+from harness.pages import PageResult, _Browser, _Tab
+from harness.phone import Phone
+from tools import cloud
+
+
+class Meeting(http.server.SimpleHTTPRequestHandler):
+    """Passes messages between a PC and phones, like the real server, and keeps them for the tests."""
+    protocol_version = "HTTP/1.1"
+    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript"}
+
+    def do_GET(self):
+        if "/live/" not in self.path:
+            return super().do_GET()
+        room, role = self.path.split("/")[2:4]
+        passed = self.headers["Sec-WebSocket-Protocol"].split(", ")[1]
+        house = self.server
+        with house.lock:
+            if house.passes.get(room, passed if role == "pc" else None) != passed:
+                self.send_response(403)
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            house.passes[room] = passed
+        accept = base64.b64encode(hashlib.sha1((self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+        self.wfile.write(f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\nSec-WebSocket-Protocol: curlicue.v1\r\n\r\n".encode())
+        me = (room, role, self)
+        with house.lock:
+            house.here.append(me)
+        self.tell(room)
+        try:
+            while True:
+                kind, data = self.take()
+                if kind == 8:
+                    break
+                if kind == 1 and data == b"ping":
+                    self.give(1, b"pong")
+                if kind == 2:
+                    house.seen.append((role, data))
+                    self.hand_on(room, role, data)
+        except (OSError, IndexError, struct.error):
+            pass
+        with house.lock:
+            house.here.remove(me)
+        self.tell(room)
+        self.close_connection = True
+
+    def hand_on(self, room, role, data):
+        for r, other, who in list(self.server.here):
+            if r == room and other != role:
+                who.give(2, data)
+
+    def tell(self, room):
+        here = [(role, who) for r, role, who in list(self.server.here) if r == room]
+        for role, who in here:
+            who.give(1, json.dumps({"phones": sum(o == "phone" for o, _ in here)} if role == "pc" else {"pc": any(o == "pc" for o, _ in here)}).encode())
+
+    def give(self, kind, data):
+        size = len(data)
+        head = bytes([0x80 | kind]) + (bytes([size]) if size < 126 else b"\x7e" + struct.pack(">H", size) if size < 65536 else b"\x7f" + struct.pack(">Q", size))
+        with self.server.lock:
+            try:
+                self.connection.sendall(head + data)
+            except OSError:
+                pass
+
+    def take(self):
+        first, size = self.rfile.read(2)
+        size &= 127
+        size = struct.unpack(">H", self.rfile.read(2))[0] if size == 126 else struct.unpack(">Q", self.rfile.read(8))[0] if size == 127 else size
+        mask, data = self.rfile.read(4), self.rfile.read(size)
+        return first & 15, bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+
+    def log_message(self, *a):
+        pass
+
+
+class Talk:
+    """A room for chats without a model."""
+    def __init__(self):
+        self.open, self.working, self.status, self.halted, self.all, self.tell, self.pause = None, False, "", False, {}, lambda m: None, 0.004
+        self.known = self.add("Dinner", [("you", "What can I cook?"), ("model", "**Prawns** with rice.")])
+        self.here = self.add("Only here", [("you", "a secret")], True)
+
+    def add(self, title, rows, here=False):
+        key = secrets.token_hex(8)
+        self.all[key] = {"id": key, "title": title, "updated": time.time(), "here": here, "entries": [{"who": who, "text": text} for who, text in rows]}
+        return key
+
+    def list(self):
+        return [{**{k: t[k] for k in ("id", "title", "updated", "here")}, "pinned": False, "state": ""} for t in self.all.values()]
+
+    def choices(self):
+        return [{"key": "good", "name": "Good One", "about": "Good", "thinks": True, "ready": True, "path": "C:/private/place"}, {"key": "gone", "name": "Gone", "about": "", "thinks": False, "ready": False}]
+
+    def view(self, name):
+        return {"talk": json.loads(json.dumps(self.all[name])), "working": self.working and self.open is self.all[name], "status": self.status, "queued": []}
+
+    def send(self, text, model, name="", thinking=False):
+        if text == "too much":
+            raise CommandError("This chat is full.")
+        talk = self.all[name or self.add(text[:30], [])]
+        talk["entries"] += [{"who": "you", "text": text}, {"who": "model", "text": ""}]
+        self.open, self.working, self.halted = talk, True, False
+        threading.Thread(target=self.write, args=(talk,), daemon=True).start()
+        return {"id": talk["id"]}
+
+    def write(self, talk):
+        for n in range(300):
+            if self.halted:
+                break
+            talk["entries"][-1]["text"] += f"word{n} "
+            self.tell({"type": "talk", "id": talk["id"], "part": "text", "text": f"word{n} "})
+            time.sleep(self.pause)
+        self.working = False
+        self.tell({"type": "talk", "id": talk["id"], "changed": True})
+
+    def halt(self):
+        self.halted = True
+
+
+class Pocket:
+    """A phone, made of the same parts as the PC's side."""
+    def __init__(self, server, link):
+        key = lock.from_letters(link.split("#k=")[1])
+        self.wire = wire.Wire(f"{server}/live/{lock.part(key, 'curlicue room').hex()[:32]}/phone", ("curlicue.v1", lock.letters(lock.part(key, "curlicue pass"))))
+        self.out, self.into = lock.Lock(lock.part(key, "curlicue from the phone")), lock.Lock(lock.part(key, "curlicue from the pc"))
+        self.name, self.boot, self.n, self.last = secrets.token_hex(6), "", 0, b""
+
+    def say(self, what, **more):
+        self.n += 1
+        self.last = self.out.close(json.dumps({"t": what, "phone": self.name, "boot": self.boot, "n": self.n, **more}).encode())
+        self.wire.send(self.last)
+
+    def hear(self, *kinds, seconds=5):
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            try:
+                message = self.wire.read(max(0.05, until - time.monotonic()))
+            except TimeoutError:
+                break
+            if isinstance(message, bytes):
+                d = json.loads(self.into.open(message))
+                self.boot = d["boot"]
+                if d["t"] in kinds:
+                    return d
+        return None
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        box = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(box.cleanup)
+        self.box = Path(box.name)
+        self.site = cloud.build(self.box / "site")
+        self.house = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Meeting, directory=self.site))
+        self.house.handle_error = lambda *a: None                # a page that is closed hangs up without a word
+        self.house.daemon_threads, self.house.lock, self.house.here, self.house.passes, self.house.seen = True, threading.RLock(), [], {}, []
+        threading.Thread(target=self.house.serve_forever, args=(0.05,), daemon=True).start()
+        self.addCleanup(self.house.server_close)
+        self.addCleanup(self.house.shutdown)
+        self.server, self.talk = f"http://127.0.0.1:{self.house.server_port}", Talk()
+        self.phone = self.talk_to(self.talk)
+
+    def talk_to(self, talk):
+        phone = Phone(talk, server=self.server, file=self.box / "phone.json")
+        talk.tell = phone.hear
+        self.addCleanup(phone.close)
+        return phone
+
+    def until(self, true, seconds=6):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if true():
+                return True
+            time.sleep(0.02)
+        return False
+
+    def ready(self):
+        self.phone.switch(True)
+        self.assertTrue(self.until(lambda: self.phone.state == "ready"), self.phone.state)
+        return self.phone.view()["link"]
+
+    def pocket(self, link):
+        p = Pocket(self.server, link)
+        self.addCleanup(p.wire.close)
+        p.say("hello")
+        self.first = p.hear("state")
+        self.assertTrue(self.until(lambda: self.phone.phones > 0))
+        return p
+
+
+class TheLock(unittest.TestCase):
+    def test_it_is_the_usual_one(self):
+        """A published example of AES-256-GCM, so that a browser can open it."""
+        with mock.patch("os.urandom", return_value=bytes(12)):
+            self.assertEqual(lock.Lock(bytes(32)).close(bytes(16))[12:].hex(), "cea7403d4d606b6e074ec5d3baf39d18d0d1c8a799996bf0265b98b5d48ab919")
+
+    def test_nothing_changed_gets_through(self):
+        one = lock.Lock(b"k" * 32)
+        said = one.close("Grüße".encode() * 500)
+        self.assertEqual(one.open(said).decode(), "Grüße" * 500)
+        self.assertNotEqual(said, one.close("Grüße".encode() * 500))
+        for at in (0, 15, len(said) - 1):
+            wrong = bytearray(said)
+            wrong[at] ^= 1
+            self.assertRaises(lock.Broken, one.open, bytes(wrong))
+        self.assertRaises(lock.Broken, lock.Lock(b"x" * 32).open, said)
+        self.assertRaises(lock.Broken, one.open, b"short")
+
+
+class WhatAPhoneMayDo(Base):
+    def test_off_until_switched_on(self):
+        self.phone.watch()
+        self.assertEqual((self.phone.view()["on"], self.phone.view()["link"], self.house.here), (False, "", []))
+        self.assertFalse((self.box / "phone.json").exists())
+
+    def test_it_sees_chats_but_not_those_that_stay_here(self):
+        p = self.pocket(self.ready())
+        self.assertEqual([t["title"] for t in self.first["talks"]], ["Dinner"])
+        self.assertEqual(self.first["models"], [{"key": "good", "name": "Good One", "about": "Good", "thinks": True}])
+        p.say("open", id=self.talk.known)
+        self.assertEqual([e["text"] for e in p.hear("chat")["entries"]], ["What can I cook?", "**Prawns** with rice."])
+        for name in (self.talk.here, "../../x", 5):
+            p.say("open", id=name)
+            self.assertEqual(p.hear("chat", "problem")["text"], "That chat is not there any more.")
+        p.say("send", id=self.talk.here, text="hi", model="good")
+        self.assertEqual(p.hear("sent", "problem")["t"], "problem")
+        self.assertEqual(len(self.talk.all[self.talk.here]["entries"]), 1)
+
+    def test_an_answer_arrives_live_and_can_be_stopped(self):
+        p = self.pocket(self.ready())
+        p.say("send", text="Tell me", model="good")
+        name = p.hear("sent")["id"]
+        text, parts = "", 0
+        for _ in range(4):
+            d = p.hear("live")
+            self.assertEqual((d["id"], d["at"] <= len(text)), (name, True))
+            text, parts = text[:d["at"]] + d["text"], parts + 1
+        self.assertTrue(self.talk.all[name]["entries"][-1]["text"].startswith(text.strip()))
+        p.say("stop")
+        self.assertTrue(self.until(lambda: not self.talk.working))
+        self.assertTrue(self.talk.halted)
+        while (d := p.hear("chat", seconds=1.5)) and d["working"]:
+            pass
+        self.assertEqual(d["entries"][-1]["text"], self.talk.all[name]["entries"][-1]["text"])
+
+    def test_a_phone_does_not_stop_a_chat_that_it_cannot_see(self):
+        p = self.pocket(self.ready())
+        self.talk.open, self.talk.working = self.talk.all[self.talk.here], True
+        p.say("stop")
+        p.say("hello")
+        p.hear("state")
+        self.assertFalse(self.talk.halted)
+
+    def test_nothing_else_is_possible(self):
+        p = self.pocket(self.ready())
+        for what in ("switch", "close", "fresh_link", "_keep", "say", "computer", "settings", "", None):
+            p.say(what, on=False)
+        p.say("send", text="too much", model="good")
+        self.assertEqual(p.hear("state", "problem", "sent", "chat")["text"], "This chat is full.")
+        self.assertTrue(self.phone.saved["on"])
+
+    def test_a_message_that_was_recorded_does_nothing_the_second_time(self):
+        p = self.pocket(self.ready())
+        self.talk.pause = 0
+        p.say("send", text="once", model="good")
+        again = p.last
+        p.hear("sent")
+        self.assertTrue(self.until(lambda: not self.talk.working))
+        many = len(self.talk.all)
+        p.wire.send(again)
+        self.assertIsNone(p.hear("sent", seconds=0.8))
+        self.assertEqual(len(self.talk.all), many)
+        self.phone.close()
+        self.phone = self.talk_to(self.talk)                 # nor after the app was started again
+        self.phone.watch()
+        self.assertTrue(self.until(lambda: self.phone.state == "ready"))
+        p.wire.send(again)
+        self.assertIsNone(p.hear("sent", seconds=0.8))
+        self.assertEqual(len(self.talk.all), many)
+
+    def test_the_server_sees_nothing(self):
+        link = self.ready()
+        p = self.pocket(link)
+        p.say("open", id=self.talk.known)
+        p.hear("chat")
+        seen = b"".join(data for _, data in self.house.seen) + json.dumps(self.house.passes).encode()
+        for word in ("Prawns", "Dinner", "Good One", link.split("#k=")[1]):
+            self.assertNotIn(word.encode(), seen)
+        self.assertGreater(len(self.house.seen), 3)
+
+    def test_a_new_code_shuts_the_old_phones_out(self):
+        link = self.ready()
+        p = self.pocket(link)
+        self.phone.fresh_link()
+        self.assertTrue(self.until(lambda: self.phone.state == "ready" and self.phone.phones == 0))
+        p.say("send", text="still here", model="good")
+        self.assertIsNone(p.hear("sent", seconds=0.8))
+        self.assertNotEqual(self.phone.view()["link"], link)
+        self.pocket(self.phone.view()["link"])
+        self.phone.switch(False)
+        self.assertTrue(self.until(lambda: self.phone.state == "off" and not any(role == "pc" for _, role, _ in self.house.here)))
+
+    def test_it_comes_back_after_a_broken_line(self):
+        self.ready()
+        with mock.patch("harness.phone.WAITS", (0.1,)):
+            next(who for _, role, who in self.house.here if role == "pc").connection.shutdown(2)
+            self.assertTrue(self.until(lambda: self.phone.state != "ready"))
+            self.assertTrue(self.until(lambda: self.phone.state == "ready"))
+
+    def test_a_long_chat_goes_without_its_beginning(self):
+        long = self.talk.add("Long", [("you", "x" * 100_000)] * 12)
+        p = self.pocket(self.ready())
+        p.say("open", id=long)
+        d = p.hear("chat")
+        self.assertEqual((d["cut"] > 0, d["cut"] + len(d["entries"])), (True, 12))
+
+
+@unittest.skipUnless(config.EDGE.exists(), "needs Edge")
+class ThePage(Base):
+    def test_a_chat_from_the_phone(self):
+        link, result = self.ready(), PageResult()
+
+        class Site:
+            origin = self.server
+        browser = _Browser(self.server, (390, 780))
+        tab = _Tab(browser, result, Site)
+        js = lambda code: tab.evaluate(code, 20)
+        where = lambda: js("document.querySelector('.where').textContent")
+
+        def wait(code, seconds=8):
+            end = time.monotonic() + seconds
+            while time.monotonic() < end and not js(code):
+                tab.pump(0.1)
+            self.assertTrue(js(code), code)
+        try:
+            tab.open(link)
+            wait("document.querySelectorAll('.talks button').length === 1")
+            self.assertEqual(where(), "Your PC")
+            js("document.querySelector('.talks button').click()")
+            wait("document.querySelector('.prose strong')?.textContent === 'Prawns'")
+            js("document.querySelector('[aria-label=\"All chats\"]').click()")
+            js("document.querySelector('[aria-label=\"New chat\"]').click()")
+            js("(() => { const i = document.querySelector('textarea'); i.value = '<img src=x onerror=alert(1)>'; i.dispatchEvent(new Event('input')); document.querySelector('.box .main').click(); })()")
+            wait("(document.querySelector('.prose')?.textContent || '').includes('word20')")
+            self.assertEqual(js("[document.querySelectorAll('main img').length, document.querySelector('.mine').textContent, document.querySelector('textarea').value, document.querySelector('.box .main').getAttribute('aria-label')]"), [0, "<img src=x onerror=alert(1)>", "", "Stop"])
+            js("document.querySelector('.box .main').click()")
+            wait("document.querySelector('.box .main').getAttribute('aria-label') === 'Send'")
+            self.assertEqual(js("document.querySelector('.prose').textContent.trim()"), self.talk.open["entries"][-1]["text"].strip())
+            self.assertEqual(js("[document.documentElement.scrollWidth <= innerWidth, location.hash.length]"), [True, 46])
+            self.phone.switch(False)
+            wait("document.querySelector('.where').textContent === 'PC is off'")
+            self.phone.switch(True)
+            wait("document.querySelector('.where').textContent === 'Your PC'")
+            self.phone.fresh_link()
+            wait("document.querySelector('.where').textContent === 'PC is off'")
+        finally:
+            browser.close()
+        self.assertEqual([e for e in result.errors if "favicon" not in e], [])
+
+    def test_the_code_in_the_settings(self):
+        """The square holds the link: three corners, the right size, and the same for the same words."""
+        result = PageResult()
+
+        class Site:
+            origin = self.server
+        (self.site / "js" / "qr.js").write_text((config.PROJECT_DIR / "ui" / "js" / "qr.js").read_text("utf-8"), "utf-8")
+        browser = _Browser(self.server, (390, 780))
+        tab = _Tab(browser, result, Site)
+        try:
+            tab.open(self.server)
+            tab.pump(0.5)
+            found = json.loads(tab.evaluate("import('/js/qr.js').then(({ squares }) => { const g = squares('https://example.org/#k=' + 'A'.repeat(43)), N = g.length, corner = (x, y) => [0, 1, 2, 3, 4, 5, 6].map((i) => [g[y + i][x + 3], g[y + 3][x + i]].map(Number).join('')).join(''); return JSON.stringify([N, corner(0, 0), corner(N - 7, 0), corner(0, N - 7), squares('a').length, g.map((r) => r.map(Number).join('')).join('')]); })", 20))
+            self.assertEqual((found[0], found[1], found[2], found[3], found[4]), (37, "11001111110011", "11001111110011", "11001111110011", 21))
+            self.assertEqual(hashlib.sha256(found[5].encode()).hexdigest()[:16], CODE)      # MEASURED: an independent reader read 424 of 424 codes made like this one
+        finally:
+            browser.close()
+
+
+CODE = "4116ad39b45e78ca"
+
+if __name__ == "__main__":
+    unittest.main()

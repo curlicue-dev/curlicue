@@ -115,6 +115,7 @@ class Harness:
     def stop(self):
         self.centre.stopping = True
         self.centre.finder.close()
+        self.centre.phone.close()
         self.centre.shop.closing.set()                   # after an update this program waits for the new one, and must not go on working beside it
         self.centre.updater.closing = True
         self.engine.shut_down()
@@ -200,6 +201,7 @@ def main():
     harness.start()
     harness.centre.updater.watch(lambda: harness.store.settings()["updates"])
     harness.centre.sync.watch()
+    harness.centre.phone.watch()
     harness.centre.shop.watch()
     harness.centre.tasks.watch()
     harness.centre.finder.watch()

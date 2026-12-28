@@ -129,6 +129,7 @@ EDGE = next(
 # ---------------------------------------------------------------- network
 HOST = "127.0.0.1"
 GUI_PORT = 8095
+PHONE_SERVER = os.environ.get("CURLICUE_PHONE", "https://curlicue-phone.curlicue.workers.dev")          # where the phone and this PC meet, see harness/phone.py
 PICTURES_PORT = 8096
 MODEL_PORT = 8090
 

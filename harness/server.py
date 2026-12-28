@@ -21,6 +21,7 @@ from harness.connectors import Connectors
 from harness.easel import KINDS, ImageRoom
 from harness.files import CommandError, Workspace, check_project_folder, inside, real
 from harness.local_site import LocalHandler, LocalSite
+from harness.phone import Phone
 from harness.private import PrivateRoom
 from harness.room import AGENT_BUSY
 from harness.running import Running
@@ -94,6 +95,7 @@ class ControlCentre(LocalSite):
         self.updater = Updater(tell=store.broadcast)
         self.sync = Sync(self.talk, store.broadcast, store.folder / "sync")
         self.sync.report = lambda: devices.report(self.sync.name, self.workshop.results, self.shop.size_of, store.folder / "device.json")
+        self.phone = Phone(self.talk, store.broadcast, file=store.folder / "phone.json")
         store.on_broadcast = self._remember
         threading.Thread(target=self._gauges, daemon=True).start()
 
@@ -126,6 +128,7 @@ class ControlCentre(LocalSite):
 
     def _remember(self, message):
         """A window that opens later still needs to know what is being worked on."""
+        self.phone.hear(message)
         if message["type"] == "working-on":
             self.latest["working-on"] = message
             self.stream = {"thinking": "", "reply": ""}
@@ -155,7 +158,7 @@ class ControlCentre(LocalSite):
             "queue": self.queue(), "latest": self.latest, "stream": self.stream, "gauges": {**monitor.reading(), "users": self.users, "loaded": self.loaded()}, "speeds": self.speeds,
             "models": {**{k: {"name": m.name, "about": m.about, "context": m.context, "ready": m.path.exists(), "chat": True} for k, m in config.MODELS.items() if not m.trial},
                        **{k: {"name": p.name, "about": "Makes pictures", "context": 0, "ready": p.ready()} for k, p in config.PICTURE_MODELS.items()}},
-            "update": self.updater.state, "sync": self.sync.view(),
+            "update": self.updater.state, "sync": self.sync.view(), "phone": self.phone.view(),
             "unlinked": config.LINK_ONE if config.NO_MODELS else "", "phases": {**scheduler.cast(job).phases(), "image": config.PICTURES}, "second": scheduler.cast(job).second_coder, "roles": {r: getattr(scheduler.cast(), r) for r in scheduler.JOBS}, "second_from": config.SECOND_CODER_FROM, "projects_folder": str(config.PROJECTS_DIR), "environments": environments.environments(),
         }
 
@@ -402,6 +405,17 @@ class Handler(LocalHandler):
 
     def post_talk_stop(self, _):
         self.server.talk.halt()
+
+    def get_phone(self, _):
+        return self.server.phone.view()
+
+    def post_phone_switch(self, d):
+        self.server.phone.switch(d["on"] is True)
+        return self.server.phone.view()
+
+    def post_phone_fresh(self, _):
+        self.server.phone.fresh_link()
+        return self.server.phone.view()
 
     def get_talk_search(self, query):
         return {"found": self.server.talk.search(query.get("words", ""))}

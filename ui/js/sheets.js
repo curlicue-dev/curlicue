@@ -45,6 +45,7 @@ export function settingsSheet() {
   showSheet("Settings", [
     row("Simple view", "Only what most people need. Without it you also get Agent, tests and all settings", h("input", { type: "checkbox", role: "switch", class: "switch", checked: !all, "aria-label": "Simple view", onchange: async (e) => { const on = e.target.checked; if (await post("settings", { simple: on })) { state.settings.simple = on; settingsSheet(); } } })),
     row("Sync", syncState, h("button", { onclick: syncSheet }, state.sync?.address ? "Change" : "Set up")),
+    state.phone?.possible && row("Phone", state.phone.on ? "On. Chat from your phone" : "Chat with the models of this PC from your phone", h("button", { onclick: async () => (await import("./phone.js")).phoneSheet() }, state.phone.on ? "Open" : "Set up")),
     all && row("Connectors", "Tools of other services and programs, for Chat (MCP)", h("button", { onclick: async () => (await import("./connectors.js")).connectorSheet() }, "Open")),
     row("New versions", version, look),
     row("What is new", "What the last versions brought", h("button", { onclick: async () => (await import("./news.js")).newsSheet() }, "Read")),

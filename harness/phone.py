@@ -1,0 +1,270 @@
+"""Chat from the phone with the models of this PC.
+
+Off until somebody switches it on. Then this PC keeps a connection to a small server (cloud/worker.js), and a phone that has the link
+connects to the same place. Everything between them is locked with a key that is only in the link (lock.py): the server passes it on, and
+cannot read it. A phone can do exactly what stands in ACTIONS below, and nothing else: never Computer, Code, files, tools, settings or
+models. Chats of private mode, and those that are marked "only on this PC", are not shown there."""
+import json
+import os
+import secrets
+import threading
+import time
+
+import config
+from harness import lock, wire
+from harness.files import CommandError
+from harness.room import pictures_of
+
+FILE = config.DATA_DIR / "phone.json"
+NAME, LOOK, PING = "curlicue.v1", 0.2, 45
+LONGEST = 700_000                       # letters of one message. Longer chats go without their beginning
+WAITS = (2, 4, 8, 15, 30, 60)
+MOST_TEXT = 40_000
+
+
+def _entry(e):
+    """What the phone shows of a message."""
+    return {"who": e["who"], "text": e.get("text", ""), **({"model": e["model"]} if e.get("model") else {}), **({"note": e["note"]} if e.get("note") else {}),
+            **({"pictures": n} if (n := len(pictures_of(e))) else {}), **({"files": [f["name"] for f in e["files"]]} if e.get("files") else {}), **({"summary": True} if e.get("summary") else {})}
+
+
+class Phone:
+    ACTIONS = ("hello", "open", "send", "again", "stop")
+
+    def __init__(self, talk, tell=lambda message: None, server=None, file=None):
+        self.talk, self.tell, self.server, self.file = talk, tell, server or config.PHONE_SERVER, file or FILE
+        self.lock, self.wake, self.closing = threading.RLock(), threading.Event(), threading.Event()
+        self.boot, self.wire, self.thread = secrets.token_hex(8), None, None
+        self.state, self.phones = "off", 0
+        self.counted, self.number = {}, 0                    # the last number of each phone: a message that comes twice is refused
+        self.watched, self.sent, self.dirty = {}, (None, 0), set()
+        self.saved = self._read()
+
+    # ------------------------------------------------------------ on, off, and the link
+    def _read(self):
+        try:
+            found = json.loads(self.file.read_text("utf-8"))
+            return {"on": bool(found["on"]), "key": found["key"]} if len(lock.from_letters(found["key"])) == 32 else {"on": False, "key": ""}
+        except (OSError, ValueError, KeyError, TypeError):
+            return {"on": False, "key": ""}
+
+    def _keep(self, **new):
+        self.saved = {**self.saved, **new}
+        fresh = self.file.with_suffix(".new")
+        fresh.write_text(json.dumps(self.saved), "utf-8")
+        fresh.replace(self.file)
+
+    def view(self):
+        """For the window on this PC only: the link opens the chats."""
+        return {"possible": bool(self.server), "on": self.saved["on"], "state": self.state, "phones": self.phones, "link": f"{self.server}/#k={self.saved['key']}" if self.saved["on"] else ""}
+
+    def switch(self, on):
+        if on and not self.server:
+            raise CommandError("There is no server for this yet.")
+        with self.lock:
+            self._keep(on=bool(on), key=self.saved["key"] or lock.letters(os.urandom(32)))
+        self._hang_up()
+        self.watch()
+
+    def fresh_link(self):
+        """A new key and a new room. Every phone that had the old link is out."""
+        with self.lock:
+            self._keep(key=lock.letters(os.urandom(32)))
+            self.watched, self.counted = {}, {}
+        self._hang_up()
+        self.watch()
+
+    def _hang_up(self):
+        with self.lock:
+            line, self.wire = self.wire, None
+        if line:
+            line.close()
+        self.wake.set()
+
+    def close(self):
+        self.closing.set()
+        self._hang_up()
+
+    def watch(self):
+        if self.saved["on"] and self.server and not self.closing.is_set() and not (self.thread and self.thread.is_alive()):
+            self.thread = threading.Thread(target=self._stay, daemon=True)
+            self.thread.start()
+        elif not self.saved["on"]:
+            self._show("off")
+
+    def _show(self, state, phones=0):
+        if (state, phones) != (self.state, self.phones):
+            self.state, self.phones = state, phones
+            self.tell({"type": "phone", "state": state, "phones": phones})
+
+    # ------------------------------------------------------------ the connection
+    def _stay(self):
+        tries = 0
+        while self.saved["on"] and not self.closing.is_set():
+            self.wake.clear()
+            key = lock.from_letters(self.saved["key"])
+            try:
+                self._show("connecting")
+                line = wire.Wire(f"{self.server}/live/{lock.part(key, 'curlicue room').hex()[:32]}/pc", (NAME, lock.letters(lock.part(key, "curlicue pass"))))
+                with self.lock:
+                    if not self.saved["on"] or self.closing.is_set() or lock.from_letters(self.saved["key"]) != key:
+                        line.close()
+                        continue
+                    self.wire, self.out, self.into = line, lock.Lock(lock.part(key, "curlicue from the pc")), lock.Lock(lock.part(key, "curlicue from the phone"))
+                tries = 0
+                self._show("ready")
+                threading.Thread(target=self._pump, args=(line,), daemon=True).start()
+                self._listen(line)
+            except wire.Refused as error:
+                if error.code == 4001:                           # another copy of the app has this link now, for example after an update
+                    self._show("elsewhere")
+                    self.wake.wait(120)
+                    continue
+            except OSError:
+                pass
+            finally:
+                with self.lock:
+                    line, self.wire = self.wire, None
+                if line:
+                    line.close()
+            if self.saved["on"] and not self.closing.is_set():
+                self._show("offline")
+                self.wake.wait(WAITS[min(tries, len(WAITS) - 1)])
+                tries += 1
+        self._show("off")
+
+    def _listen(self, line):
+        quiet = False
+        while self.wire is line:
+            try:
+                message = line.read(PING)
+                quiet = False
+            except TimeoutError:
+                if quiet:                                        # not even an answer to the ping
+                    raise OSError("The line is dead.") from None
+                quiet = True
+                line.send("ping")
+                continue
+            if isinstance(message, str):
+                if message.startswith("{"):
+                    phones = json.loads(message).get("phones", 0)
+                    self._show("ready", phones)
+                continue
+            try:
+                d = json.loads(self.into.open(message))
+                if not isinstance(d, dict):
+                    continue
+            except ValueError:                                   # lock.Broken too: not from a phone that has the link
+                continue
+            self._hear(d)
+
+    def say(self, what, **more):
+        with self.lock:
+            line = self.wire
+            if not line:
+                return
+            self.number += 1
+            data = self.out.close(json.dumps({"t": what, "boot": self.boot, "n": self.number, **more}, ensure_ascii=False).encode())
+            try:
+                line.send(data)
+            except OSError:
+                pass
+
+    # ------------------------------------------------------------ what the phone may ask for
+    def _hear(self, d):
+        phone, number, what = str(d.get("phone", ""))[:32], d.get("n"), d.get("t")
+        if what not in self.ACTIONS or not phone or not isinstance(number, int):
+            return
+        if what != "hello":
+            if d.get("boot") != self.boot or number <= self.counted.get(phone, 0):    # recorded and sent again, or from before a restart
+                return self.say("state", **self._state())
+            self.counted[phone] = number
+        try:
+            getattr(self, f"_do_{what}")(phone, d)
+        except CommandError as error:
+            self.say("problem", phone=phone, text=str(error))
+        except (KeyError, TypeError, ValueError, OSError):
+            self.say("problem", phone=phone, text="That did not work. Try it once more.")
+
+    def _mine(self, name):
+        """Only a chat that the phone was shown."""
+        name = str(name or "")
+        if name and not any(t["id"] == name for t in self._talks()):
+            raise CommandError("That chat is not there any more.")
+        return name
+
+    def _do_hello(self, phone, d):
+        if len(self.counted) > 200:
+            self.counted = {}
+            self.boot = secrets.token_hex(8)
+        self.say("state", **self._state())
+
+    def _do_open(self, phone, d):
+        name = self._mine(d.get("id"))
+        self.watched[phone] = name
+        if name:
+            self._send_chat(name)
+
+    def _do_send(self, phone, d):
+        text = str(d.get("text", ""))
+        if len(text) > MOST_TEXT:
+            raise CommandError("That is too long.")
+        found = self.talk.send(text, str(d.get("model", "")), self._mine(d.get("id")), bool(d.get("thinking")))
+        self.watched[phone] = found["id"]
+        self.say("sent", phone=phone, id=found["id"], key=str(d.get("key", ""))[:32])
+        self._send_chat(found["id"])
+
+    def _do_again(self, phone, d):
+        self.talk.again(self._mine(d["id"]), str(d.get("model", "")), bool(d.get("thinking")))
+
+    def _do_stop(self, phone, d):
+        """Only an answer in a chat that the phone can see."""
+        now = self.talk.open
+        if self.talk.working and now and any(t["id"] == now["id"] for t in self._talks()):
+            self.talk.halt()
+
+    # ------------------------------------------------------------ what the phone is shown
+    def _talks(self):
+        return [t for t in self.talk.list() if not t.get("here")]
+
+    def _state(self):
+        return {"talks": [{k: t[k] for k in ("id", "title", "updated", "pinned", "state")} for t in self._talks()[:200]],
+                "models": [{k: m[k] for k in ("key", "name", "about", "thinks")} for m in self.talk.choices() if m["ready"]]}
+
+    def _send_chat(self, name):
+        view = self.talk.view(name)
+        entries, size, start = [_entry(e) for e in view["talk"]["entries"]], 0, 0
+        for n in range(len(entries) - 1, -1, -1):
+            size += len(entries[n]["text"]) + 200
+            if size > LONGEST and n < len(entries) - 1:
+                start = n + 1
+                break
+        self.say("chat", id=name, title=view["talk"]["title"], entries=entries[start:], cut=start, working=view["working"], status=view.get("status") or "", waiting=[q["text"][:2000] for q in view["queued"]])
+
+    def hear(self, message):
+        """Everything that the window is told passes by here. Only notes what changed: the connection has a thread of its own."""
+        if message.get("type") == "talk" and self.wire and self.phones:
+            self.dirty.add("text" if message.get("text") else "all" if message.get("changed") else "status")
+
+    def _pump(self, line):
+        while self.wire is line and not self.closing.wait(LOOK):
+            if not self.dirty:
+                continue
+            dirty, self.dirty = self.dirty, set()
+            try:
+                now = self.talk.open
+                name = now["id"] if now else ""
+                seen = {w for w in self.watched.values() if w}
+                if "all" in dirty:
+                    self.say("state", **self._state())
+                    here = {t["id"] for t in self._talks()}
+                    for w in seen & here:
+                        self._send_chat(w)
+                    self.sent = (name, len(now["entries"][-1].get("text", "")) if now and now["entries"] else 0)
+                elif name in seen and now["entries"]:
+                    text = now["entries"][-1].get("text", "")
+                    at = self.sent[1] if self.sent[0] == name and self.sent[1] <= len(text) else 0
+                    self.say("live", id=name, at=at, text=text[at:], status="" if text else self.talk.status or "")
+                    self.sent = (name, len(text))
+            except (CommandError, OSError, KeyError, IndexError, ValueError):
+                continue
