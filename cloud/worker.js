@@ -1,13 +1,17 @@
-// The small server between a phone and a PC. It passes on messages that it cannot read: the key is only in the link, behind the #, which a browser never sends.
-// One Room for each link. The PC opens it, phones join it. What is kept: a hash of the pass, and when the PC was last here. Nothing of what is said.
+// The small server of Curlicue. It does two things, and can read neither.
+// Room: passes messages between a phone and a PC. The key is only in the link, behind the #, which a browser never sends. What is kept: a hash of the pass, and when the PC was last here.
+// Vault (vault.js): keeps the locked chats of one person, so that their PCs have the same ones.
 import { DurableObject } from "cloudflare:workers";
+import { vault } from "./vault.js";
+export { Vault, Register } from "./vault.js";
 
 const PHONES = 6, BIGGEST = 1_000_000, FORGET = 90 * 24 * 3600 * 1000, NAME = "curlicue.v1";
 const hash = async (text) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 export default {
   async fetch(request, env) {
-    const at = new URL(request.url).pathname.match(/^\/live\/([0-9a-f]{32})\/(pc|phone)$/);
+    const path = new URL(request.url).pathname; if (path.startsWith("/vault/") || path.startsWith("/pair/")) return vault(request, env, path);
+    const at = path.match(/^\/live\/([0-9a-f]{32})\/(pc|phone)$/);
     if (!at) return new Response("Nothing here.", { status: 404 });
     if (request.headers.get("Upgrade") !== "websocket") return new Response("This address is for the app.", { status: 426 });
     if (env.LIMIT && !(await env.LIMIT.limit({ key: request.headers.get("CF-Connecting-IP") || "" })).success) return new Response("Too often. Wait a minute.", { status: 429 });

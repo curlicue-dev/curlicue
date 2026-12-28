@@ -104,7 +104,13 @@ These are tokens a second. A token is about three quarters of a word. Your compu
 
 ## The same chats on two computers
 
-**Settings > Sync** keeps chats, pictures, memory and instructions the same on all your computers, through a private git repository of your own. Make an empty private one and paste its address on each computer. Curlicue refuses a repository that anybody can read. It also sends one small file about each computer: its chip, its memory and how its models did in the tests, so that **Models** can show your computers beside each other. Private mode, jobs and settings are never sent, and a chat with the lock stays where it is. A chat that was changed on two computers at once is kept twice. What was deleted elsewhere stays in `sync/removed` in the data folder for 30 days. The full answers of the model tests go there only when you press "Send full answers to my sync".
+**Settings > Sync > Switch on.** Then press **Add another PC**, and type the code that you see there on your other computer. That is all: no account.
+
+Your chats, memory and instructions are then the same on all your computers. They are locked on your PC before they leave it. The server (`cloud/vault.js`, at Cloudflare) keeps them, up to 10 MB of text, and cannot read them: only your computers have the key. It does see how much there is, when it changes, and from which internet address. **Delete it from the server** removes it there, and what nobody asked for in 180 days goes by itself. If you lose all your computers, nobody can open it.
+
+Pictures stay on the computer where they are. If you want those synced as well, use a private git repository of your own: **Use a repository of your own** on the same page. Curlicue refuses one that anybody can read. Whoever runs that site could read what is in it, and only there can you send the full answers of the model tests along, by pressing a button for it.
+
+In both ways one small file about each computer goes along: its chip, its memory and how its models did in the tests, so that **Models** can show your computers beside each other. Private mode, jobs and settings are never sent, and a chat with the lock stays where it is. A chat that was changed on two computers at once is kept twice. What was deleted elsewhere stays in `sync/removed` in the data folder for 30 days.
 
 ## New versions
 

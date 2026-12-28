@@ -1,4 +1,5 @@
-"""Keeps chats and pictures the same on all computers of one person, through a private git repository of their own.
+"""Keeps chats and pictures the same on all computers of one person: over the small server of Curlicue, where everything is locked and
+only text goes (vault.py), or through a private git repository of their own, with pictures.
 
 Only five things can ever be sent. collect() is the one place that reads four of them: saved chats, the memory, the custom
 instructions, and the pictures of the Image section. The fifth is what this computer can do, with its test results (devices.py). Private mode, jobs, logs and settings are not among them.
@@ -24,7 +25,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 import config
-from harness import devices
+from harness import devices, vault
 from harness.easel import ImageRoom
 from harness.files import CommandError
 from harness.room import pictures_of, with_pictures
@@ -66,7 +67,7 @@ def tidy(address):
 class Sync:
     def __init__(self, talk, tell, folder, name=""):
         self.talk, self.tell, self.folder, self.closing = talk, tell, Path(folder), threading.Event()
-        self.mirror, self.file, self.trash = self.folder / "cloud", self.folder / "agreed.json", self.folder / "removed"
+        self.file, self.trash = self.folder / "agreed.json", self.folder / "removed"
         self.name = re.sub(r"[^\w -]", "", name or platform.node())[:30] or "PC"
         self.lock, self.state, self.known = threading.Lock(), {"state": "off", "problem": "", "last": 0}, {}
         self.gone = set()                                        # computers to take off the list in the next round
@@ -74,9 +75,19 @@ class Sync:
         self.turn = ""                                           # the mark of this copy of the app, see replaced()
         self.answers = None                                      # (sign, contents) of the tests, when the user wants to send them along once
         self.report = None                                       # answers what this computer can do, for the others
+        self.way = None                                          # vault.Vault, when the server of Curlicue is used
+        self._choose(self.address())
         self.git_program = str(config.GIT) if config.GIT.exists() else shutil.which("git")
 
     # ------------------------------------------------------------ small things
+    @property
+    def mirror(self):
+        """The folder that is the same as the cloud."""
+        return self.folder / ("vault" if self.way else "cloud")
+
+    def _choose(self, address):
+        self.way = vault.Vault(address, self.folder / "vault") if address.startswith(vault.MARK) else None
+
     def git(self, *words, ask=False, seconds=60, data=None):
         quiet = {} if ask else {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
         done = subprocess.run([self.git_program, "-c", "core.autocrlf=false", "-c", "core.symlinks=false", "-c", "core.hooksPath=", *words], cwd=self.mirror, capture_output=True, text=True, encoding="utf-8",
@@ -108,7 +119,9 @@ class Sync:
         return self._agreed()["address"]
 
     def view(self):
-        return {**self.state, "state": self.state["state"] if self.address() else "off", "address": re.sub(r"//[^/@]+@", "//", self.address()), "name": self.name}
+        address = self.address()
+        own = address.startswith(vault.MARK)                     # the address holds the key then, and stays here
+        return {**self.state, "state": self.state["state"] if address else "off", "address": "Curlicue" if own else re.sub(r"//[^/@]+@", "//", address), "locked": own, "possible": bool(config.PHONE_SERVER), "name": self.name}
 
     def synced(self):
         """The chats that are the same in the cloud as here, or None when nothing is synced. For the sign beside each chat."""
@@ -149,7 +162,7 @@ class Sync:
             file = config.TALKS_DIR / f"{name}.txt"
             if file.is_file() and (text := file.read_text("utf-8", "replace").strip()):
                 found[f"{name}.txt"] = ((text + "\n").encode(), {})
-        for file in sorted(config.PICTURES_DIR.glob("*.png")) if config.PICTURES_DIR.exists() else ():
+        for file in sorted(config.PICTURES_DIR.glob("*.png")) if config.PICTURES_DIR.exists() and not self.way else ():
             try:
                 info = file.stat()
                 if not PICTURE.fullmatch(file.name) or info.st_size > BIGGEST or time.time() - info.st_mtime < 3:      # it may still be written
@@ -189,6 +202,9 @@ class Sync:
                     except (binascii.Error, ValueError):
                         pass
                 out.append(image)
+            away = entry.pop("away", None)                       # pictures that are only on another computer: their names go back to where they were
+            for at in sorted(away, key=int) if away else ():
+                out.insert(int(at), away[at])
             if out:
                 entry.pop("images", None)
                 entry.update(with_pictures(out))
@@ -202,14 +218,19 @@ class Sync:
         for entry in talk["entries"]:
             if not isinstance(entry, dict) or entry.get("who") not in ("you", "model") or not isinstance(entry.get("text", ""), str):
                 raise ValueError("no chat")
-            out = []
-            for image in pictures_of(entry):
+            out, away = [], {}
+            for at, image in enumerate(pictures_of(entry)):
                 kind = BLOB.fullmatch(str(image).removeprefix("blob:"))
                 file = self.mirror / "blobs" / kind[0] if kind else None
                 if file and file.is_file() and digest(picture := file.read_bytes()) == kind[1]:
                     out.append(f"data:image/{kind[2]};base64,{base64.b64encode(picture).decode()}")
-            entry.pop("image", None), entry.pop("images", None)
+                elif kind:
+                    away[str(at)] = f"blob:{kind[0]}"
+            for old in ("image", "images", "away"):
+                entry.pop(old, None)
             entry.update(with_pictures(out))
+            if away:
+                entry["away"] = away
             seen = entry.get("seen")
             if seen is not None and not (isinstance(seen, dict) and isinstance(seen.get("by"), str) and isinstance(seen.get("told"), list) and all(isinstance(t, str) for t in seen["told"])):
                 entry.pop("seen")
@@ -319,9 +340,10 @@ class Sync:
         older = {**older, "id": digest(json.dumps(older, sort_keys=True).encode())[:16], "title": f"{older['title'][:60]} (other version)", "pinned": False}      # the same id every time, so that trying again makes no second copy
         return newer, json.dumps(older, sort_keys=True, ensure_ascii=False, indent=0).encode()
 
-    def _round(self, address, ask):
-        agreed = self._agreed()
-        old = agreed["items"] if agreed["address"] == address else {}
+    def _fetch(self, address, ask):
+        """Makes the folder the same as the cloud. False: there is nothing yet."""
+        if self.way:
+            return self.way.pull()
         if not (self.mirror / ".git").exists():
             self.mirror.mkdir(parents=True, exist_ok=True)
             self.git("init", "-q", "-b", "main")
@@ -340,8 +362,13 @@ class Sync:
                 if part.name != ".git":
                     shutil.rmtree(part) if part.is_dir() else part.unlink()
             self.git("update-ref", "-d", "HEAD")
-            old = {}
         self.git("clean", "-q", "-f", "-d")
+        return there
+
+    def _round(self, address, ask):
+        agreed = self._agreed()
+        self._choose(address)
+        old = agreed["items"] if self._fetch(address, ask) and agreed["address"] == address else {}
         here, cloud, blocked = self.collect(), self._cloud(), {f"chats/{key}.json" for key in self._busy()}
         blocked |= self.unsure
         for name in self.kept & set(cloud):                      # "keep on this PC only" takes it out of the cloud, and leaves it here
@@ -407,6 +434,16 @@ class Sync:
             (self.mirror / "deleted.json").unlink(missing_ok=True)
         (self.mirror / "README.md").write_text(ABOUT, "utf-8")
         self._tell_device()
+        self._send(address, ask)
+        self.gone.clear()
+        self.answers = None
+        self._agree(address, new)
+        return changed
+
+    def _send(self, address, ask):
+        if self.way:
+            self.way.push(lambda: not self.replaced())
+            return
         self.git("add", "-A", seconds=300)
         if self.git("status", "--porcelain"):
             if self.public(address):
@@ -415,10 +452,6 @@ class Sync:
             if self.replaced():
                 raise CommandError("A newer copy of Curlicue is running. This one sends nothing any more.")
             self.git("push", "-q", address, "main:main", ask=ask, seconds=1800)
-        self.gone.clear()
-        self.answers = None
-        self._agree(address, new)
-        return changed
 
     def _device(self):
         """This computer's own file: (sign, contents), or None."""
@@ -433,7 +466,7 @@ class Sync:
             file = self.mirror / "devices" / f"{said[0]}.json"
             file.parent.mkdir(exist_ok=True)
             file.write_bytes(said[1])
-        if self.answers:
+        if self.answers and not self.way:
             file = self.mirror / "answers" / f"{self.answers[0]}.json"
             file.parent.mkdir(exist_ok=True)
             file.write_bytes(self.answers[1])
@@ -470,7 +503,7 @@ class Sync:
         for row in self.talk.deleted():
             if f"chats/{row['id']}.json" not in here:
                 found.setdefault(f"chats/{row['id']}.json", round(row["when"]))
-        for name, when in ImageRoom.deleted().items():
+        for name, when in () if self.way else ImageRoom.deleted().items():
             if f"pictures/{name}" not in here:
                 found.setdefault(f"pictures/{name}", round(when))
         return found
@@ -506,7 +539,7 @@ class Sync:
         address = address or self.address()
         if not address or self.replaced():
             return False
-        if not self.git_program:
+        if not self.git_program and not address.startswith(vault.MARK):
             raise CommandError("This needs Git for Windows: git-scm.com")
         with self.lock:
             if self.replaced():                                  # it started while this one waited for its turn
@@ -522,9 +555,12 @@ class Sync:
                             raise
                 self._empty_trash()
                 self.sent = self._signs()
-                self._show(state="ok", last=time.time(), changed=changed)
+                self._show(state="ok", last=time.time(), changed=changed, **(self.way.sizes if self.way else {}))
                 return True
-            except (Offline, subprocess.TimeoutExpired):
+            except vault.Closed as error:
+                self._forget()
+                self._show(state="off", problem=str(error))
+            except (Offline, vault.Unreachable, subprocess.TimeoutExpired):
                 self._show(state="waiting", problem="No connection. It goes on by itself later.")
             except CommandError as error:
                 self._show(state="failed", problem=str(error))
@@ -536,7 +572,16 @@ class Sync:
 
     # ------------------------------------------------------------ what the user does
     def connect(self, address):
-        """The first time, with a sign-in window if git needs one."""
+        """The first time, with a sign-in window if git needs one. "new": a place on the server of Curlicue. A code: the place of another computer."""
+        if address == "new" or not re.search(r"[/:\\]", address):
+            try:
+                address = vault.new_address() if address == "new" else vault.accept(address)
+            except vault.Unreachable:
+                raise CommandError("There is no connection just now. Try again later.") from None
+            if not self.run(address):
+                self._choose(self.address())
+                raise CommandError(self.state["problem"] or "That did not work. Try it once more.")
+            return
         address = tidy(address)
         try:
             if self.public(address):
@@ -549,18 +594,48 @@ class Sync:
     def disconnect(self):
         """Stops syncing here. What is here stays, and so does the cloud."""
         with self.lock:
-            def writable(work, path, _):                         # git writes its files read-only
-                os.chmod(path, 0o600)
-                work(path)
+            self._forget()
+            self._show(state="off", problem="")
+
+    def _forget(self):
+        def writable(work, path, _):                             # git writes its files read-only
+            os.chmod(path, 0o600)
+            work(path)
+        for folder in ("cloud", "vault"):
             try:
-                shutil.rmtree(self.mirror, onexc=writable)
+                shutil.rmtree(self.folder / folder, onexc=writable)
             except OSError:
                 pass                                             # what is left is cleaned when it is connected again
-            self.file.unlink(missing_ok=True)
+        self.file.unlink(missing_ok=True)
+
+    def _own(self):
+        """The address on the server of Curlicue."""
+        address = self.address()
+        if not address.startswith(vault.MARK):
+            raise CommandError("This is only for sync with the server of Curlicue.")
+        return address
+
+    def code(self):
+        """Lets one more computer in."""
+        try:
+            return vault.offer(self._own())
+        except vault.Unreachable:
+            raise CommandError("There is no connection just now. Try again later.") from None
+
+    def delete_all(self):
+        """Nothing stays on the server. The chats stay on every computer, and the other ones stop as well."""
+        with self.lock:
+            try:
+                vault.Vault(self._own(), self.folder / "vault").delete()
+            except vault.Unreachable:
+                raise CommandError("There is no connection just now, so nothing was deleted. Try again later.") from None
+            self._forget()
             self._show(state="off", problem="")
 
     def forget_history(self):
         """Old versions and deleted chats stay in the history of a repository. This leaves only what there is now."""
+        if self.address().startswith(vault.MARK):
+            raise CommandError("There is no history here: the server keeps only what there is now.")
         if not self.run():
             raise CommandError(self.state["problem"] or "Connect a repository first.")
         with self.lock:
@@ -576,7 +651,7 @@ class Sync:
     def _signs(self):
         """Changes when something here changed. Cheap enough to look at all the time."""
         signs = []
-        for folder, pattern in ((config.TALKS_DIR, "*.json"), (config.TALKS_DIR, "*.txt"), (config.PICTURES_DIR, "*.png")):
+        for folder, pattern in ((config.TALKS_DIR, "*.json"), (config.TALKS_DIR, "*.txt"), *(() if self.address().startswith(vault.MARK) else ((config.PICTURES_DIR, "*.png"),))):
             for file in folder.glob(pattern) if folder.exists() else ():
                 try:
                     info = file.stat()

@@ -44,7 +44,7 @@ export function settingsSheet() {
   const all = !simple();
   showSheet("Settings", [
     row("Simple view", "Only what most people need. Without it you also get Agent, tests and all settings", h("input", { type: "checkbox", role: "switch", class: "switch", checked: !all, "aria-label": "Simple view", onchange: async (e) => { const on = e.target.checked; if (await post("settings", { simple: on })) { state.settings.simple = on; settingsSheet(); } } })),
-    row("Sync", syncState, h("button", { onclick: syncSheet }, state.sync?.address ? "Change" : "Set up")),
+    row("Sync", syncState, h("button", { onclick: () => syncSheet() }, state.sync?.address ? "Change" : "Set up")),
     state.phone?.possible && row("Phone", state.phone.on ? "On. Chat from your phone" : "Chat with the models of this PC from your phone", h("button", { onclick: async () => (await import("./phone.js")).phoneSheet() }, state.phone.on ? "Open" : "Set up")),
     all && row("Connectors", "Tools of other services and programs, for Chat (MCP)", h("button", { onclick: async () => (await import("./connectors.js")).connectorSheet() }, "Open")),
     row("New versions", version, look),
@@ -67,24 +67,37 @@ let watching = null;
 on("sync", () => watching?.());
 function syncWords() {
   const s = state.sync || {};
-  if (!s.address) return "Off. It keeps chats and pictures the same on all your computers.";
+  if (!s.address) return s.problem || "Off. It keeps your chats the same on all your computers.";
   const ago = Math.round((Date.now() / 1000 - s.last) / 60);
   return s.problem || (s.state === "working" ? "Syncing…" : s.last ? `Everything is synced. Last looked ${ago < 1 ? "just now" : ago < 90 ? `${ago} min ago` : "a while ago"}.` : "It starts by itself.");
 }
 
-/** Sync goes through a private repository of the user's own. */
-export function syncSheet() {
-  const on = Boolean(state.sync?.address), words = h("div", { class: "muted small" }), address = h("input", { type: "text", placeholder: "https://github.com/you/your-data", "aria-label": "Address of your repository", autocomplete: "off", spellcheck: "false" });
-  const act = (path, body, done) => async (event) => { const button = event.currentTarget; button.disabled = true; const answer = await post(path, body?.() ?? {}); button.disabled = false; if (answer) { const now = await get("sync").catch(() => null); if (now) state.sync = now; done?.(); syncSheet(); } };
+/** Sync goes over the server of Curlicue, locked, or through a private repository of the user's own. */
+export function syncSheet(code = "") {
+  const s = state.sync || {}, on = Boolean(s.address), words = h("div", { class: "muted small" }), text = (placeholder, name) => h("input", { type: "text", placeholder, "aria-label": name, autocomplete: "off", spellcheck: "false" });
+  const act = (path, body, done) => async (event) => { const button = event.currentTarget; button.disabled = true; const answer = await post(path, body?.() ?? {}); button.disabled = false; if (answer) { const now = await get("sync").catch(() => null); if (now) state.sync = now; done?.(answer); if (!answer.code) syncSheet(); } };
   watching = () => { words.textContent = syncWords(); };
   watching();
-  showSheet("Sync", on ? [
-    h("p", {}, h("b", { class: "break" }, state.sync.address)), words, state.sync.detail && h("details", {}, h("summary", { class: "small faint" }, "What the program said"), h("p", { class: "mono small break muted" }, state.sync.detail)), h("p", { class: "muted small" }, `Chats, pictures, memory, your instructions, and what this computer can do with its models. Never private mode, the agent's jobs or these settings. This computer is called ${state.sync.name}. The sign beside each chat shows whether it is synced. Press it to keep that chat on this computer only.`),
-    h("div", { class: "row wrap" }, h("button", { class: "main", onclick: act("sync-now") }, icon("again"), "Sync now"), h("button", { title: "Old versions and deleted chats stay in the history of a repository. This removes them there", onclick: act("sync-forget", null, () => toast("The history is clean.")) }, "Clean up the cloud history"), h("button", { class: "danger", title: "Nothing is deleted, here or there", onclick: act("sync-off") }, "Stop syncing here")),
-  ] : [
-    h("p", { class: "muted" }, "Your chats and pictures go through a private git repository of your own, so there is no account to make here. Make an empty private one, on github.com for example, and paste its address. Do the same on your other computer."), address, words,
-    h("p", { class: "faint small" }, "Whoever runs the site of the repository could read what is in it. Private mode is never synced."), h("div", { class: "row" }, h("button", { class: "main", onclick: act("sync-connect", () => ({ address: address.value }), () => toast("Connected.")) }, "Connect"), h("span", { class: "faint small" }, "A window may ask you to sign in.")),
+  const sure = (first, second, run) => { let asked = false; const b = h("button", { class: "danger", onclick: (event) => { if (asked) return run(event); asked = true; b.textContent = second; } }, first); return b; };
+  const said = s.detail && h("details", {}, h("summary", { class: "small faint" }, "What the program said"), h("p", { class: "mono small break muted" }, s.detail)), stop = h("button", { title: "Nothing is deleted, here or there", onclick: act("sync-off") }, "Stop syncing here");
+  if (on && s.locked) return showSheet("Sync", [
+    words, code ? h("div", { class: "sync-code" }, h("p", {}, "On your other PC, open Settings, Sync, and type:"), h("strong", {}, code), h("p", { class: "muted small" }, "It works once, for ten minutes. Whoever types it can read your chats, so show it to nobody.")) : h("div", { class: "row" }, h("button", { class: "main", onclick: act("sync-code", null, (answer) => syncSheet(answer.code)) }, icon("plus"), "Add another PC"), h("button", { onclick: act("sync-now") }, icon("again"), "Sync now")),
+    h("p", { class: "muted small" }, `Chats, memory, your instructions, and what this computer can do with its models. Pictures stay on the PC where they are, and private mode is never sent. The sign beside each chat shows whether it is synced. Press it to keep that chat on this PC only.`),
+    s.full ? h("p", { class: "faint small" }, `${(s.used / 1048576).toFixed(1)} of ${Math.round(s.full / 1048576)} MB used. This computer is called ${s.name}.`) : null,
+    h("div", { class: "row wrap" }, stop, sure("Delete it from the server", "Press again: the server's copy goes, your PCs keep theirs", act("sync-delete", null, () => toast("The server has nothing of yours any more.")))),
   ]);
+  if (on) return showSheet("Sync", [
+    h("p", {}, h("b", { class: "break" }, s.address)), words, said, h("p", { class: "muted small" }, `Chats, pictures, memory, your instructions, and what this computer can do with its models. Never private mode, the agent's jobs or these settings. This computer is called ${s.name}. The sign beside each chat shows whether it is synced. Press it to keep that chat on this computer only.`),
+    h("div", { class: "row wrap" }, h("button", { class: "main", onclick: act("sync-now") }, icon("again"), "Sync now"), h("button", { title: "Old versions and deleted chats stay in the history of a repository. This removes them there", onclick: act("sync-forget", null, () => toast("The history is clean.")) }, "Clean up the cloud history"), stop),
+  ]);
+  const address = text("https://github.com/you/your-data", "Address of your repository"), typed = text("K7QM-9XRT-2HPW", "Code from your other PC"), join = act("sync-connect", () => ({ address: typed.value.trim() || "-" }), () => toast("Connected. Your chats are here."));
+  const own = [h("p", { class: "muted small" }, "Chats and pictures go through a private git repository. Make an empty private one, on github.com for example, and paste its address here and on your other computer. Whoever runs that site could read what is in it."), address, h("div", { class: "row" }, h("button", { onclick: act("sync-connect", () => ({ address: address.value }), () => toast("Connected.")) }, "Connect"), h("span", { class: "faint small" }, "A window may ask you to sign in."))];
+  showSheet("Sync", s.possible ? [
+    h("p", {}, "The same chats on all your PCs. No account."), s.problem ? words : null, h("div", { class: "row" }, h("button", { class: "main", onclick: act("sync-connect", () => ({ address: "new" }), () => toast("Sync is on. Now add your other PC.")) }, "Switch on")),
+    h("div", { class: "sync-join" }, h("label", {}, "It is on already on another PC? Type the code from there", typed), h("button", { onclick: join }, "Connect")),
+    h("p", { class: "muted small" }, "Your chats are locked on this PC before they leave. Our server keeps them, up to 10 MB of text, and cannot read them: only your PCs have the key. It does see how much there is, when it changes, and your internet address. What nobody asked for in 180 days is deleted there. Lose all your PCs, and nobody can open it, not even we."),
+    h("details", {}, h("summary", { class: "small" }, "Use a repository of your own, with pictures"), h("div", { class: "sync-own" }, own)),
+  ] : [...own, words]);
 }
 
 export async function environmentSheet() {

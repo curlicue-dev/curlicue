@@ -857,6 +857,12 @@ class Handler(LocalHandler):
     def post_sync_off(self, _):
         self.server.sync.disconnect()
 
+    def post_sync_code(self, _):
+        return {"code": self.server.sync.code()}
+
+    def post_sync_delete(self, _):
+        self.server.sync.delete_all()
+
     def post_sync_forget(self, _):
         self.server.sync.forget_history()
 
