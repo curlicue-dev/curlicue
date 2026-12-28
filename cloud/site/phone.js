@@ -67,8 +67,8 @@ async function open(data) {
   if (d.phone && d.phone !== me) return;
   if (paint.hear(d)) return;
   if (d.t === "work") { state.work = d.work; if (state.list && !state.pictures) draw(); return; }
-  if (d.t === "state") { bell.sender(d.sender); state.work = d.work || []; state.talks = d.talks; state.models = d.models; paint.models(d.painters); if (state.pictures && !paint.ready) state.pictures = false; if (!state.models.some((m) => m.key === model)) model = state.models[0]?.key || ""; draw(); }
-  else if (d.t === "sent") { waits = null; if (pictures.length) { sent = { id: d.id, pictures }; pictures = []; } if (state.id === "" || state.id === d.id) { state.id = d.id; input.value = ""; grow(); } draw(); }
+  if (d.t === "state") { bell.sender(d.sender); state.work = d.work || []; state.talks = d.talks; state.models = d.models; state.files = Boolean(d.files); paint.models(d.painters); if (state.pictures && !paint.ready) state.pictures = false; if (!state.models.some((m) => m.key === model)) model = state.models[0]?.key || ""; draw(); }
+  else if (d.t === "sent") { waits = null; papers = []; if (pictures.length) { sent = { id: d.id, pictures }; pictures = []; } if (state.id === "" || state.id === d.id) { state.id = d.id; input.value = ""; grow(); } draw(); }
   else if (d.t === "chat" && d.id === state.id) {
     if (sent?.id === d.id) { const at = d.entries.findLastIndex((e) => e.who === "you"); if (d.entries[at]?.pictures === sent.pictures.length) { sent.pictures.forEach((data, i) => looks.set(`${at + d.cut}/${i}`, photo(data))); sent = null; } }
     state.chat = d; draw();
@@ -91,10 +91,32 @@ const app = document.getElementById("app"), input = h("textarea", { rows: 1, pla
 const grow = () => { input.style.height = "auto"; input.style.height = `${input.scrollHeight}px`; };
 input.addEventListener("input", () => { grow(); buttons(); });
 const head = h("header"), main = h("main"), foot = h("footer"), choice = h("select", { "aria-label": "Model", onchange: () => { model = choice.value; keep("model", model); buttons(); } });
-const file = h("input", { type: "file", accept: "image/*", multiple: true, hidden: true, onchange: async () => {
-  for (const one of [...file.files].slice(0, 3 - pictures.length)) try { pictures.push(await smaller(one)); } catch { toast("That picture cannot be used."); }
-  file.value = ""; buttons();
+let papers = [], reading = "";                                   // documents to send: [{name, text or data, note}], and what is being read
+const DOCUMENTS = ".pdf,.txt,.md,.csv,.docx,.xlsx,.pptx,.odt,.rtf,.html,.eml,.json", MOST = 850000;      // bytes in one message
+const weight = (text) => new TextEncoder().encode(text).length, free = () => MOST - papers.reduce((all, p) => all + p.size, 0) - pictures.reduce((all, p) => all + p.length, 0);
+const file = h("input", { type: "file", multiple: true, hidden: true, onchange: async () => {
+  const chosen = [...file.files], sees = state.models.find((m) => m.key === model)?.sees; file.value = "";
+  for (const one of chosen) try {
+    if (one.type.startsWith("image/")) { if (!sees) toast("This model cannot see pictures."); else if (pictures.length < 3) pictures.push(await smaller(one)); else toast("Three pictures fit in a message."); }
+    else if (papers.length > 2) toast("Three files fit in a message.");
+    else await paper(one, sees);
+  } catch (error) { toast(error.told || (one.type.startsWith("image/") ? "That picture cannot be used." : `${one.name} cannot be read on this phone. Try it on your PC.`)); }
+  reading = ""; buttons();
 } });
+/** A PDF is read here, so that only its words travel. Anything else goes to the PC as it is, which knows how to read it. */
+async function paper(one, sees) {
+  const no = (text) => { throw Object.assign(new Error(text), { told: text }); }; let row;
+  if (/\.pdf$/i.test(one.name) || one.type === "application/pdf") {
+    const { pdf } = await import("./js/pdf.js"); let got;
+    try { got = await pdf(one, 380000, sees ? Math.min(3, 3 - pictures.length) : 0, (text) => { reading = text; buttons(); }, 1100); } catch (error) { if (/password|damaged|is a scan/.test(error.message)) no(error.message); throw error; }
+    for (const data of got.images) if (data.length < free()) pictures.push(data);
+    if (got.file) row = { name: one.name, text: got.file.text, note: got.file.note };
+  } else {
+    if (one.size > MOST * 0.7) no(`${one.name} is too big for the phone. Add it on your PC.`);
+    const { base64 } = await import("./js/pdf.js"); row = { name: one.name, data: await base64(one), note: "" };
+  }
+  if (row) { row.size = weight(row.text || row.data); if (row.size > free()) no(`${one.name} is too big for the phone. Add it on your PC.`); papers.push(row); }
+}
 const photo = (data) => h("img", { src: data, alt: "A picture", class: "photo" });
 /** A photo of a phone has far more points than a model looks at, so it is made smaller before it leaves the phone. That also drops the place where it was taken. */
 async function smaller(one) {
@@ -105,7 +127,7 @@ async function smaller(one) {
     const data = paper.toDataURL("image/jpeg", good); if (data.length < 290000 || side < 300) return data;
   }
 }
-const add = h("button", { class: "plain round", "aria-label": "Add a picture", onclick: () => file.click() }, icon("image")), strip = h("div", { class: "strip" });
+const add = h("button", { class: "plain round", "aria-label": "Add a picture", onclick: () => file.click() }), strip = h("div", { class: "strip" });
 const think = h("button", { class: "plain think", onclick: () => { thinking = !thinking; keep("think", thinking ? "1" : "0"); buttons(); } }, icon("brain"), "Think"), go = h("button", { class: "main round" });
 const box = h("div", { class: "box" }, strip, input, file, h("div", { class: "row" }, add, h("div", { class: "grow" }, choice), think, go)); foot.append(box);
 app.append(head, main, foot);
@@ -113,18 +135,21 @@ main.addEventListener("scroll", () => { bottom = main.scrollHeight - main.scroll
 const working = () => Boolean(state.chat?.working), ready = () => state.line && state.pc && boot;
 
 function send() {
-  const words = input.value.trim(), empty = !words && !pictures.length;
+  const words = input.value.trim(), empty = !words && !pictures.length && !papers.length;
+  if (reading) return;
   if (working() && empty) return say("stop");
   if (empty || waits || !ready() || !model) return;
   waits = letters(crypto.getRandomValues(new Uint8Array(6))); const mine = waits; bottom = true; buttons();
-  say("send", { id: state.id || "", text: words, model, thinking: thinking && Boolean(state.models.find((m) => m.key === model)?.thinks), key: waits, ...(pictures.length ? { pictures } : {}) });
-  setTimeout(() => { if (waits === mine) { waits = null; toast("No answer from your PC. Your words are still here."); buttons(); } }, pictures.length ? 60000 : 15000);
+  say("send", { id: state.id || "", text: words, model, thinking: thinking && Boolean(state.models.find((m) => m.key === model)?.thinks), key: waits, ...(pictures.length ? { pictures } : {}), ...(papers.length ? { files: papers.map(({ name, text, data }) => (text ? { name, text } : { name, data })) } : {}) });
+  setTimeout(() => { if (waits === mine) { waits = null; toast("No answer from your PC. Your words are still here."); buttons(); } }, pictures.length || papers.length ? 60000 : 15000);
 }
 go.addEventListener("click", send);
 function buttons() {
-  const empty = !input.value.trim() && !pictures.length, stop = working() && empty; go.replaceChildren(icon(stop ? "stop" : "send")); go.setAttribute("aria-label", stop ? "Stop" : "Send"); go.disabled = !ready() || Boolean(waits) || (!stop && (empty || !model));
-  add.hidden = !state.models.find((m) => m.key === model)?.sees; add.disabled = pictures.length > 2 || Boolean(waits);
-  strip.replaceChildren(...pictures.map((data, i) => h("button", { class: "plain", "aria-label": "Take this picture out", disabled: Boolean(waits), onclick: () => { pictures.splice(i, 1); buttons(); } }, photo(data), icon("cross"))));
+  const empty = !input.value.trim() && !pictures.length && !papers.length, stop = working() && empty; go.replaceChildren(icon(stop ? "stop" : "send")); go.setAttribute("aria-label", stop ? "Stop" : "Send"); go.disabled = !ready() || Boolean(reading) || Boolean(waits) || (!stop && (empty || !model));
+  const sees = state.models.find((m) => m.key === model)?.sees, looks_like = state.files ? "file" : "image";      // an older Curlicue on the PC takes only pictures
+  add.hidden = !sees && !state.files; add.disabled = Boolean(waits || reading); file.accept = [sees && "image/*", state.files && DOCUMENTS].filter(Boolean).join(",");
+  if (add.dataset.is !== looks_like) { add.dataset.is = looks_like; add.setAttribute("aria-label", state.files ? "Add a picture or a document" : "Add a picture"); add.replaceChildren(icon(looks_like)); }
+  strip.replaceChildren(...pictures.map((data, i) => h("button", { class: "plain", "aria-label": "Take this picture out", disabled: Boolean(waits), onclick: () => { pictures.splice(i, 1); buttons(); } }, photo(data), icon("cross"))), ...papers.map((p, i) => h("button", { class: "paper", "aria-label": `Take ${p.name} out`, disabled: Boolean(waits), onclick: () => { papers.splice(i, 1); buttons(); } }, icon("file"), h("span", {}, p.name), p.note && h("small", {}, p.note), icon("cross"))), ...(reading ? [h("span", { class: "faint" }, reading)] : []));
   think.hidden = !state.models.find((m) => m.key === model)?.thinks; think.setAttribute("aria-pressed", String(thinking));
   const key = JSON.stringify(state.models); if (choice.dataset.key !== key) { choice.dataset.key = key; choice.replaceChildren(...state.models.map((m) => h("option", { value: m.key }, m.name))); } choice.value = model; choice.hidden = !state.models.length;
 }
@@ -134,7 +159,7 @@ const middle = (title, ...rest) => { const s = squirrel(74); s.play?.(1); return
 
 function entry(e, last, at) {
   if (e.who === "you") return h("div", { class: "mine" }, e.pictures ? h("div", { class: "photos" }, Array.from({ length: e.pictures }, (_, i) => looks.get(`${at}/${i}`) || (state.models.some((m) => "sees" in m) ? h("button", { class: "faint", onclick: () => say("look", { id: state.id, at, number: i }) }, icon("image"), "Show the picture") : h("span", { class: "faint" }, "A picture")))) : null, e.files ? h("div", { class: "faint" }, e.files.join(", ")) : null, e.text);
-  return h("div", {}, e.text ? h("div", { class: "prose" }, markdown(e.text)) : null, last && working() && !e.text ? h("div", { class: "busy" }, state.chat.status || "Thinking") : null, e.note ? h("p", { class: "faint" }, e.note) : null);
+  return h("div", {}, e.text ? h("div", { class: "prose" }, markdown(e.text)) : null, last && working() && !e.text ? h("div", { class: "busy" }, state.chat.status || "Thinking") : null, e.read ? h("p", { class: "faint" }, e.read.whole ? "Read the whole file, part by part" : `${e.read.read ? "Read" : "Looked up"} ${e.read.parts} of ${e.read.of} ${e.read.read ? "parts of" : "passages in"} the file`) : null, e.note ? h("p", { class: "faint" }, e.note) : null);
 }
 const PLACES = { chat: "Chat", image: "Image", agent: "Agent", models: "Models", tasks: "Task", computer: "Computer", coder: "Code" };
 /** What the PC is busy with, above the chats. */

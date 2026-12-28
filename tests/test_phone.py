@@ -124,11 +124,11 @@ class Talk:
     def eye(self):
         return ""
 
-    def send(self, text, model, name="", thinking=False, images=()):
+    def send(self, text, model, name="", thinking=False, images=(), files=()):
         if text == "too much":
             raise CommandError("This chat is full.")
         talk = self.all[name or self.add(text[:30], [])]
-        talk["entries"] += [{"who": "you", "text": text, **with_pictures(list(images))}, {"who": "model", "text": ""}]
+        talk["entries"] += [{"who": "you", "text": text, **with_pictures(list(images)), **({"files": list(files)} if files else {})}, {"who": "model", "text": "", **({"read": {"parts": 2, "of": 9}} if files else {})}]
         self.open, self.working, self.halted = talk, True, False
         threading.Thread(target=self.write, args=(talk,), daemon=True).start()
         return {"id": talk["id"]}
@@ -342,6 +342,18 @@ class WhatAPhoneMayDo(Base):
             self.assertEqual(p.hear("picture", "problem")["t"], "problem")
         p.say("send", text="", model="good", pictures=[big])
         self.assertIn("too big", p.hear("sent", "problem")["text"])
+
+    def test_a_document_goes_there(self):
+        p = self.pocket(self.ready())
+        self.assertTrue(self.first["files"])
+        p.say("send", text="What is it?", model="good", files=[{"name": "a.pdf", "text": "[Page 1]\nThe rent is 5."}, {"name": "b.txt", "data": base64.b64encode("Grüße".encode()).decode()}])
+        name = p.hear("sent")["id"]
+        self.assertEqual(self.talk.all[name]["entries"][0]["files"], [{"name": "a.pdf", "text": "[Page 1]\nThe rent is 5."}, {"name": "b.txt", "text": "Grüße"}])
+        entries = p.hear("chat")["entries"]
+        self.assertEqual((entries[0]["files"], entries[1]["read"]), (["a.pdf", "b.txt"], {"parts": 2, "of": 9}))      # the names go back, and not the words
+        for files, why in (([{"name": "a", "text": "x"}] * 4, "too big"), ([{"name": "a", "text": "x" * (phones.MOST_FILES + 1)}], "too big"), ([{"name": "a.txt", "data": "%"}], "whole"), ([{"name": "a.bin", "data": base64.b64encode(bytes(range(256))).decode()}], "no text")):
+            p.say("send", text="", model="good", files=files)
+            self.assertIn(why, p.hear("sent", "problem")["text"])
 
     def test_the_pc_stays_awake_only_when_asked_and_plugged_in(self):
         said, power = [], {"plugged_in": True}
@@ -607,7 +619,58 @@ class WithTheRealRoom(unittest.TestCase):
 
 
 @unittest.skipUnless(config.EDGE.exists(), "needs Edge")
+def small_pdf(*pages):
+    """A PDF with a line on every page."""
+    kids = " ".join(f"{4 + 2 * n} 0 R" for n in range(len(pages)))
+    parts = ["<< /Type /Catalog /Pages 2 0 R >>", f"<< /Type /Pages /Kids [{kids}] /Count {len(pages)} >>", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    for n, line in enumerate(pages):
+        words = f"BT /F1 18 Tf 40 700 Td ({line}) Tj ET"
+        parts += [f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents {5 + 2 * n} 0 R /Resources << /Font << /F1 3 0 R >> >> >>", f"<< /Length {len(words)} >>\nstream\n{words}\nendstream"]
+    out, places = b"%PDF-1.4\n", []
+    for n, part in enumerate(parts, 1):
+        places.append(len(out))
+        out += f"{n} 0 obj\n{part}\nendobj\n".encode()
+    table = "".join(f"{at:010} 00000 n \n" for at in places)
+    return out + f"xref\n0 {len(parts) + 1}\n0000000000 65535 f \n{table}trailer\n<< /Size {len(parts) + 1} /Root 1 0 R >>\nstartxref\n{len(out)}\n%%EOF".encode()
+
+
 class ThePage(Base):
+    def test_a_pdf_is_read_on_the_phone(self):
+        link, result = self.ready(), PageResult()
+
+        class Site:
+            origin = self.server
+        browser = _Browser(self.server, (390, 780))
+        tab = _Tab(browser, result, Site)
+
+        def wait(code):
+            end = time.monotonic() + 12
+            while time.monotonic() < end and not tab.evaluate(f"Boolean({code})", 20):
+                tab.pump(0.1)
+            self.assertTrue(tab.evaluate(f"Boolean({code})", 20), (code, tab.evaluate("document.body.innerText", 20), result.errors))
+        choose = """(() => { const data = new DataTransfer(), add = (name, type, text) => data.items.add(new File([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))], name, { type })); %s
+          const file = document.querySelector('input[type=file]'); file.files = data.files; file.dispatchEvent(new Event('change')); })()"""
+        code = lambda data: base64.b64encode(data).decode()
+        try:
+            tab.call("Emulation.setDeviceMetricsOverride", width=390, height=780, deviceScaleFactor=2, mobile=True)
+            tab.open(link)
+            wait("document.querySelectorAll('.talks button').length === 1")
+            tab.evaluate("document.querySelector('[aria-label=\"New chat\"]').click()", 20)
+            wait("document.querySelector('[aria-label=\"Add a picture or a document\"]:not([hidden])')")
+            tab.evaluate(choose % f"add('A rather long name of a contract that goes on.pdf', 'application/pdf', '{code(small_pdf('The rent is 1850 dollars.', 'Cats are allowed here.'))}'); add('note.txt', 'text/plain', '{code(b'A note.')}');", 20)
+            wait("document.querySelectorAll('.paper').length === 2")
+            self.assertEqual(tab.evaluate("[document.querySelector('.paper small').textContent, document.querySelector('.box .main').disabled, Math.max(...[...document.querySelectorAll('.paper')].map((p) => p.getBoundingClientRect().right)) <= 380]", 20), ["2 pages", False, True])
+            tab.evaluate("document.querySelector('.box .main').click()", 20)
+            wait("document.body.textContent.includes('Looked up 2 of 9 passages in the file')")
+            sent = next(t for t in self.talk.all.values() if t["entries"] and t["entries"][0].get("files"))["entries"][0]["files"]
+            self.assertEqual([(f["name"], "The rent is 1850 dollars." in f["text"], "Cats are allowed" in f["text"]) for f in sent], [("A rather long name of a contract that goes on.pdf", True, True), ("note.txt", False, False)])
+            self.assertEqual((sent[1]["text"], tab.evaluate("document.querySelectorAll('.paper').length", 20)), ("A note.", 0))
+            tab.evaluate(choose % f"add('broken.pdf', 'application/pdf', '{code(b'no pdf at all')}');", 20)
+            wait("document.getElementById('toasts').textContent.includes('broken.pdf cannot be read')")
+            self.assertEqual(result.errors, [])
+        finally:
+            browser.close()
+
     def test_long_words_do_not_make_the_page_wider(self):
         """A phone lays the page out as wide as its widest part, so one long title would push everything out of sight."""
         long = "Somebody asked me something with a very long title that never ends and goes on and on"

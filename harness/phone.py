@@ -2,10 +2,11 @@
 
 Off until somebody switches it on. Then this PC keeps a connection to a small server (cloud/worker.js), and a phone that has the link
 connects to the same place. Everything between them is locked with a key that is only in the link (lock.py): the server passes it on, and
-cannot read it. A phone can do exactly what stands in ACTIONS below, and nothing else: never Computer, Code, files, tools, settings or
-models. Each phone has a key and a line of its own: the code in the settings is good for one phone, and changes as soon as that is in. So one
+cannot read it. A phone can do exactly what stands in ACTIONS below, and nothing else: never Computer, Code, files of this PC, tools,
+settings or models. Each phone has a key and a line of its own: the code in the settings is good for one phone, and changes as soon as that is in. So one
 phone can be removed, and the others stay. Chats of private mode, and those that are marked "only on this PC", are not shown there."""
 import base64
+import binascii
 import ctypes
 import json
 import os
@@ -15,7 +16,7 @@ import threading
 import time
 
 import config
-from harness import lock, monitor, push, shrink, wire
+from harness import documents, lock, monitor, push, shrink, wire
 from harness.files import CommandError
 from harness.room import pictures_of
 
@@ -25,6 +26,7 @@ MOST_PHONES = 6
 LONGEST = 700_000                       # letters of one message. Longer chats go without their beginning
 WAITS = (2, 4, 8, 15, 30, 60)
 MOST_TEXT = 40_000
+MOST_FILES = 900_000                    # bytes of all files of one message, for the same reason
 MOST_PICTURE = 900_000                  # letters of all pictures of one message: the server passes on a million bytes at most. The phone makes them smaller first
 
 
@@ -41,7 +43,7 @@ def _sent(data, side):
 def _entry(e):
     """What the phone shows of a message."""
     return {"who": e["who"], "text": e.get("text", ""), **({"model": e["model"]} if e.get("model") else {}), **({"note": e["note"]} if e.get("note") else {}),
-            **({"pictures": n} if (n := len(pictures_of(e))) else {}), **({"files": [f["name"] for f in e["files"]]} if e.get("files") else {}), **({"summary": True} if e.get("summary") else {})}
+            **({"pictures": n} if (n := len(pictures_of(e))) else {}), **({"files": [f["name"] for f in e["files"]]} if e.get("files") else {}), **({"summary": True} if e.get("summary") else {}), **({"read": e["read"]} if e.get("read") else {})}
 
 
 class Line:
@@ -363,11 +365,26 @@ class Phone:
         pictures = [str(p) for p in d.get("pictures") or []]
         if len(pictures) > 3 or sum(map(len, pictures)) > MOST_PICTURE:
             raise CommandError("Those pictures are too big.")
-        found = self.talk.send(text, str(d.get("model", "")), self._mine(d.get("id")), bool(d.get("thinking")), images=pictures)
+        files = self._files(d.get("files") or [])
+        found = self.talk.send(text, str(d.get("model", "")), self._mine(d.get("id")), bool(d.get("thinking")), images=pictures, files=files)
         line.watched[phone] = line.waits[phone] = found["id"]
         line.away.discard(phone)
         line.say("sent", phone=phone, id=found["id"], key=str(d.get("key", ""))[:32])
         self._send_chat(found["id"], line)
+
+    @staticmethod
+    def _files(given):
+        """[{name, text}]. The phone sends the words of a PDF, and other documents as they are: those are read here."""
+        if len(given) > 3 or sum(len(str(f.get("text") or f.get("data") or "")) for f in given) > MOST_FILES:
+            raise CommandError("Those files are too big.")
+        found = []
+        for f in given:
+            name = str(f.get("name", ""))[:120] or "file"
+            try:
+                found.append({"name": name, "text": str(f["text"]) if f.get("text") else documents.read(name, base64.b64decode(str(f.get("data", "")), validate=True))})
+            except binascii.Error:
+                raise CommandError("That file did not arrive whole.") from None
+        return found
 
     def _do_look(self, line, phone, d):
         """One picture of a chat that the phone can see."""
@@ -436,7 +453,7 @@ class Phone:
 
     def _state(self):
         return {"talks": [{k: t[k] for k in ("id", "title", "updated", "pinned", "state")} for t in self._talks()[:200]],
-                "models": [{**{k: m[k] for k in ("key", "name", "about", "thinks")}, "sees": bool(m["sees"] or self.talk.eye())} for m in self.talk.choices() if m["ready"]], "painters": self._painters(), "work": self._work(), "sender": push.public(self.saved["sender"])}
+                "models": [{**{k: m[k] for k in ("key", "name", "about", "thinks")}, "sees": bool(m["sees"] or self.talk.eye())} for m in self.talk.choices() if m["ready"]], "files": True, "painters": self._painters(), "work": self._work(), "sender": push.public(self.saved["sender"])}
 
     def _work(self):
         """What runs and waits, without what is nobody's business: private mode, and chats that stay on this PC."""

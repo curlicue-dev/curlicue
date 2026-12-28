@@ -290,6 +290,16 @@ class Waiting(unittest.TestCase):
         self.assertEqual(self.js(paste % "'word '.repeat(2000)"), [True, ["Pasted text2000 words"]])
         self.js("[...document.querySelectorAll('.pill button')].at(-1).click()")
 
+    def test_a_pdf_is_read_in_the_window(self):
+        from tests.test_phone import small_pdf
+        pdf = base64.b64encode(small_pdf("The rent is 1850 dollars.", "Cats are allowed.")).decode()
+        self.js("location.hash = '#/talk'")
+        self.tab.pump(0.5)
+        said = json.loads(self.js("""(async () => { const { attach } = await import('/js/attach.js'); const make = (name, type) => new File([Uint8Array.from(atob('%s'), (c) => c.charCodeAt(0))], name, { type });
+          const got = await attach(make('a.pdf', 'application/pdf'), { letters: 9000, pictures: 3, tell() {} }), less = await attach(make('a.pdf', ''), { letters: 210, pictures: 3, tell() {} }); return JSON.stringify([got, less.file.text.length < 420]); })()""" % pdf))
+        self.assertEqual((said[0]["images"], said[0]["file"]["name"], said[0]["file"]["note"], said[1]), ([], "a.pdf", "2 pages", True))
+        self.assertIn("[Page 2]\nCats are allowed.", said[0]["file"]["text"])
+
     def test_a_deleted_chat_shrinks_away_where_it_was(self):
         for n in range(4):
             self.centre.talk._save({"id": f"{n:016x}", "title": f"Chat {n}", "created": n + 1, "updated": 2e9 - n, "entries": [{"who": "you", "text": "x"}]})

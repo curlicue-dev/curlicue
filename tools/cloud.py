@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 HOME = Path(__file__).resolve().parent.parent
-CLOUD, SHARED = HOME / "cloud", ("util.js", "motion.js", "markdown.js", "squirrel.js")
+CLOUD, SHARED = HOME / "cloud", ("util.js", "motion.js", "markdown.js", "squirrel.js", "pdf.js")
 HEADERS = """/*
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   Referrer-Policy: no-referrer
@@ -44,6 +44,7 @@ def _fill(source, out, scripts):
 def build(out=None):
     """The page for the phone."""
     out = _fill(CLOUD / "site", out or CLOUD / "built", SHARED)
+    shutil.copytree(HOME / "ui" / "pdf", out / "pdf")
     (out / "_headers").write_text(HEADERS.format(more="  X-Robots-Tag: noindex\n"), "utf-8", newline="\n")
     return out
 
