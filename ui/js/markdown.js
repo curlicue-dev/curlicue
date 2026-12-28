@@ -80,9 +80,16 @@ function list(lines, start) {
   return [h(ordered ? "ol" : "ul", ordered ? { start: parseInt(LIST.exec(lines[start])[2], 10) } : {}, items), i];
 }
 
+/** Some models write a block for every question. Those that follow each other, with at most a heading or a short line between them, are one quiz. */
+export function oneQuiz(text) {
+  if ((text.match(/^```quiz\b/gm) || []).length < 2) return text;
+  return text.replace(/\n```[ \t]*\n(?:[ \t]*\n)*(?:(?!```)[^\n]{1,80}\n(?:[ \t]*\n)*)?```quiz[^\n]*\n(?:[ \t]*title:[^\n]*\n)?/g, "\n")
+    .replace(/(```quiz[^\n]*\n[ \t]*title:)[ \t]*(?:question|q)[ \t]*\d+[^\n]*/gi, "$1 Quiz");
+}
+
 /** blocks(kind, code, busy) may answer something else to show for a fenced block; under(kind, code) something to put below it. busy: its end is not written yet. */
 export function markdown(text, blocks, under) {
-  const lines = text.replace(/\r/g, "").split("\n"), out = [];
+  const lines = oneQuiz(text.replace(/\r/g, "")).split("\n"), out = [];
   for (let i = 0; i < lines.length;) {
     const line = lines[i], fence = FENCE.exec(line);
     if (fence) {

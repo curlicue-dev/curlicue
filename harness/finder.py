@@ -13,13 +13,14 @@ import config
 from harness import monitor
 from harness.files import CommandError
 from harness.shop import verdict
+from harness.workshop import EXAM
 
 FILE = config.DATA_DIR / "finder.json"
 GOALS = ("all", "code", "small")
 AWAY, BACK = 120, 5                  # seconds without mouse and keys: then nobody is there, and then somebody is back
-MOST = 4                             # so many models are compared at most. Each takes about a quarter of an hour
-STEPS = {"get": ("Getting it", 8), "check": ("Trying it out", 1), "tune": ("Making it faster", 8), "know": ("Asking what it knows", 2), "code": ("Letting it write code", 4)}      # words, and its share of the bar
-MODES = {"check": ("quick", "short"), "tune": ("setup", "short"), "know": ("quiz", "short"), "code": ("code", "short")}
+MOST = 4                             # so many models are compared at most. Each takes 10 to 30 minutes
+STEPS = {"get": ("Getting it", 8), "check": ("Trying it out", 1), "tune": ("Making it faster", 8), "know": ("Asking what it knows", 2), "code": ("Letting it write code", 8)}      # words, and its share of the bar
+MODES = {"check": ("quick", "short"), "tune": ("setup", "short"), "know": ("quiz", "medium"), "code": ("code", "contest")}
 SLOW = 6                             # tokens a second: below this, waiting for an answer is no fun
 
 
@@ -44,6 +45,8 @@ class Finder:
         try:
             self.saved = json.loads(self.file.read_text("utf-8"))
         except (OSError, ValueError):
+            self.saved = {"state": "off"}
+        if len(self.saved.get("models", ())) > 1 and self.saved.get("exam") != EXAM:      # compared with other questions: that choice is not worth much
             self.saved = {"state": "off"}
 
     # ------------------------------------------------------------ what is there, and what would be good
@@ -108,7 +111,7 @@ class Finder:
                 models.insert(0, {"key": "", "name": pick["name"], "repo": pick["repo"], "files": pick["files"], "done": []})
             if not models:
                 raise CommandError("There is no model here yet.")
-            self.saved = {"state": "on", "goal": goal, "models": models, "now": False, "begun": time.time()}
+            self.saved = {"state": "on", "goal": goal, "models": models, "exam": EXAM, "now": False, "begun": time.time()}
             self._changed()
         self.wake.set()
 
@@ -214,7 +217,10 @@ class Finder:
     def _known(self, key, step):
         """It was measured before, here or with the buttons under Models."""
         had = self.workshop.results.get(key, {})
-        return bool({"check": had.get("quick"), "tune": had.get("tuned"), "know": had.get("quiz"), "code": had.get("code")}[step])
+        if step in ("know", "code"):                             # only the same questions say who is better
+            last = had.get(MODES[step][0]) or {}
+            return last.get("exam") == EXAM and last.get("length") == MODES[step][1]
+        return bool(had.get({"check": "quick", "tune": "tuned"}[step]))
 
     def _tick_off(self, item, step):
         with self.lock:
@@ -320,11 +326,17 @@ class Finder:
                 "weight": STEPS[step][1] / whole if step else 0, "part": over / whole, "chosen": saved.get("chosen", {}), "found": found, "ready": any(r["usable"] for r in rows)}
 
 
+def sense(row):
+    """How good its answers are, from 0 to 1: what it knows, and how well it follows rules that work on each other. Knowing alone says little: small models know the usual things too."""
+    known = [row[k] for k in ("knows", "solved") if row[k] is not None]
+    return sum(known) / len(known) if known else 0
+
+
 def choose(rows):
     """The best key for each job: {chat, code, quick}. A small lead in a short test is chance, so then the quicker one wins."""
     able = [r for r in rows if r["right"] >= 5] or rows
     pleasant = [r for r in able if r["speed"] >= SLOW] or able
-    top = max(r["knows"] or 0 for r in pleasant)
-    chat = max((r for r in pleasant if (r["knows"] or 0) >= top - 0.07), key=lambda r: r["speed"])
+    top = max(map(sense, pleasant))
+    chat = max((r for r in pleasant if sense(r) >= top - 0.07), key=lambda r: r["speed"])
     code = max(able, key=lambda r: (r["solved"] or 0, -r["tries"], -r["seconds"]))
     return {"chat": chat["key"], "code": code["key"], "quick": max(able, key=lambda r: r["speed"])["key"]}

@@ -459,7 +459,7 @@ class Repeats(EngineTest):
                 return {"expected": "", "asked": "", "verdict": votes.pop(0), "reason": "The food was in the way.", "corrected_test": corrected}
             store = SimpleNamespace(step=lambda i: {}, update_step=lambda *a, **k: None, event=lambda *a: events.append(a[2]))
             keeper = SimpleNamespace(read=files.get)
-            me = SimpleNamespace(store=store, keeper=keeper, ask_json=ask, _diff=lambda *a: "", _changes=lambda s: [], _same_result=Engine._same_result, _only_adds=Engine._only_adds,
+            me = SimpleNamespace(store=store, keeper=keeper, cast=SimpleNamespace(coder="", planner="", second_coder=""), ask_json=ask, _diff=lambda *a: "", _changes=lambda s: [], _same_result=Engine._same_result, _only_adds=Engine._only_adds,
                                  _python=lambda: "", _limits=lambda: None, stop=None)
             step = {"id": 1, "title": "t", "start": "", "files": [], "goal": "", "interface": "", "must": [], "test": "js"}
             with patch("harness.engine.watching.watch", return_value=""), patch("harness.engine.step_text", return_value=""):

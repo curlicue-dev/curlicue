@@ -32,6 +32,7 @@ button.new { justify-content: flex-start; padding: 8px 11px; background: var(--p
 .composer:focus-within { border-color: var(--accent); }
 .composer textarea { background: none; border: 0; font-size: 17px; padding: 14px 16px 6px; min-height: 92px; resize: none; }
 .composer .row { padding: 6px 8px 6px 10px; }
+.who { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 0 10px; margin-top: -8px; } .who-one { display: grid; justify-items: start; min-width: 0; } .who-one > span { padding-left: 9px; } .who-keep { flex-basis: 100%; gap: 8px; padding-left: 9px; }
 .idea-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
 .idea-row .ideas { flex: 1 1 380px; }
 .surprise { border-color: var(--accent); background: none; color: var(--accent); font-weight: 600; border-radius: 99px; }

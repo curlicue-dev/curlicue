@@ -85,6 +85,33 @@ class Installing(unittest.TestCase):
             self.assertEqual([install.agreed("Sure?") for _ in range(3)], [True, False, False])
         said.assert_called_with("@ask Sure?")
 
+    def test_where_it_goes(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(install.os.environ, {"LOCALAPPDATA": folder}):
+            folder = Path(folder).resolve()
+            own = folder / "Elsewhere" / "Curlicue"
+            self.assertEqual(install.place(), install.usual())
+            install.remember(install.usual())
+            self.assertFalse(install._note().exists())           # nothing to remember about the usual place
+            install.remember(own)
+            self.assertEqual(install.place(), install.usual())   # it was deleted, or never finished
+            (own / "app").mkdir(parents=True)
+            (own / "app" / "main.py").write_text("x")
+            self.assertEqual(install.place(), own)               # the next version goes over it
+            (folder / "full").mkdir()
+            (folder / "full" / "holiday.jpg").write_text("x")
+            self.assertEqual([install.inside(p) for p in (folder / "full", folder / "new", own)], [folder / "full" / "Curlicue", folder / "new", own])
+            self.assertEqual(install.suits(own), "")
+            for bad in ("some/folder", r"\\server\share\x", str(install.HOME.parent / "x")):
+                self.assertTrue(install.suits(bad), bad)
+            with mock.patch.object(install, "file_system", return_value="exFAT"):
+                self.assertIn("NTFS", install.suits(own))
+            with mock.patch.object(install.tempfile, "TemporaryFile", side_effect=PermissionError):
+                self.assertIn("does not let", install.suits(own))
+
+    def test_the_folders_reach_the_installer(self):
+        with mock.patch.object(install.sys, "argv", ["install.py", "--packed", r"--place=D:\My = apps\Curlicue"]):
+            self.assertEqual((install.option("place"), install.option("home")), (r"D:\My = apps\Curlicue", ""))
+
     def test_the_disk_with_room_is_chosen(self):
         gb = 2**30
         for disks, wanted in (({"C:\\": 200 * gb, "D:\\": 900 * gb}, "C:\\"), ({"C:\\": 30 * gb, "D:\\": 900 * gb}, "D:\\"), ({"C:\\": 30 * gb, "D:\\": 40 * gb}, "C:\\"), ({"C:\\": 5 * gb}, "C:\\")):

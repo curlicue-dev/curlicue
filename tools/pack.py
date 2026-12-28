@@ -64,8 +64,10 @@ GOOD TO KNOW
 - It looks for new versions by itself, and installs them when you
   open it. Settings has a switch for that. Running the installer of
   a newer file works too. Chats, models and settings stay.
-- The app is in %LOCALAPPDATA%\\Programs\\Curlicue. Models and chats
-  are in C:\\Curlicue (or on another disk, if C: is nearly full).
+- The installer shows where the app and your models go, and you can
+  change both. If you do not: the app is in
+  %LOCALAPPDATA%\\Programs\\Curlicue, and models and chats are in
+  C:\\Curlicue (or on another disk, if C: is nearly full).
 - To remove Curlicue: delete those two folders, and the entry in
   the Start menu.
 """

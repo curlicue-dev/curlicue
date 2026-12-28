@@ -2,6 +2,7 @@
 import json
 import re
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -131,12 +132,39 @@ test("it rings and then dies out", () => {
         bad = extras.run_python(f"open(r'{self.home / 'stolen.txt'}', 'w')")
         self.assertFalse(bad["good"] or (self.home / "stolen.txt").exists() or (config.PROJECTS_DIR / "_chat-code").exists())
 
+    @unittest.skipUnless(config.SANDBOX_PYTHON.exists(), "needs the sandbox's Python")
+    def test_a_program_that_asks(self):
+        config.PROJECTS_DIR.mkdir()
+        heard = []
+        def until(true, seconds=15):
+            end = time.monotonic() + seconds
+            while not true() and time.monotonic() < end:
+                time.sleep(0.02)
+            return true()
+        self.assertNotIn("live", extras.start_python("print(1)", heard.append))
+        which = extras.start_python("name = input('Who? ')\nn = int(input('How many? '))\nprint(f'{name} x{n * 2}')", heard.append)["live"]
+        self.assertTrue(until(lambda: heard and heard[-1]["output"] == "Who? "))
+        extras.type_in(which, "Zoë\nand more")                  # one line stays one line
+        self.assertTrue(until(lambda: heard[-1]["output"].endswith("How many? ")))
+        extras.type_in(which, "21")
+        self.assertTrue(until(lambda: heard[-1].get("done")))
+        self.assertEqual((heard[-1]["good"], heard[-1]["output"]), (True, "Who? Zoë and more\nHow many? 21\nZoë and more x42\n"))
+        with self.assertRaises(CommandError):
+            extras.type_in(which, "late")
+        waits = extras.start_python("input('Forgotten? ')", heard.append)["live"]
+        self.assertTrue(until(lambda: heard[-1]["output"] == "Forgotten? "))
+        after = extras.start_python("input('Next? ')", heard.append)["live"]      # the new one takes its place
+        self.assertTrue(until(lambda: heard[-1].get("output") == "Next? "))
+        self.assertEqual([m["stopped"] for m in heard if m["id"] == waits and m.get("done")], ["you pressed Stop"])
+        extras.type_in(after)
+        self.assertTrue(until(lambda: heard[-1].get("done")))
+
     def test_the_cards_count_right(self):
         """The part of cards.js that calculates, as a plain script in the hidden browser."""
         source = (config.UI_DIR / "js" / "cards.js").read_text("utf-8")
         source = re.sub(r"^import [^\n]+\n", "", source, flags=re.M)
         source = re.sub(r"^export ", "", source, flags=re.M)
-        (self.home / "cards.js").write_text("const state = {}; const matchMedia = () => ({}); const h = () => ({}), icon = h, svg = h, inline = h;\n" + source, "utf-8")
+        (self.home / "cards.js").write_text("const state = {}, on = () => {}; const matchMedia = () => ({}); const h = () => ({}), icon = h, svg = h, inline = h;\n" + source, "utf-8")
         same = lambda name, code, answer: f"test({json.dumps(name)}, () => assertEqual(JSON.stringify({code}), {json.dumps(json.dumps(answer, separators=(',', ':'), ensure_ascii=False), ensure_ascii=False)}));"
         value = 'const value = (text, given) => { const rows = lines(text); const all = worth(rows, given); return rows.map((r) => all.get(r.name.toLowerCase())).map((v) => v instanceof Error ? "wrong" : Math.round(v * 1000) / 1000); };'
         tests = ["// load: cards.js", value,
@@ -144,6 +172,7 @@ test("it rings and then dies out", () => {
                  same("order of signs", 'value("a = 2 + 3 * 4\\nb = (2 + 3) * 4\\nc = 2 ^ 3 ^ 2\\nd = -2 ^ 2\\ne = 10 - 4 - 3")', [14, 20, 512, -4, 3]),
                  same("names with spaces, in any order", 'value("fuel cost = distance / 100 * use per 100 km * 2\\ndistance = 640 | km\\nuse per 100 km = 7.5 | litres")', [96, 640, 7.5]),
                  same("percent and money", 'value("price = $1,200 | $\\ntip = 10%\\ntotal = price * (1 + tip)\\nhalf = price * 50%")', [1200, 0.1, 1320, 600]),
+                 same("names with underscores", '[value("fuel_cost = trip_km * 2\\ntrip km = 4"), lines("fuel_cost = trip_km * 2 | $").map((r) => [r.name, r.rule])]', [[8, 4], [["fuel cost", "trip km * 2"]]]),
                  same("functions", 'value("a = max(1, 5, 3)\\nb = round(2.678, 1)\\nc = sqrt(81) + min(2, 1)")', [5, 2.7, 10]),
                  same("mistakes are said and stop nothing", 'value("a = b\\nb = a\\nc = 1 / 0\\nd = window.close()\\ne = 4 + 1")', ["wrong", "wrong", "wrong", "wrong", 5]),
                  same("a changed number", 'value("a = 2\\nb = a * 10", { a: 5 })', [5, 50]),
@@ -165,7 +194,7 @@ test("it rings and then dies out", () => {
                  same("another question under a result, or none", '((text) => { const { fixed } = readReport(text); return [readReport(`${fixed}\\n\\nWhy?\\n\\nReally?`).ask, readReport(fixed).ask, readReport(fixed).rows.length]; })(report("Sky", questions(pairs("q: Ours?\\na*: Earth\\na: Pluto")), { 0: 0 }))', ["Why?\n\nReally?", "", 1]),
                  same("another message is no result", '[readReport("I finished the quiz, it was fun.\\n\\n1. a\\n\\nb"), readReport("")]', [None, None])]
         rows = run_page_tests(Workspace(self.home), {"test_cards.js": "\n".join(tests)}, 30).tests
-        self.assertEqual(([(r["name"], r["error"]) for r in rows if not r["ok"]], len(rows)), ([], 20))
+        self.assertEqual(([(r["name"], r["error"]) for r in rows if not r["ok"]], len(rows)), ([], 21))
 
 
 if __name__ == "__main__":

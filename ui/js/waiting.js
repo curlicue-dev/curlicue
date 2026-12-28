@@ -22,6 +22,14 @@ const still = matchMedia("(prefers-reduced-motion: reduce)");
 export function stream() {
   const text = h("div", { class: "flow-text" }), node = h("div", { class: "flow", "aria-label": "Thoughts" }, text);
   let whole = "", shown = 0, running = false, carry = 0, last = 0;
+  /** Takes away what has long gone by. Only up to a word that begins a line: otherwise every line after it breaks in another place, and all the text jumps. */
+  function tidy() {
+    if (text.childElementCount < 400) return;
+    const left = text.getBoundingClientRect().left + parseFloat(getComputedStyle(text).paddingLeft) + 1;
+    let first = text.children[200];
+    while (first && !(first.getClientRects()[0]?.left <= left)) first = first.previousElementSibling;
+    if (first) while (text.firstChild !== first) text.firstChild.remove();
+  }
   function frame(time) {
     if (!node.isConnected || shown >= whole.length) { running = false; return; }
     requestAnimationFrame(frame);
@@ -36,7 +44,7 @@ export function stream() {
     carry = 0;
     text.append(h("span", {}, whole.slice(shown, to).replace(/\n{2,}/g, "\n").replace(/[*_#`]{1,3}/g, "")));
     shown = to;
-    while (text.childElementCount > 160) text.firstChild.remove();
+    tidy();
     node.scrollTop = node.scrollHeight;
   }
   return {

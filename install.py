@@ -10,6 +10,8 @@ program that runs models, from its official page. What is there already stays as
 The file that is made for sending (tools/pack.py) brings its own Python and starts this by itself with --packed: then the app is first
 copied to a place of its own, so that the unpacked folder can be thrown away. With --window it talks to setup_window.py: a line that
 starts with @part says how far a download is, and one with @ask is a question, answered with y or n.
+  --place=FOLDER   where the app goes, instead of the usual place
+  --home=FOLDER    where models, chats and pictures go
 """
 import hashlib
 import json
@@ -67,9 +69,68 @@ def fetch(asset, folder):
         packed.extractall(folder / "unpacked")               # leaves out ".." and drive letters by itself
 
 
-def place():
-    """Where a packed copy goes."""
+def _note():
+    """Remembers where the app went, for the installer of a newer version."""
+    return Path(os.environ["LOCALAPPDATA"]) / "Curlicue" / "place.txt"
+
+
+def usual():
     return Path(os.environ["LOCALAPPDATA"]) / "Programs" / "Curlicue"
+
+
+def place():
+    """Where a packed copy goes: over the one that is there, or to the usual place."""
+    try:
+        before = Path(_note().read_text("utf-8").strip())
+        if before.is_absolute() and (before / "app" / "main.py").exists():
+            return before
+    except (OSError, ValueError):
+        pass
+    return usual()
+
+
+def remember(target):
+    if target != usual() or _note().exists():
+        _note().parent.mkdir(parents=True, exist_ok=True)
+        _note().write_text(str(target), "utf-8")
+
+
+def file_system(folder):
+    import ctypes
+    kind = ctypes.create_unicode_buffer(40)
+    return kind.value if ctypes.windll.kernel32.GetVolumeInformationW(Path(folder).anchor, None, 0, None, None, None, kind, 40) else ""
+
+
+def suits(folder):
+    """What is wrong with a folder for the app or for the models, or "". A folder with other things in it is never used as it is, see inside()."""
+    folder = Path(folder)
+    if not folder.is_absolute() or str(folder).startswith("\\\\"):
+        return "Choose a folder on a disk of this computer."
+    if HOME.parent == folder or HOME.parent in folder.parents:
+        return "That is the unpacked folder, which you can throw away later. Choose another one."
+    if file_system(folder) not in ("NTFS", "ReFS"):
+        return "Curlicue needs a disk with the Windows file system (NTFS). Choose another disk."
+    there = next(p for p in (folder, *folder.parents) if p.exists())
+    try:
+        with tempfile.TemporaryFile(dir=there):
+            return ""
+    except OSError:
+        return "Windows does not let Curlicue write there. Choose another folder."
+
+
+def inside(folder):
+    """The folder that was picked, or a new one in it when other things are there already."""
+    folder = Path(folder)
+    try:
+        own = folder.name.lower() == "curlicue" or not folder.exists() or not any(folder.iterdir())
+    except OSError:
+        own = False
+    return folder if own else folder / "Curlicue"
+
+
+def option(name):
+    """The value of --name=value, or ""."""
+    return next((a.partition("=")[2] for a in sys.argv[1:] if a.startswith(f"--{name}=")), "")
 
 
 def carefully(source, target):
@@ -118,6 +179,14 @@ def disks():
     return found
 
 
+def free(folder):
+    """Bytes that are free on the disk of a folder that may not exist yet."""
+    try:
+        return shutil.disk_usage(Path(folder).anchor).free
+    except OSError:
+        return 0
+
+
 def agreed(question):
     try:
         if WINDOW:
@@ -156,18 +225,23 @@ def main():
     if sys.platform != "win32" or sys.version_info[:2] != (3, 13):
         raise SystemExit("This needs Windows and Python 3.13. Start it with: py -3.13 install.py")
     kinds, packed = [a for a in sys.argv[1:] if a in BUILDS], "--packed" in sys.argv
-    if len(kinds) > 1 or set(sys.argv[1:]) - {*BUILDS, "--offline", "--packed", "--window"}:
+    if len(kinds) > 1 or {a.partition("=")[0] for a in sys.argv[1:]} - {*BUILDS, "--offline", "--packed", "--window", "--place", "--home"}:
         raise SystemExit(__doc__)
-    if packed and HOME != place() / "app":
-        print(f"Copying Curlicue to {place()}")
+    target = Path(option("place") or place())
+    if packed and HOME.parent.resolve() != target.resolve():
+        for folder in filter(None, (target, option("home"))):
+            if wrong := suits(folder):
+                raise SystemExit(f"{folder}: {wrong}")
+        print(f"Copying Curlicue to {target}")
         try:
-            program, script = settle(HOME.parent, place())
+            program, script = settle(HOME.parent, target)
+            remember(target)
         except PermissionError as error:
             raise SystemExit(f"{error.filename} is in use. Close Curlicue and run this again.") from None
-        raise SystemExit(subprocess.run([str(program), str(script), *sys.argv[1:]], cwd=place()).returncode)
+        raise SystemExit(subprocess.run([str(program), str(script), *sys.argv[1:]], cwd=target).returncode)
     if packed and not (HOME / "machine.toml").exists():
-        home = choose_home(disks())
-        (HOME / "machine.toml").write_text(f"# Made by the installer. profiles/example.toml shows what else can be in here.\n[folders]\nhome = '{home}'\n", "utf-8")
+        home = Path(option("home") or choose_home(disks()))
+        (HOME / "machine.toml").write_text(f"# Made by the installer. profiles/example.toml shows what else can be in here.\n[folders]\nhome = {json.dumps(str(home), ensure_ascii=False)}\n", "utf-8")
         print(f"Models, chats and pictures will be in {home}")
     python = HOME / ".venv" / "Scripts" / "python.exe"
     if not python.exists():

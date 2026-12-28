@@ -1,6 +1,7 @@
 """The rules a plan must follow, checked without any model."""
 import json
 import unittest
+from unittest import mock
 from types import SimpleNamespace
 
 from tests.helpers import config                             # noqa: F401  (sets the paths up)
@@ -61,7 +62,7 @@ class Plans(unittest.TestCase):
             steps = {"a": {"id": "a", "interface": "A page", "files": ["index.html", "game.js"], "title": "T", "goal": "G", "must": [], "role": "code", "test": "page", "depends": []}}
             replies = iter(versions)
             store = SimpleNamespace(step=lambda i: steps[i], event=lambda *_: None, update_step=lambda i, **new: steps[i].update(new))
-            engine = SimpleNamespace(store=store, ask_json=lambda *_, **__: {"steps": [{"number": 1, "interface": next(replies), "must": must}]})
+            engine = SimpleNamespace(store=store, cast=SimpleNamespace(coder="", planner="", helper=""), ask_json=lambda *_, **__: {"steps": [{"number": 1, "interface": next(replies), "must": must}]})
             Planner(engine)._make_exact({"id": "j"}, [steps["a"]], "")
             self.assertEqual(steps["a"]["interface"], used)
 
@@ -92,6 +93,19 @@ class Plans(unittest.TestCase):
         self.assertTrue(problems_with(step(goal="Do it")))
         self.assertTrue(problems_with(step(files=[])))
         self.assertTrue(problems_with(step(must=[])))
+
+
+class WhoDoesWhat(unittest.TestCase):
+    def test_a_job_has_its_own_models(self):
+        from harness import scheduler
+        with mock.patch.object(config, "MODELS", dict.fromkeys("abcd")), mock.patch.object(config, "PLANNER", "a"), mock.patch.object(config, "HELPER", "a"), mock.patch.object(config, "CODER", "b"), mock.patch.object(config, "SECOND_CODER", "a"):
+            self.assertEqual(scheduler.cast(), scheduler.Cast("a", "b", "a", "a"))
+            who = scheduler.cast({"models": {"planner": "c", "coder": "gone"}})
+            self.assertEqual(who, scheduler.Cast("c", "b", "a", "c"))      # the helper follows the planner, and one that is gone is replaced
+            step = {"id": "1", "parent": None, "role": "code", "test": "none", "state": "ready", "depends": [], "phase": None, "skipped_over": 0, "title": "x"}
+            self.assertEqual([r["model"] for r in scheduler.preview([step], None, scheduler.cast({"models": {"coder": "d"}}))], ["d"])
+            with mock.patch.object(config, "HELPER", "d"):
+                self.assertEqual(scheduler.cast({"models": {"planner": "c"}}).helper, "d")
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -53,6 +54,79 @@ class Waiting(unittest.TestCase):
 
     def js(self, code, seconds=20):
         return self.tab.evaluate(code, seconds)
+
+    def test_thoughts_never_break_their_lines_anew(self):
+        """A quick model: what was written stays where it stands in its line, also when the oldest words are taken away."""
+        said = json.loads(self.js("""(async () => { const { stream } = await import('/js/waiting.js'); const flow = stream(), box = document.createElement('div');
+          box.style.cssText = 'position:fixed;inset:0;z-index:99;width:640px;background:#222'; box.append(flow.node); document.body.append(box);
+          const words = 'so the user wants something that works and I should think about which of these many ways is good enough here before writing'.split(' ');
+          let text = '', n = 0, jumps = 0, most = 0; const was = new Map();
+          const until = performance.now() + 9000;
+          while (performance.now() < until) {
+            for (let k = 0; k < 3; k++) text += words[(n * 7 + (n++ >> 3)) % words.length] + ' ';
+            flow.set(text); await new Promise(requestAnimationFrame);
+            const all = [...flow.node.querySelectorAll('span')]; most = Math.max(most, all.length);
+            for (const s of all.slice(-60, -1)) { const x = Math.round(s.getClientRects()[0]?.left ?? -1); if (was.has(s) && was.get(s) !== x) jumps++; was.set(s, x); }
+          }
+          const gone = was.size - flow.node.querySelectorAll('span').length; box.remove(); return JSON.stringify({ jumps, most, gone }); })()""", 30))
+        self.assertEqual(said["jumps"], 0, said)
+        self.assertLess(said["most"], 900)                       # and it does not grow for ever
+        self.assertGreater(said["gone"], 0)
+
+    def test_a_block_for_every_question_is_one_quiz(self):
+        one = lambda n: f"```quiz\ntitle: Question {n}\nq: What is {n}?\nright: Number {n}\nwrong: Nothing\nwhy: It is number {n}.\n```\n"
+        show = """(async () => { const { markdown } = await import('/js/markdown.js'), { card, placing } = await import('/js/cards.js'); placing('t' + Math.random()); const box = document.createElement('div');
+          box.append(...markdown(%s, (kind, code, busy) => card(kind, code, busy))); const quizzes = [...box.querySelectorAll('div.quiz')].filter((q) => !q.parentElement.closest('div.quiz'));
+          return JSON.stringify([quizzes.length, [1, 2, 3].map((n) => box.textContent.includes(`What is ${n}?`)), box.textContent.includes('```')]); })()"""
+        for text in ("Here you go:\n\n" + "\n".join(map(one, (1, 2, 3))), one(1) + "\n### Question 2\n\n" + one(2) + one(3) + "\nHave fun!"):
+            self.assertEqual(json.loads(self.js(show % json.dumps(text))), [1, [True] * 3, False], text)
+        apart = one(1) + "\nNow something quite different, with a long explanation of why it matters so much here.\n\nAnd one more paragraph.\n\n" + one(2)
+        self.assertEqual(json.loads(self.js(show % json.dumps(apart)))[0], 2)
+
+    @unittest.skipUnless(config.SANDBOX_PYTHON.exists(), "needs the sandbox's Python")
+    def test_typing_into_a_program(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as box, mock.patch.object(config, "PROJECTS_DIR", Path(box)):
+            self.js("""(async () => { const { runner } = await import('/js/cards.js'); window.run = runner("name = input('Who? ')\\nprint('Hi', name)", () => {}); run.style.cssText = 'position:fixed;inset:0;z-index:99'; document.body.append(run); run.querySelector('button').click(); })()""")
+            def until(code):
+                for _ in range(60):
+                    self.tab.pump(0.2)
+                    if self.js(code):
+                        return True
+            self.assertTrue(until("run.querySelector('pre')?.textContent === 'Who? '"))
+            self.js("run.querySelector('input').value = 'Bo'; run.querySelector('form').requestSubmit()")
+            self.assertTrue(until("run.querySelector('pre')?.textContent === 'Who? Bo\\nHi Bo\\n' && !run.querySelector('input') && run.innerText.includes('Done in')"))
+            self.js("run.remove()")
+
+    def test_models_for_one_job_and_as_the_usual_ones(self):
+        some = next(iter(config.MODELS.values()))
+        models = {k: replace(some, key=k, name=n, trial=False, path=Path(__file__), about="Good at many things") for k, n in (("big", "Big Planner 30B"), ("quick", "Quick Coder 12B"), ("other", "Other One 20B"))}
+        asked, saved = [], []
+        with mock.patch.object(config, "MODELS", models), mock.patch.object(config, "PLANNER", "big"), mock.patch.object(config, "HELPER", "big"), mock.patch.object(config, "CODER", "quick"), mock.patch.object(config, "SECOND_CODER", "big"), \
+                mock.patch.object(self.centre.engine, "submit", lambda request, *more, models=None: asked.append(models) or "x"), mock.patch.object(self.centre.shop, "_save", lambda change: saved.append(change({"roles": {}}))):
+            self.tab.open(self.centre.launch_address())
+            self.tab.pump(1.2)
+            self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Agent').click()")
+            self.tab.pump(0.8)
+            shown = lambda: json.loads(self.js("JSON.stringify([...document.querySelectorAll('.who-one .pick')].map((b) => b.innerText.trim()))"))
+            self.assertEqual(shown(), ["Big Planner 30B", "Quick Coder 12B", "Big Planner 30B"])
+            choose = lambda n, name: self.js(f"document.querySelectorAll('.who-one .pick')[{n}].click(); [...document.querySelectorAll('.who-one')[{n}].querySelectorAll('[role=option]')].find((b) => b.innerText.includes('{name}')).click()")
+            choose(1, "Other One")
+            self.tab.pump(0.3)
+            self.assertEqual(shown()[1], "Other One 20B")
+            if os.environ.get("SHOT"):
+                self.js("document.querySelectorAll('.who-one .pick')[2].click()")
+                self.tab.pump(0.4)
+                self.tab.screenshot(Path(os.environ["SHOT"]))
+                self.js("document.querySelectorAll('.who-one .pick')[2].click()")
+            self.js("const t = document.querySelector('.home textarea'); t.value = 'A clock'; [...document.querySelectorAll('.home .composer button')].at(-1).click()")
+            self.tab.pump(0.8)
+            self.assertEqual((asked, config.CODER), ([{"planner": "big", "coder": "other", "second_coder": "big"}], "quick"))      # for this job only
+            self.js("document.querySelector('.who-one') || [...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Agent').click()")
+            self.tab.pump(0.5)
+            choose(1, "Other One")
+            self.js("document.querySelector('.who-keep button').click()")
+            self.tab.pump(0.6)
+            self.assertEqual((config.CODER, config.PLANNER, len(saved), self.js("Boolean(document.querySelector('.who-keep'))")), ("other", "big", 1, False))
 
     def test_long_names_stay_inside_the_memory_bars(self):
         self.centre.store.broadcast({"type": "gauges", **self.reading, "users": self.users, "loaded": NAME})

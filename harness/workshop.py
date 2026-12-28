@@ -41,7 +41,9 @@ WRITING = {"Python": "Write a Python class LRUCache with get and put, without im
 CHIPS = (("cuda", "NVIDIA"), ("hip", "AMD ROCm"), ("sycl", "Intel SYCL"), ("vulkan", "Vulkan"))      # the part of llama.cpp that a build has for a graphics chip: ggml-<this>.dll
 MIX = {"short": (("python", ("versions", "brackets")), ("js", ("run length", "editor"))),
        "medium": (("python", ("brackets", "calculator", "maze", "free time")), ("js", ("run length", "word wrap", "spiral", "editor")), ("cpp", ("versions",)), ("rust", ("versions",)), ("csharp", ("versions",))),
-       "long": (*((name, ("versions", "brackets", "calculator", "maze", "word wrap", "spiral", "snake", "free time", "editor", "league")) for name in ("python", "js")), *((name, ("versions", "brackets")) for name in ("cpp", "rust", "csharp")))}
+       "long": (*((name, ("versions", "brackets", "calculator", "maze", "word wrap", "spiral", "snake", "free time", "editor", "league")) for name in ("python", "js")), *((name, ("versions", "brackets")) for name in ("cpp", "rust", "csharp"))),
+       "contest": (("python", ("bank", "falling blocks", "quoted fields", "sheet", "snake")), ("js", ("editor", "free time", "league")))}      # models beside each other: only tasks that some good ones get wrong
+EXAM = 2                             # a new number when the questions or their checking change: older results cannot stand beside new ones
 FACTS = (("harbour", "4817"), ("violin", "2093"), ("glacier", "7756"), ("lantern", "3368"))
 AHEAD = (1, 2, 3, 4, 5, 8, 12)                                 # how many words to guess. MEASURED: the best number was 1 for one model, 2 for another and 5 for a third, and it differs between builds too
 ROOM_LEFT = 600                      # MB that must stay free in a long conversation, or a small thing next to it stops the model
@@ -169,7 +171,7 @@ class Workshop(Room):
         with self.lock:
             self.check_free()
             self.models.quiet = key in config.PRIVATE_MODELS     # otherwise the log says why a setting did not work
-            self.now = {"key": key, "name": model.name, "mode": mode, "length": length if length in LENGTHS else "medium", "begun": time.time(), "battery": not monitor.reading()["plugged_in"], "rows": [], "trials": [], "problem": "", "better": None}
+            self.now = {"key": key, "name": model.name, "mode": mode, "length": length if length in (*LENGTHS, "contest") else "medium", "begun": time.time(), "battery": not monitor.reading()["plugged_in"], "rows": [], "trials": [], "problem": "", "better": None}
             self.span = (0, 1)
             self.pushed = False
             self._begin({"setup": self._set_up, "tune": self._tune, "code": self._code, "quiz": self._quiz, "context": self._context}.get(mode, self._quick), model)
@@ -496,10 +498,11 @@ class Workshop(Room):
         asked = knowledge.pick(self.now["length"])
         for number, (kind, question, pattern) in enumerate(asked):
             self._say(f"Question {number + 1} of {len(asked)}", phase="writing", part=number / len(asked))
-            reply = self.models.chat([{"role": "system", "content": knowledge.HOW}, {"role": "user", "content": question}], max_tokens=400 if model.always_thinks else 120, stop=stop, temperature=0.1)
+            # one that always thinks needs room for that, or it is cut off before it has answered
+            reply = self.models.chat([{"role": "system", "content": knowledge.HOW}, {"role": "user", "content": question}], thinking=model.always_thinks, budget=800, max_tokens=400 if model.always_thinks else 120, stop=stop, temperature=0.1)
             self.now["rows"].append({"kind": kind, "question": question, "answer": reply.text.strip()[:300], "right": knowledge.right(pattern, reply.text)})
             self._show()
-        self._keep(model.key, quiz={"length": self.now["length"], "rows": self.now["rows"]})
+        self._keep(model.key, quiz={"length": self.now["length"], "exam": EXAM, "rows": self.now["rows"]})
 
     # ------------------------------------------------------------ programming tasks with known answers
     def _code(self, visit, stop, model):
@@ -511,7 +514,7 @@ class Workshop(Room):
         self.now["doing"] = "Loading the model"
         self.models.catalogue = {model.key: model}
         part = self.results.get(model.key, {}).get("code_part") or {}
-        if part.get("length") == self.now["length"]:
+        if part.get("length") == self.now["length"] and part.get("exam") == EXAM:
             self.now["rows"] = list(part["rows"])
         done = {(r["language"], r["task"]) for r in self.now["rows"]}
         project = "model-test"
@@ -525,11 +528,11 @@ class Workshop(Room):
                     continue
                 self._say(f"{exercises.NAMES[language][0]}: {name}", phase="writing", part=number / len(tasks))
                 self.now["rows"].append(self._solve(stop, model, language, name, folder, project))
-                self._keep(model.key, code_part={"length": self.now["length"], "rows": self.now["rows"]})
+                self._keep(model.key, code_part={"length": self.now["length"], "exam": EXAM, "rows": self.now["rows"]})
                 self._show()
         finally:
             shutil.rmtree(folder, ignore_errors=True)
-        self._keep(model.key, code={"length": self.now["length"], "rows": self.now["rows"]}, code_part=None)
+        self._keep(model.key, code={"length": self.now["length"], "exam": EXAM, "rows": self.now["rows"]}, code_part=None)
 
     def _solve(self, stop, model, language, name, folder, project):
         solve, text, cases = {**exercises.TASKS, **exercises.HARD}[name]
@@ -538,7 +541,7 @@ class Workshop(Room):
         row = {"language": exercises.NAMES[language][0], "task": name, "passed_on": 0, "problem": "", "speed": 0, "code": "", "tokens": 0}
         # MEASURED: with 2,000 tokens of thinking good models were stopped in the middle, and looked worse than they are
         most = min(3000, model.context // 3)
-        budget = max(1000, min({"short": 2000, "medium": 4000, "long": 8000}[self.now["length"]], model.context - 2 * most - 2000))
+        budget = max(1000, min({"short": 2000, "medium": 4000, "contest": 4000, "long": 8000}[self.now["length"]], model.context - 2 * most - 2000))
         for number in (1, 2):
             reply = self.models.chat(messages, thinking=model.always_thinks or number == 2 and model.can_think, budget=budget, max_tokens=most, stop=stop)
             code = exercises.code_in(reply.text)

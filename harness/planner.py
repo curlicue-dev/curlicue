@@ -193,7 +193,7 @@ class Planner:
             said.append(f"You asked: {qa['question']}\nThe user said: {qa['answer']}")
         if round_number > 1:
             said.append("Update the brief with these answers. Only ask something new if an answer made it necessary.")
-        found = self.engine.ask_json("understand", config.PLANNER, "\n\n".join(said), UNDERSTAND_CHANGE if job.get("existing") else UNDERSTAND, job, thinking=True)
+        found = self.engine.ask_json("understand", self.engine.cast.planner, "\n\n".join(said), UNDERSTAND_CHANGE if job.get("existing") else UNDERSTAND, job, thinking=True)
         faults_said = [f for f in found.get("faults", []) if f["steps"].strip() and f["right"].strip()]
         if faults_said:                                          # everybody who plans, tests, writes or checks sees the brief
             found["brief"] += "\n\nWHAT GOES WRONG NOW (after the change, exactly these steps must go right)\n" + "\n".join(f"- Do: {f['steps']}\n  Now: {f['now']}\n  Right: {f['right']}" for f in faults_said)
@@ -206,7 +206,7 @@ class Planner:
         if round_number <= config.MAX_QUESTION_ROUNDS:
             for question in questions:
                 verdict = self.engine.ask_json(
-                    "filter_question", config.HELPER,
+                    "filter_question", self.engine.cast.helper,
                     f"REQUEST\n{job['request']}\n\nALREADY DECIDED\n" + "\n".join(f"- {a['text']}" for a in assumptions) +
                     f"\n\nQUESTION\n{question['question']}\nPossible default: {question['default']}\nWhy it matters: {question['why']}",
                     FILTER, job)
@@ -246,7 +246,7 @@ class Planner:
         size = {f["path"]: f["chars"] for f in found["files"]}
         if sum(size[p] for p in ranked) <= 13_000 or len(ranked) <= 2:
             return ranked
-        reply = self.engine.ask_json("choose_files", config.PLANNER, f"REQUEST\n{job['request']}\n\n{survey.own_rules(space)}\n\nMAP\n{survey.map_text(found, 9000, ranked[:12])}",
+        reply = self.engine.ask_json("choose_files", self.engine.cast.planner, f"REQUEST\n{job['request']}\n\n{survey.own_rules(space)}\n\nMAP\n{survey.map_text(found, 9000, ranked[:12])}",
                                      obj(files={"type": "array", "items": TEXT, "maxItems": 8}, search={"type": "array", "items": TEXT, "maxItems": 4}), job, thinking=True, max_tokens=900)
         chosen = [p for p in reply["files"] if p in size]
         for text in reply["search"]:                             # the map does not show everything, such as words on the screen
@@ -276,7 +276,7 @@ class Planner:
         said = self.describe(job, 20_000) + (f"\n\nYOUR LAST PLAN WAS REJECTED\n{feedback}" if feedback else "")
         steps, reminded = [], False
         for _ in range(3):
-            reply = self.engine.ask_json("plan", config.PLANNER, said, obj(steps=step_list(1, 12)), job, thinking=True,
+            reply = self.engine.ask_json("plan", self.engine.cast.planner, said, obj(steps=step_list(1, 12)), job, thinking=True,
                                          abilities=self.engine.abilities(job), max_tokens=4500)
             steps = [clean_step(s) for s in reply["steps"]]
             problems = [f"Step {i} ({s['title']}): {p}" for i, s in enumerate(steps, 1) for p in problems_with(s)]
@@ -308,7 +308,7 @@ class Planner:
                 continue
             group = [self.store.step(s["id"]) for s in group]
             text = "\n\n".join(step_text(s, n) for n, s in enumerate(group, 1))
-            reply = self.engine.ask_json("check_plan", config.PLANNER, f"{about}THE PLAN\n{text}", obj(problems=TEXTS, steps=rewritten(len(group))), job, mend=True,
+            reply = self.engine.ask_json("check_plan", self.engine.cast.planner, f"{about}THE PLAN\n{text}", obj(problems=TEXTS, steps=rewritten(len(group))), job, mend=True,
                                          thinking=True, max_tokens=5000, budget=2000 if job.get("existing") and len(group) < 3 else None)      # a small change has less to check
             found = [p.strip() for p in reply["problems"] if p.strip()][:6]
             self.store.event(job["id"], "plan_checked", {"problems": found})
@@ -328,7 +328,7 @@ class Planner:
         for _ in range(4):
             now = [self.store.step(s["id"]) for s in group]
             text = f"{about}THE PLAN\n" + "\n\n".join(step_text(s, n) for n, s in enumerate(now, 1))
-            steps = self.engine.ask_json("refine", config.CODER, text + why, obj(steps=rewritten(len(group))), job, max_tokens=5000)["steps"]
+            steps = self.engine.ask_json("refine", self.engine.cast.coder, text + why, obj(steps=rewritten(len(group))), job, max_tokens=5000)["steps"]
             known = " ".join([about] + [s["interface"] for s in now] + [s["interface"] for s in steps])
             reasons = []
             for item in sorted(steps, key=lambda s: s["number"]):
@@ -398,7 +398,7 @@ class Planner:
         """Replaces a step with smaller ones underneath it. Returns False if the split makes no sense."""
         if raw_steps is None:
             reply = self.engine.ask_json(
-                "split", config.CODER, f"{self.describe(job)}\n\nTHE BIG STEP\n{step_text(step)}",
+                "split", self.engine.cast.coder, f"{self.describe(job)}\n\nTHE BIG STEP\n{step_text(step)}",
                 obj(steps=step_list(2, 4)), job, step=step, thinking=True)
             raw_steps = reply["steps"]
         parts = [clean_step(s) for s in raw_steps]
@@ -421,7 +421,7 @@ class Planner:
     def review(self, job):
         """Returns True if the whole plan was thrown away and made again."""
         steps = self.store.steps(job["id"])
-        verdict = self.engine.ask_json("review_plan", config.CODER, f"{self.describe(job)}\n\nPLAN\n{plan_text(steps)}", REVIEW, job,
+        verdict = self.engine.ask_json("review_plan", self.engine.cast.coder, f"{self.describe(job)}\n\nPLAN\n{plan_text(steps)}", REVIEW, job,
                                        thinking=True)
         self.store.event(job["id"], "plan_review", {"verdict": verdict["verdict"], "reasons": verdict["reasons"], "steps": len(steps)})
         if verdict["verdict"] == "simplify":

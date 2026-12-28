@@ -17,6 +17,7 @@ FILE = config.DATA_DIR / "device.json"
 SIGN = re.compile(r"[0-9a-f]{16}")
 MOST = 200_000                       # bytes: more is no such file
 NUMBERS = ("mb", "context", "reads", "writes", "edits", "right", "of", "gain", "knows", "solved", "holds")
+SCORES = ("right", "knows", "solved")      # here nothing at all is a result too
 
 
 def sign(file=None):
@@ -45,7 +46,7 @@ def row(name, file, mb, context, had):
     found = {"mb": round(mb), "context": context, "reads": quick.get("reading"), "writes": quick.get("writing"), "edits": quick.get("editing"), "right": quick.get("right"), "of": quick.get("of"),
              "gain": tuned.get("gain") if tuned.get("better") else None, "knows": sum(r["right"] for r in quiz) / len(quiz) if quiz else None,
              "solved": sum(bool(r["passed_on"]) for r in code) / len(code) if code else None, "holds": (had.get("limit") or {}).get("most")}
-    return {"name": name, "file": file, **{k: round(v, 2) for k, v in found.items() if v}}
+    return {"name": name, "file": file, **{k: round(v, 2) for k, v in found.items() if v is not None and (v or k in SCORES)}}
 
 
 def report(name, results, size_of, file=None):
@@ -65,7 +66,7 @@ def read(data):
         if not SIGN.fullmatch(d["id"]):
             return None
         return {"id": d["id"], "name": text(d.get("name"), 30) or "PC", "chip": text(d.get("chip")), "card": number(d.get("card")), "ram": number(d.get("ram")), "room": number(d.get("room")), "own": d.get("own") is True,
-                "models": [{"name": text(m.get("name")), "file": text(m.get("file"), 200), **{k: number(m[k]) for k in NUMBERS if number(m.get(k))}} for m in d["models"][:200] if isinstance(m, dict)]}
+                "models": [{"name": text(m.get("name")), "file": text(m.get("file"), 200), **{k: number(m[k]) for k in NUMBERS if number(m.get(k)) or k in SCORES and m.get(k) == 0}} for m in d["models"][:200] if isinstance(m, dict)]}
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
 

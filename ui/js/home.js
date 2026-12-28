@@ -3,10 +3,27 @@ import { ago, h, icon, toast } from "./util.js";
 import { load, on, post, state } from "./state.js";
 import { JOB } from "./words.js";
 import { environmentSheet } from "./sheets.js";
+import { picker } from "./menu.js";
 
 const CHANGES = ["Fix a bug: ", "Add a dark mode", "Make the text bigger and easier to read", "Add a setting for the speed"];
 const IDEAS = ["Make me a Snake game", "A web page that tests my reaction time", "A Python script that renames photos by date", "A colourful clock with a night mode"];
 export const PERSISTENCE = { quick: ["Quick", "2 tries for each step"], normal: ["Normal", "5 tries for each step"], relentless: ["Relentless", "Keeps trying until you stop it"] };
+
+const WHO = { planner: ["Plans and checks", "Reads what you want, makes the plan and checks the work"], coder: ["Writes the code", "Writes the tests and the code"], second_coder: ["Helps when stuck", "Takes over when a step keeps failing"] };
+
+/** Which model does what in the next job. The usual ones are picked already. Nothing outside the Agent section changes. */
+function whoDoesWhat() {
+  const box = h("div", { class: "who", role: "group", "aria-label": "Models for this job" });
+  const chosen = home.models = Object.fromEntries(Object.keys(WHO).map((key) => [key, state.models[home.models?.[key]] ? home.models[key] : state.roles?.[key]]));
+  const draw = () => {
+    const options = Object.entries(state.models).filter(([, m]) => m.chat).map(([key, m]) => ({ key, name: m.name, about: m.ready ? m.about : "", off: m.ready ? "" : "Its file is not here" }));
+    const other = Object.keys(WHO).some((key) => chosen[key] !== state.roles[key]);
+    box.replaceChildren(...Object.entries(WHO).map(([key, [name, about]]) => h("div", { class: "who-one", title: about }, h("span", { class: "small faint" }, name), picker({ label: name, value: chosen[key], options, down: true, pick: (which) => { chosen[key] = which; draw(); } }))),
+      other ? h("div", { class: "row who-keep" }, h("span", { class: "small muted" }, "For this job."), h("button", { type: "button", class: "small", onclick: async () => { const now = await post("agent-models", chosen); if (now) { state.roles = now.roles; toast("The Agent uses these from now on."); draw(); } } }, icon("check"), "Always use these"), h("button", { type: "button", class: "small quiet", onclick: () => { Object.assign(chosen, state.roles); draw(); } }, "Back to the usual")) : "");
+  };
+  draw();
+  return box;
+}
 
 export function persistencePicker(value, change) {
   const box = h("div", { class: "segments", role: "group", "aria-label": "Persistence" });
@@ -69,9 +86,9 @@ export function home() {
     if (changing && !folder.value.trim()) { toast("Choose the project folder first."); return folder.focus(); }
     const all = [button, ...cards.children];
     all.forEach((b) => { b.disabled = true; });
-    const done = await post("start", idea ? { request: idea.request, folder: "", persistence, environment: idea.environment } : { request: text.value, folder: changing ? folder.value : "", persistence, environment: environment.value });
+    const done = await post("start", idea ? { request: idea.request, folder: "", persistence, environment: idea.environment, models: home.models } : { request: text.value, folder: changing ? folder.value : "", persistence, environment: environment.value, models: home.models });
     all.forEach((b) => { b.disabled = false; });
-    if (done) { home.folder = home.text = ""; home.changing = false; await load(); }
+    if (done) { home.folder = home.text = ""; home.changing = false; home.models = null; await load(); }
   };
   const button = h("button", { class: "main", onclick: () => start() }, "Start", icon("send"));
   text.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); start(); } });
@@ -83,6 +100,7 @@ export function home() {
     h("div", { class: "home-top" }, kinds, title),
     place,
     h("div", { class: "composer" }, text, h("div", { class: "row" }, persistencePicker(persistence, (v) => { persistence = v; }), h("span", { class: "grow" }), button)),
+    !state.unlinked && whoDoesWhat(),
     h("div", { class: "idea-row" }, surprise, ideas), cards,
     missing.length > 0 && h("div", { class: "line warn" }, icon("alert"), state.unlinked || `Not downloaded yet: ${missing.join(", ")}.`),
     h("details", {}, h("summary", {}, "Python packages"), h("div", { class: "row wrap" }, h("div", { class: "grow" }, environment), h("button", { type: "button", onclick: environmentSheet }, icon("box"), "Make an environment"))),

@@ -2,6 +2,27 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.14.0
+
+A fairer and harder comparison of your models, and you choose who does what for the Agent.
+
+### New
+- **Choose the models of the Agent**: under the request you pick who plans and checks, who writes the code and who helps when it is stuck. It counts for that job, or press "Always use these"
+- **Python that asks**: a program with `input()` now waits for what you type, right under the code
+- The installer shows where the app and the models go, and both can be changed
+
+### Better
+- **Find my best model** is much harder: 54 questions and 8 real programming tasks for each model, instead of 18 and 4. For chatting it takes the one that knows and solves the most, and speed only decides when two are nearly equal. Compare your models once more: earlier results are not used
+- Several questions become one quiz, and not a quiz for each question
+- A connector's address works without `https://` in front, and a problem is said in the form, where what you typed stays
+
+### Fixed
+- On some computers Python added a line about its "real location". It is gone. It could also make right answers count as wrong in the programming tests
+- The thoughts of a model no longer jump about while they are written
+- Models mix up the tools less often with what they are asked to make
+- The calculator shows names without underscores
+- After an update the old copy could go on in the background and send old results
+
 ## 1.13.2
 
 Find my best model knows the models that you already have.

@@ -28,6 +28,13 @@ class EscapeFiles(SandboxTest):
         self.assertIn("42", result.output)
         self.assertEqual((self.folder / "made.txt").read_text(), "hi")
 
+    def test_a_remark_of_python_itself_is_no_answer(self):
+        """On some disks it stands in front of all that a program prints. It made every right answer of the coding test wrong."""
+        remark = "Failed to find real location of D:\\\\AI\\\\python.exe"
+        result = self.python(f"print('{remark}')\nprint(43)\nprint('Failed to find the key')")
+        self.assertEqual(result.output.split("\n")[0].strip(), "43")
+        self.assertIn("Failed to find the key", result.output)
+
     def test_temporary_folders_work_and_stay_private(self):
         result = self.python("import os, tempfile\nwith tempfile.TemporaryDirectory() as d:\n    p = os.path.join(d, 'a.txt')\n    open(p, 'w').write('hi')\n    print(open(p).read(), d)")
         self.assertTrue(result.output.startswith("hi "), result)

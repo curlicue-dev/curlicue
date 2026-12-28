@@ -88,12 +88,15 @@ def _at_home(host):
 
 
 def check_address(address):
-    parts = urlsplit(str(address).strip())
-    if parts.username or not parts.hostname or parts.scheme not in ("https", "http") or len(str(address)) > 2000:
+    address = str(address).strip()
+    if address and "://" not in address:                         # as people write it: example.com/mcp
+        address = ("http://" if _at_home(urlsplit(f"//{address}").hostname or "") else "https://") + address
+    parts = urlsplit(address)
+    if parts.username or not parts.hostname or parts.scheme not in ("https", "http") or len(address) > 2000:
         raise CommandError("Type the whole address of the connector, such as https://example.com/mcp")
     if parts.scheme == "http" and not _at_home(parts.hostname):
         raise CommandError("An address on the internet has to begin with https://, or others could read along.")
-    return str(address).strip()
+    return address
 
 
 class _Stay(urllib.request.HTTPRedirectHandler):

@@ -53,7 +53,7 @@ class Base(unittest.TestCase):
         holder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(holder.cleanup)
         self.home, self.said = Path(holder.name), []
-        for name, value in (("MODELS_DIR", self.home / "models"), ("LINKED_FILE", self.home / "linked.json"), ("MODELS", dict(config.MODELS)), ("REPLY_ROOM", dict(config.REPLY_ROOM))):
+        for name, value in (("MODELS_DIR", self.home / "models"), ("LINKED_FILE", self.home / "linked.json"), ("MODELS", dict(config.MODELS)), ("REPLY_ROOM", dict(config.REPLY_ROOM)), *((n, getattr(config, n)) for n in shop.ROLES.values())):
             patch = mock.patch.object(config, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -108,10 +108,11 @@ class Linking(Base):
             self.shop.link(file)
         self.shop.give_role("coder", key)
         view = self.shop.view({})
-        self.assertTrue(view["restart"])                                         # roles count from the next start
+        self.assertEqual((view["restart"], config.CODER), (False, key))         # roles count at once
         self.assertEqual(next(m for m in view["models"] if m["key"] == key)["roles"], ["coder"])
         self.shop.unlink(key)
         self.assertEqual((config.linked()["models"], config.linked()["roles"], key in config.MODELS), ({}, {}, False))
+        self.assertEqual(config.CODER, config.PLANNER)                           # somebody else does its job
         self.assertTrue(file.exists())
         with self.assertRaisesRegex(CommandError, "machine.toml"):
             self.shop.unlink(config.PLANNER)

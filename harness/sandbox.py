@@ -349,6 +349,10 @@ class Result:
         return self.exit_code == 0 and not self.stopped
 
 
+# Python says this on some disks, because a sandbox may not ask Windows where a disk really is. Nothing is wrong then, but it stood in front of every answer
+REMARK = re.compile(r"^Failed to find real location of [^\r\n]*(?:\r?\n|\Z)", re.M)
+
+
 class _Capture:
     """Keeps the start and end of the output, so endless printing cannot fill memory."""
 
@@ -469,8 +473,9 @@ def clean_environment(temp, extra=None):
 
 
 def run(program, args, project_id, cwd, limits=config.LIMITS, stop: threading.Event | None = None, env=None,
-        visible=False):
-    """Runs one program with a list of arguments. Returns when it and everything it started has ended."""
+        visible=False, talk=None):
+    """Runs one program with a list of arguments. Returns when it and everything it started has ended.
+    talk: somebody types while it runs. It gets begin(write) once, and look(text) with all output so far about ten times a second."""
     prepare_runtime()
     program = Path(program)
     if not program.is_absolute() or not program.exists():
@@ -489,12 +494,18 @@ def run(program, args, project_id, cwd, limits=config.LIMITS, stop: threading.Ev
         nul = k32.CreateFileW("NUL", 0x80000000, 3, C.byref(inherit), 3, 0, None)
         token = _container_token(sid)
         handles = [read_end, nul, token]
+        keys, type_end = nul, W.HANDLE()                         # what the program reads as typed in
+        if talk:
+            keys = W.HANDLE()
+            _check(k32.CreatePipe(C.byref(keys), C.byref(type_end), C.byref(inherit), 0), "CreatePipe")
+            k32.SetHandleInformation(type_end, 1, 0)
+            handles += [keys, type_end]
 
         size = C.c_size_t()
         k32.InitializeProcThreadAttributeList(None, 2, 0, C.byref(size))
         attribute_list = C.create_string_buffer(size.value)
         _check(k32.InitializeProcThreadAttributeList(attribute_list, 2, 0, C.byref(size)), "attribute list")
-        inherited = (W.HANDLE * 2)(write_end, nul)
+        inherited = (W.HANDLE * 2)(write_end, keys)
         jobs = (W.HANDLE * 1)(job.handle)
         for number, value in ((0x20002, inherited), (0x2000D, jobs)):
             _check(k32.UpdateProcThreadAttribute(attribute_list, 0, number, C.byref(value), C.sizeof(value), None, None),
@@ -503,7 +514,7 @@ def run(program, args, project_id, cwd, limits=config.LIMITS, stop: threading.Ev
         startup = STARTUPINFOEX()
         startup.StartupInfo.cb = C.sizeof(startup)
         startup.StartupInfo.dwFlags = 0x100
-        startup.StartupInfo.hStdInput, startup.StartupInfo.hStdOutput = nul, write_end
+        startup.StartupInfo.hStdInput, startup.StartupInfo.hStdOutput = keys, write_end
         startup.StartupInfo.hStdError = write_end
         if not visible:
             startup.StartupInfo.lpDesktop = "WinSta0\\" + _hidden_desktop()
@@ -531,8 +542,16 @@ def run(program, args, project_id, cwd, limits=config.LIMITS, stop: threading.Ev
 
         thread = threading.Thread(target=reader, daemon=True)
         thread.start()
+        if talk:
+            def write(text):
+                data = text.encode("utf-8", "replace") + b"\n"
+                capture.add(data)                                # as in a terminal: what is typed stands behind the question
+                k32.WriteFile(type_end, data, len(data), C.byref(W.DWORD()), None)
+            talk.begin(write)
         stopped = ""
         while k32.WaitForSingleObject(info.hProcess, 100) == 0x102:
+            if talk:
+                talk.look(REMARK.sub("", capture.text()))
             if time.monotonic() - started > limits.seconds:
                 stopped = f"it ran longer than {limits.seconds} seconds"
             elif stop is not None and stop.is_set():
@@ -550,7 +569,7 @@ def run(program, args, project_id, cwd, limits=config.LIMITS, stop: threading.Ev
         while job.usage()[0] and time.monotonic() < deadline:
             time.sleep(0.02)
         thread.join(3)
-        return Result(None if stopped else code.value, capture.text(), round(seconds, 2), stopped, peak // 2**20)
+        return Result(None if stopped else code.value, REMARK.sub("", capture.text()), round(seconds, 2), stopped, peak // 2**20)
     finally:
         job.kill()
         job.close()

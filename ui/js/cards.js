@@ -1,7 +1,7 @@
 // What the tools of Chat look like: recipes, study cards, charts, live sums, checklists and code that can run.
 // The model writes a block of plain lines, and here they become something to use. Everything is added as text, so nothing in a reply can run by itself.
 import { h, icon, svg, toast } from "./util.js";
-import { post, state } from "./state.js";
+import { on, post, state } from "./state.js";
 import { copy, inline } from "./markdown.js";
 import { placeMap } from "./places.js";
 import { forgetTimers, timer } from "./timers.js";
@@ -353,7 +353,7 @@ export function work(text, names, value) {
 const money = /^[$€£¥]/;
 const said = (n, unit) => { const text = n.toLocaleString("en", money.test(unit) ? { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 } : { maximumFractionDigits: Math.abs(n) < 1 ? 4 : 2 }); return money.test(unit) ? `${n < 0 ? "−" : ""}${unit[0]}${text.replace("-", "")}${unit.slice(1)}` : `${text}${unit ? (unit === "%" ? "%" : ` ${unit}`) : ""}`; };
 export function lines(source) {
-  return source.split("\n").map((l) => /^\s*(?:[-*•]\s+)?([^=|#]+?)\s*=\s*(.+)$/.exec(l)).filter(Boolean).map((m) => { const at = m[2].indexOf("|"), rule = plain(at < 0 ? m[2] : m[2].slice(0, at)), fixed = /^[$€£]?\s*(-?[\d,]*\.?\d+)\s*(%?)$/.exec(rule); return { name: plain(m[1]), rule, unit: at < 0 ? fixed?.[2] || (/^[$€£]/.exec(rule)?.[0] ?? "") : plain(m[2].slice(at + 1)), number: fixed ? Number(fixed[1].replace(/,/g, "")) : null, hundred: fixed?.[2] === "%" }; });
+  return source.replace(/(?<=\w)_+(?=\w)/g, " ").split("\n").map((l) => /^\s*(?:[-*•]\s+)?([^=|#]+?)\s*=\s*(.+)$/.exec(l)).filter(Boolean).map((m) => { const at = m[2].indexOf("|"), rule = plain(at < 0 ? m[2] : m[2].slice(0, at)), fixed = /^[$€£]?\s*(-?[\d,]*\.?\d+)\s*(%?)$/.exec(rule); return { name: plain(m[1]), rule, unit: at < 0 ? fixed?.[2] || (/^[$€£]/.exec(rule)?.[0] ?? "") : plain(m[2].slice(at + 1)), number: fixed ? Number(fixed[1].replace(/,/g, "")) : null, hundred: fixed?.[2] === "%" }; });
 }
 /** What every line is worth: {name: number, or an Error}. given: numbers that the user changed. */
 export function worth(rows, given = {}) {
@@ -442,7 +442,8 @@ function map(source, busy) {
 }
 
 // ---------------------------------------------------------------- code that can run
-const ran = new Map();
+const ran = new Map(), typing = new Map(), missed = [];
+on("code", (message) => { const show = typing.get(message.id); if (show) return show(message); missed.push(message); if (missed.length > 20) missed.shift(); });      // the first words may be quicker than the answer that it runs
 /** A bar below a Python block: Run, and what came out. tell(text) puts the result in the message box. */
 export function runner(code, tell) {
   const key = mark(code), out = h("div", { class: "ran" }), button = h("button", { class: "small", onclick: go }, icon("play"), "Run");
@@ -450,7 +451,19 @@ export function runner(code, tell) {
     const r = ran.get(key); if (!r) return;
     out.replaceChildren(h("pre", { class: r.good ? "" : "bad" }, r.output || (r.good ? "It printed nothing." : "It stopped without a message.")), h("div", { class: "row small faint" }, h("span", { class: "grow" }, r.stopped ? `Stopped: ${r.stopped}` : `${r.good ? "Done" : "It ended with an error"} in ${r.seconds} s`), h("button", { class: "small quiet", onclick: () => tell(`${r.good ? "The program printed" : "The program failed"}:\n\`\`\`\n${r.output.slice(0, 6000)}\n\`\`\``, !r.good) }, r.good ? "Send the result" : "Ask it to fix this")));
   }
-  async function go() { button.disabled = true; button.replaceChildren(icon("play"), "Running…"); const r = await post("run-code", { code }); if (r) { ran.set(key, r); show(); } button.disabled = false; button.replaceChildren(icon("play"), "Run"); }
+  const ready = () => { button.disabled = false; button.replaceChildren(icon("play"), "Run"); };
+  /** It asks for something: what it prints comes while it runs, and below that is a line to type in. */
+  function talkTo(id) {
+    const said = h("pre", {}, ""), line = h("input", { type: "text", class: "grow", "aria-label": "Type here for the program", placeholder: "Type here, then Enter", autocomplete: "off", spellcheck: "false" });
+    const form = h("form", { class: "row", onsubmit: (event) => { event.preventDefault(); const text = line.value; line.value = ""; post("code-type", { id, text }); } }, line, h("button", { class: "small", type: "submit" }, "Enter"), h("button", { class: "small quiet", type: "button", onclick: () => post("code-type", { id }) }, icon("stop"), "Stop"));
+    out.replaceChildren(said, form); line.focus({ preventScroll: true });
+    typing.set(id, (message) => {
+      if (message.done) { typing.delete(id); ran.set(key, message); ready(); return show(); }
+      said.textContent = message.output; said.scrollTop = said.scrollHeight;
+    });
+    for (const early of missed.splice(0)) if (early.id === id) typing.get(id)?.(early);
+  }
+  async function go() { button.disabled = true; button.replaceChildren(icon("play"), "Running…"); const r = await post("run-code", { code }); if (r?.live) return talkTo(r.live); if (r) { ran.set(key, r); show(); } ready(); }
   show();
   return h("div", { class: "run" }, h("div", { class: "row" }, button), out);
 }

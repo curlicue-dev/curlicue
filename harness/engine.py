@@ -178,10 +178,13 @@ class Engine:
         lost = step.get("phase") == "code" and step["attempts"] > 0
         self.store.update_step(step["id"], state="queued", attempts=step["attempts"] - lost)
 
-    def submit(self, request, folder="", persistence=None, environment="", demo=False):
+    def submit(self, request, folder="", persistence=None, environment="", demo=False, models=None):
         request = request.strip()
         if not request:
             raise CommandError("Type what you want first.")
+        models = {role: key for role, key in (models or {}).items() if role in scheduler.JOBS and key}
+        if any(key not in config.MODELS for key in models.values()):
+            raise CommandError("One of the chosen models is not linked any more. Choose another one.")
         current = self.current()
         if current and current["state"] in OPEN:
             raise CommandError("Another job is still open. Finish it or close it first.")
@@ -198,7 +201,7 @@ class Engine:
         settings = self.store.settings()
         job_id = self.store.add_job(request, path, persistence=persistence or settings["persistence"], environment=environment,
                                     existing_files="" if listing.startswith("(no files") else listing, existing=bool(survey.survey(space)["files"]), assumptions=[], answers=[],
-                                    messages=[], instructions=[], demo=demo)
+                                    messages=[], instructions=[], demo=demo, models=models)
         self.store.event(job_id, "user", {"text": request})
         self.stop.clear()
         self.pause_wanted = False
@@ -220,6 +223,11 @@ class Engine:
                 number += 1
                 path = config.PROJECTS_DIR / f"{name}-{number}"
         return path
+
+    @property
+    def cast(self):
+        """Who plans and who writes, in the job that runs now."""
+        return scheduler.cast(self.current())
 
     def current(self):
         return self.store.job(self.job_id) if self.job_id else None
@@ -739,13 +747,13 @@ class Engine:
                 continue
             self._settle(job)
             steps = self.store.steps(job["id"])
-            step, why = scheduler.pick(steps, self.models.key)
+            step, why = scheduler.pick(steps, self.models.key, self.cast)
             if step is None:
                 break
             for other in scheduler.runnable(steps):
                 if other["position"] < step["position"]:
                     self.store.update_step(other["id"], skipped_over=other["skipped_over"] + 1)
-            self.store.broadcast({"type": "queue", "queue": scheduler.preview(steps, self.models.key)})
+            self.store.broadcast({"type": "queue", "queue": scheduler.preview(steps, self.models.key, self.cast)})
             self._work_on(job, step, why)
         self.store.update_job(job["id"], state="finishing")
 
@@ -776,7 +784,7 @@ class Engine:
             job["reading"] = [p for p in survey.rank(self.space, found, text) if not survey.is_test(p)][:7]
             self.store.update_job(job["id"], reading=job["reading"])
         states = "\n".join(f"- {s['title']}: {s['state']}. {s.get('summary', '')}" for s in scheduler.leaves(steps))
-        found = self.ask_json("message", config.PLANNER, f"{self.planner.describe(job, 13_000)}\n\nSTEPS\n{states}\n\nTHE USER SAYS\n{text}",
+        found = self.ask_json("message", self.cast.planner, f"{self.planner.describe(job, 13_000)}\n\nSTEPS\n{states}\n\nTHE USER SAYS\n{text}",
                               obj(reply=TEXT, note=TEXT, steps=step_list(0, 4)), job, thinking=True)
         latest = self.store.job(job["id"])
         self.store.update_job(job["id"], messages=latest["messages"][len(job["messages"]):],
@@ -868,7 +876,7 @@ class Engine:
         tools = Tools(self.space, (*reading, "write"), {"write": save})
         system = prompt("write_tests", existing=job.get("existing", False), how=prompt("tests_page" if page else "tests_python"), file=path,
                         look=look_help(reading))
-        self._converse(job, step, "write_tests", config.CODER, system, text, tools, until=lambda: "code" in saved,
+        self._converse(job, step, "write_tests", self.cast.coder, system, text, tools, until=lambda: "code" in saved,
                        thinking=True, max_commands=12, max_tokens=3500)
         self._save_tests(job, step, saved["code"])
         self.store.event(job["id"], "tests_written", {"file": path, "code": saved["code"], "round": step.get("test_rounds", 0) + 1}, step["id"])
@@ -890,7 +898,7 @@ class Engine:
                              and not any(r["name"] in ("the test file", "opening the test file") for r in now.rows))
             if clear:                                            # a small change: the old code shows that the tests see it, so the planner does not have to read them
                 self.store.event(job["id"], "note", {"text": "A small change: the new tests fail with the old code and the others pass, so they are used without a second reading."}, step["id"])
-            found = {"verdict": "ok", "problems": []} if clear else self.ask_json("audit_tests", config.PLANNER, f"{step_context(job, step, self.store.steps(job['id']), self.space, budget_chars=18_000)}{self._luck(job, step)}\n\nABOUT THE TEST TOOLS\n{tools}\n\n"
+            found = {"verdict": "ok", "problems": []} if clear else self.ask_json("audit_tests", self.cast.planner, f"{step_context(job, step, self.store.steps(job['id']), self.space, budget_chars=18_000)}{self._luck(job, step)}\n\nABOUT THE TEST TOOLS\n{tools}\n\n"
                                   f"THE TESTS\n{self.keeper.read(name)}{old_results}",
                                   TEST_PROBLEMS, job, step, thinking=True)
             wrong = found["problems"] if found["verdict"] == "fix" else []
@@ -1229,12 +1237,12 @@ class Engine:
                                   f"WHAT CHANGED\n{self._diff(step['start'], self._changes(step), 7000)}\n\nTHE OLD TEST “{row['name']}”\n{code[start:end]}\n\nWHAT HAPPENS NOW\n{row['error']}")
             role, answer = (("judge_own_test", obj(trace=TEXT, expected=TEXT, user=TEXT, reason=TEXT, verdict={"enum": ["broken", "outdated", "lucky"]}, corrected_test=TEXT)) if mine else
                             ("judge_old_test", obj(expected=TEXT, asked=TEXT, verdict={"enum": ["broken", "outdated"]}, reason=TEXT, corrected_test=TEXT)))
-            found = self.ask_json(role, config.PLANNER, question, answer, job, step, thinking=True)
+            found = self.ask_json(role, self.cast.planner, question, answer, job, step, thinking=True)
             if found["verdict"] == "lucky":                      # MEASURED: the judge saw that the test was at fault, and could only answer "broken"
                 new = replace_test(code, row["name"], found["corrected_test"]) if self._only_adds(code[start:end], found["corrected_test"]) else None
                 if new and not syntax_problem(row["file"], new) and not impossible_check(new):
                     save(row["file"], new)
-                    if run(row["file"], row["name"]) and self.ask_json(role, config.PLANNER, question, answer, job, step, thinking=True)["verdict"] == "lucky":
+                    if run(row["file"], row["name"]) and self.ask_json(role, self.cast.planner, question, answer, job, step, thinking=True)["verdict"] == "lucky":
                         self.store.event(job["id"], "old_test", {"test": row["name"], "file": row["file"], "outdated": True, "corrected": True, "reason": "It passed by luck. " + found["reason"]}, step["id"])
                         continue
                     save(row["file"], code)
@@ -1275,9 +1283,9 @@ class Engine:
 
     def _coder(self, step, text):
         """Who writes the code. The other one takes over when a step keeps failing, or when there is too much code for the planner."""
-        limit = config.MODELS[config.CODER].code_chars
+        limit = config.MODELS[self.cast.coder].code_chars
         too_long = limit and len(text) > limit
-        return config.SECOND_CODER if too_long or step["attempts"] >= config.SECOND_CODER_FROM else config.CODER
+        return self.cast.second_coder if too_long or step["attempts"] >= config.SECOND_CODER_FROM else self.cast.coder
 
     def _code_lines(self, step):
         return sum(self._peek(f).count("\n") for f in step["files"] if f.endswith((".js", ".py")))
@@ -1297,7 +1305,7 @@ class Engine:
         later = [s for s in scheduler.leaves(self.store.steps(job["id"])) if s["state"] not in ("passed", "failed", "skipped") and s["id"] != step["id"]]
         if later:
             text += "\n\nLATER STEPS, NOT MADE YET (what they do is not missing here)\n" + "\n".join(f"- {s['title']}: {s['goal']}\n  Interface: {cut_middle(s['interface'], 1500)}" for s in later[:3])
-        found = self.ask_json("review_code", config.PLANNER, text, CODE_REVIEW, job, step, thinking=True)
+        found = self.ask_json("review_code", self.cast.planner, text, CODE_REVIEW, job, step, thinking=True)
         found["problems"] = [p for p in found["problems"] if not NO_FIX.match(p["fix"])]      # MEASURED: "Fix: None. The logic is correct" cost seven minutes and a new mistake
         self._try_proofs(job, step, found, text)
         self.store.event(job["id"], "reviewed", found, step["id"])
@@ -1320,7 +1328,7 @@ class Engine:
                 return try_proof(self.keeper, proof, header[0].strip() if header else "", self._python(), self._limits(), self.stop)
             except OSError as error:
                 return "unclear", str(error)
-        again = lambda question: self.ask_json("prove", config.PLANNER, f"{text}\n\n{question}", PROOF_AGAIN, job, step, thinking=True)
+        again = lambda question: self.ask_json("prove", self.cast.planner, f"{text}\n\n{question}", PROOF_AGAIN, job, step, thinking=True)
         found["problems"], found["cleared"] = sort_out(found["problems"], look, again)
 
     def _verify(self, job, step):
@@ -1424,7 +1432,7 @@ class Engine:
                 return "Saved."
             system = prompt("write_tests", existing=job.get("existing", False), how=prompt("tests_page" if step["test"] == "page" else "tests_python"), file=f"tests/{name}",
                             look=look_help(()))
-            self._converse(job, step, "write_tests", config.CODER, system, text, Tools(self.space, ("write",), {"write": save}),
+            self._converse(job, step, "write_tests", self.cast.coder, system, text, Tools(self.space, ("write",), {"write": save}),
                            until=lambda: "code" in saved, max_commands=3, max_tokens=1500)
             self._save_tests(job, step, saved["code"])
             report = self._run_tests([name])
@@ -1462,10 +1470,10 @@ class Engine:
         later = [s for s in steps if s["state"] not in ("passed", "failed", "skipped") and s["id"] != step["id"]]
         note = ("\n\nLATER STEPS, NOT MADE YET (what they do is not missing here)\n" + "\n".join(f"- {s['title']}: {s['goal']}" for s in later[:4])) if later else ""
         pictures = before + result.screenshots[-1:] if before else result.screenshots[:2]      # three small pictures are harder to compare than two
-        found = self.ask_json("look", config.PLANNER, f"PROJECT\n{job.get('brief')}\n\n{step_text(step)}{note}\n\nABOUT THE PAGE\n{result.summary()}\n\n" + ("The first screenshot is from before the change, the second from now. " if before else "") + (f"The second screenshot was taken after {result.did}." if result.did else "Nothing was clicked."),
+        found = self.ask_json("look", self.cast.planner, f"PROJECT\n{job.get('brief')}\n\n{step_text(step)}{note}\n\nABOUT THE PAGE\n{result.summary()}\n\n" + ("The first screenshot is from before the change, the second from now. " if before else "") + (f"The second screenshot was taken after {result.did}." if result.did else "Nothing was clicked."),
                               obj(seen=TEXT, problems=TEXTS, verdict={"enum": ["ok", "fix"]}), job, step, pictures=pictures)
         if found["verdict"] == "fix" and found["problems"] and result.boxes:      # MEASURED: it said a list was empty that was plainly there
-            checked = self.ask_json("look_check", config.PLANNER, f"{step_text(step)}{note}\n\nCOMPLAINTS\n" + "\n".join(f"{n}. {p}" for n, p in enumerate(found["problems"][:5], 1))
+            checked = self.ask_json("look_check", self.cast.planner, f"{step_text(step)}{note}\n\nCOMPLAINTS\n" + "\n".join(f"{n}. {p}" for n, p in enumerate(found["problems"][:5], 1))
                                     + f"\n\nMEASURED IN THE REAL PAGE\n{result.summary()}\n{result.boxes}",
                                     obj(checked={"type": "array", "items": obj(fact=TEXT, true={"type": "boolean"}), "maxItems": 5}), job, step, thinking=True, pictures=result.screenshots[-1:])["checked"]
             real = [p for n, p in enumerate(found["problems"][:5]) if n >= len(checked) or checked[n]["true"]]
@@ -1500,7 +1508,7 @@ class Engine:
             self.store.update_step(parent["id"], state="queued", phase="", notes=parent["notes"] + [tried], fails=0)
             return
         found = self.ask_json(
-            "replan", config.PLANNER,
+            "replan", self.cast.planner,
             f"{step_context(job, step, steps, self.space, budget_chars=22_000)}\n\nLAST ERROR\n{cut_middle(step.get('last_error', ''), 2500)}\n\nTHE TESTS\n{cut_middle(self.keeper.read(test_file_name(step)), 6000)}",
             obj(cause=TEXT, action={"enum": ["fix_plan", "fix_tests", "new_approach", "split"]}, approach=TEXT, interface=TEXT, must=TEXTS, steps=step_list(0, 4)), job, step, thinking=True)
         action = found["action"]
@@ -1537,7 +1545,7 @@ class Engine:
         def check(_):
             missing = [f for f in step["files"] if not (self.space.root / f).exists()]
             return f"These files were not made: {', '.join(missing)}." if missing else ""
-        summary = self._converse(job, step, "write", config.PLANNER, prompt("write", commands=commands_help(allowed, 60)), text,
+        summary = self._converse(job, step, "write", self.cast.planner, prompt("write", commands=commands_help(allowed, 60)), text,
                                  Tools(self.space, allowed), on_done=check, max_commands=15)
         self._passed(job, step, summary)
 
@@ -1547,7 +1555,7 @@ class Engine:
             raise NeedsUser("No picture model is ready. Check [pictures] in machine.toml, then press Resume.")
         limit = config.PERSISTENCE[job["persistence"]] or 8
         brief = f"PROJECT\n{job.get('brief')}\n\n{step_text(step)}"
-        first = self.ask_json("image_prompt", config.PLANNER, brief, obj(prompt=TEXT, width={"type": "integer"}, height={"type": "integer"}), job, step, thinking=True)
+        first = self.ask_json("image_prompt", self.cast.planner, brief, obj(prompt=TEXT, width={"type": "integer"}, height={"type": "integer"}), job, step, thinking=True)
         text, best = first["prompt"], None
         folder = config.JOBS_DIR / job["id"] / "images"
         for number in range(1, limit + 1):
@@ -1557,7 +1565,7 @@ class Engine:
             file = folder / f"{step['id']}-{number}.png"
             self.store.broadcast({"type": "working-on", "role": "make_image", "model": config.PICTURES, "step": step["id"], "thinking": False})
             made = self.models.make_image(text, file, first["width"], first["height"], stop=self.stop)
-            verdict = self.ask_json("image_check", config.PLANNER, f"{brief}\n\nTHE PROMPT WAS\n{text}",
+            verdict = self.ask_json("image_check", self.cast.planner, f"{brief}\n\nTHE PROMPT WAS\n{text}",
                                     obj(seen=TEXT, score={"type": "integer"}, problems=TEXTS, better_prompt=TEXT), job, step, pictures=[file])
             self.store.event(job["id"], "picture", {**made, "kind": "image", "prompt": text, "verdict": verdict}, step["id"])
             if best is None or verdict["score"] > best[0]:
@@ -1735,7 +1743,7 @@ class Engine:
             problem = on_done(body) if on_done else ""
             return (problem, False) if problem else (body or step["title"], True)
         if command.name == "ask":
-            found = self.ask_json("answer", config.PLANNER, f"{self.planner.describe(job)}\n\n{step_text(step)}\n\nQUESTION\n{body}",
+            found = self.ask_json("answer", self.cast.planner, f"{self.planner.describe(job)}\n\n{step_text(step)}\n\nQUESTION\n{body}",
                                   obj(can_decide={"type": "boolean"}, answer=TEXT), job, step)
             if not found["can_decide"]:
                 raise NeedsUser(f"A question about “{step['title']}”: {body}\nReply in the chat, then press Resume.")
@@ -1764,7 +1772,7 @@ class Engine:
             step["_failing"] = {r["name"]: r["error"][:1200] for r in report.rows if not r["ok"]}
             step["_tests_failed"] = not report.ok
             return f"{decided}\n\nThe tests now: {report.summary()}" + ("\nUse done now." if report.ok else ""), False
-        found = self.ask_json("judge", config.PLANNER, f"{step_text(step)}\n\nTHE TESTS\n{self.keeper.read(test_file_name(step))}\n\nTHE PROGRAMMER SAYS\n{body}",
+        found = self.ask_json("judge", self.cast.planner, f"{step_text(step)}\n\nTHE TESTS\n{self.keeper.read(test_file_name(step))}\n\nTHE PROGRAMMER SAYS\n{body}",
                               obj(reason=TEXT, right={"enum": ["programmer", "test"]}, instructions=TEXT), job, step, thinking=True)
         self.store.event(job["id"], "judged", {"claim": body, **found}, step["id"])
         if found["right"] == "programmer" and step["test"] != "none" and self.store.step(step["id"]).get("test_fixes", 0) < 2:
@@ -1879,13 +1887,13 @@ class Engine:
         verdicts, corrected = {}, []
         if len(names) > 1:
             many = "\n\n".join(f"TEST {i}\n{shown(n)}" for i, n in enumerate(names, 1))
-            found = self.ask_json("judge_test", config.PLANNER, f"{about}\n\n{many}{said}\n\n{prompt('judge_many')}", JUDGED_MANY, job, step, thinking=True, max_tokens=3500, budget=config.JUDGE_MANY_THINKING)["tests"]
+            found = self.ask_json("judge_test", self.cast.planner, f"{about}\n\n{many}{said}\n\n{prompt('judge_many')}", JUDGED_MANY, job, step, thinking=True, max_tokens=3500, budget=config.JUDGE_MANY_THINKING)["tests"]
             verdicts = {v["name"]: v for v in found} if {v["name"] for v in found} >= set(names) else dict(zip(names, found))      # it may write a name in another way, but it keeps the order
         for name in names:
-            found = verdicts.get(name) or self.ask_json("judge_test", config.PLANNER, f"{about}\n\nTHE TEST\n{shown(name)}{said}", JUDGED, job, step, thinking=True)
+            found = verdicts.get(name) or self.ask_json("judge_test", self.cast.planner, f"{about}\n\nTHE TEST\n{shown(name)}{said}", JUDGED, job, step, thinking=True)
             changed, before = None, self.store.step(step["id"]).get("corrected") or {}
             if found["wrong"] == "test" and before.get(name):    # MEASURED: 1 answer in 6 was wrong here, and a right test was turned into one that demands the bug
-                again = self.ask_json("judge_test", config.PLANNER, f"{about}\n\nTHE TEST\n{shown(name)}", JUDGED, job, step, thinking=True)
+                again = self.ask_json("judge_test", self.cast.planner, f"{about}\n\nTHE TEST\n{shown(name)}", JUDGED, job, step, thinking=True)
                 if again["wrong"] == "code":
                     self.store.event(job["id"], "note", {"text": f"The test “{name}” was corrected before, so it was judged twice. The second answer blames the code, so the test stays."}, step["id"])
                     found = again
@@ -1933,7 +1941,7 @@ class Engine:
             return False
         self.store.update_step(step["id"], shared_fixes=self.store.step(step["id"]).get("shared_fixes", 0) + 1)
         code = self.keeper.read(name)
-        found = self.ask_json("fix_shared", config.PLANNER, f"THE TEST FILE\n{code}\n\nWHAT HAPPENED\n{fault[:1500]}", obj(reason=TEXT, corrected=TEXT), job, step, thinking=True)
+        found = self.ask_json("fix_shared", self.cast.planner, f"THE TEST FILE\n{code}\n\nWHAT HAPPENED\n{fault[:1500]}", obj(reason=TEXT, corrected=TEXT), job, step, thinking=True)
         changed = replace_shared(code, found["corrected"])
         if not changed or changed == code:
             return False
@@ -1956,7 +1964,7 @@ class Engine:
             saved["code"] = command.body + "\n"
             return "Saved."
         system = prompt("write_tests", existing=job.get("existing", False), how=prompt("tests_page" if step["test"] == "page" else "tests_python"), file=f"tests/{name}", look=look_help(()))
-        self._converse(job, step, "write_tests", config.CODER, system,
+        self._converse(job, step, "write_tests", self.cast.coder, system,
                        f"{step_text(step)}\n\nTHE TESTS SO FAR\n{self.keeper.read(name)}\n\nTHIS IS WRONG IN THEM\n{problem}\n\nFix only that. Send the whole file.",
                        Tools(self.space, ("write",), {"write": save}), until=lambda: "code" in saved, max_commands=5, thinking=True, max_tokens=3500)
         self._save_tests(job, step, saved["code"])
@@ -1992,7 +2000,7 @@ class Engine:
                 text.append(view + (f"\nDESCRIBE THESE PARTS of {path}: {', '.join(parts[path])}" if parts.get(path) else ""))
                 room -= len(view)
                 group.append(path)
-            reply = self.ask_json("describe_files", config.PLANNER, f"PROJECT\n{job.get('brief') or job['request']}\n\n" + "\n\n".join(text),
+            reply = self.ask_json("describe_files", self.cast.planner, f"PROJECT\n{job.get('brief') or job['request']}\n\n" + "\n\n".join(text),
                                   obj(files={"type": "array", "maxItems": 6, "items": obj(path=TEXT, about=TEXT, parts={"type": "array", "maxItems": 14, "items": obj(name=TEXT, does=TEXT)})}), job, max_tokens=2500)
             for item in reply["files"]:
                 path = item["path"]
@@ -2063,7 +2071,7 @@ class Engine:
         rows = "\n".join(f"- {s['title']}: {s['state']}. {s.get('summary', '')}" for s in steps)
         tests = report.summary() if report else "There were no automatic tests."
         rounds = job.get("finish_rounds", 0)
-        found = self.ask_json("final_check", config.PLANNER,
+        found = self.ask_json("final_check", self.cast.planner,
                               f"REQUEST\n{job['request']}\n" + "\n".join(f"The user also said: {i}" for i in job.get("instructions", [])) + f"\n\nBRIEF\n{job.get('brief')}\n\nSTEPS\n{rows}\n\nTESTS\n{tests}"
                               + (f"\nTests from before: {old_tests['passed']} of {old_tests['total']} still pass." if old_tests else "") + f"{page}\n\n"
                               + (f"WHAT CHANGED\n{self._diff(job['first_snapshot'], changes, 8000)}" if job.get("existing") else f"FILES\n{self.space.listing(limit=40)}"),

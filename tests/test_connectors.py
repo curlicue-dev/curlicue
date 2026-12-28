@@ -167,7 +167,7 @@ class ConnectorTests(unittest.TestCase):
         self.assertEqual((row["state"], "moved to https://evil.example/" in row["problem"]), ("problem", True))
 
     def test_addresses(self):
-        for bad in ("http://example.com/mcp", "ftp://x/", "example.com", "https://u:p@example.com/", "file:///c:/x"):
+        for bad in ("http://example.com/mcp", "ftp://x/", "", "https://u:p@example.com/", "file:///c:/x"):
             with self.subTest(bad=bad), mock.patch.object(connectors, "_at_home", return_value=False), self.assertRaises(CommandError):
                 self.all.add("x", bad)
         for bad in ({}, {"address": self.address, "command": "x"}, {"address": self.address, "token": "a\r\nB: c"}, {"address": self.address, "token": "a", "header": "A B"}, {"command": "no-such-program-here"}):
@@ -177,6 +177,11 @@ class ConnectorTests(unittest.TestCase):
                 except CommandError:
                     pass
         self.assertFalse([r for r in self.all.rows if r["state"] == "ready"])
+
+    def test_an_address_as_people_write_it(self):
+        for home, wanted in ((False, "https://example.com/api/mcp"), (True, "http://example.com/api/mcp")):
+            with mock.patch.object(connectors, "_at_home", return_value=home):
+                self.assertEqual(connectors.check_address(" example.com/api/mcp "), wanted)
 
     def test_a_program(self):
         file = self.home / "my server.py"

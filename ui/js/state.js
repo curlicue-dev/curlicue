@@ -21,6 +21,7 @@ export async function get(path, query = {}) {
 
 /** Like post, for what nobody pressed: it does not complain when it fails. */
 export const ask = (path, body) => post(path, body, true);
+/** quiet: true, or what is called with the problem instead of the usual note at the bottom. */
 export async function post(path, body = {}, quiet = false) {
   try {
     const reply = await fetch(`/api/${path}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Token": state.token }, body: JSON.stringify(body) });
@@ -28,14 +29,15 @@ export async function post(path, body = {}, quiet = false) {
     if (!reply.ok) throw new Error(data.error);
     return data;
   } catch (error) {
-    if (!quiet) toast(error.message === "Failed to fetch" ? "Curlicue did not answer. If this happens again, close it and open it again." : error.message);
+    const said = error.message === "Failed to fetch" ? "Curlicue did not answer. If this happens again, close it and open it again." : error.message;
+    if (typeof quiet === "function") quiet(said); else if (!quiet) toast(said);
     return null;
   }
 }
 
 export async function load() {
   const all = await get("everything");
-  Object.assign(state, { token: all.token, job: all.job, jobs: all.jobs, steps: all.steps, events: all.events, queue: all.queue, settings: all.settings, models: all.models, phases: all.phases, second: all.second, secondFrom: all.second_from, unlinked: all.unlinked, update: all.update, sync: all.sync,
+  Object.assign(state, { token: all.token, job: all.job, jobs: all.jobs, steps: all.steps, events: all.events, queue: all.queue, settings: all.settings, models: all.models, phases: all.phases, roles: all.roles, second: all.second, secondFrom: all.second_from, unlinked: all.unlinked, update: all.update, sync: all.sync,
     latest: all.latest, stream: all.stream, gauges: all.gauges,
     speeds: all.speeds.length ? all.speeds : all.events.filter((e) => e.kind === "model_call" && e.data.speed).map((e) => ({ time: e.time, speed: e.data.speed })), environments: all.environments, projectsFolder: all.projects_folder, scrub: null });
   if (all.private) state.private = state.holds = true;            // the window was opened again: what is there must not be out of sight
@@ -90,7 +92,7 @@ function receive(message) {
   } else if (kind === "settings") { state.settings = message.settings; document.documentElement.dataset.theme = state.settings.theme; tell("settings");
   } else if (kind === "current") { load();
   } else if (kind === "pausing") { tell("pausing");
-  } else if (["private", "talk", "easel", "shop", "finder", "low-memory"].includes(kind)) { tell(kind, message);
+  } else if (["private", "talk", "easel", "shop", "finder", "low-memory", "code"].includes(kind)) { tell(kind, message);
   } else if (kind === "download") { tell("download", message);
   } else if (kind === "update") { state.update = message; tell("update");
   } else if (kind === "sync") { state.sync = { ...state.sync, ...message }; tell("sync"); if (message.changed) { tell("talk", { changed: true }); tell("easel", { changed: true }); } }

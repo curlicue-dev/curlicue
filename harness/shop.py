@@ -63,7 +63,7 @@ class Lost(CommandError):
 
 class Shop:
     def __init__(self, tell=lambda message: None):
-        self.tell, self.lock, self.stop = tell, threading.Lock(), threading.Event()
+        self.tell, self.lock, self.stop, self.closing = tell, threading.Lock(), threading.Event(), threading.Event()
         self.load = {"state": "idle"}                            # the download
         self.now = {}
         self.waiting, self.unfinished = [], self._remembered()   # those after it, and those that were broken off
@@ -348,8 +348,7 @@ class Shop:
             except (CommandError, OSError, ValueError):
                 pass
             self.resume()
-            while True:
-                time.sleep(seconds)
+            while not self.closing.wait(seconds):
                 self.resume(lost=True)
         threading.Thread(target=run, daemon=True).start()
 
@@ -864,6 +863,12 @@ class Shop:
             saved.get("sources", {}).pop(key, None)
             saved["roles"] = {role: k for role, k in saved.get("roles", {}).items() if k != key}
         self._save(change)
+        others = [k for k in config.MODELS if k != key]
+        if not config.NO_MODELS and others:                      # its jobs go to the planner, or to the first one that is left
+            stands_in = config.PLANNER if config.PLANNER in others else others[0]
+            for name in ROLES.values():
+                if getattr(config, name) == key:
+                    setattr(config, name, stands_in)
         if not config.NO_MODELS and key not in (config.PLANNER, config.CODER, config.SECOND_CODER, config.HELPER):
             config.MODELS.pop(key, None)                         # one with a role stays until the next start
         self.tell({"type": "shop", "changed": True})
@@ -872,6 +877,8 @@ class Shop:
         if role not in ROLES or key not in {**config.MODELS, **config.linked().get("models", {})}:
             raise CommandError("That does not go together.")
         self._save(lambda saved: saved.setdefault("roles", {}).update({role: key}))
+        if not config.NO_MODELS and key in config.MODELS:        # from now on, and not only after the next start
+            setattr(config, ROLES[role], key)
         self.tell({"type": "shop", "changed": True})
 
     def rename(self, key, name):

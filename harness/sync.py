@@ -64,7 +64,7 @@ def tidy(address):
 
 class Sync:
     def __init__(self, talk, tell, folder, name=""):
-        self.talk, self.tell, self.folder = talk, tell, Path(folder)
+        self.talk, self.tell, self.folder, self.closing = talk, tell, Path(folder), threading.Event()
         self.mirror, self.file, self.trash = self.folder / "cloud", self.folder / "agreed.json", self.folder / "removed"
         self.name = re.sub(r"[^\w -]", "", name or platform.node())[:30] or "PC"
         self.lock, self.state, self.known = threading.Lock(), {"state": "off", "problem": "", "last": 0}, {}
@@ -575,7 +575,7 @@ class Sync:
     def watch(self):
         def look():
             seen, visited = None, 0.0
-            while True:
+            while not self.closing.is_set():                     # after an update the old program waits for the new one: its results are old
                 try:
                     if self.address():
                         signs = self._signs()
@@ -585,11 +585,12 @@ class Sync:
                 except (CommandError, OSError, subprocess.SubprocessError) as error:
                     self._show(state="failed", problem=str(error))
                     visited = time.time()
-                time.sleep(LOOK)
+                self.closing.wait(LOOK)
         threading.Thread(target=look, daemon=True).start()
 
     def last_call(self, seconds=10):
         """When the app closes: sends what is new, but never keeps the computer waiting for long."""
+        self.closing.set()
         if self.address() and self._signs() != self.sent:
             thread = threading.Thread(target=self.run, daemon=True)
             thread.start()

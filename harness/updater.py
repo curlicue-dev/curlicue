@@ -37,7 +37,7 @@ def number(text):
 
 class Updater:
     def __init__(self, folder=config.PROJECT_DIR, data=config.DATA_DIR, tell=lambda message: None, machine=config.MACHINE_FILE):
-        self.folder, self.tell, self.machine = Path(folder), tell, Path(machine)
+        self.folder, self.tell, self.machine, self.closing = Path(folder), tell, Path(machine), False
         self.file, self.trial = Path(data) / "update.json", Path(data) / "update-trial"
         self.git_program = str(config.GIT) if config.GIT.exists() else shutil.which("git")
         self.lock, self.state = threading.Lock(), {"state": "idle", "problem": "", "news": [], "checked": 0}
@@ -286,7 +286,7 @@ class Updater:
         """Looks now and then, in the background. The clock decides and not a long sleep, so a laptop that was shut looks soon after it wakes up."""
         def run():
             looked = 0
-            while True:
+            while not self.closing:
                 wait = AGAIN if self.state["state"] == "failed" else EVERY
                 if self.hurry.is_set() or not 0 <= time.time() - looked < wait:
                     self.hurry.clear()

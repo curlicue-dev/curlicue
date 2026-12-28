@@ -1,10 +1,31 @@
 """Picks the next step. Prefers steps that can use the model that is already loaded."""
+from dataclasses import dataclass
+
 import config
 
 FINISHED = ("passed", "failed", "skipped")
 WAITING = ("draft", "ready", "queued")
-PHASE_MODEL = {"tests": config.CODER, "audit": config.PLANNER, "code": config.CODER, "look": config.PLANNER, "review": config.PLANNER, "write": config.PLANNER, "image": config.PLANNER,
-               "replan": config.PLANNER}
+JOBS = ("planner", "coder", "second_coder")      # what the user chooses on the Agent page, for one job or as the usual
+
+
+@dataclass(frozen=True)
+class Cast:
+    """Which model does what in one job."""
+    planner: str
+    coder: str
+    second_coder: str
+    helper: str
+
+    def phases(self):
+        return {"tests": self.coder, "audit": self.planner, "code": self.coder, "look": self.planner, "review": self.planner, "write": self.planner, "image": self.planner, "replan": self.planner}
+
+
+def cast(job=None):
+    """The models that were chosen for this job, and the usual ones for the rest. One that is gone meanwhile is replaced by the usual one."""
+    usual = {"planner": config.PLANNER, "coder": config.CODER, "second_coder": config.SECOND_CODER}
+    wanted = {k: v for k, v in ((job or {}).get("models") or {}).items() if k in usual and v in config.MODELS}
+    now = {**usual, **wanted}
+    return Cast(**now, helper=now["planner"] if config.HELPER == config.PLANNER else config.HELPER)      # no third model to load when nobody asked for one
 
 
 def children(steps, step_id):
@@ -41,13 +62,13 @@ def runnable(steps):
     return [s for s in leaves(steps) if s["state"] in WAITING and all(by_id[d]["state"] == "passed" for d in needs(s, steps))]
 
 
-def model_for(step):
-    return PHASE_MODEL[step.get("phase") or first_phase(step)]
+def model_for(step, who):
+    return who.phases()[step.get("phase") or first_phase(step)]
 
 
-def pick(steps, loaded):
+def pick(steps, loaded, who=None):
     """Returns (step, why). `why` is shown in the queue."""
-    ready = runnable(steps)
+    ready, who = runnable(steps), who or cast()
     if not ready:
         return None, ""
     for step in ready:
@@ -55,25 +76,25 @@ def pick(steps, loaded):
             return step, "it has waited long enough"
     name = config.MODELS[loaded].name if loaded in config.MODELS else None
     for step in ready:
-        if name and model_for(step) == loaded:
+        if name and model_for(step, who) == loaded:
             return step, f"{name} is already loaded" if step is not ready[0] else "it is next in the plan"
     return ready[0], "it is next in the plan"
 
 
-def preview(steps, loaded, limit=12):
+def preview(steps, loaded, who=None, limit=12):
     """What will probably run next, and where the model changes."""
-    steps, rows = [dict(s) for s in steps], []
+    steps, rows, who = [dict(s) for s in steps], [], who or cast()
     for step in leaves(steps):
         if step["state"] in ("running", "testing", "replanning"):
             step["state"] = "passed"                             # what comes after the step that is running now
     while len(rows) < limit:
-        step, why = pick(steps, loaded)
+        step, why = pick(steps, loaded, who)
         if step is None:
             break
-        model = model_for(step)
+        model = model_for(step, who)
         rows.append({"step": step["id"], "title": step["title"], "model": model, "why": why, "swap": model != loaded,
                      "phase": step.get("phase") or first_phase(step)})
-        loaded = config.CODER if step["role"] == "code" else model
+        loaded = who.coder if step["role"] == "code" else model
         for other in steps:
             if other["id"] == step["id"]:
                 other["state"] = "passed"

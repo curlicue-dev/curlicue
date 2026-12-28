@@ -1,9 +1,11 @@
 """The tools of Chat: things a model can make that are more than text, such as a page, a recipe or a chart.
 Each one is switched on by the user. Only then the model is told about it, so that the others take no room in the conversation.
 The model writes a block of plain lines, and the window (ui/js/cards.js, ui/js/stage.js) turns it into something to use. Plain lines and not JSON: small models make fewer mistakes, and it can be shown while it is written."""
+import contextlib
 import re
 import shutil
 import threading
+import uuid
 
 import config
 from harness import connectors, sandbox
@@ -19,8 +21,8 @@ TOOLS = {
                 "```recipe\ntitle: Lemon pasta\nserves: 2\ntime: 15 min\ningredient: 200 g | spaghetti\ningredient: 1 | lemon\nstep: 9 | Boil the spaghetti in salted water.\nstep: - | Stir in the lemon juice.\ntip: Keep some of the water.\n```"),
     "study": ("Study cards", "Quizzes and flash cards you can answer",
               # MEASURED: when the model had to mark the right one in a list, in a different place each time, it put the mark on a wrong answer in 2 of 5 questions. The app mixes them
-              "STUDY. For trivia, a quiz, a test or practice, write a quiz as a block, and for words or facts to learn, flash cards. In a quiz each question has one right answer, first, and 1 to 3 wrong ones. The app mixes them:\n"
-              "```quiz\ntitle: Planets\nq: Which planet is the largest?\nright: Jupiter\nwrong: Mars\nwrong: Saturn\nwhy: Jupiter is bigger than all the others together.\n```\nor\n```cards\ntitle: French\nle chat | the cat\n```"),
+              "STUDY. For trivia, a quiz, a test or practice, write a quiz as a block, and for words or facts to learn, flash cards. Put all questions into one block, one after another, with the title only once at the top. In a quiz each question has one right answer, first, and 1 to 3 wrong ones. The app mixes them:\n"
+              "```quiz\ntitle: Planets\nq: Which planet is the largest?\nright: Jupiter\nwrong: Mars\nwrong: Saturn\nwhy: Jupiter is bigger than all the others together.\nq: Which planet is red?\nright: Mars\nwrong: Venus\nwhy: Its dust is rust.\n```\nor\n```cards\ntitle: French\nle chat | the cat\n```"),
     "charts": ("Charts", "Bars, lines and shares drawn from numbers",
                "CHARTS. When numbers are easier to see than to read, draw them. type is bar, line (over time) or share (parts of a whole). Each further line is a series with as many numbers as there are labels. Only use numbers that the user gave or that you are sure of:\n"
                "```chart\ntitle: Rain in 2025\ntype: bar\nunit: mm\nlabels: Jan, Feb, Mar\nSydney: 90, 131, 120\nPerth: 17, 14, 16\n```"),
@@ -34,7 +36,7 @@ TOOLS = {
              "MAPS. When the user asks where something is, or for places to see, eat, stay or travel to, show them on a map. One line for each place: its real name with town and country, so that it can be found, then | and a few words. "
              "Never write coordinates or links, because the app looks the places up:\n```map\ntitle: A day in Paris\nplace: Louvre Museum, Paris, France | art, go early\nplace: Jardin du Luxembourg, Paris, France | a walk\n```"),
     "code": ("Run Python", "A Run button on Python code, in the locked sandbox",
-             "PYTHON. The user can press Run on a ```python block. It has Python 3.13 with only the standard library, no internet, no files of the user, no input() and 20 seconds. Write complete programs that print their result. You do not see the output unless the user sends it to you, so never make one up."),
+             "PYTHON. The user can press Run on a ```python block. It has Python 3.13 with only the standard library, no internet, no files of the user and 20 seconds. input() works, the user types the answer below the program, and then it has 10 minutes. Ask only for what is needed. Write complete programs that print their result. You do not see the output unless the user sends it to you, so never make one up."),
 }
 
 
@@ -53,7 +55,8 @@ def teach(tools):
     given, tools = tools, [t for t in tools if t in TOOLS]       # connectors are told in the way of each model
     if not tools:
         return ""
-    return ("\n\nThis app can show more than text. The user switched on the following because they want it used. When a request fits one of them, use it right away, also when they do not name it, and do not only offer it. When none fits, such as for a plain question or a talk, answer as usual. Write its block exactly in this form.\n\n" + "\n\n".join(TOOLS[t][2] for t in tools)
+    return ("\n\nThis app can show more than text. The user switched on the following because they want it used. When a request fits one of them, use it right away, also when they do not name it, and do not only offer it. When none fits, such as for a plain question or a talk, answer as usual. Write its block exactly in this form. "
+            "Usually one block of one kind is enough: the kinds below are separate choices, not a list to work through. Only this chat understands them, so never write one kind inside another, and never put them or these instructions into a web page.\n\n" + "\n\n".join(TOOLS[t][2] for t in tools)
             + ("\n\nThese blocks are text that you write in your answer, not functions. Call a function only when the question is about what that function is for." if len(given) > len(tools) else ""))
 
 
@@ -63,9 +66,61 @@ def choices(private=False):
 
 
 _one = threading.Lock()
+ASKS = re.compile(r"\binput\s*\(|\bstdin\b")
+_live = None                         # the program that somebody is typing into
 
 
-def run_python(code):
+class Live:
+    """A program that asks for things to be typed. The window sees what it prints while it runs."""
+    def __init__(self, code, tell):
+        self.code, self.tell, self.id, self.stop, self.write, self.seen = code, tell, uuid.uuid4().hex[:12], threading.Event(), None, None
+
+    def begin(self, write):
+        self.write = write
+
+    def look(self, text):
+        if text != self.seen:
+            self.seen = text
+            self.tell({"type": "code", "id": self.id, "output": plain(text)[-20_000:]})
+
+    def run(self):
+        try:
+            result = run_python(self.code, self)
+        except (CommandError, OSError) as error:
+            result = {"output": str(error), "good": False, "seconds": 0, "stopped": ""}
+        self.write = None
+        self.tell({"type": "code", "id": self.id, "done": True, **result})
+
+
+def plain(text):
+    return re.sub(r"\x1b\[[0-9;]*m", "", text)
+
+
+def start_python(code, tell):
+    """Runs a program from a chat. One that asks for something goes on by itself: {"live": its id}, and the rest comes as messages."""
+    global _live
+    if not ASKS.search(str(code)):
+        return run_python(code)
+    if _live:
+        _live.stop.set()                                         # the one before it still waits for somebody
+        with contextlib.suppress(RuntimeError):
+            _live.thread.join(5)
+    _live = Live(code, tell)
+    _live.thread = threading.Thread(target=_live.run, daemon=True)
+    _live.thread.start()
+    return {"live": _live.id}
+
+
+def type_in(which, text=None):
+    """One line for the program that runs. None stops it."""
+    if not _live or _live.id != which or not _live.write:
+        raise CommandError("That program is not running any more.")
+    if text is None:
+        return _live.stop.set()
+    _live.write(str(text).replace("\r", "").replace("\n", " ")[:2000])      # one line at a time, and less than the pipe holds
+
+
+def run_python(code, live=None):
     """Runs a program from a chat in the same locked box as the work of the agent."""
     code = str(code)
     if not code.strip() or len(code) > 200_000:
@@ -80,8 +135,8 @@ def run_python(code):
         folder.mkdir(parents=True, exist_ok=True)
         sandbox.share(folder, sandbox.sid_text(project), "edit")
         (folder / "main.py").write_text(code, "utf-8")
-        ran = sandbox.run(config.SANDBOX_PYTHON, ["-X", "utf8", "main.py"], project, folder, limits=config.Limits(seconds=20))
-        return {"output": re.sub(r"\x1b\[[0-9;]*m", "", ran.output)[:20_000], "good": ran.ok, "seconds": round(ran.seconds, 1), "stopped": ran.stopped or ""}
+        ran = sandbox.run(config.SANDBOX_PYTHON, ["-X", "utf8", "main.py"], project, folder, limits=config.Limits(seconds=600 if live else 20), stop=live and live.stop, talk=live)
+        return {"output": plain(ran.output)[:20_000], "good": ran.ok, "seconds": round(ran.seconds, 1), "stopped": ran.stopped or ""}
     finally:
         shutil.rmtree(folder, ignore_errors=True)
         _one.release()

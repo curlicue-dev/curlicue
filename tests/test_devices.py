@@ -64,6 +64,10 @@ class Devices(unittest.TestCase):
         self.assertEqual([c["writes"] for c in small["cells"]], [20, 110])      # the same file, whatever its letters
         self.assertEqual([(c["has"], c["fits"]) for c in large["cells"]], [(False, "big"), (True, "good")])
 
+    def test_nothing_right_is_a_result_too(self):
+        row = devices.row("A", "a.gguf", 1, 1, {"quiz": {"rows": [{"right": False}]}, "quick": {"right": 0, "of": 8}})
+        self.assertEqual((row["knows"], row["right"], "solved" in row), (0, 0, False))
+
     def test_what_is_written_down(self):
         had = {"quick": {"right": 7, "of": 8, "writing": 21.456, "reading": 300}, "tuned": {"better": None, "gain": 1.4}, "code": {"rows": [{"passed_on": 1}, {"passed_on": 0}]}}
         self.assertEqual(devices.row("A", "a.gguf", 2600.4, 4096, had), {"name": "A", "file": "a.gguf", "mb": 2600, "context": 4096, "reads": 300, "writes": 21.46, "right": 7, "of": 8, "solved": 0.5})

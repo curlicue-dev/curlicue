@@ -9,6 +9,7 @@ import tests.helpers                                        # noqa: F401  (sets 
 from harness import monitor
 from harness.files import CommandError
 from harness.finder import MOST, Finder, choose, family
+from harness.workshop import EXAM
 
 PICK = {"name": "Big One", "kind": "all", "repo": "maker/big-one", "files": ["big.gguf"], "bytes": 5 * 2**30, "about": "Good", "have": False, "fits_here": "good"}
 
@@ -59,8 +60,8 @@ class Bench:
             self.how, self.now = "failed", {"problem": "It broke"}
         else:
             self.how = "ready"
-            self.results.setdefault(key, {}).update({"quick": {"quick": {"right": 8, "of": 8, "writing": 20}}, "setup": {"tuned": {"better": {"x": 1}, "gain": 2.5}}, "quiz": {"quiz": {"rows": [{"right": True}]}},
-                                                     "code": {"code": {"rows": [{"passed_on": 1, "seconds": 9}]}}}[mode])
+            self.results.setdefault(key, {}).update({"quick": {"quick": {"right": 8, "of": 8, "writing": 20}}, "setup": {"tuned": {"better": {"x": 1}, "gain": 2.5}}, "quiz": {"quiz": {"exam": EXAM, "length": "medium", "rows": [{"right": True}]}},
+                                                     "code": {"code": {"exam": EXAM, "length": "contest", "rows": [{"passed_on": 1, "seconds": 9}]}}}[mode])
         self.working = False
 
     def step_aside(self):
@@ -117,6 +118,18 @@ class FinderTests(unittest.TestCase):
         self.assertEqual(self.shop.asked, [])
         self.assertEqual(self.bench.ran, [("b", "quick"), ("b", "setup"), ("a", "quiz"), ("b", "quiz"), ("a", "code"), ("b", "code")])
         self.assertEqual(self.finder.view()["state"], "done")
+
+    def test_answers_to_older_questions_do_not_count(self):
+        self.models.update(a=("A", Path("a/a.gguf")), b=("B", Path("b/b.gguf")))
+        old = {"quick": {"right": 8, "of": 8, "writing": 30}, "tuned": {"better": None}, "quiz": {"length": "short", "rows": [{"right": True}]}, "code": {"length": "short", "rows": [{"passed_on": 0}]}}
+        self.bench.results.update(a=dict(old), b=dict(old))
+        self.finder.start("all", get=False)
+        self.run_all()
+        self.assertEqual(self.bench.ran, [("a", "quiz"), ("b", "quiz"), ("a", "code"), ("b", "code")])      # speed and settings are still true
+        self.assertEqual(self.fresh().saved["state"], "done")
+        del self.finder.saved["exam"]                            # a choice that an older version made
+        self.finder._changed()
+        self.assertEqual(self.fresh().saved["state"], "off")
 
     def test_it_stops_when_somebody_is_back_and_goes_on_later(self):
         self.models["a"] = ("A", Path("a/a.gguf"))
@@ -237,8 +250,12 @@ class Choice(unittest.TestCase):
 
     def test_a_small_lead_is_chance_and_a_big_one_is_not(self):
         fast, wise = self.row("fast", 40, 0.88), self.row("wise", 15, 0.92, solved=0.75)
-        self.assertEqual(choose([fast, wise]), {"chat": "fast", "code": "wise", "quick": "fast"})
+        self.assertEqual(choose([fast, wise]), {"chat": "wise", "code": "wise", "quick": "fast"})
+        self.assertEqual(choose([fast, {**wise, "solved": 0.55}])["chat"], "fast")
         self.assertEqual(choose([{**fast, "knows": 0.5}, wise])["chat"], "wise")
+
+    def test_who_only_knows_things_is_not_the_best(self):
+        self.assertEqual(choose([self.row("quiz champion", 190, 1.0, solved=0.4), self.row("careful", 45, 0.9, solved=0.9)]), {"chat": "careful", "code": "careful", "quick": "quiz champion"})
 
     def test_no_fun_and_no_sense(self):
         self.assertEqual(choose([self.row("slow", 3, 1.0), self.row("fine", 12, 0.7)])["chat"], "fine")

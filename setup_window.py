@@ -69,9 +69,11 @@ class Story:
 
 
 class Window:
-    def __init__(self, command):
+    def __init__(self, command, places=None):
+        """places: {"place": folder of the app, "home": folder for models and chats}, to ask first. None: it was here before, and stays where it is."""
         import tkinter as tk
         from tkinter import font
+        self.places = places
         self.tk, self.command, self.heard, self.process, self.shown = tk, command, queue.Queue(), None, None
         root = self.root = tk.Tk()
         root.withdraw()
@@ -111,9 +113,10 @@ class Window:
         self.percent = tk.Label(self.progress, bg=GROUND, fg=FAINT, font=letters(13))
         self.percent.pack(pady=(d(7), 0))
         self.more = tk.Text(root, height=13, bg=SUNKEN, fg=SOFT, bd=0, padx=d(12), pady=d(10), font=letters(12, "Consolas"), wrap="word", highlightthickness=0)
+        self.where = tk.Frame(root, bg=GROUND)
         self.buttons = tk.Frame(root, bg=GROUND)
         self.buttons.pack(side="bottom", pady=(d(12), d(26)))
-        wide, high = d(560), d(500)
+        wide, high = d(560), d(630 if places else 500)
         root.geometry(f"{wide}x{high}+{(root.winfo_screenwidth() - wide) // 2}+{(root.winfo_screenheight() - high) // 3}")
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.update_idletasks()
@@ -123,7 +126,11 @@ class Window:
                 break
         root.deiconify()
         self.at, self.seen = 0, 0.0
-        self.begin()
+        if places:
+            self.story, self.heard = Story(), queue.Queue()
+            self.ask_where()
+        else:
+            self.begin()
         self.move()
         self.look()
 
@@ -132,6 +139,46 @@ class Window:
         made = self.tk.PhotoImage(master=self.root, width=len(rows[0]), height=len(rows))
         made.put(" ".join("{" + " ".join(row) + "}" for row in rows))
         return made
+
+    # ------------------------------------------------------------ where it goes
+    def ask_where(self, problem=""):
+        import install
+        self.progress.pack_forget()
+        self.story.words, self.asking = problem or "Where should it go? You can leave this as it is.", True
+        self.where.pack(after=self.words, fill="x", padx=self.d(36))
+        for old in self.where.winfo_children():
+            old.destroy()
+        for key, name, about in (("place", "The app", "About 200 MB"), ("home", "Models, chats and pictures", "Models are big: 3 to 20 GB each")):
+            free = install.free(self.places[key])
+            row = self.tk.Frame(self.where, bg=SUNKEN, padx=self.d(14), pady=self.d(9))
+            row.pack(fill="x", pady=(0, self.d(8)))
+            change = self.tk.Button(row, text="Change", command=lambda k=key: self.pick(k), bd=0, relief="flat", cursor="hand2", font=self.letters(13, "Segoe UI Semibold"), fg=ACCENT, activeforeground=STRONG, bg=SUNKEN, activebackground=SUNKEN,
+                                    highlightthickness=self.d(1), highlightbackground=SUNKEN, highlightcolor=ACCENT)
+            change.pack(side="right", padx=(self.d(10), 0))
+            self.tk.Label(row, text=name, bg=SUNKEN, fg=INK, font=self.letters(14, "Segoe UI Semibold"), anchor="w").pack(fill="x")
+            self.tk.Label(row, text=self.places[key], bg=SUNKEN, fg=SOFT, font=self.letters(13), anchor="w", justify="left", wraplength=self.d(370)).pack(fill="x")
+            self.tk.Label(row, text=about + (f". {free / 2**30:.0f} GB are free there" if free else ""), bg=SUNKEN, fg=FAINT, font=self.letters(12), anchor="w").pack(fill="x")
+        self.shown = None
+
+    def pick(self, key):
+        import install
+        from tkinter import filedialog
+        there = next((p for p in (Path(self.places[key]), *Path(self.places[key]).parents) if p.exists()), None)
+        picked = filedialog.askdirectory(parent=self.root, title="Where should the app go?" if key == "place" else "Where should models, chats and pictures go?", initialdir=str(there or ""))
+        if not picked:
+            return
+        folder = install.inside(Path(picked).resolve())
+        wrong = install.suits(folder)
+        if not wrong:
+            self.places[key] = str(folder)
+        self.ask_where(wrong)
+
+    def go(self):
+        self.asking = False
+        self.where.pack_forget()
+        self.progress.pack(after=self.words)
+        self.command = [*self.command, *(f"--{key}={folder}" for key, folder in self.places.items())]
+        self.begin()
 
     def begin(self):
         self.story, self.heard, self.shown, self.seen = Story(), queue.Queue(), None, 0.0
@@ -147,7 +194,7 @@ class Window:
 
     def move(self):
         """The squirrel: it draws itself while there is work, and sits still when somebody has to read or decide."""
-        still = self.story.question or self.story.over is not None
+        still = self.asking or self.story.question or self.story.over is not None
         if self.pictures and not (still and self.at == 0):
             self.at = (self.at + 1) % len(self.pictures)
             self.hero.configure(image=self.pictures[self.at])
@@ -172,7 +219,7 @@ class Window:
             self.draw()
         self.looking = self.root.after(80, self.look)
 
-    answered_open, moving, looking = False, None, None
+    answered_open, moving, looking, asking = False, None, None, False
 
     def draw(self):
         story = self.story
@@ -180,7 +227,10 @@ class Window:
         self.words.configure(text="Curlicue is ready. You also find it in the Start menu." if ready else story.question or story.words, fg=INK if story.question or story.over is False else SOFT)
         for old in self.buttons.winfo_children():
             old.destroy()
-        if story.over is False:
+        if self.asking:
+            self.button("Install", self.go, True)
+            self.button("Cancel", self.close)
+        elif story.over is False:
             self.progress.pack_forget()
             self.more.pack(fill="x", padx=self.d(36), after=self.words)
             self.more.configure(state="normal")
@@ -235,7 +285,7 @@ class Window:
 
     def close(self):
         """Closing it in the middle does no harm: the next time it goes on with what is missing."""
-        if self.process.poll() is None:
+        if self.process and self.process.poll() is None:
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.process.pid)], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
         self.leave()
 
@@ -254,7 +304,11 @@ def main():
         except OSError:
             pass
     python = Path(sys.executable).with_name("python.exe")
-    Window([str(python), "-u", str(HOME / "install.py"), "--packed", "--window", *sys.argv[1:]]).root.mainloop()
+    import install
+    target = install.place()
+    new = not (target / "app" / "machine.toml").exists() and not any(a.startswith(("--place=", "--home=")) for a in sys.argv)
+    places = {"place": str(target), "home": str(install.choose_home(install.disks()))} if new else None
+    Window([str(python), "-u", str(HOME / "install.py"), "--packed", "--window", *sys.argv[1:]], places).root.mainloop()
 
 
 if __name__ == "__main__":

@@ -272,6 +272,21 @@ class LostAndFound(Pair):
             self.assertEqual((self.a.sync.address(), self.a.sync.mirror.exists(), set(self.a.chats())), ("", False, {"a"}))
         self.a.go()
 
+    def test_a_copy_that_was_closed_is_quiet(self):
+        """After an update the old program waits for the new one to end. It once went on sending its old results over the new ones."""
+        sync, ran = self.a.sync, []
+        with mock.patch.object(type(sync), "run", lambda s: ran.append(1)), mock.patch("harness.sync.LOOK", 0.05), mock.patch("harness.sync.EVERY", 0), mock.patch.object(type(sync), "_signs", lambda s: len(ran)), mock.patch.object(type(sync), "address", lambda s: "x"):
+            sync.watch()
+            end = time.monotonic() + 5
+            while not ran and time.monotonic() < end:
+                time.sleep(0.02)
+            self.assertTrue(ran)
+            sync.last_call()
+            time.sleep(0.3)
+            many = len(ran)
+            time.sleep(0.4)
+            self.assertEqual(len(ran), many)
+
     def test_private_mode_leaves_nothing_to_send(self):
         from harness.private import PrivateRoom
         with self.a:

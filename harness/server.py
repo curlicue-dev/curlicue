@@ -153,10 +153,10 @@ class ControlCentre(LocalSite):
             "token": self.token, "settings": self.store.settings(), "job": job, "jobs": self.job_list(),
             "steps": self.store.steps(job["id"]) if job else [], "events": self.light(self.store.events(job["id"], limit=1500)) if job else [],
             "queue": self.queue(), "latest": self.latest, "stream": self.stream, "gauges": {**monitor.reading(), "users": self.users, "loaded": self.loaded()}, "speeds": self.speeds,
-            "models": {**{k: {"name": m.name, "about": m.about, "context": m.context, "ready": m.path.exists()} for k, m in config.MODELS.items() if not m.trial},
+            "models": {**{k: {"name": m.name, "about": m.about, "context": m.context, "ready": m.path.exists(), "chat": True} for k, m in config.MODELS.items() if not m.trial},
                        **{k: {"name": p.name, "about": "Makes pictures", "context": 0, "ready": p.ready()} for k, p in config.PICTURE_MODELS.items()}},
             "update": self.updater.state, "sync": self.sync.view(),
-            "unlinked": config.LINK_ONE if config.NO_MODELS else "", "phases": {**scheduler.PHASE_MODEL, "image": config.PICTURES}, "second": config.SECOND_CODER, "second_from": config.SECOND_CODER_FROM, "projects_folder": str(config.PROJECTS_DIR), "environments": environments.environments(),
+            "unlinked": config.LINK_ONE if config.NO_MODELS else "", "phases": {**scheduler.cast(job).phases(), "image": config.PICTURES}, "second": scheduler.cast(job).second_coder, "roles": {r: getattr(scheduler.cast(), r) for r in scheduler.JOBS}, "second_from": config.SECOND_CODER_FROM, "projects_folder": str(config.PROJECTS_DIR), "environments": environments.environments(),
         }
 
     def job_list(self):
@@ -164,7 +164,7 @@ class ControlCentre(LocalSite):
 
     def queue(self):
         job = self.engine.current()
-        return scheduler.preview(self.store.steps(job["id"]), self.engine.models.key) if job else []
+        return scheduler.preview(self.store.steps(job["id"]), self.engine.models.key, scheduler.cast(job)) if job else []
 
     @staticmethod
     def light(events):
@@ -351,7 +351,10 @@ class Handler(LocalHandler):
         self.server.timers.drop(d["key"])
 
     def post_run_code(self, d):
-        return extras.run_python(d["code"])
+        return extras.start_python(d["code"], self.server.store.broadcast)
+
+    def post_code_type(self, d):
+        extras.type_in(d["id"], d.get("text"))
 
     def _picture(self, query):
         file = real(query.get("path", ""))
@@ -592,7 +595,14 @@ class Handler(LocalHandler):
     def post_start(self, d):
         if config.NO_MODELS:
             raise CommandError(config.LINK_ONE)
-        return {"job": self.server.engine.submit(d["request"], d.get("folder", ""), d.get("persistence"), d.get("environment", ""))}
+        return {"job": self.server.engine.submit(d["request"], d.get("folder", ""), d.get("persistence"), d.get("environment", ""), models=d.get("models"))}
+
+    def post_agent_models(self, d):
+        """The usual models of the Agent page. Only new jobs take them."""
+        for role in scheduler.JOBS:
+            if d.get(role) and d[role] != getattr(scheduler.cast(), role):
+                self.server.shop.give_role(role, str(d[role]))
+        return {"roles": {r: getattr(scheduler.cast(), r) for r in scheduler.JOBS}}
 
     def post_ideas(self, d):
         done = [j["request"] for j in self.server.store.jobs()]
