@@ -28,15 +28,21 @@ class Names(unittest.TestCase):
         found = []
         listed = subprocess.run([config.GIT, "ls-files", "-co", "--exclude-standard"], cwd=HOME, capture_output=True, text=True, encoding="utf-8")      # what git has or would take
         self.assertEqual(listed.returncode, 0, listed.stderr)
-        self.assertFalse({"machine.toml", "linked.json"} & set(listed.stdout.splitlines()))
+        self.assertFalse({"machine.toml", "linked.json", "downloads.json"} & set(listed.stdout.splitlines()))
         for name in listed.stdout.splitlines():
             if name.endswith(KINDS):
                 found += [f"{name}:{n}: {m[0]}" for n, line in enumerate((HOME / name).read_text("utf-8", "replace").splitlines(), 1) for m in look.finditer(line)]
         # The one place that may name models: first ones for somebody who has none. Its own words must not
         starters = json.loads((HOME / "profiles" / "starters.json").read_text("utf-8"))
-        self.assertEqual(set(starters), {"checked", "models"})
+        self.assertEqual(set(starters), {"checked", "models", "pictures", "painter"})
+        self.assertEqual(set(starters["painter"]), {"name", "address", "bytes", "sha256", "licence"})
         for m in starters["models"]:
-            self.assertEqual(set(m), {"name", "kind", "maker", "repo", "files", "sees", "about", "bytes", "licence"})
+            self.assertEqual(set(m) - {"helper", "predicts"}, {"name", "kind", "maker", "repo", "files", "sees", "about", "bytes", "licence"})
+            self.assertLessEqual(set(m.get("helper", {})), {"file", "bytes"})
+            self.assertFalse(look.search(m["about"]), m["about"])
+        for m in starters["pictures"]:
+            self.assertEqual(set(m), {"id", "name", "kind", "maker", "about", "steps", "flags", "edit", "parts"})
+            self.assertTrue(all(set(p) == {"flag", "repo", "file", "bytes", "licence"} for p in m["parts"]))
             self.assertFalse(look.search(m["about"]), m["about"])
         self.assertEqual(found, [])
 
