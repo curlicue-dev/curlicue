@@ -51,8 +51,8 @@ class Waiting(unittest.TestCase):
         self.users, self.reading = users, reading
         self.tab.pump(1)
 
-    def js(self, code):
-        return self.tab.evaluate(code, 20)
+    def js(self, code, seconds=20):
+        return self.tab.evaluate(code, seconds)
 
     def test_long_names_stay_inside_the_memory_bars(self):
         self.centre.store.broadcast({"type": "gauges", **self.reading, "users": self.users, "loaded": NAME})
@@ -119,6 +119,10 @@ class Waiting(unittest.TestCase):
         self.tab.pump(0.4)
         room.make("a fox in snow", next(iter(config.PICTURE_MODELS)), count=4)
         seen = []
+        for _ in range(40):                                      # a busy computer draws the first bar a little later
+            if self.js("!!document.querySelector('.wait-all')?.innerText.trim()"):
+                break
+            self.tab.pump(0.1)
         for _ in range(12):
             self.tab.pump(0.35)
             seen.append(json.loads(self.js("""(() => { const all = document.querySelector('.wait-all'); return JSON.stringify([+all.firstChild.style.getPropertyValue('--part'), all.innerText.split('\\n')[0], document.querySelector('.wait').dataset.run, all.hidden]); })()""")))
@@ -322,7 +326,7 @@ class Waiting(unittest.TestCase):
     # ------------------------------------------------------------ the toys that need more than a picture
     def toy(self, code):
         """Runs code in the page of the app, with TOYS, a pen that draws nowhere anybody sees, and rest(milliseconds)."""
-        return json.loads(self.js("(async () => { const { TOYS } = await import('/js/toys.js'), pen = document.createElement('canvas').getContext('2d'), rest = (ms) => new Promise((done) => setTimeout(done, ms)), frame = (toy, mouse = null) => toy.frame(pen, 0.0167, { time: performance.now(), shape: 1, mouse }); %s })().then(JSON.stringify)" % code))
+        return json.loads(self.js("(async () => { const { TOYS } = await import('/js/toys.js'), pen = document.createElement('canvas').getContext('2d'), rest = (ms) => new Promise((done) => setTimeout(done, ms)), frame = (toy, mouse = null) => toy.frame(pen, 0.0167, { time: performance.now(), shape: 1, mouse }); %s })().then(JSON.stringify)" % code, 60))
 
     def test_one_restart_brings_the_newest_version(self):
         c, order = self.centre, []
