@@ -280,7 +280,7 @@ class _Browser:
 class _Tab:
     def __init__(self, browser: _Browser, result: PageResult, site: _Site):
         self.browser, self.result, self.site = browser, result, site
-        target = browser.call("Target.createTarget", url="about:blank")["targetId"]
+        target = browser.call("Target.createTarget", timeout=60, url="about:blank")["targetId"]
         self.session = browser.call("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
         for domain in ("Page", "Runtime", "Log", "Network"):
             self.call(f"{domain}.enable")

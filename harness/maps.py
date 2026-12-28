@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote, quote_plus, urlsplit
 
 import config
+from harness import trust
 from harness.files import CommandError
 
 SOURCES = ("https://tiles.openfreemap.org/", "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/")
@@ -36,7 +37,7 @@ def _get(address, seconds=20):
     except urllib.error.HTTPError as error:
         raise CommandError(f"The map service answered with error {error.code}.") from None
     except (OSError, EOFError) as error:
-        raise CommandError(f"The map service cannot be reached: {getattr(error, 'reason', error)}") from None
+        raise CommandError(f"The map service cannot be reached. {trust.plain(error)}") from None
 
 
 def piece(address):

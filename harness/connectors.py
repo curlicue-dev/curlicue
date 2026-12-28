@@ -138,7 +138,7 @@ class Web:
                 told = " ".join(re.sub(r"<[^>]+>", " ", error.read(2000).decode("utf-8", "replace")).split())[:200]
                 raise CommandError({403: "It does not allow this. The key may lack a right.", 404: "There is no connector at that address.", 405: "There is no connector at that address.", 429: "It asks to slow down. Try again in a minute."}.get(error.code, f"It answered with error {error.code}. {told}")) from None
         except (OSError, ValueError) as error:
-            raise CommandError(f"The connector cannot be reached: {getattr(error, 'reason', error)}") from None
+            raise CommandError(f"The connector cannot be reached. {trust.plain(error)}") from None
 
     def ask(self, method, params=None, stop=None):
         self.number += 1
@@ -164,7 +164,7 @@ class Web:
                 if lines and (message := json.loads("\n".join(lines))).get("id") == number:
                     return _result(message)
             except (OSError, ValueError) as error:
-                raise CommandError(f"The connector broke off in the middle: {error}") from None
+                raise CommandError(f"The connector broke off in the middle. {trust.plain(error)}") from None
         raise CommandError("The connector gave no answer.")
 
     def tell(self, method):
@@ -283,7 +283,7 @@ def _form(address, values):
         with error:
             raise CommandError(f"Signing in did not work: {error.read(300).decode('utf-8', 'replace')}") from None
     except (OSError, ValueError) as error:
-        raise CommandError(f"Signing in did not work: {error}") from None
+        raise CommandError(f"Signing in did not work. {trust.plain(error)}") from None
     if not isinstance(found, dict) or not found.get("access_token"):
         raise CommandError("Signing in did not work: the service sent no key.")
     return found
@@ -470,7 +470,7 @@ class Connectors:
             except CommandError as error:
                 problem = str(error)
             except Exception as error:                           # noqa: BLE001  (whatever a strange service sends, the window has to hear of it)
-                problem = f"Signing in did not work: {error}"
+                problem = f"Signing in did not work. {trust.plain(error)}"
             if self.signing.get(key) is not stop:
                 return
             self.signing.pop(key, None)

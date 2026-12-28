@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import re
 import tempfile
 import threading
 import time
@@ -322,6 +323,10 @@ class Waiting(unittest.TestCase):
     def toy(self, code):
         """Runs code in the page of the app, with TOYS, a pen that draws nowhere anybody sees, and rest(milliseconds)."""
         return json.loads(self.js("(async () => { const { TOYS } = await import('/js/toys.js'), pen = document.createElement('canvas').getContext('2d'), rest = (ms) => new Promise((done) => setTimeout(done, ms)), frame = (toy, mouse = null) => toy.frame(pen, 0.0167, { time: performance.now(), shape: 1, mouse }); %s })().then(JSON.stringify)" % code))
+
+    def test_the_readme_counts_the_toys(self):
+        many = self.toy("return Object.keys(TOYS).length;")
+        self.assertEqual({int(n) for n in re.findall(r"(\d+) (?:toys|little things)", (Path(__file__).parents[1] / "README.md").read_text("utf-8"))}, {many})
 
     def test_the_rules_of_chess(self):
         known = [("", 3, 8902), ("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1", 3, 97862), ("8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", 4, 43238), ("rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8", 3, 62379)]

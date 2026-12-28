@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 import config
-from harness import contexts, documents, environments, extras, ideas, make_room, maps, monitor, news, notes, scheduler, speech, survey, taskbar, timers, voice
+from harness import contexts, documents, environments, extras, ideas, make_room, maps, monitor, news, notes, scheduler, speech, survey, taskbar, timers, trust, voice
 from harness.coder import Coder
 from harness.computer import Computer
 from harness.connectors import Connectors
@@ -855,7 +855,7 @@ class Handler(LocalHandler):
                 environments.download(packs)
                 server.download = {"state": "done", "packs": packs}
             except Exception as error:
-                server.download = {"state": "failed", "error": str(error)}
+                server.download = {"state": "failed", "error": trust.plain(error)}
             server.store.broadcast({"type": "download", **server.download})
         server.download = {"state": "running", "packs": packs}
         threading.Thread(target=work, daemon=True).start()

@@ -29,7 +29,7 @@ import zipfile
 from pathlib import Path
 
 import config
-from harness import coder_test, computer, effort
+from harness import coder_test, computer, effort, trust
 from harness.computer import Computer
 from harness.files import CommandError, inside, real
 from harness.hands import Hands, _sum, closed, tidy
@@ -291,7 +291,7 @@ class Coder(Computer):
                         (box / "old").replace(self.program)
                     raise CommandError("The files could not be put in place. Is a virus scanner busy with them? Try it again.") from None
         except (CommandError, OSError, KeyError, zipfile.BadZipFile, subprocess.SubprocessError, http.client.HTTPException) as error:
-            self.problem = str(error) if isinstance(error, CommandError) else f"That did not work: {error}"
+            self.problem = str(error) if isinstance(error, CommandError) else f"That did not work. {trust.plain(error)}"
         finally:
             self.installing = None
             self._show(changed=True)

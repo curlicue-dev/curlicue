@@ -18,7 +18,7 @@ import zipfile
 from pathlib import Path
 
 import config
-from harness import gguf, monitor
+from harness import gguf, monitor, trust
 from harness.files import CommandError, inside, real
 
 HUB = "https://huggingface.co"
@@ -85,7 +85,7 @@ class Shop:
                 raise CommandError({401: "That repository does not exist, or it needs an account.", 403: "The maker of this model wants you to sign in and agree to something on Hugging Face first. Download it there, then link the file here.",
                                     404: "That repository or file does not exist."}.get(error.code, f"Hugging Face answered with error {error.code}.")) from None
             except OSError as error:
-                raise Lost(f"Hugging Face cannot be reached. Is there a connection? ({getattr(error, 'reason', error)})") from None
+                raise Lost(f"Hugging Face cannot be reached. {trust.plain(error)}") from None
         host = urllib.parse.urlsplit(answer.url)
         if host.scheme != "https" or not ("." + (host.hostname or "")).endswith((".huggingface.co", ".hf.co")):
             answer.close()
@@ -479,7 +479,7 @@ class Shop:
         except InterruptedError:
             self._show(state="stopped", problem="Stopped. What was fetched is kept, so it goes on from there next time.")
         except (CommandError, OSError, ValueError, zipfile.BadZipFile) as error:
-            self._show(state="failed", problem=str(error), lost=isinstance(error, (OSError, Lost)))
+            self._show(state="failed", problem=str(error) if isinstance(error, CommandError) else trust.plain(error), lost=isinstance(error, (OSError, Lost)))
         return self.load["problem"]
 
     def delete_picture(self, key, sure=False):

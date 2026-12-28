@@ -1,4 +1,5 @@
 """Safe connections where Windows does not have the root certificate yet. Nothing here goes online."""
+import socket
 import ssl
 import time
 import unittest
@@ -64,6 +65,17 @@ class TrustTest(unittest.TestCase):
         for one in made.get_ca_certs():
             self.assertGreater(ssl.cert_time_to_seconds(one["notAfter"]), time.time(), one["subject"])
             self.assertEqual(one["subject"], one["issuer"])
+
+
+class PlainTest(unittest.TestCase):
+    def test_everybody_understands_what_went_wrong(self):
+        full, busy = OSError(28, "No space left on device"), PermissionError(13, "Permission denied", "C:/a/model.gguf")
+        for error, words in ((urllib.error.URLError(socket.gaierror(11001, "getaddrinfo failed")), "online"), (TimeoutError("timed out"), "too long"), (urllib.error.URLError(ConnectionResetError(10054, "x")), "broke off"),
+                             (BAD, "date and time"), (full, "drive is full"), (busy, "model.gguf"), (ValueError("Something else"), "Something else")):
+            said = trust.plain(error)
+            self.assertIn(words, said)
+            for raw in ("urlopen", "Errno", "WinError", "_ssl.c", "getaddrinfo"):
+                self.assertNotIn(raw, said)
 
 
 if __name__ == "__main__":

@@ -21,8 +21,8 @@
 .toy-row { flex: 1; min-height: 130px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; } .toy-row > * { flex: none; } .toy-room button.loved { color: var(--accent); }
 :root.whole-screen body:has(.toy-room) { grid-template-columns: minmax(0, 1fr); } :root.whole-screen body:has(.toy-room) #nav { display: none; } :root.whole-screen .toy-room { position: fixed; inset: 0; z-index: 5; display: block; padding: 0; background: var(--panel); } :root.whole-screen .toy-canvas { border: 0; border-radius: 0; }
 :root.whole-screen .toy-bar { position: absolute; inset: 0 0 auto; z-index: 1; padding: 16px 22px; background: linear-gradient(#000a, #0000); transition: opacity .35s; } :root.whole-screen .toy-bar h1, :root.whole-screen .toy-bar .faint { color: #fff; } :root.whole-screen.resting .toy-bar { opacity: 0; pointer-events: none; } :root.whole-screen.resting .toy-room { cursor: none; } :root.whole-screen.resting .toy-canvas { cursor: none; }
-.toy-bar h1, .toy-bar .faint { white-space: nowrap; } .toy-bar .faint { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .toy-bar button { flex: none; } .toy-best { white-space: nowrap; }
-.toy-room { grid-template-columns: minmax(0, 1fr); } .toy-bar { flex-wrap: wrap; } .toy-bar .faint { flex: 1 1 0; }
+.toy-bar h1 { white-space: nowrap; } .toy-bar button { flex: none; } .toy-best { white-space: nowrap; margin-left: 6px; } .toy-best + button { margin-left: auto; }
+.toy-room { grid-template-columns: minmax(0, 1fr); } .toy-bar { flex-wrap: wrap; } .toy-bar .faint { order: 1; flex: 1 0 100%; margin: -4px 0 0 2px; }          /* a line of its own: it says what the first click does */
 .calm + .flow { height: 150px; } .calm + .flow .flow-text { padding-top: 62px; }
-@media (max-width: 900px) { .toy-bar .faint { display: none; } .toy-bar h1 { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; } }
+@media (max-width: 900px) { .toy-bar h1 { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; } }
 @media (max-width: 900px) { .toy-bar h1 { font-size: 18px; } }

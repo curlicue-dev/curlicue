@@ -78,7 +78,7 @@ def fetch(address, redirects=5, body=None):
         except LookupError:
             raise CommandError("The page uses an unknown text format.") from None
     except (OSError, http.client.HTTPException, zlib.error) as error:
-        raise CommandError(f"The page could not be opened: {error}") from None
+        raise CommandError(f"The page could not be opened. {trust.plain(error)}") from None
     finally:
         connection.close()
 

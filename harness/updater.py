@@ -20,6 +20,7 @@ import zipfile
 from pathlib import Path
 
 import config
+from harness import trust
 from harness.sandbox import NO_WINDOW
 
 BRANCH = "stable"
@@ -139,7 +140,7 @@ class Updater:
         except OSError as error:
             text = str(error)
             offline = "resolve host" in text or "urlopen error" in text or "Failed to connect" in text or "unable to access" in text
-            self._show(state="failed", problem="No connection to the server." if offline else f"Looking for a new version did not work: {text}")
+            self._show(state="failed", problem="No connection to the server." if offline else f"Looking for a new version did not work. {trust.plain(error)}")
         finally:
             self.lock.release()
         return self.state["state"]
@@ -271,7 +272,7 @@ class Updater:
                         if wanted():
                             self.check()
                     except Exception as error:                   # a strange answer must not end the looking for good
-                        self._show(state="failed", problem=f"Looking for a new version did not work: {error}")
+                        self._show(state="failed", problem=f"Looking for a new version did not work. {trust.plain(error)}")
                     looked = time.time()
                 self.hurry.wait(pause)
         threading.Thread(target=run, daemon=True).start()

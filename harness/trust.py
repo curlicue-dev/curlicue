@@ -4,7 +4,9 @@ Windows only fetches a root certificate when one of its own programs needs it. P
 download can fail with "certificate verify failed" although the site is fine. Then the same connection is checked once more, with the
 public roots in roots.pem beside those of Windows. Nothing is ever accepted without a check.
 """
+import errno
 import http.client
+import socket
 import ssl
 import subprocess
 import urllib.error
@@ -60,6 +62,31 @@ class Checked(urllib.request.HTTPSHandler):
                     raise
                 self.second.pop(host, None)
         raise NotTrusted(HELP.format(host.split(":")[0]))
+
+
+def plain(error):
+    """What went wrong with a download or a file, in words for everybody."""
+    if isinstance(error, NotTrusted):
+        return str(error)
+    cause = error.reason if isinstance(error, urllib.error.URLError) and isinstance(error.reason, BaseException) else error
+    if isinstance(cause, ssl.SSLCertVerificationError):
+        return HELP.format("that site")
+    if isinstance(cause, socket.gaierror):
+        return "The address was not found. Is this computer online?"
+    if isinstance(cause, TimeoutError):
+        return "It took too long to answer. Try it again in a moment."
+    if isinstance(cause, ConnectionRefusedError):
+        return "Nothing answers at that address."
+    if isinstance(cause, (ConnectionError, ssl.SSLError, http.client.IncompleteRead, http.client.RemoteDisconnected)):
+        return "The connection broke off. Try it again in a moment."
+    if isinstance(cause, OSError):
+        if cause.errno == errno.ENOSPC or getattr(cause, "winerror", None) in (39, 112):
+            return "The drive is full."
+        if isinstance(cause, PermissionError) or getattr(cause, "winerror", None) in (32, 33):
+            return f"Windows did not allow the use of {Path(str(cause.filename)).name if cause.filename else 'a file'}. Another program may be busy with it."
+        if cause.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH) or getattr(cause, "winerror", None) in (10051, 10065):
+            return "There is no way to that address. Is this computer online?"
+    return str(cause)
 
 
 def use():

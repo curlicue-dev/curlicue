@@ -2,6 +2,18 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.12.1
+
+Problems with downloads are told in plain words, and the toys say in full how to play.
+
+### Better
+- When a download or a connection fails, Curlicue says what is wrong in plain words: no connection, a full drive, a file that another program uses, or a wrong date
+- The line that says how to play a toy has a row of its own and is no longer cut off
+- Acorn run shows a best score only once there is one
+
+### Fixed
+- Now and then a die came to rest leaning in the air
+
 ## 1.12.0
 
 Downloads that stopped with a certificate error work, and your best scores in the toys are kept.
