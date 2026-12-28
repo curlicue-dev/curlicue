@@ -38,6 +38,8 @@ Your chats and pictures never leave your computer, unless you set up sync betwee
 
 It brings everything it needs, except a model. That comes with your first click in the app.
 
+After each release, GitHub builds the zip once more from the public source, and checks that yours holds exactly the same files. The results are under [Actions](../../actions/workflows/same.yml).
+
 <details>
 <summary>With Git instead, if you want to change the code</summary>
 

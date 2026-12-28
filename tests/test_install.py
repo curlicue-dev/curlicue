@@ -1,4 +1,5 @@
 """The installer: which files it picks, and that it accepts only what GitHub's fingerprint says. No network."""
+import contextlib
 import hashlib
 import io
 import tempfile
@@ -9,6 +10,7 @@ from unittest import mock
 
 import install
 from setup_window import OPEN, STEPS, Story, rounded
+from tools import same
 
 
 def release(tag, *names):
@@ -38,6 +40,21 @@ class Installing(unittest.TestCase):
             for digest in ("sha256:0", None):
                 with self.assertRaises(SystemExit):
                     install.fetch({**asset, "digest": digest}, Path(folder))
+
+    def test_what_github_built_is_compared_file_by_file(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+            def pack(place, level=9, **files):
+                (Path(folder) / place).mkdir(exist_ok=True)
+                with zipfile.ZipFile(Path(folder) / place / "app.zip", "w", zipfile.ZIP_DEFLATED, compresslevel=level) as z:
+                    for name, text in files.items():
+                        z.writestr(name, text)
+                return Path(folder) / place
+            one = pack("one", a="1" * 500, b="2")
+            self.assertEqual(same.compare(one, pack("two", 1, b="2", a="1" * 500)), [])       # packed at another time, and less tightly
+            self.assertEqual(len(same.compare(one, pack("three", a="1", c="2"))), 3)            # another one, one too few, one too many
+            (Path(folder) / "empty").mkdir()
+            self.assertTrue(same.compare(one, Path(folder) / "empty"))
+            self.assertTrue(same.compare(Path(folder) / "empty", Path(folder) / "empty"))
 
     def test_a_packed_copy_moves_in_and_a_newer_one_goes_over_it(self):
         with tempfile.TemporaryDirectory() as folder:

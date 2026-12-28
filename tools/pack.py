@@ -95,7 +95,7 @@ def python():
 
 def build(out, runtime):
     """Writes the file and answers its path."""
-    git = lambda *words: subprocess.run([str(config.GIT), *words], cwd=HOME, capture_output=True, check=True).stdout
+    git = lambda *words: subprocess.run([str(config.GIT) if config.GIT.exists() else "git", "-c", "core.autocrlf=false", *words], cwd=HOME, capture_output=True, check=True).stdout
     if git("status", "--porcelain").strip():
         sys.exit("Commit the changes first: only what git has is packed.")
     top, out = f"Curlicue-{config.VERSION}", Path(out)

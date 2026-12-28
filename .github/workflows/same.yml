@@ -1,0 +1,35 @@
+# Builds the download from the public source on GitHub's own computer, and checks that the released file holds exactly the same.
+# So nobody has to believe that it does: the result is on the page "Actions".
+name: The download is the source
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Which release, such as v1.19.0
+        required: true
+permissions:
+  contents: read
+jobs:
+  same:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Build it again
+        run: python tools/pack.py built
+      - name: Fetch what people download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$env:TAG" --repo "$env:GITHUB_REPOSITORY" --pattern "*.zip" --dir released
+      - name: Compare every file in it
+        run: python tools/same.py built released
