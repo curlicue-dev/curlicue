@@ -45,6 +45,7 @@ export function settingsSheet() {
     row("Sync", syncState, h("button", { onclick: syncSheet }, state.sync?.address ? "Change" : "Set up")),
     row("Connectors", "Tools of other services and programs, for Chat (MCP)", h("button", { onclick: async () => (await import("./connectors.js")).connectorSheet() }, "Open")),
     row("New versions", version, look),
+    row("What is new", "What the last versions brought", h("button", { onclick: async () => (await import("./news.js")).newsSheet() }, "Read")),
     row("Tour", "What is where, in a minute", h("button", { onclick: () => welcome() }, "Show me")),
     toggle("updates", "Look for new versions by itself", "Now and then, online. A new version is tried out first and installed when you open the app."),
     row("Persistence", "How many times a step is tried before it is given up", persistence),

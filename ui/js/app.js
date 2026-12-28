@@ -16,6 +16,7 @@ import { toyRoom } from "./playground.js";
 import { modelRoom } from "./models.js";
 import { fullButton } from "./full.js";
 import { greetNew } from "./welcome.js";
+import { tellNews } from "./news.js";
 import "./room.js";
 import { closeDrawer } from "./step.js";
 import { squirrel } from "./squirrel.js";
@@ -214,4 +215,4 @@ document.addEventListener("keydown", (event) => {
   if ("12345".includes(event.key) && !event.shiftKey) { event.preventDefault(); go(Object.keys(SECTIONS)[Number(event.key) - 1]); }
 });
 
-load().then(connect).then(greetNew).catch(() => { document.body.textContent = "The app's engine is not answering. Start Curlicue again."; });
+load().then(connect).then(greetNew).then(tellNews).catch(() => { document.body.textContent = "The app's engine is not answering. Start Curlicue again."; });

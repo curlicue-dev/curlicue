@@ -103,3 +103,4 @@
 .pack { border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 10px; cursor: pointer; align-content: start; }
 .pack:has(:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .pack input { accent-color: var(--accent); margin-top: 3px; }
+.news { border-top: 1px solid var(--line-soft); padding: 12px 0; } .news:first-of-type { border-top: 0; } .news summary { display: flex; align-items: center; gap: 10px; cursor: pointer; } .news summary h3 { margin: 0; } .news h4 { margin: 12px 0 4px; } .news ul { margin: 0; padding-left: 18px; display: grid; gap: 5px; } .news p { margin: 8px 0 0; }

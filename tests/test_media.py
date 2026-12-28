@@ -102,8 +102,9 @@ class Rooms(unittest.TestCase):
         kinds = {Path(p["name"]).suffix: p for p in room.pictures()}
         self.assertTrue(kinds[".png"]["edited"] and "edited" not in kinds[".webm"])
         self.assertEqual(kinds[".webm"]["seconds_long"], 3)
-        room.delete(kinds[".webm"]["name"])
-        self.assertEqual(len(list((self.home / "pictures").iterdir())), 2)
+        room.delete([kinds[".webm"]["name"]])
+        self.assertEqual(sorted(p.name for p in (self.home / "pictures").iterdir() if p.is_dir()), ["deleted"])      # it can come back for 30 days
+        self.assertEqual(len([p for p in (self.home / "pictures").iterdir() if p.is_file()]), 2)
 
     def test_private_mode_leaves_nothing(self):
         room = PrivateRoom()

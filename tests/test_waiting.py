@@ -12,7 +12,7 @@ from unittest import mock
 import tests.helpers                                        # noqa: F401  (sets the import path)
 import config
 import main
-from harness import claw_test, monitor
+from harness import claw as claw_module, claw_test, monitor, news
 from harness.files import CommandError
 from harness.pages import PageResult, _Browser, _Tab
 
@@ -33,7 +33,7 @@ class Waiting(unittest.TestCase):
         self.addCleanup(box.cleanup)
         reading = {**monitor.reading(), "gpu_own": True, "gpu_used": 14000, "gpu_total": 16000, "ram_total": 32000, "ram_free": 9000}
         users = {"gpu": [["The model", 13000], ["Other", 300]], "ram": [["The model", 6000], ["Another program with quite a long name as well", 5000], ["Other", 900]]}
-        for change in (mock.patch.object(config, "PICTURES_DIR", Path(box.name)), mock.patch.object(config, "TALKS_DIR", Path(box.name) / "talks"), mock.patch.object(config.PictureModel, "ready", lambda _: True), mock.patch.object(monitor, "reading", lambda: reading)):
+        for change in (mock.patch.object(config, "PICTURES_DIR", Path(box.name)), mock.patch.object(config, "TALKS_DIR", Path(box.name) / "talks"), mock.patch.object(config.PictureModel, "ready", lambda _: True), mock.patch.object(monitor, "reading", lambda: reading), mock.patch.object(monitor, "users", lambda: users)):
             change.start()
             self.addCleanup(change.stop)
         harness = main.Harness(Path(box.name) / "w.db", port=0)
@@ -64,6 +64,31 @@ class Waiting(unittest.TestCase):
             self.assertEqual(found, {"names": True, "bars": 2, "out": 0})
         if os.environ.get("SHOT"):
             self.tab.screenshot(Path(os.environ["SHOT"]))
+
+    def test_the_list_of_model_folders(self):
+        home = Path(config.PICTURES_DIR) / "f"
+        for name in ("now", "before"):
+            (home / name / "one").mkdir(parents=True)
+        (home / "before" / "one" / "x.gguf").write_bytes(b"x" * 2_000_000)
+        with mock.patch.object(config, "MODELS_DIR", home / "before"), mock.patch.object(config, "LINKED_FILE", home / "linked.json"), mock.patch.dict(config.PICTURE_MODELS, clear=True):
+            config.LINKED_FILE.write_text(json.dumps({"folders": {"now": str(home / "now"), "all": [str(home / "before"), str(home / "gone")]}}), "utf-8")
+            self.js("document.querySelectorAll('.link')[4].click()")
+            self.tab.pump(3)
+            self.js("document.querySelector('.folders > summary').click()")
+            self.tab.pump(0.5)
+            text = self.js("document.querySelector('.folders')?.innerText || document.body.innerText.slice(0, 900)")
+            for word in ("New models go here", "Not there now", "Choose another folder"):
+                self.assertIn(word, text)
+            self.assertEqual(self.js("document.querySelectorAll('.folder-row').length"), 3)
+            self.assertEqual(self.js("(() => { const box = document.querySelector('.folders').getBoundingClientRect().right + 1; return [...document.querySelectorAll('.folders *')].filter((e) => e.getBoundingClientRect().right > box).length; })()"), 0)
+            self.js("document.querySelector('.folders').scrollIntoView({ block: 'end' })")
+            if os.environ.get("SHOT"):
+                self.tab.pump(0.4)
+                self.tab.screenshot(Path(os.environ["SHOT"]))
+            self.js("[...document.querySelectorAll('.folder-row button')].find((b) => b.textContent === 'Use for new ones').click()")
+            self.tab.pump(1.5)
+            self.assertEqual(config.model_folders()[0], home / "before")
+            self.assertTrue(self.js("document.querySelector('.folders').open"))          # it stays open when the page is drawn again
 
     def test_four_pictures_have_one_toy_and_a_bar_for_all(self):
         room, go = self.centre.easel, threading.Semaphore(0)
@@ -170,6 +195,67 @@ class Waiting(unittest.TestCase):
         while json.loads(self.js(look)) != [False, 0] and time.monotonic() < until:
             self.tab.pump(0.2)
         self.assertEqual(json.loads(self.js(look)), [False, 0])
+
+    def test_the_best_model_for_openclaw_stands_first(self):
+        test = lambda score, each: {"version": claw_test.VERSION, "score": score, "right": 9, "of": 16, "jobs": [{"name": "Finds a free time", "points": 3, "ok": score > 50}], "speed": 20, "first": 30, "each": each, "sees": None, "think": False, "time": 1}
+        old = {**test(99, 1), "version": 1}
+        models = {k: config.Model(k, k.title(), Path(__file__), 32768, chat_about="x") for k in ("weak", "strong", "fresh", "older")}
+        claw = self.centre.claw
+        box = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(box.cleanup)
+        claw.data = Path(box.name) / "openclaw"                  # never the results of this computer
+        (Path(box.name) / "claw-tests.json").write_text(json.dumps({"weak": test(31, 9), "strong": test(82, 20), "older": old}), "utf-8")
+        with mock.patch.object(config, "MODELS", models), mock.patch.object(claw_module, "fits", lambda key: ""), mock.patch.object(claw, "installed", lambda: "1"):
+            self.js("document.querySelectorAll('.link')[2].click()")
+            self.js("[...document.querySelectorAll('.sides button')].find((b) => b.textContent === 'OpenClaw').click()")
+            self.tab.pump(0.8)
+            rows = json.loads(self.js("JSON.stringify([...document.querySelectorAll('.claw-models button')].map((b) => b.innerText.replace(/\\s+/g, ' ')))"))
+            chosen = self.js("document.querySelector('.claw-models [aria-pressed=true] b').textContent")
+            tasks = self.js("fetch('/api/tasks').then((r) => r.json()).then((v) => JSON.stringify(v.models.map((m) => [m.key, m.score])))")
+        self.assertEqual([r.split(" ")[0] for r in rows], ["Strong", "Weak", "Fresh", "Older"])
+        self.assertEqual(chosen, "Strong")
+        self.assertTrue("Best here" in rows[0] and rows[0].endswith("82"), rows)
+        self.assertTrue(rows[1].endswith("31") and "Not tested yet" in rows[3], rows)      # the older test was easier: it does not count
+        self.assertEqual(dict(json.loads(tasks)), {"weak": 31, "strong": 82, "fresh": None, "older": None})
+
+    def test_pictures_open_and_several_go_and_come_back(self):
+        names = [f"2026-01-0{n} 10.00.00.png" for n in (4, 3, 2, 1)]
+        for name in names:
+            (config.PICTURES_DIR / name).write_bytes(PICTURE)
+            (config.PICTURES_DIR / name).with_suffix(".json").write_text(json.dumps({"prompt": f"Picture {name[8:10]}"}), "utf-8")
+        self.js("document.querySelectorAll('.link')[1].click()")
+        self.tab.pump(0.8)
+        there = "JSON.stringify([...document.querySelectorAll('.wall .bare')].map((b) => b.dataset.id))"
+        self.assertEqual(json.loads(self.js(there)), names)
+        self.js("document.querySelectorAll('.wall .bare')[1].click()")
+        self.tab.pump(0.3)
+        self.assertIn("2 of 4", self.js("document.querySelector('.viewer').innerText"))
+        press = "[...document.querySelectorAll('%s button')].find((b) => b.innerText.trim() === '%s').click()"
+        self.js("document.querySelector('.viewer [aria-label=Close]').click()")
+        self.js(press % (".wall-bar", "Choose"))
+        self.js("document.querySelectorAll('.wall .bare')[0].click(); document.querySelectorAll('.wall .bare')[2].click()")
+        self.tab.pump(0.3)
+        self.assertIn("2 chosen", self.js("document.querySelector('.wall-bar').innerText"))
+        self.js(press % (".wall-bar", "Delete"))
+        self.tab.pump(1.2)
+        self.assertEqual(json.loads(self.js(there)), [names[1], names[3]])
+        self.js(press % (".toast", "Undo"))
+        self.tab.pump(1.2)
+        self.assertEqual(json.loads(self.js(there)), names)
+        self.assertEqual(self.centre.easel.pictures()[0]["prompt"], "Picture 04")
+
+    def test_what_is_new_is_told_once(self):
+        toast = "[...document.querySelectorAll('.toast')].map((t) => t.innerText).join()"
+        self.assertIn(f"Curlicue is now version {config.VERSION}", self.js(toast))
+        self.js("[...document.querySelectorAll('.toast button')].at(-1).click()")
+        self.tab.pump(0.8)
+        sheet = self.js("document.querySelector('.sheet').innerText")
+        self.assertIn(f"Version {news.read()[0]['version']}", sheet)
+        self.assertIn(news.read()[0]["new"][0].split(": ")[-1][:30], sheet)
+        self.assertEqual(self.centre.store.settings()["news"], config.VERSION)
+        self.js("location.reload()")
+        self.tab.pump(1.5)
+        self.assertEqual(self.js(toast), "")
 
     def test_the_other_agent_pages_scroll(self):
         self.js("document.querySelectorAll('.link')[2].click()")

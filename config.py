@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent          # this folder
-VERSION = "1.5.2"
+VERSION = "1.6.0"
 
 # ---------------------------------------------------------------- this computer
 MACHINE_FILE = Path(os.environ.get("CURLICUE_MACHINE") or PROJECT_DIR / "machine.toml")
@@ -67,6 +67,16 @@ _FOLDERS, _PROGRAMS, _VOICE, _LIMITS, _ROLES = (_MACHINE.get(k, {}) for k in ("f
 AI_DIR = Path(_FOLDERS.get("home", r"C:\AI"))
 APPS_DIR = Path(_FOLDERS.get("apps", AI_DIR / "apps"))
 MODELS_DIR = Path(_FOLDERS.get("models", AI_DIR / "models"))
+
+
+def model_folders():
+    """Where models can be: first the folder that new ones go to, then the usual one, then those that were used before. The window can change them, so this looks each time."""
+    saved = linked().get("folders", {})
+    names = [saved.get("now") or MODELS_DIR, MODELS_DIR, *saved.get("all", [])]
+    found = {}
+    for name in names:
+        found.setdefault(str(Path(name)).lower(), Path(name))
+    return list(found.values())
 
 
 def _full(text):
@@ -322,6 +332,7 @@ DEFAULT_SETTINGS = {
     "persistence": "normal",
     "thinking": True,
     "web": False,
+    "news": "",                      # the version whose news were shown
     "background": False,             # goes on without a window while there are planned tasks
     "theme": "dark",
     "eyes": "",                      # the model that describes pictures for those that cannot see; "" is the usual one

@@ -87,8 +87,8 @@ class ClawTest(unittest.TestCase):
     def test_models_are_tried_with_small_jobs(self):
         self.try_models(["good", "short", "nobody"], lambda messages, **_: Reply_("I will do it"))
         row = next(m for m in self.claw.view()["models"] if m["key"] == "good")
-        self.assertEqual((self.asked, row["test"]["of"], row["test"]["speed"], self.claw.working), (["good", None], 8, 9, False))
-        self.assertLess(row["test"]["right"], 3)                 # only talking about it is not doing it
+        self.assertEqual((self.asked, row["test"]["of"], row["test"]["speed"], self.claw.working), (["good", None], 16, 9, False))
+        self.assertEqual(row["test"]["score"], 0)                 # only talking about it is not doing it
         self.assertIsNone(self.claw.view()["testing"])
         self.assertGreater(len({m["testing"]["doing"] for m in self.said if m.get("testing")}), 7)
 

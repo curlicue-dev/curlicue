@@ -2,6 +2,7 @@
 import base64
 import binascii
 import json
+import os
 import random
 import re
 import tempfile
@@ -22,6 +23,7 @@ VIDEO_SIZES = {"small": {"square": (448, 448), "wide": (640, 384), "tall": (384,
                "large": {"square": (960, 960), "wide": (1280, 704), "tall": (704, 1280)}}
 KINDS = {".png": "image/png", ".webm": "video/webm"}
 MOST = 12_000_000                                                # bytes of a picture to change
+BIN_DAYS = 30                                                    # so long a deleted picture can be brought back
 
 
 def size_of(shape, size="small", video=False):
@@ -248,10 +250,39 @@ class ImageRoom(Room):
     def data(self, name):
         return self._file(name).read_bytes()
 
-    def delete(self, name):
-        file = self._file(name)
-        file.unlink()
-        file.with_suffix(".json").unlink(missing_ok=True)
+    def delete(self, names):
+        """Puts pictures away for 30 days, in case it was a mistake."""
+        folder = config.PICTURES_DIR / "deleted"
+        for file in [self._file(name) for name in names]:        # first all of them are looked at
+            folder.mkdir(exist_ok=True)
+            for part in (file.with_suffix(".json"), file):
+                if part.exists():
+                    os.utime(part)                               # the 30 days start now
+                    part.replace(folder / part.name)
+
+    def restore(self, names):
+        for name in names:
+            file = config.PICTURES_DIR / "deleted" / Path(str(name)).name
+            if file.suffix not in KINDS or not file.is_file():
+                raise CommandError("That picture is not there any more.")
+            for part in (file.with_suffix(".json"), file):       # the picture last: only then it is shown
+                if part.exists() and not (config.PICTURES_DIR / part.name).exists():
+                    part.replace(config.PICTURES_DIR / part.name)
+
+    @staticmethod
+    def deleted():
+        """{name: when} of the pictures that were put away. What is older than 30 days goes for good here."""
+        found = {}
+        for file in (config.PICTURES_DIR / "deleted").glob("*.*"):
+            try:
+                when = file.stat().st_mtime
+                if time.time() - when > BIN_DAYS * 86400:
+                    file.unlink()
+                elif file.suffix in KINDS:
+                    found[file.name] = when
+            except OSError:
+                continue
+        return found
 
     def close(self):
         self.stop.set()

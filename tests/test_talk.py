@@ -510,7 +510,7 @@ class Pictures(unittest.TestCase):
                 room.make("a lighthouse", count=2, seed=5)
                 room.thread.join(10)
             self.assertEqual((seeds, len(room.pictures()), room.problem, room.working), ([5, 6], 2, "", False))
-            room.delete(room.pictures()[0]["name"])
+            room.delete([room.pictures()[0]["name"]])
             self.assertEqual(len(room.pictures()), 1)
             for bad in ("../x.png", "nothing.png"):
                 with self.assertRaises(CommandError):

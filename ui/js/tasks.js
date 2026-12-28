@@ -73,7 +73,7 @@ export function tasks() {
   }
 
   function form(task, idea) {
-    const from = task || idea || {}, able = view.models.find((m) => m.tools) || view.models[0];
+    const from = task || idea || {}, able = [...view.models].filter((m) => m.tools).sort((a, b) => (b.score ?? -1) - (a.score ?? -1))[0] || view.models[0];      // the best at using tools, if they were tested
     let when = structuredClone(from.when || { kind: "days", time: "08:00", days: EVERY }), model = from.model ?? able?.key ?? "", tell = from.tell || "always";
     const uses = new Set(from.uses || ["search"]);
     const name = h("input", { type: "text", value: from.name || "", placeholder: "Morning news", maxlength: 80 }), prompt = h("textarea", { rows: 5, placeholder: "What should it do? Name pages, places and files as exactly as you can." }, from.prompt || "");
@@ -100,7 +100,7 @@ export function tasks() {
         uses.has("act") && h("div", { class: "line warn small" }, icon("alert"), "Nobody checks what it presses. It has no sign-ins, and never fills in passwords or cards."),
         online && linked && h("div", { class: "line warn small" }, icon("alert"), "With the web and a connector together, a bad page could try to get at what the connector shows. Use only pages that you trust.")].filter(Boolean));
     }
-    const pickModel = h("select", { onchange: () => { model = pickModel.value; drawMay(); } }, view.models.map((m) => h("option", { value: m.key, selected: m.key === model }, m.name)), h("option", { value: "", selected: !model }, "No model, only a reminder"));
+    const pickModel = h("select", { onchange: () => { model = pickModel.value; drawMay(); } }, view.models.map((m) => h("option", { value: m.key, selected: m.key === model }, m.score == null ? m.name : `${m.name} · ${m.score} of 100 with tools`)), h("option", { value: "", selected: !model }, "No model, only a reminder"));
     const save = h("button", { class: "main", type: "submit" }, task ? "Save" : "Plan it");
     const sheet = showSheet(task ? "Change the task" : "New task", h("form", { class: "task-form", onsubmit: async (event) => {
       event.preventDefault(); save.disabled = true;

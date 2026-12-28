@@ -5,6 +5,7 @@ It goes online only when the user searches, opens a repository or downloads. Wha
 import functools
 import hashlib
 import json
+import os
 import re
 import shutil
 import threading
@@ -18,7 +19,7 @@ from pathlib import Path
 
 import config
 from harness import gguf, monitor
-from harness.files import CommandError
+from harness.files import CommandError, inside, real
 
 HUB = "https://huggingface.co"
 KINDS = {"chat": {"pipeline_tag": "text-generation"}, "code": {"search": "coder"}, "sees": {"pipeline_tag": "image-text-to-text"}}
@@ -67,13 +68,20 @@ class Shop:
     # ------------------------------------------------------------ Hugging Face
     @staticmethod
     def _open(address, headers=None, timeout=25):
-        try:
-            answer = urllib.request.urlopen(urllib.request.Request(address, headers=headers or {}), timeout=timeout)
-        except urllib.error.HTTPError as error:
-            raise CommandError({401: "That repository does not exist, or it needs an account.", 403: "The maker of this model wants you to sign in and agree to something on Hugging Face first. Download it there, then link the file here.",
-                                404: "That repository or file does not exist.", 429: "Hugging Face asks to slow down. Try again in a few minutes."}.get(error.code, f"Hugging Face answered with error {error.code}.")) from None
-        except OSError as error:
-            raise Lost(f"Hugging Face cannot be reached. Is there a connection? ({getattr(error, 'reason', error)})") from None
+        for pause in (1, 3, None):                               # 502 and the like are hiccups at Hugging Face, and mostly over in a moment
+            try:
+                answer = urllib.request.urlopen(urllib.request.Request(address, headers=headers or {}), timeout=timeout)
+                break
+            except urllib.error.HTTPError as error:
+                if error.code >= 500 and pause:
+                    time.sleep(pause)
+                    continue
+                if error.code >= 500 or error.code == 429:
+                    raise Lost("Hugging Face asks to slow down." if error.code == 429 else f"Hugging Face has a problem of its own right now (error {error.code}). It is not your computer.") from None
+                raise CommandError({401: "That repository does not exist, or it needs an account.", 403: "The maker of this model wants you to sign in and agree to something on Hugging Face first. Download it there, then link the file here.",
+                                    404: "That repository or file does not exist."}.get(error.code, f"Hugging Face answered with error {error.code}.")) from None
+            except OSError as error:
+                raise Lost(f"Hugging Face cannot be reached. Is there a connection? ({getattr(error, 'reason', error)})") from None
         host = urllib.parse.urlsplit(answer.url)
         if host.scheme != "https" or not ("." + (host.hostname or "")).endswith((".huggingface.co", ".hf.co")):
             answer.close()
@@ -145,7 +153,7 @@ class Shop:
                 extra = best.get("helper")                       # its predictor comes along if there is room for both
                 if extra and verdict((best["bytes"] + extra["bytes"]) / 2**20, room) == "good":
                     best = {**best, "files": [*best["files"], extra["file"]], "bytes": best["bytes"] + extra["bytes"]}
-                there = config.MODELS_DIR / best["repo"].split("/")[1].lower() / Path(best["files"][0]).name
+                there = Shop._folder(best["repo"]) / Path(best["files"][0]).name
                 picks.append({**best, "quicker": bool(extra and extra["file"] in best["files"] or best.get("predicts")), "have": there.exists(), "fits_here": verdict(best["bytes"] / 2**20, here)})
         if not picks:                                            # very little memory: the smallest, which may still run slowly
             least = min(saved["models"], key=lambda m: m["bytes"])
@@ -155,7 +163,9 @@ class Shop:
 
     @staticmethod
     def _folder(repo):
-        return config.MODELS_DIR / repo.split("/")[1].lower()
+        """Where the files of this repository go: to the folder for new models, or to an older one if some of them are there already."""
+        name, folders = repo.split("/")[1].lower(), config.model_folders()
+        return next((f / name for f in folders if (f / name).is_dir()), folders[0] / name)
 
     @classmethod
     def _part(cls, part):
@@ -263,6 +273,10 @@ class Shop:
     def watch(self, seconds=90):
         """Called once, when the app starts."""
         def run():
+            try:
+                self.find_again()
+            except (CommandError, OSError, ValueError):
+                pass
             self.resume()
             while True:
                 time.sleep(seconds)
@@ -328,8 +342,7 @@ class Shop:
             program = 0 if config.SD_CLI.exists() else painter["bytes"]
             total = program + sum(f["size"] for _, f in wanted)
             here = self._have({"picture": which})
-            config.MODELS_DIR.mkdir(parents=True, exist_ok=True)
-            if shutil.disk_usage(config.MODELS_DIR).free < total - here + 3 * 2**30:
+            if shutil.disk_usage(self._reach()).free < total - here + 3 * 2**30:
                 raise CommandError(f"This needs {(total - here) / 2**30:.1f} GB, and 3 GB of the disk should stay free.")
             self._show(total=total)
             if program:
@@ -403,7 +416,7 @@ class Shop:
         if not table:
             raise CommandError("This one is in machine.toml, a file that only you change.")
         used = {f.resolve() for k, p in config.PICTURE_MODELS.items() if k != key for _, f in p.files}
-        files = [f for f in (Path(name) for _, name in table["files"]) if f.exists() and f.resolve() not in used and config.MODELS_DIR.resolve() in f.resolve().parents]
+        files = [f for f in (Path(name) for _, name in table["files"]) if f.exists() and f.resolve() not in used and {d.resolve() for d in config.model_folders()} & set(f.resolve().parents)]
         said = {"files": [f.name for f in files], "bytes": sum(f.stat().st_size for f in files)}
         if sure:
             for f in files:
@@ -422,7 +435,9 @@ class Shop:
             wanted = [known[f] for f in files if f in known]
             if len(wanted) < len(files):
                 raise CommandError("Those files are not in that repository any more.")
-            folder = config.MODELS_DIR / repo.split("/")[1].lower()
+            folder = self._folder(repo)
+            if not folder.exists():
+                self._reach()
             folder.mkdir(parents=True, exist_ok=True)
             total, before = sum(f["size"] for f in wanted), 0
             here = sum(p.stat().st_size for f in wanted for p in (folder / Path(f["path"]).name, folder / (Path(f["path"]).name + ".part")) if p.exists())
@@ -445,7 +460,8 @@ class Shop:
         size, sum_wanted, part = f["size"], (f.get("lfs") or {}).get("oid"), target.with_name(target.name + ".part")
         if target.exists() and target.stat().st_size == size:
             return self._show(done=before + size, file=target.name)
-        for turn in range(6):
+        turn, best = 0, 0                                        # turn: tries in a row that brought nothing new
+        while turn < 6:
             check, have = hashlib.sha256(), 0
             if part.exists():
                 self._show(file=target.name, done=before)
@@ -457,14 +473,20 @@ class Shop:
                         have += len(piece)
             if have > size:
                 part.unlink()
+                turn += 1
                 continue
             if have < size:
                 try:
-                    have = self._stream(f"{HUB}/{repo}/resolve/main/{urllib.parse.quote(f['path'])}", part, check, have, before, target.name, stop)
+                    was, have = have, self._stream(f"{HUB}/{repo}/resolve/main/{urllib.parse.quote(f['path'])}", part, check, have, before, target.name, stop)
+                    if have < size:
+                        have = was
+                        raise ConnectionResetError("it ended too early")
                 except InterruptedError:
                     raise
                 except (CommandError, OSError) as error:         # a connection that drops is normal for a file of many GB
-                    if turn == 5 or isinstance(error, CommandError) and not isinstance(error, Lost):
+                    got = part.stat().st_size if part.exists() else 0
+                    turn, best = (0 if got > best and got > have else turn + 1), max(best, got)
+                    if turn == 6 or isinstance(error, CommandError) and not isinstance(error, Lost):
                         raise
                     if stop.wait(3 * (turn + 1)):
                         raise InterruptedError from None
@@ -572,7 +594,7 @@ class Shop:
         have = self.predictor(path)
         if have:
             return {"have": have}
-        if path.parent.parent.resolve() != config.MODELS_DIR.resolve():
+        if path.parent.parent.resolve() not in [f.resolve() for f in config.model_folders()]:
             return {"why": "This model was not downloaded here, so Curlicue does not know where a predictor for it would be."}
         repo = self._source(key, path)
         if not repo or repo.split("/")[1].lower() != path.parent.name.lower():
@@ -585,18 +607,122 @@ class Shop:
             return {"why": "There is a predictor, but both together are too big for this computer."}
         return {"repo": repo, "files": found[0]["files"], "bytes": found[0]["bytes"], "name": found[0]["name"]}
 
+    # ------------------------------------------------------------ the folders for models
+    @staticmethod
+    def _reach():
+        """The folder for new models. It is made if its drive is there."""
+        folder = config.model_folders()[0]
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            raise CommandError(f"The folder for new models, {folder}, cannot be reached. Is its drive connected? You can choose another one under Models.") from None
+        return folder
+
+    @staticmethod
+    def folders():
+        """[{path, there, now, usual, count, mb, free}], the one for new models first."""
+        rows = []
+        for n, folder in enumerate(config.model_folders()):
+            try:
+                there = folder.is_dir()
+                files = [f.stat().st_size for f in folder.glob("*/*") if f.suffix.lower() in (".gguf", ".safetensors", ".part")] if there else []
+                rows.append({"path": str(folder), "there": there, "now": n == 0, "usual": folder == config.MODELS_DIR, "count": len(files), "mb": round(sum(files) / 2**20), "free": shutil.disk_usage(folder).free if there else 0})
+            except OSError:
+                rows.append({"path": str(folder), "there": False, "now": n == 0, "usual": folder == config.MODELS_DIR, "count": 0, "mb": 0, "free": 0})
+        return rows
+
+    def use_folder(self, path):
+        """New models go there from now on. The folders before it stay in the list, with the models that are in them. Answers how many models were found again there."""
+        text = str(path).strip().strip('"')
+        folder = Path(text)
+        if not text or not folder.is_absolute() or folder.parent == folder:
+            raise CommandError("Choose a folder, not a whole drive.")
+        folder = real(folder)
+        if inside(real(Path.home()), folder):
+            raise CommandError("That is too broad. Choose a folder inside it.")
+        for name, place in (("Windows", os.environ.get("SystemRoot", r"C:\Windows")), ("the programs", r"C:\Program Files"), ("the programs", r"C:\Program Files (x86)"), ("Curlicue itself", config.PROJECT_DIR), ("your chats", config.DATA_DIR), ("the AI programs", config.APPS_DIR)):
+            if inside(folder, real(place)) or inside(real(place), folder):
+                raise CommandError(f"That folder belongs to {name}. Choose another one, such as D:\\Models.")
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryFile(dir=folder):
+                pass
+        except OSError:
+            raise CommandError(f"Nothing can be saved in {folder}.") from None
+        with self.lock:
+            if self.load["state"] in ("running", "checking"):
+                raise CommandError("Wait for the download, or stop it first. It goes on from there later.")
+            before = [str(f) for f in config.model_folders()]
+            self._save(lambda saved: saved.update(folders={"now": str(folder), "all": [f for f in before if f.lower() != str(folder).lower()]}))
+        found = self.find_again()
+        self.tell({"type": "shop", "changed": True})
+        return found
+
+    def forget_folder(self, path):
+        """Takes a folder out of the list. Nothing is deleted."""
+        now, *others = config.model_folders()
+        if Path(path) == now or Path(path) == config.MODELS_DIR:
+            raise CommandError("This folder stays in the list." if Path(path) != now else "New models go there. Choose another folder for them first.")
+        self._save(lambda saved: saved["folders"].update(all=[str(f) for f in others if f != Path(path)]))
+        self.tell({"type": "shop", "changed": True})
+
+    def find_again(self):
+        """Models that somebody moved to another of the folders: their links are put right. Answers how many."""
+        moved, folders = {}, [f for f in config.model_folders() if f.is_dir()]
+
+        def look(path):
+            path = Path(path)
+            if path.exists() or path.parent in moved:
+                return
+            for folder in folders:
+                for place in (folder / path.parent.name, folder):
+                    if place != path.parent and (place / path.name).is_file():
+                        moved[path.parent] = place
+                        return
+        saved = config.linked()
+        for table in saved.get("models", {}).values():
+            look(table["path"])
+        for table in saved.get("pictures", {}).values():
+            for _, name in table["files"]:
+                look(name)
+
+        def put(value):
+            """The same settings, with the new places in all paths."""
+            if isinstance(value, dict):
+                return {k: put(v) for k, v in value.items()}
+            if isinstance(value, list):
+                return [put(v) for v in value]
+            if isinstance(value, str):
+                for old, new in moved.items():
+                    if Path(value).parent == old and Path(value).name and value != str(old) and (new / Path(value).name).exists():
+                        return str(new / Path(value).name)
+            return value
+        if not moved:
+            return 0
+        changed = {group: {k: put(t) for k, t in saved.get(group, {}).items()} for group in ("models", "pictures", "tuned")}
+        count = sum(changed[g][k] != t for g in ("models", "pictures") for k, t in saved.get(g, {}).items())
+        self._save(lambda now: now.update({g: t for g, t in changed.items() if g in now}))
+        for key in saved.get("models", {}):
+            if changed["models"][key] != saved["models"][key]:
+                config.put(key, {**changed["models"][key], **changed["tuned"].get(key, {})})
+        for key in saved.get("pictures", {}):
+            if changed["pictures"][key] != saved["pictures"][key]:
+                config.put_picture(key, changed["pictures"][key])
+        return count
+
     # ------------------------------------------------------------ taking a model off the disk
     def delete(self, key, sure=False):
         """What would go, and with sure it goes: the model, and its eyes and predictors if no other model is in that folder."""
         if key not in config.linked().get("models", {}):
             raise CommandError("This one is in machine.toml, a file that only you change.")
         path = Path(config.linked()["models"][key]["path"])
-        if config.MODELS_DIR.resolve() not in path.resolve().parents:
-            raise CommandError("This file is not in the folder for models, so Curlicue leaves it alone. You can unlink it.")
+        folders = {f.resolve() for f in config.model_folders()}
+        if not folders & set(path.resolve().parents):
+            raise CommandError("This file is not in one of your folders for models, so Curlicue leaves it alone. You can unlink it.")
         piece = PIECE.search(path.name)
         files = list(path.parent.glob(PIECE.sub("-*-of-" + piece[2], path.name))) if piece else [path]
         others = [f for f in path.parent.glob("*.gguf") if f not in files and self.role_of(f) in ("model", "other")]
-        if not others and path.parent.resolve() != config.MODELS_DIR.resolve():
+        if not others and path.parent.resolve() not in folders:
             used = " ".join(str(x) for k, m in config.MODELS.items() if k != key for x in (m.path, m.mmproj, *m.flags)).lower()      # another model may borrow one
             files += [f for f in path.parent.glob("*.gguf") if f not in files and str(f).lower() not in used]
         files = [f for f in files if f.exists()]
@@ -608,7 +734,7 @@ class Shop:
             except PermissionError:
                 raise CommandError(f"{f.name} is in use. Stop the model, then try again.") from None
             self.unlink(key)
-            if path.parent.resolve() != config.MODELS_DIR.resolve() and not any(path.parent.iterdir()):
+            if path.parent.resolve() not in folders and not any(path.parent.iterdir()):
                 path.parent.rmdir()
         return said
 
@@ -717,8 +843,8 @@ class Shop:
                     "tuned": k in saved.get("tuned", {}), "predictor": self.predictor(t["path"]), "flags": t["flags"], "program": str(config.LLAMA_SERVER), "roles": [], "results": results.get(k)} for k, t in saved.get("models", {}).items() if config.NO_MODELS]
         running = {role: getattr(config, name) for role, name in ROLES.items()}
         return {"models": rows + waiting, "loose": self.loose(rows + waiting), "load": self.load, "pictures": self._painters(), "waiting": [{"id": self._id(i), "repo": i["repo"], "title": i.get("title", "")} for i in self.waiting],
-                "unfinished": [{"id": self._id(i), "repo": i["repo"], "title": i.get("title", ""), "have": self._have(i), "problem": i.get("problem", "")} for i in self.unfinished], "room": round(room), "own": own, "chips": [name for name, _ in monitor.graphics()], "program": config.LLAMA_SERVER.exists(),
-                "folder": str(config.MODELS_DIR), "restart": bool(waiting) or any(running.get(role) != key for role, key in saved.get("roles", {}).items())}
+                "unfinished": [{"id": self._id(i), "repo": i["repo"], "title": i.get("title", ""), "have": self._have(i), "problem": i.get("problem", ""), "lost": bool(i.get("lost"))} for i in self.unfinished], "room": round(room), "own": own, "chips": [name for name, _ in monitor.graphics()], "program": config.LLAMA_SERVER.exists(),
+                "folders": self.folders(), "restart": bool(waiting) or any(running.get(role) != key for role, key in saved.get("roles", {}).items())}
 
     @staticmethod
     def _painters():
@@ -726,11 +852,11 @@ class Shop:
         return [{"key": k, "name": p.name, "about": p.about, "makes": p.makes, "edit": p.edit, "mine": k in mine, "mb": round(sum(f.stat().st_size for _, f in p.files) / 2**20)} for k, p in config.PICTURE_MODELS.items() if p.ready()]
 
     def loose(self, rows):
-        """Models in the models folder that are not linked, also not for private mode."""
+        """Models in the folders for models that are not linked, also not for private mode."""
         used, found = {Path(r["file"]).resolve() for r in rows}, []
         for files in config.PICTURE_MODELS.values():
             used |= {Path(f).resolve() for _, f in files.files}
-        for file in sorted(config.MODELS_DIR.glob("*/*.gguf"))[:200]:
+        for file in [f for folder in config.model_folders() if folder.is_dir() for f in sorted(folder.glob("*/*.gguf"))[:200]]:
             if file.resolve() not in used and self.role_of(file) == "model":
                 found.append({"path": str(file), "name": file.name, "mb": round(self.size_of(file))})
         return found

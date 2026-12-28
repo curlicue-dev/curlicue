@@ -33,7 +33,7 @@ The branch `stable` is what every computer installs. Work on `main`:
 
 ## Making a release
 
-1. Raise `VERSION` in `config.py`, commit, and run `tests/release.py`.
+1. Raise `VERSION` in `config.py`, write in `docs/NEWS.md` what is new (the app shows it after the update), commit, and run `tests/release.py`.
 2. `python tools/pack.py` makes two zips from exactly what is committed: `-windows.zip` for people without Git or Python, and `-update.zip`, which the copies from a zip fetch by themselves.
 3. Try the zip in an empty folder before it goes anywhere. Then tag the commit `v` + the version, and add both zips to a release on GitHub. Its lines that start with `- ` are shown as the news. Copies from a zip only see it while the repository is public.
 

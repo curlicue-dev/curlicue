@@ -23,6 +23,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 import config
+from harness.easel import ImageRoom
 from harness.files import CommandError
 from harness.room import pictures_of, with_pictures
 from harness.sandbox import NO_WINDOW
@@ -409,15 +410,18 @@ class Sync:
         return changed
 
     def _meant(self, here):
-        """{chat: when} of those that somebody deleted on purpose. Many at once would otherwise look like a lost folder, here and on the other computers."""
+        """{chat or picture: when} of those that somebody deleted on purpose. Many at once would otherwise look like a lost folder, here and on the other computers."""
         try:
             found = json.loads((self.mirror / "deleted.json").read_text("utf-8"))
-            found = {str(n): float(t) for n, t in found.items() if re.fullmatch(r"chats/[0-9a-f]{16}\.json", str(n)) and time.time() - float(t) < 90 * 86400}
+            found = {str(n): float(t) for n, t in found.items() if (re.fullmatch(r"chats/[0-9a-f]{16}\.json", str(n)) or (str(n).startswith("pictures/") and PICTURE.fullmatch(str(n)[9:]))) and time.time() - float(t) < 90 * 86400}
         except (OSError, ValueError, TypeError, AttributeError):
             found = {}
         for row in self.talk.deleted():
             if f"chats/{row['id']}.json" not in here:
                 found.setdefault(f"chats/{row['id']}.json", round(row["when"]))
+        for name, when in ImageRoom.deleted().items():
+            if f"pictures/{name}" not in here:
+                found.setdefault(f"pictures/{name}", round(when))
         return found
 
     def _sweep(self):

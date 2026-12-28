@@ -85,7 +85,7 @@ class Claw(Room):
     def view(self):
         if self.state == "running" and self.process.poll() is not None:
             self._down("OpenClaw has ended. " + self._last_words())
-        version, tests = self.installed(), self._tests()
+        version, tests = self.installed(), self.tests()
         return {"state": self.state, "problem": self.problem, "told": self.told, "version": version, "newer": bool(version) and version != VERSION, "offered": VERSION, "model": self.model, "think": self.think, "working": self.working, "files": str(self.files),
                 "testing": self.testing, "models": [{"key": k, "name": m.name, "no": fits(k), "sees": m.mmproj is not None, "context": m.context, "test": tests.get(k)} for k, m in config.MODELS.items() if m.chat_about]}
 
@@ -342,10 +342,12 @@ class Claw(Room):
         self.models.unload()
 
     # ------------------------------------------------------------ which model suits it
-    def _tests(self):
+    def tests(self):
+        """What each model scored, by key."""
         try:
-            return json.loads((self.data.parent / "claw-tests.json").read_text("utf-8"))
-        except (OSError, ValueError):
+            found = json.loads((self.data.parent / "claw-tests.json").read_text("utf-8"))
+            return {k: t for k, t in found.items() if t.get("version") == claw_test.VERSION}      # older tests were easier
+        except (OSError, ValueError, AttributeError):
             return {}
 
     def test(self, keys):
@@ -387,7 +389,7 @@ class Claw(Room):
                     continue
                 file = self.data.parent / "claw-tests.json"
                 file.parent.mkdir(parents=True, exist_ok=True)
-                file.write_text(json.dumps({**self._tests(), key: result}, indent=1), "utf-8")
+                file.write_text(json.dumps({**self.tests(), key: result}, indent=1), "utf-8")
         except Stopped:
             pass
         finally:
@@ -459,10 +461,19 @@ class _Guest(http.server.BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
+    def _skip(self):
+        """What was sent is read before it is refused: Windows cuts a connection that closes with something unread, and then the answer is lost."""
+        try:
+            self.connection.settimeout(2)
+            self.rfile.read(max(0, min(int(self.headers.get("Content-Length") or 0), 2**20)))
+        except (OSError, ValueError):
+            pass
+
     def _known(self):
         said = self.headers.get("Authorization", "")
         if self.headers.get("Host") == self.server.address and self.headers.get("Origin") is None and secrets.compare_digest(said.encode(), f"Bearer {self.server.key}".encode()):
             return True
+        self._skip()
         self._send(401, {"error": {"message": "Not allowed."}})
         return False
 
@@ -495,6 +506,7 @@ class _Guest(http.server.BaseHTTPRequestHandler):
         if not self._known():
             return
         if self.path != "/v1/chat/completions" or not 0 < length <= 60_000_000:
+            self._skip()
             return self._send(404, {"error": {"message": "There is nothing here."}})
         try:
             body = json.loads(self.rfile.read(length))

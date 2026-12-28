@@ -86,6 +86,7 @@ def check_project_folder(path):
         "your saved chats": config.AI_DIR / "ui-profile",
         "the benchmarks folder": config.AI_DIR / "benchmarks",
     }
+    closed |= {f"your models in {place}": place for place in config.model_folders()[1:]} | {"the AI models": config.model_folders()[0]}
     for name, place in closed.items():
         if inside(folder, real(place)):
             raise Refused(f"{folder} is in {name}, which is off limits.")

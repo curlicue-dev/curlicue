@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 import zipfile
 from pathlib import Path
 from unittest import mock
@@ -38,6 +39,9 @@ def model_file(kind="tiny", talks=True, **more):
         else:
             out += struct.pack("<I", 6 if isinstance(v, float) else 4) + struct.pack("<f" if isinstance(v, float) else "<I", v)
     return out
+
+
+threading_wait = threading.Event.wait
 
 
 class Answer(io.BytesIO):
@@ -119,6 +123,44 @@ class Linking(Base):
         with self.assertRaisesRegex(CommandError, "no such file"):
             self.shop.link(self.home / "no.gguf")
 
+    def test_new_models_go_to_the_chosen_folder_and_old_ones_are_still_found(self):
+        old, new = self.put("one/one.gguf"), self.home / "other drive"
+        key = self.shop.link(old)
+        self.put("two/two.gguf")
+        self.assertEqual(self.shop.use_folder(str(new)), 0)
+        rows = self.shop.view({})["folders"]
+        self.assertEqual([(Path(r["path"]).name, r["now"], r["usual"], r["count"]) for r in rows], [("other drive", True, False, 0), ("models", False, True, 2)])
+        self.assertEqual([f["name"] for f in self.shop.view({})["loose"]], ["two.gguf"])
+        self.assertEqual(self.shop._folder("maker/New-GGUF").parent, config.model_folders()[0])
+        self.assertEqual(self.shop._folder("maker/Two"), config.MODELS_DIR / "two")          # what was begun there goes on there
+        self.shop.delete(key, sure=True)
+        self.assertFalse(old.exists())
+
+    def test_a_model_that_was_moved_is_found_again(self):
+        old, new = self.put("one/one.gguf"), self.home / "other drive"
+        self.put("one/mmproj.gguf", model_file("clip", False))
+        key = self.shop.link(old)
+        (new / "one").mkdir(parents=True)
+        for file in old.parent.iterdir():
+            file.rename(new / "one" / file.name)
+        self.assertEqual(self.shop.use_folder(str(new)), 1)
+        self.assertEqual((config.MODELS[key].path, config.MODELS[key].mmproj), (config.model_folders()[0] / "one" / "one.gguf", config.model_folders()[0] / "one" / "mmproj.gguf"))
+        self.assertEqual(self.shop.find_again(), 0)
+
+    def test_folders_that_are_refused_or_forgotten(self):
+        for bad in ("", "models", "C:\\", r"C:\Windows\models", str(config.PROJECT_DIR / "models"), str(Path.home())):
+            with self.assertRaises(CommandError, msg=bad):
+                self.shop.use_folder(bad)
+        self.shop.use_folder(str(self.home / "a"))
+        self.shop.use_folder(str(self.home / "b"))
+        self.assertEqual([f.name for f in config.model_folders()], ["b", "models", "a"])
+        for bad in config.model_folders()[:2]:
+            with self.assertRaises(CommandError):
+                self.shop.forget_folder(str(bad))
+        self.shop.forget_folder(str(config.model_folders()[2]))
+        self.assertEqual([f.name for f in config.model_folders()], ["b", "models"])
+        self.assertTrue((self.home / "a").is_dir())           # only the list is changed
+
     def test_loose_files_are_offered(self):
         self.put("one/one.gguf")
         self.put("one/mmproj.gguf", model_file("clip", False))
@@ -139,6 +181,31 @@ class Linking(Base):
         environment = {k: v for k, v in os.environ.items() if k != "CURLICUE_MODELS"} | {"CURLICUE_MACHINE": str(self.home / "machine.toml")}
         done = subprocess.run([sys.executable, "-c", "import config as c; print(c.PROBLEM, list(c.MODELS), c.PLANNER, c.CODER, c.MODELS['a'].context, c.MODELS['a'].flags, c.NO_MODELS)"], cwd=config.PROJECT_DIR, env=environment, capture_output=True, text=True)
         self.assertEqual(done.stdout.strip(), "['a', 'b'] a b 3000 ('-x',) False", done.stderr)
+
+
+class Hiccups(Base):
+    def answers(self, *codes):
+        left = list(codes)
+
+        def urlopen(request, timeout=0):
+            code = left.pop(0)
+            if code != 200:
+                raise urllib.error.HTTPError(request.full_url, code, "x", {}, None)
+            answer = Answer(b"here")
+            answer.url = "https://huggingface.co/x"
+            return answer
+        with mock.patch.object(shop.urllib.request, "urlopen", urlopen), mock.patch.object(shop.time, "sleep"):
+            return self.shop._open("https://huggingface.co/x").read(), left
+
+    def test_an_error_of_the_server_is_tried_again(self):
+        self.assertEqual(self.answers(502, 503, 200), (b"here", []))
+        for codes in ((502, 502, 502), (429,)):
+            with self.assertRaises(shop.Lost):                   # so a download goes on by itself later
+                self.answers(*codes)
+        for code, words in ((404, "does not exist"), (403, "sign in"), (418, "418")):
+            with self.assertRaisesRegex(CommandError, words) as caught:
+                self.answers(code)
+            self.assertNotIsInstance(caught.exception, shop.Lost)
 
 
 class Hub(Base):
@@ -190,6 +257,34 @@ class Hub(Base):
         load = self.fetch("Big-Q4_K_M.gguf")
         self.assertEqual(load["state"], "done", load)
         self.assertTrue(any((h or {}).get("Range") for _, h in self.asked))
+
+    def broken_up(self, every, total=None):
+        """A server that sends `every` bytes at a time, and then breaks off or answers nothing. total: so many bytes in all."""
+        sent, usual = [0], self.open
+
+        def open_(address, headers=None, timeout=0):
+            answer = usual(address, headers, timeout)
+            if "/tree/main" in address:
+                return answer
+            room = every if total is None else min(every, total - sent[0])
+            if room <= 0:
+                raise shop.Lost("error 502")
+            data = answer.read(room)
+            sent[0] += len(data)
+            short = Answer(data)
+            short.status = answer.status
+            return short
+        with mock.patch.object(shop.Shop, "_open", side_effect=open_), mock.patch.object(shop.threading.Event, "wait", lambda self, timeout=None: self.is_set() if timeout else threading_wait(self)):
+            return self.fetch("Big-Q4_K_M.gguf")
+
+    def test_many_breaks_do_not_matter_while_something_arrives(self):
+        self.assertEqual(self.broken_up(200_000)["state"], "done")            # 16 pieces, and only six tries in vain are allowed
+        self.assertEqual((config.MODELS_DIR / "big-gguf" / "Big-Q4_K_M.gguf").read_bytes(), self.data["Big-Q4_K_M.gguf"])
+
+    def test_nothing_more_arrives(self):
+        load = self.broken_up(200_000, 500_000)
+        self.assertEqual((load["state"], load["lost"]), ("failed", True))     # it waits, and goes on by itself later
+        self.assertEqual(self.shop.view({})["unfinished"][0]["have"], 500_000)
 
     def test_a_damaged_file_is_thrown_away(self):
         real = self.open

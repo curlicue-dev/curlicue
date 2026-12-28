@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 import config
-from harness import contexts, documents, environments, extras, ideas, make_room, maps, monitor, notes, scheduler, speech, survey, taskbar, timers, voice
+from harness import contexts, documents, environments, extras, ideas, make_room, maps, monitor, news, notes, scheduler, speech, survey, taskbar, timers, voice
 from harness.claw import Claw
 from harness.connectors import Connectors
 from harness.easel import KINDS, ImageRoom
@@ -46,8 +46,15 @@ root.attributes("-topmost", True)
 if sys.argv[1] == "model":
     print(filedialog.askopenfilename(parent=root, title="Choose a model", initialdir=sys.argv[2], filetypes=[("Models", "*.gguf")]))
 else:
-    print(filedialog.askdirectory(parent=root, title="Choose the project folder", mustexist=True))
+    print(filedialog.askdirectory(parent=root, title=sys.argv[3], mustexist=not sys.argv[3].endswith("models"), initialdir=sys.argv[2] if sys.argv[3].endswith("models") else None))
 """
+
+
+def _names(d):
+    names = d["names"]
+    if not isinstance(names, list) or not 0 < len(names) <= 300:
+        raise CommandError("Choose something first.")
+    return names
 
 
 class ControlCentre(LocalSite):
@@ -217,7 +224,8 @@ class Handler(LocalHandler):
 
     # ------------------------------------------------------------ planned tasks
     def get_tasks(self, _):
-        return self.server.tasks.view()
+        view, tests = self.server.tasks.view(), self.server.claw.tests()
+        return {**view, "models": [{**m, "score": tests.get(m["key"], {}).get("score")} for m in view["models"]]}
 
     def post_task_save(self, d):
         return self.server.tasks.save(d)
@@ -426,7 +434,10 @@ class Handler(LocalHandler):
         self.server.easel.halt()
 
     def post_easel_delete(self, d):
-        self.server.easel.delete(d["name"])
+        self.server.easel.delete(_names(d))
+
+    def post_easel_restore(self, d):
+        self.server.easel.restore(_names(d))
 
     def post_talk_rename(self, d):
         self.server.talk.rename(d["id"], d["title"])
@@ -458,7 +469,8 @@ class Handler(LocalHandler):
             start=d.get("start", ""), mask=d.get("mask", ""), strength=d.get("strength"), seconds=d.get("seconds", 0))
 
     def post_private_delete(self, d):
-        self.server.private.delete(d["name"])
+        for name in _names(d):
+            self.server.private.delete(name)
 
     def post_private_stop(self, _):
         self.server.private.halt()
@@ -588,7 +600,7 @@ class Handler(LocalHandler):
         self.server.engine.undo(d["id"])
 
     def post_settings(self, d):
-        choices = {"persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "thinking": (True, False), "web": (True, False), "notes": (True, False), "toys": (True, False), "updates": (True, False), "background": (True, False), "eyes": ("", *config.MODELS)}
+        choices = {"news": (config.VERSION,), "persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "thinking": (True, False), "web": (True, False), "notes": (True, False), "toys": (True, False), "updates": (True, False), "background": (True, False), "eyes": ("", *config.MODELS)}
         for name, value in d.items():
             if name not in config.DEFAULT_SETTINGS or (name in choices and value not in choices[name]):
                 raise CommandError("Unknown setting.")
@@ -656,6 +668,18 @@ class Handler(LocalHandler):
     def post_shop_link(self, d):
         return {"key": self.server.shop.link(d["path"])}
 
+    def post_shop_folder(self, d):
+        return {"found": self.server.shop.use_folder(d["path"])}
+
+    def post_shop_folder_forget(self, d):
+        self.server.shop.forget_folder(d["path"])
+
+    def post_shop_folder_open(self, d):
+        folder = next((f for f in config.model_folders() if str(f) == d["path"] and f.is_dir()), None)
+        if not folder:
+            raise CommandError("That folder is not there now.")
+        os.startfile(folder)
+
     def post_shop_unlink(self, d):
         self._idle(d["key"])
         self.server.shop.unlink(d["key"])
@@ -706,6 +730,9 @@ class Handler(LocalHandler):
         self.server.sync.forget_history()
 
     # ------------------------------------------------------------ new versions
+    def get_news(self, _):
+        return {"version": config.VERSION, "seen": self.server.store.settings()["news"], "news": news.read()}
+
     def get_update(self, _):
         return self.server.updater.view()
 
@@ -759,7 +786,7 @@ class Handler(LocalHandler):
         if not self.server.browsing.acquire(blocking=False):
             raise CommandError("The box for choosing a folder is already open. It may be behind this window.")
         try:
-            done = subprocess.run([sys.executable, "-c", PICK, "model" if d.get("model") else "folder", str(config.MODELS_DIR)], capture_output=True, text=True, encoding="utf-8", creationflags=NO_WINDOW, timeout=600)
+            done = subprocess.run([sys.executable, "-c", PICK, "model" if d.get("model") else "folder", str(config.model_folders()[0]), "Choose a folder for models" if d.get("keep") else "Choose the project folder"], capture_output=True, text=True, encoding="utf-8", creationflags=NO_WINDOW, timeout=600)
             return {"folder": done.stdout.strip().replace("/", "\\")}
         except subprocess.TimeoutExpired:
             return {"folder": ""}

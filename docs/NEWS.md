@@ -1,0 +1,119 @@
+# What is new
+
+The newest version comes first. Curlicue shows this after an update, and under Settings.
+
+## 1.6.0
+
+A much harder test for OpenClaw models, news after each update, and pictures you can choose and bring back.
+
+### New
+- OpenClaw: the test now has 16 jobs from easy to hard, on a made-up computer where the result is checked. Each model gets a score of 100, and the best one stands first. Older results do not count any more, so test your models again
+- Tasks: the list of models shows how well each one works with tools, and a new task starts with the best one
+- Models: a list of the folders where models are kept. New ones can go to another folder or drive, the older folders are still looked at, and a model that you move to another of them is found again
+- After an update, Curlicue tells you once what is new. You find it later under Settings
+- Image: choose several pictures and delete them together. Deleted pictures can be brought back with Undo
+
+### Fixed
+- Image: a click on a picture shows it big again. That was broken in 1.5.2
+- Sync: many pictures deleted at once stay deleted
+- Models: a clear message with "Try again" when your models cannot be read
+- Downloads: when Hugging Face has a problem (error 502 and the like), Curlicue keeps trying by itself and goes on from where it was, instead of giving up
+
+## 1.5.2
+
+Better words for changing a picture, gentler changes on the screen, and updates that show up by themselves again.
+
+### New
+- Image: "Improve the words" now looks at your picture when you change one, and at the part you painted. It uses a model that sees pictures
+- What you delete shrinks away, and the toy makes room while the finished picture grows in
+- Models: it shows when it is still checking your models, and reads them about three times as fast
+
+### Fixed
+- New versions are looked for every half hour and each time you open the window, not only every four hours. When a look does not work, it tries again after two minutes
+- If Curlicue kept running for planned tasks, opening it again now starts the new version
+- "Edit this" replaces the picture that was there before
+- The OpenClaw and Tasks pages scroll
+
+## 1.5.1
+
+Several pictures at once keep their toy, and show how far all of them are.
+
+### New
+- Image: with 2 or 4 pictures at once, the toy keeps going from one to the next
+- Image: a second bar shows the progress of all pictures together, and about how long is left
+
+### Fixed
+- Long model names no longer push the memory bars past the edge of the sidebar
+
+## 1.5.0
+
+Tasks that run at a set time, a test that finds the best model for OpenClaw, longer memory in Chat, and better words for pictures.
+
+### New
+- Agent > Tasks: plan what a model does each day, each month, every few hours or once. It can search, read web pages in a hidden browser, fill in forms, keep files and use your connectors, each only if you allow it. A notification tells you what came of it
+- Tasks can go on after you close the window (a switch, off at first)
+- Agent > OpenClaw: a test shows which of your models suits it, how fast it is, and whether it sees pictures
+- Chat: choose how much a model remembers, beside its name
+- Models: a test of how much a model can remember on your computer. Set it up does it too, and picks a longer memory when it fits
+- Image: Improve the words lets one of your models write a better description, with Undo
+
+### Fixed
+- OpenClaw: the button Its folder did nothing
+- Some models only talked about using tools, in Chat with connectors, when their settings forbade certain words for the agent
+- Menus no longer run off the edge of a small window
+
+## 1.4.0
+
+A tidier Agent section, with something to watch while it works, and OpenClaw with your own models.
+
+### New
+- Agent: the plan runs from top to bottom when it does not fit across, and nothing is cut off any more, also in small windows
+- Agent: a toy to play with below the plan while it works. Hide puts it away
+- Agent > OpenClaw: installs OpenClaw, an assistant that keeps working on its own, and runs it with the models on your computer
+- Agent: no more warning about full graphics memory on computers where its size is not known
+
+OpenClaw is free software (MIT licence) by the OpenClaw Foundation and is not part of Curlicue: it is downloaded from its makers when you press Install. It runs with your own rights and asks before new commands.
+
+## 1.3.1
+
+Opening Curlicue again right after closing it now works the first time.
+
+### New
+- **No more "engine is not running"** when you close the app and open it again at once. It waits until the old one has finished, and new versions show up at the first start
+- **Opening it twice** no longer ends the app behind an open window
+
+New in 1.3.0: maps in Chat, connectors (MCP), and downloads that go on by themselves.
+
+## 1.3.0
+
+Maps, connectors, and downloads that carry on by themselves.
+
+### New
+- **Maps in Chat**: the model shows the places you talk about on a dark map or a satellite picture. Switch it on under Tools
+- **Connectors**: give a model the tools of other services and programs (MCP). Pick one from the list or add your own. You are asked before anything is used
+- **Downloads go on by themselves** after you close the app, update it, or lose the connection
+
+Maps need the internet. Parts you have seen before also open without it.
+
+## 1.2.1
+
+Web search now finds things on the whole web. It used to look only at news, Wikipedia and Stack Overflow.
+
+### New
+- **Search in Chat covers the whole web**: recipes, places, prices, guides. It is free and needs no account
+- **It keeps going**: if one search service does not answer, another one takes over
+- **It says so** when it did not search, and why
+
+Search is still off until you press it. Your search words then go to Parallel or Exa, see "What goes online" in the README.
+
+## 1.2.0
+
+Models that set themselves up, and picture models in one press.
+
+### New
+- **Set it up**: one press makes a model as fast as it can be on your computer. It fetches a predictor, finds the best settings and tests the result
+- **Suggested models** are always there under Models, not only at the first start, and come with their predictor if there is room
+- **Several downloads** in a row, and ones that were broken off can go on where they stopped
+- **Plainer words**: how fast a model writes, and one recommended size instead of a long list
+- **Picture models**: one press under Models > For pictures gets everything that drawing needs, also a model that changes photos as you say
+- **Delete a model** from your disk, under Details

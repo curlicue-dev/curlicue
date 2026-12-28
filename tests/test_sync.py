@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 import config
+from harness.easel import ImageRoom
 from harness import sync
 from harness.files import CommandError
 from harness.sync import Offline, Sync, tidy
@@ -193,6 +194,30 @@ class LostAndFound(Pair):
             self.b.room.restore("3" * 16)
         self.b.go(), self.a.go(), self.b.go()
         self.assertEqual((set(self.a.chats()), set(self.b.chats())), ({"3", "b"}, {"3", "b"}))
+
+    def test_many_pictures_deleted_on_purpose_stay_deleted(self):
+        names = [f"p{n}.png" for n in range(12)]
+        for name in names:
+            self.a.draw(name)
+        self.a.go(), self.b.go()
+        self.assertEqual(len(self.b.drawn()), 12)
+        room = object.__new__(ImageRoom)
+        with self.b:
+            room.delete(names[1:])
+        self.b.go(), self.a.go(), self.b.go(), self.a.go()
+        self.assertEqual((self.a.drawn(), self.b.drawn()), (["p0.png"], ["p0.png"]))
+        with self.b:
+            room.restore(["p5.png"])
+            for bad in ("p99.png", "../p0.png", "p5.json"):
+                with self.assertRaises(CommandError):
+                    room.restore([bad])
+            old = config.PICTURES_DIR / "deleted" / "p7.png"
+            os.utime(old, (1, 1))
+            self.assertNotIn("p7.png", room.deleted())           # for good after 30 days
+            self.assertFalse(old.exists())
+        os.utime(self.b.home / "pictures" / "p5.png", (1, 1))
+        self.b.go(), self.a.go(), self.b.go()
+        self.assertEqual((self.a.drawn(), self.b.drawn()), (["p0.png", "p5.png"],) * 2)
 
     def test_many_kept_on_one_pc(self):
         for n in range(12):
