@@ -15,7 +15,7 @@ function memory(source, start) {
 }
 function saved(key) { try { return JSON.parse(localStorage.getItem(`card-${key}`)) || {}; } catch { return {}; } }
 /** Nothing of private mode stays behind, and of the others only the last 200. */
-export function forget() { for (const key of [...kept.keys()]) if (key.startsWith("p")) kept.delete(key); for (const [name, clock] of clocks) if (name.startsWith("p")) { clearInterval(clock.tick); clocks.delete(name); } }
+export function forget() { for (const key of [...live.keys()]) if (key.startsWith("p")) live.delete(key); for (const key of [...kept.keys()]) if (key.startsWith("p")) kept.delete(key); for (const [name, clock] of clocks) if (name.startsWith("p")) { clearInterval(clock.tick); clocks.delete(name); } }
 try {
   const mine = Object.keys(localStorage).filter((k) => k.startsWith("card-")).map((k) => [k, saved(k.slice(5)).when || 0]).sort((a, b) => b[1] - a[1]);
   for (const [k] of mine.slice(200)) localStorage.removeItem(k);
@@ -100,24 +100,103 @@ function questions(all, busy) {
     else if (/^(right|correct|wrong)$/.test(key) && asks.length) { asks.at(-1).answers.push({ text: value, right: key !== "wrong" }); asks.at(-1).mix = true; }
     else if (key === "why" && asks.length) asks.at(-1).why = value;
   }
-  if (busy && asks.at(-1)?.mix && !asks.at(-1).why) asks.pop();  // the right one is written first: a question is shown when it is whole
+  if (busy && asks.length && !asks.at(-1).why) asks.pop();       // a question is shown when all its answers are there: it can be answered while the next one is written
   for (const q of asks) if (q.mix) q.answers = q.answers.map((a) => [mark(`${q.ask}|${a.text}`), a]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, a]) => a);      // always the same order for the same question
   // Models sometimes mark one answer and explain another
   const names = (q, a) => { const text = plain(a.text).toLowerCase(); return text.length > 2 && plain(q.why).toLowerCase().includes(text); };
   for (const q of asks) q.doubtful = q.answers.some((a) => !a.right && names(q, a)) && !q.answers.some((a) => a.right && names(q, a));
   return asks.filter((q) => q.answers.length > 1 && q.answers.some((a) => a.right));
 }
-function quiz(source, busy) {
+/** What the user sends to the model at the end. */
+function report(title, good, picks) {
+  const won = good.filter((q, i) => q.answers[picks[i]]?.right).length;
+  const line = (q, i) => { const mine = q.answers[picks[i]], right = plain(q.answers.find((a) => a.right).text); return `${i + 1}. ${plain(q.ask)}\n${!mine ? `Not answered. The quiz says ${right}.` : mine.right ? `I said ${plain(mine.text)}: right.` : `I said ${plain(mine.text)}: wrong, the quiz says ${right}.`}${q.doubtful ? " But its explanation names another answer, so check this one." : ""}`; };
+  return `I finished the quiz “${title}” with ${won} of ${good.length} right.\n\n${good.map(line).join("\n\n")}\n\nTell me how I did, and explain what I got wrong.`;
+}
+/** A quiz stays the same piece of the page while more questions are written: made anew for every word, its buttons flicker under the mouse and lose clicks. */
+const live = new Map();
+let place = { at: "", n: 0 };
+/** Call this before a message is drawn: which message it is. */
+export function placing(at) { place = { at: `${state.private ? "p" : "c"}${at}`, n: 0 }; }
+function quiz(source, busy, { say, free = true } = {}) {
   const all = pairs(source), title = plain(all.find(([k]) => k === "title")?.[1] || "") || "Quiz", good = questions(all, busy);
   if (!good.length) return null;
-  const m = memory(source, () => ({ picks: {} })), s = m.all, body = h("div", { class: "quiz" });
-  function draw() {
-    const tried = Object.keys(s.picks).length, won = good.filter((q, i) => q.answers[s.picks[i]]?.right).length;
-    body.replaceChildren(...good.map((q, i) => { const pick = s.picks[i], open = pick === undefined; return h("fieldset", {}, h("legend", {}, `${i + 1}. `, inline(q.ask)), h("div", { class: "answers" }, q.answers.map((a, k) => h("button", { class: open ? "" : a.right ? "right" : k === pick ? "wrong" : "rest", disabled: !open || busy, onclick: () => { s.picks[i] = k; m.save(); draw(); } }, h("span", {}, inline(a.text)), !open && a.right ? icon("check") : !open && k === pick ? icon("cross") : null))), !open && q.why && h("p", { class: "small muted" }, inline(q.why)), !open && q.doubtful && h("p", { class: "small warn" }, "The explanation names another answer than the one marked as right, so the model may have made a mistake here.")); }),
-      h("div", { class: "row small" }, h("span", { class: "grow muted num" }, busy ? "Writing more questions" : tried === good.length ? `${won} of ${good.length} right` : `${tried} of ${good.length} answered`), tried > 0 && !busy && h("button", { class: "small", onclick: () => { s.picks = {}; m.save(); draw(); } }, icon("again"), "Start again")));
+  const key = `${place.at}:${place.n++}`, same = `${title}|${good[0].ask}`;
+  let q = live.get(key);
+  if (!q || q.same !== same || (busy && q.done())) {
+    live.delete(key);
+    live.set(key, q = Object.assign(quizCard(title), { same }));
+    for (const [old, { node }] of live) if (live.size > 40 && old !== key && !node.isConnected) live.delete(old);
   }
-  draw();
-  return frame("quiz", "brain", title, body);
+  q.update(good, source, busy, say, free);
+  return q.node.isConnected ? Object.assign(h("div", { class: "held" }), { held: q.node }) : q.node;      // it is on the page already: inPlace() leaves it there
+}
+function quizCard(title) {
+  let good = [], busy = true, say = null, free = true, settled = null, s = { picks: {} }, save = () => {}, armed = false;
+  const rows = [], list = h("div", { class: "quiz" }), told = h("span", { class: "grow muted num" });
+  const submit = h("button", { class: "small main", onclick: () => { if (armed && waits()) armed = false; else if (waits()) armed = true; else return send(); paint(); } });
+  const again = h("button", { class: "small", onclick: () => { s.picks = {}; s.sent = armed = false; save(); paint(); } }, icon("again"), "Start again");
+  const waits = () => busy || !free, tried = () => good.filter((_, i) => s.picks[i] !== undefined).length;
+  async function send() {
+    armed = false; s.sent = true; save(); paint();
+    if (!await say(report(title, good, s.picks))) { s.sent = false; save(); paint(); }
+  }
+  function row(q, i) {
+    const signs = q.answers.map(() => h("span", { class: "sign" }));
+    const buttons = q.answers.map((a, k) => h("button", { onclick: () => { if (s.picks[i] !== undefined) return; s.picks[i] = k; save(); paint(); } }, h("span", {}, inline(a.text)), signs[k]));
+    const why = h("p", { class: "small muted" }), doubt = h("p", { class: "small warn" }, "The explanation names another answer than the one marked as right, so the model may have made a mistake here.");
+    let shown = null;
+    return { is: JSON.stringify([q.ask, q.answers]), node: h("fieldset", {}, h("legend", {}, `${i + 1}. `, inline(q.ask)), h("div", { class: "answers" }, buttons), why, doubt), paint(now) {
+      const pick = s.picks[i], open = pick === undefined;
+      buttons.forEach((button, k) => {
+        const look = open ? "" : now.answers[k].right ? "right" : k === pick ? "wrong" : "rest";
+        if (button.className === look && button.disabled === !open) return;
+        button.className = look; button.disabled = !open;
+        signs[k].replaceChildren(...(look === "right" ? [icon("check")] : look === "wrong" ? [icon("cross")] : []));
+      });
+      if (shown !== now.why) { shown = now.why; why.replaceChildren(...[inline(now.why)].flat()); }
+      why.hidden = open || !now.why; doubt.hidden = open || !now.doubtful;
+    } };
+  }
+  function paint() {
+    good.forEach((q, i) => {
+      if (rows[i]?.is !== JSON.stringify([q.ask, q.answers])) { const fresh = row(q, i); rows[i] ? rows[i].node.replaceWith(fresh.node) : list.append(fresh.node); rows[i] = fresh; }
+      rows[i].paint(q);
+    });
+    rows.splice(good.length).forEach((r) => r.node.remove());
+    const n = tried(), left = good.length - n, won = good.filter((q, i) => q.answers[s.picks[i]]?.right).length;
+    told.textContent = busy ? `${n} answered. Writing more questions` : armed && left ? `${left} to go, then it is submitted` : !left ? `${won} of ${good.length} right` : `${n} of ${good.length} answered`;
+    submit.hidden = !say; submit.disabled = Boolean(s.sent) || (!n && !armed);
+    submit.textContent = s.sent ? "Submitted" : armed && waits() ? "Submits when it is ready" : "Submit";
+    submit.title = s.sent ? "" : waits() ? "Sends your answers as soon as the quiz is written and you have answered everything" : left ? "Sends what you have answered so far" : "Sends your answers, so that the model can say how you did";
+    again.hidden = !n || busy;
+    if (armed && !waits() && !left) { armed = false; setTimeout(send); }      // not in the middle of drawing
+  }
+  const node = frame("quiz", "brain", title, h("div", { class: "quiz" }, list, h("div", { class: "row small" }, told, again, submit)));
+  return { node, done: () => settled !== null, update(next, source, writing, tell, may) {
+    [good, busy, say, free] = [next, writing, tell, may];
+    if (!busy && source !== settled) {                           // it is whole: from now on the answers are remembered with it
+      const m = memory(source, () => ({ picks: {} }));
+      if (settled === null && Object.keys(s.picks).length) Object.assign(m.all, s);
+      settled = source; s = m.all; save = m.save; save();
+    }
+    paint();
+  } };
+}
+/** Puts a message that was drawn anew in place of the old one, but leaves the cards that are being used where they are. Answers the node to show. */
+export function inPlace(old, fresh) {
+  const marks = [...fresh.querySelectorAll(".held")];
+  if (!marks.length) return fresh;
+  if (old && marks.every((m) => old !== m.held && old.contains(m.held))) { patch(old, fresh); return old; }
+  marks.forEach((m) => m.replaceWith(m.held));
+  return fresh;
+}
+function patch(old, fresh) {
+  const plan = [...fresh.childNodes].map((n) => { const m = n.held ? n : n.querySelector?.(".held"); return [n, m && [...old.childNodes].find((c) => c.contains(m.held))]; });
+  const stay = new Set(plan.map(([, c]) => c));
+  for (const c of [...old.childNodes]) if (!stay.has(c)) c.remove();
+  let at = old.firstChild;
+  for (const [n, c] of plan) { if (!c) old.insertBefore(n, at); else { if (n.held !== c) patch(c, n); at = c.nextSibling; } }
 }
 function flash(source, busy) {
   const title = plain(pairs(source).find(([k]) => k === "title")?.[1] || "") || "Flash cards", cards = source.split("\n").filter((l) => l.includes("|") && !/^\s*title\s*:/i.test(l) && !/^[\s|:-]+$/.test(l)).map((l) => split(l.replace(/^\s*[-•|]\s*/, "").replace(/\|\s*$/, ""))).filter(([a, b]) => a && b);
@@ -273,8 +352,8 @@ export function runner(code, tell) {
 
 const KINDS = { recipe, quiz, cards: flash, checklist, sums, chart };
 /** The card for a block, or null when it is another kind of block or cannot be read: then it is shown as it is. busy: it is still being written. */
-export function card(kind, source, busy = false) {
+export function card(kind, source, busy = false, more = {}) {
   const make = Object.hasOwn(KINDS, kind) && KINDS[kind];
   if (!make) return null;
-  try { return make(source, busy) || (busy ? h("div", { class: "faint small typing" }, "Preparing it") : null); } catch (error) { console.error(error); return null; }
+  try { return make(source, busy, more) || (busy ? h("div", { class: "faint small typing" }, "Preparing it") : null); } catch (error) { console.error(error); return null; }
 }

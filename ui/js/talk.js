@@ -9,7 +9,7 @@ import { BUSY, JOB, OPEN } from "./words.js";
 import { stream, waiting } from "./waiting.js";
 import { recorder } from "./voice.js";
 import { attach, PICTURES } from "./attach.js";
-import { card, forget, runner } from "./cards.js";
+import { card, forget, inPlace, placing, runner } from "./cards.js";
 import { pagesOf, showable, stage, titleOf } from "./stage.js";
 import { EXAMPLES, toolMenu } from "./tools.js";
 import { choice, follower, hush, onSpeaking, readAloud, speaking, voiceSheet, warm } from "./speech.js";
@@ -31,9 +31,10 @@ const savedTools = () => { try { const all = JSON.parse(kept("tools") || "[]"); 
 let tools = savedTools(), aimed = null, act = { say() {}, page() {}, put() {} };
 const using = () => (view.tools || []).map((t) => t.key).filter((k) => tools.includes(k));
 /** Blocks in an answer that are more than code. A page can always be opened, also when the tool is off: that takes nothing from the conversation. */
+let writing = false;
 function block(kind, code, busy) {
   if (showable(kind, code) && (code.length > 400 || tools.includes("pages"))) return h("button", { class: "sheet-card", disabled: busy, onclick: () => act.page(code) }, icon("page"), h("span", {}, h("b", { class: "clip" }, titleOf(code)), h("span", { class: `faint small num ${busy ? "typing" : ""}` }, busy ? `Writing it: ${code.split("\n").length} lines` : `${code.split("\n").length} lines. Press to open`)));
-  return card(kind, code, busy);
+  return card(kind, code, busy && writing, { say: (text) => act.say(text), free: !state.private || !view.working });      // an answer that was stopped is not being written any more
 }
 const below = (kind, code, busy) => (busy || state.private || !/^(python|py|python3)$/.test(kind) || !view.tools?.some((t) => t.key === "code") ? null : runner(code, (text, now) => (now ? act.say(text) : act.put(text))));
 /** Saved chats and private mode have the same orders, with another name in front. */
@@ -116,6 +117,7 @@ function entry(e, last, i) {
   if (e.who === "you") return h("div", { class: "mine" }, h("div", { class: "bubble you break" }, [e.image, ...(e.images || [])].filter(Boolean).map((src) => h("img", { src, alt: "Your picture" })), e.seen && h("details", { class: "seen" }, h("summary", {}, `Described by ${e.seen.by}`), h("div", { class: "small" }, e.seen.told.join("\n\n"))), (e.files || []).map((f) => h("div", { class: "file" }, icon("file"), f.name)), e.text),
     !view.working && h("div", { class: "row tools" }, tool("copy", "Copy", () => copy(e.text)), edit));
   const busy = last && view.working;
+  writing = busy; placing(`${current}:${i}`);
   if (busy && !e.text) return live;                               // one block that stays, so that nothing flickers
   return h("div", { class: "answer" },
     e.thinking && h("details", {}, h("summary", {}, "Thoughts"), h("div", { class: "break thoughts" }, e.thinking)),
@@ -143,7 +145,8 @@ export function talkRoom() {
   let line = Promise.resolve();
   const add = (chosen) => { const turn = reads; if (chosen) line = line.then(() => turn === reads && take(chosen, turn)); };
   act = {
-    say(text) { if (view.working && state.private) return toast("It is still busy."); const before = input.value; aimed = null; input.value = text; send().finally(() => { if (before && !input.value) { input.value = draft = before; grow(); } }); },
+    /** Sends this now, and leaves alone what is being typed. Answers whether it went. */
+    say(text) { if (view.working && state.private) { toast("It is still busy."); return false; } aimed = null; return send(text); },
     put(text) { input.value = draft = [text, input.value.trim()].filter(Boolean).join("\n\n"); grow(); input.focus(); },
     page(code) { theatre.show(code); room.classList.add("staged"); },
   };
@@ -175,23 +178,22 @@ export function talkRoom() {
     if (turn === reads) { doing = ""; draw(); }
   }
   let sending = false, addedKey = "";
-  async function send() {
-    const typed = input.value.trim(), text = aimed && typed ? `${typed}\n\nI mean this part of the page:\n\`\`\`\n${aimed.html}\n\`\`\`` : typed;
-    if (doing) return toast("A file is still being read. One moment.");
-    if ((!text && !images.length && !files.length) || sending) return;
+  async function send(given) {
+    const own = typeof given !== "string", typed = own ? input.value.trim() : given, text = own && aimed && typed ? `${typed}\n\nI mean this part of the page:\n\`\`\`\n${aimed.html}\n\`\`\`` : typed;
+    if (own && doing) return toast("A file is still being read. One moment.");
+    if ((!text && !images.length && !files.length) || sending) return false;
     sending = true;
     const aloud = view.voices?.length > 0 && (choice.when === "always" || choice.when === "talk" && spoken);
     if (speaking()) hush();
-    const done = await order("send", { text, images, files: files.map(({ name, text: words }) => ({ name, text: words })), id: current, model: picked, thinking: think(), notes, search: online(), tools: using() });
+    const done = await order("send", { text, images: own ? images : [], files: (own ? files : []).map(({ name, text: words }) => ({ name, text: words })), id: current, model: picked, thinking: think(), notes, search: online(), tools: using() });
     sending = false;
-    if (!done) return;
+    if (!done) return false;
     reading = aloud ? { id: done.id, text, follow: null } : null;
     spoken = false;
-    input.value = draft = "";
-    images = []; files = []; aimed = null;
-    grow();
+    if (own) { input.value = draft = ""; images = []; files = []; aimed = null; grow(); }
     sticky = true;
     await open(done.id);
+    return true;
   }
   input.addEventListener("input", () => { draft = input.value; grow(); if (!input.value.trim()) spoken = false; });
   input.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); } });
@@ -383,8 +385,8 @@ export function talkRoom() {
     const next = entries.map((e, i) => {                         // only what changed is drawn again: a long reply would flicker otherwise
       const last = i === entries.length - 1, key = JSON.stringify([editing === i, editing === i || e.edited, Boolean(e.seen), view.working, e.text, e.text || !last || !view.working ? e.thinking : "live", e.note, last, last && view.working, last && view.working && view.meter?.phase === "memory", e.memory, e.search, last && picked, thinking]);
       if (nodes[i]?.key === key) return nodes[i];
-      const node = entry(e, last, i);
-      if (nodes[i]?.node.querySelector("details[open]")) node.querySelector("details")?.setAttribute("open", "");
+      const before = nodes[i]?.node, opened = before?.querySelector("details[open]"), node = inPlace(before, entry(e, last, i));
+      if (opened) node.querySelector("details")?.setAttribute("open", "");
       return { key, node };
     });
     nodes = next;
