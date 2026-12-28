@@ -2,6 +2,13 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.25.0
+
+Ask about a document from your phone.
+
+### New
+- **Documents on the phone**: the paper clip there now takes PDFs, Word and Excel files and texts too, three at a time. A PDF is read on the phone itself, and only its words go to your PC, locked. Long ones are searched for what fits your question, as on the PC
+
 ## 1.24.1
 
 Summaries of long documents in half the time.

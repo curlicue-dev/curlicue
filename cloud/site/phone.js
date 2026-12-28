@@ -146,7 +146,7 @@ function send() {
 go.addEventListener("click", send);
 function buttons() {
   const empty = !input.value.trim() && !pictures.length && !papers.length, stop = working() && empty; go.replaceChildren(icon(stop ? "stop" : "send")); go.setAttribute("aria-label", stop ? "Stop" : "Send"); go.disabled = !ready() || Boolean(reading) || Boolean(waits) || (!stop && (empty || !model));
-  const sees = state.models.find((m) => m.key === model)?.sees, looks_like = state.files ? "file" : "image";      // an older Curlicue on the PC takes only pictures
+  const sees = state.models.find((m) => m.key === model)?.sees, looks_like = state.files ? "clip" : "image";      // an older Curlicue on the PC takes only pictures
   add.hidden = !sees && !state.files; add.disabled = Boolean(waits || reading); file.accept = [sees && "image/*", state.files && DOCUMENTS].filter(Boolean).join(",");
   if (add.dataset.is !== looks_like) { add.dataset.is = looks_like; add.setAttribute("aria-label", state.files ? "Add a picture or a document" : "Add a picture"); add.replaceChildren(icon(looks_like)); }
   strip.replaceChildren(...pictures.map((data, i) => h("button", { class: "plain", "aria-label": "Take this picture out", disabled: Boolean(waits), onclick: () => { pictures.splice(i, 1); buttons(); } }, photo(data), icon("cross"))), ...papers.map((p, i) => h("button", { class: "paper", "aria-label": `Take ${p.name} out`, disabled: Boolean(waits), onclick: () => { papers.splice(i, 1); buttons(); } }, icon("file"), h("span", {}, p.name), p.note && h("small", {}, p.note), icon("cross"))), ...(reading ? [h("span", { class: "faint" }, reading)] : []));

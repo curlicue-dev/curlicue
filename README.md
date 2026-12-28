@@ -99,7 +99,7 @@ These are tokens a second. A token is about three quarters of a word. Your compu
 | **Computer** | Does things on this computer for you: finds, sorts and changes files, runs commands, opens programs. It asks before it changes anything outside of its own folder |
 | **Tasks** | Something at a set time: the morning news, a page to watch, a price to write down each day |
 | **Connectors** | Tools of other services, through [MCP](https://modelcontextprotocol.io). You are asked before one is used, and see what it sends |
-| **Phone** | A trial: chat, send photos and make pictures from your phone, while your PC at home does the work |
+| **Phone** | A trial: chat, send photos and documents, and make pictures from your phone, while your PC at home does the work |
 | **Models** | **Find my best model** picks, tunes and compares. Or choose yourself, from suggestions or from all of Hugging Face, and test them: knowledge, code, and official tests such as HumanEval |
 | **Toys** | 104 little things to play with, also while you wait |
 
