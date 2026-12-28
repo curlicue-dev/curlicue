@@ -2,6 +2,20 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.17.0
+
+Fourteen new toys, and a first trial of chatting from your phone.
+
+### New
+- **Phone** (a trial, off until you switch it on under Settings): scan a code, and chat from your phone with the model on this PC. The messages are locked on the way, and only your phone and this PC have the key
+- **At the table**: blackjack, poker against three animals, and Last leaf, where you match colours and numbers and get rid of your cards
+- **Outdoors**: mini golf with nine holes, a squirrel slingshot against crows, and Guard the nuts, a small tower defence
+- **To think about**: Curldle (guess the word), Curllion (the rarer your answer, the more it counts), mahjong, a cupboard to tidy, pins to pull in the right order, and shapes that fit together however you pull them
+- **To look after**: a windowsill garden and a little acorn. Both live on while Curlicue is closed
+
+### Better
+- Games with words take letters only after a click on the word field
+
 ## 1.16.0
 
 Three new toys, and a tag that shows which ones are new.
