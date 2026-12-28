@@ -741,6 +741,41 @@ class Waiting(unittest.TestCase):
         self.assertTrue(80 < found[2][0] < 160 and found[2][1] > found[2][0] + 50, found[2])      # the rest is paler, and still green
         self.assertTrue(found[3])                                # with a red line between
 
+    def test_golf_can_be_played_with_the_mouse_in_par(self):
+        said = self.toy("""const F = await import("/js/field_toys.js"); const out = { fair: [], lowest: [] };
+            for (const h of F.HOLES) { const map = F.ways(h); let best = 9; for (let round = 0; round < 6 && best > h.par; round++) { const b = new F.Ball(h); let n = 0; while (!b.home && n < 7) { let top = [99]; for (let k = 0; k < 130; k++) { const a = Math.random() * 6.283, v = 3 + Math.random() * 11, s = F.think(b, map, a, v); if (s < top[0]) top = [s, a, v]; } b.hit(Math.cos(top[1]) * top[2], Math.sin(top[1]) * top[2]); n++; for (let k = 0; k < 900 && !b.home; k++) { b.step(1 / 90); if (b.still) break; } } best = Math.min(best, b.home ? n : 9); } out.fair.push(best <= h.par); }
+            const t = TOYS.golf.make(900, 560); let time = 0; const go = (n, mouse = null) => { for (let k = 0; k < n; k++) t.frame(pen, 1 / 60, { mouse, time: time += 16 }); };
+            t.poke(0, 0); go(3); const [x, y] = t.now().ball, u = t.now().unit; t.poke(x, y); go(2, { x: x - u * 2, y, down: true }); go(1, { x: x - u * 2, y, down: false }); out.strokes = t.now().strokes; out.rolling = !t.now().still; go(400); out.moved = t.now().ball[0] > x + u * 4 || t.now().at > 0; return out;""")
+        self.assertEqual([True] * 9, said["fair"]); self.assertEqual((1, True, True), (said["strokes"], said["rolling"], said["moved"]))
+
+    def test_fewer_strokes_are_the_better_score_in_golf(self):
+        self.assertEqual([True, 30, False, 30, True, 25], self.toy("""localStorage.removeItem("toy-golf"); const { scores } = await import("/js/toybox.js"), s = scores("golf"), out = []; for (const n of [30, 33, 25]) out.push(s.offer(n), s.best); localStorage.removeItem("toy-golf"); return out;"""))
+
+    def test_the_guarded_nuts(self):
+        said = self.toy("""const F = await import("/js/field_toys.js"), out = {}; const p = new F.Path(0); out.start = [p.coins, p.nuts]; out.onPath = p.build("nut", 1, 1); const g = p.build("nut", 5, 3); out.paid = p.coins; out.twice = p.build("nut", 5, 3); p.sell(g); out.sold = p.coins;
+            const play = (many) => { const q = new F.Path(0); while (!q.over && q.wave < 60) { if (q.quiet) { let k = 0; while (q.guards.length < many && q.clever() && k++ < 40); q.call(); } q.step(1 / 30); } return q.held; }; out.lazy = play(2); out.keen = play(12);
+            const t = TOYS.guard.make(900, 560); let time = 0; const go = (n, mouse = null) => { for (let k = 0; k < n; k++) t.frame(pen, 1 / 60, { mouse, time: time += 16 }); };
+            t.poke(0, 0); go(2); let at; for (let x = 4; x < 12 && !at; x++) for (let y = 2; y < 7 && !at; y++) if (t.now().free(x, y)) at = [x, y]; t.poke(...t.now().spot(...at)); go(2); out.built = t.now().guards; const wave = t.now().buttons.find((b) => b[0] === "wave"); t.poke(wave[1], wave[2]); go(60); out.wave = t.now().wave; return out;""")
+        self.assertEqual([150, 10], said["start"]); self.assertIsNone(said["onPath"]); self.assertIsNone(said["twice"]); self.assertEqual((100, 135), (said["paid"], said["sold"]))
+        self.assertLess(said["lazy"], said["keen"]); self.assertGreater(said["lazy"], 0); self.assertEqual((1, 1), (said["built"], said["wave"]))
+
+    def test_towers_of_the_slingshot_stand_and_every_level_can_be_won(self):
+        said = self.toy("""const F = await import("/js/forest_toys.js"), out = { moved: 0, won: [] };
+            for (const l of F.LEVELS) { const w = F.build(l), was = w.list.map((b) => [b.x, b.y]); for (let k = 0; k < 240; k++) F.fly(w); out.moved = w.list.length === was.length ? Math.max(out.moved, ...w.list.map((b, i) => Math.hypot(b.x - was[i][0], b.y - was[i][1]))) : 99;
+                let won = false; for (let round = 0; round < 14 && !won; round++) { let q = F.build(l); for (let shot = 0; shot < l.many && !won; shot++) { let top = null, few = 99; for (let k = 0; k < 16; k++) { const a = 0.02 + Math.random() * 1.1, v = 12 + Math.random() * 3.5, twin = F.test(q, Math.cos(a) * v, Math.sin(a) * v, 4), n = twin.list.filter((b) => b.crow).length; if (n < few) { few = n; top = twin; } if (!n) break; } q = top; won = !few; } } out.won.push(won); } return out;""")
+        self.assertLess(said["moved"], 0.2); self.assertEqual([True] * 8, said["won"])
+
+    def test_the_slingshot_with_the_mouse(self):
+        said = self.toy("""const t = TOYS.slingshot.make(1000, 560), out = {}; let time = 0; const go = (n, mouse = null) => { for (let k = 0; k < n; k++) t.frame(pen, 1 / 60, { mouse, time: time += 16 }); };
+            t.poke(0, 0); go(3); const [x, y] = t.now().sling, u = t.now().unit; out.before = t.now().left; t.poke(x, y); go(2, { x: x - 1, y, down: true }); go(1, { x: x - 1, y, down: false }); out.tiny = t.now().left; t.poke(x, y); go(3, { x: x - u * 1.9, y, down: true }); go(1, { x: x - u * 1.9, y, down: false }); out.after = t.now().left; out.state = t.now().state; go(500); out.end = t.now().state; return out;""")
+        self.assertEqual((3, 3, 2, "fly"), (said["before"], said["tiny"], said["after"], said["state"])); self.assertIn(said["end"], ("aim", "won"))
+
+    def test_the_pins_have_an_answer_and_a_wrong_way(self):
+        said = self.toy("""const F = await import("/js/forest_toys.js"), out = { right: F.PINS.map((l) => F.tryPins(l, l.answer)) }; out.wrong = F.PINS.slice(1).map((l) => l.pins.some((_, i) => F.tryPins(l, [i]) === "lost"));
+            const t = TOYS.pins.make(900, 600); let time = 0; const go = (n) => { for (let k = 0; k < n; k++) t.frame(pen, 1 / 60, { mouse: null, time: time += 16 }); };
+            t.poke(0, 0); go(5); for (const i of F.PINS[0].answer) { const [x, y] = t.now().pins[i]; t.poke(x, y); go(150); } out.state = t.now().state; out.streak = t.now().streak; localStorage.removeItem("toy-pins"); return out;""")
+        self.assertEqual(["won"] * 7, said["right"]); self.assertEqual([True] * 6, said["wrong"]); self.assertEqual(("won", 1), (said["state"], said["streak"]))
+
 
 if __name__ == "__main__":
     unittest.main()

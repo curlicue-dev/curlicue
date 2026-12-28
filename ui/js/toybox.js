@@ -68,7 +68,8 @@ function saving() {
 }
 
 /** The games that count something, and what. */
-const COUNTS = { pinball: "points", pegshooter: "points", run: "acorns", stack: "floors", tetris: "lines", sandtetris: "grains", chain: "%", merge: "points", hole: "points", bricks: "bricks in a row", swing: "levels in a row", space: "points", match: "points", hands: "wins in a row", blackjack: "chips", poker: "chips", lastleaf: "wins in a row", curldle: "words in a row", mahjong: "boards cleared", cupboard: "cupboards in one go" };
+const COUNTS = { pinball: "points", pegshooter: "points", run: "acorns", stack: "floors", tetris: "lines", sandtetris: "grains", chain: "%", merge: "points", hole: "points", bricks: "bricks in a row", swing: "levels in a row", space: "points", match: "points", hands: "wins in a row", blackjack: "chips", poker: "chips", lastleaf: "wins in a row", curldle: "words in a row", mahjong: "boards cleared", cupboard: "cupboards in one go", golf: "strokes for nine holes", guard: "waves", slingshot: "levels in a row", pins: "levels in a row" };
+const LOW = ["golf"];                                             // fewer is better there
 /** The best that the person has reached in a game. A toy only offers what was played by hand from the start: what it reaches by itself is never kept. In private mode nothing is kept either. */
 export function scores(name) {
   const key = `toy-${name === "run" ? "acornrun" : name}`; let best = 0;
@@ -76,7 +77,7 @@ export function scores(name) {
   return {
     get best() { return best; },
     /** Says whether it is a new best. */
-    offer(score) { if (!(score > best)) return false; best = score; if (!state.private) try { localStorage.setItem(key, String(score)); } catch { /* it is only a score */ } return true; },
+    offer(score) { if (LOW.includes(name) ? best && score >= best : !(score > best)) return false; best = score; if (!state.private) try { localStorage.setItem(key, String(score)); } catch { /* it is only a score */ } return true; },
   };
 }
 export const bestOf = (name) => { const best = COUNTS[name] ? scores(name).best : 0; return best ? `Your best: ${best.toLocaleString("en")}${COUNTS[name] === "%" ? "%" : ` ${best === 1 ? COUNTS[name].replace(/^(\w+)s\b/, "$1") : COUNTS[name]}`}` : ""; };

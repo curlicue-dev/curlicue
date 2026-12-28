@@ -3,8 +3,8 @@ import { state } from "./state.js";
 import { TOYS } from "./toys.js";
 
 export const GROUPS = {
-  Games: "blackjack poker lastleaf match hands chess patience dice run pinball pegshooter laser coins tetris sandtetris snake bricks space swing hole katamari pegs pool stack merge slice marblerace fight dungeon",
-  Puzzles: "curldle mahjong cupboard parking cube maze life opening unwrap border guess",
+  Games: "slingshot golf guard blackjack poker lastleaf match hands chess patience dice run pinball pegshooter laser coins tetris sandtetris snake bricks space swing hole katamari pegs pool stack merge slice marblerace fight dungeon",
+  Puzzles: "pins curldle mahjong cupboard parking cube maze life opening unwrap border guess",
   Physics: "rings marbles trampoline dominoes cradle pendulums chaos chain press jelly cloth gears magnet ferro",
   Calm: "fractal corner boat clocks snow rain mirror gold zen lava pond tree swirl water sand wrap popcorn fireworks spiro",
   Music: "hop walls marimba harp plate",
@@ -14,6 +14,8 @@ export const GROUPS = {
 };
 // Other words that somebody may look for
 const ALSO = {
+  slingshot: "angry birds crows catapult throw tower blocks", pins: "pull the pin lava water nuts rescue",
+  golf: "putt ball course hole windmill crazy golf", guard: "tower defence defense td waves beetles forest",
   curldle: "word letters guess five spelling", mahjong: "tiles solitaire shanghai pairs match chinese", cupboard: "organise sort shelf drag kitchen put away calm",
   blackjack: "21 twenty one cards casino dealer chips", poker: "texas holdem cards casino chips bluff", lastleaf: "crazy eights uno cards colours numbers leaves",
   match: "three in a row gems candy swap puzzle acorn leaf berry", hands: "rock paper scissors roshambo", fractal: "mandelbrot zoom infinite maths",
