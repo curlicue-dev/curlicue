@@ -1,6 +1,7 @@
 // Settings, Python environments and other full-size boxes.
 import { h, icon, size, toast } from "./util.js";
-import { get, on, post, state, simple } from "./state.js";
+import { get, on, post, slips, state, simple } from "./state.js";
+import { copy } from "./markdown.js";
 import { persistencePicker } from "./home.js";
 import { welcome } from "./welcome.js";
 
@@ -50,6 +51,7 @@ export function settingsSheet() {
     row("New versions", version, look),
     row("What is new", "What the last versions brought", h("button", { onclick: async () => (await import("./news.js")).newsSheet() }, "Read")),
     row("Tour", "What is where, in a minute", h("button", { onclick: () => welcome() }, "Show me")),
+    row("Something not working?", "Write a report for whoever helps you. You read it first, and nothing is sent", h("button", { onclick: () => reportSheet() }, "Write one")),
     toggle("updates", "Look for new versions by itself", "Now and then, online. A new version is tried out first and installed when you open the app."),
     toggle("anywhere", "Ask from any program", "Mark text anywhere, hold Ctrl and press C twice, quickly. It opens here, and you say what to do with it. Nothing is read on a single copy."),
     all && row("Persistence", "How many times a step is tried before it is given up", persistence),
@@ -62,6 +64,15 @@ export function settingsSheet() {
     all && h("div", { class: "setting", vars: { display: "grid" } }, h("div", {}, h("b", {}, "Other folders"), h("div", { class: "muted small" }, "The project folder is always allowed. Add others here. Everything else on your computer is off limits. Changes apply to the next job.")), folders,
       h("div", { class: "row" }, path, mode, h("button", { onclick: async () => { if (path.value.trim() && (await save([...state.settings.projects, { path: path.value.trim(), mode: mode.value }]))) path.value = ""; } }, "Add"))),
   ].filter(Boolean));
+}
+
+/** What is known about a problem, to read, to shorten and to copy. */
+export async function reportSheet() {
+  const box = h("textarea", { class: "mono small report", rows: 16, spellcheck: "false", "aria-label": "The report", disabled: true, value: "Looking at this computer…" }), take = h("button", { class: "main", disabled: true, onclick: () => copy(box.value) }, icon("copy"), "Copy it");
+  showSheet("A report", [h("p", { class: "muted" }, "This is all that is in it: no chats, and no folders. Say in the first line what you did and what happened. Take out what you don't want to show."), box,
+    h("div", { class: "row wrap" }, take, h("a", { class: "small", href: "https://github.com/curlicue-dev/curlicue/issues", target: "_blank", rel: "noreferrer" }, "Problems that others reported"))]);
+  let text; try { text = (await get("report")).text; } catch (error) { text = `The report could not be written: ${error.message}`; }
+  box.value = ["What I did, and what happened: ", "", text, ...(slips.length ? ["", "Mistakes in the window:", ...slips.map((s) => `- ${s}`)] : [])].join("\n"); box.disabled = take.disabled = false; box.focus(); box.setSelectionRange(31, 31);
 }
 
 let watching = null;

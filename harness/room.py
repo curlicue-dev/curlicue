@@ -4,7 +4,7 @@ import threading
 import time
 
 import config
-from harness import effort, extras, speeds
+from harness import effort, extras, report, speeds
 from harness.files import CommandError
 from harness.models import LowMemory, ModelError, ModelManager, Stopped
 
@@ -44,6 +44,7 @@ FAILED = ("note", "help", "detail")     # what an answer has that did not work
 
 class Room:
     kind = ""                                                    # the name of its messages to the window
+    told = True                                                  # a problem may stand in a report (harness/report.py)
     system = ""                                                  # said to the model before the conversation
 
     def __init__(self, tell=lambda message: None, agent=None, catalogue=None):
@@ -118,6 +119,8 @@ class Room:
                     if note:
                         self._note(note)
                         self._why({k: v for k, v in why.items() if v})
+                        if note != "Stopped." and self.told:
+                            report.remember(type(self).__name__.removesuffix("Room"), note, why.get("detail", ""))
                     self._finished()
                     self.short = (work, details) if full else None
                 else:

@@ -12,6 +12,7 @@ import time
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import config
+from harness import report
 from harness.files import CommandError, Refused, inside, real
 from harness.models import ModelError
 from harness.snapshots import SnapshotError
@@ -88,9 +89,17 @@ class LocalHandler(http.server.BaseHTTPRequestHandler):
         except (CommandError, Refused, ModelError, SnapshotError) as error:
             self._send(400, {"ok": False, "error": str(error)})
         except (KeyError, TypeError, ValueError) as error:
+            self._slip(error)
             self._send(400, {"ok": False, "error": f"That request was not understood: {error!r}"})
         except OSError as error:
+            self._slip(error)
             self._send(500, {"ok": False, "error": str(error)})
+
+    def _slip(self, error):
+        """Nobody should ever see such an error, so a report has it."""
+        where = urlsplit(self.path).path.removeprefix("/api/")
+        if "private" not in where:
+            report.remember(where, repr(error))
 
     def do_GET(self):
         parts = urlsplit(self.path)

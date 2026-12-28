@@ -8,6 +8,10 @@ export const state = {
 };
 /** The short view: no Agent, and nothing technical. */
 export const simple = () => Boolean(state.settings.simple);
+/** Mistakes of the window itself, for a report. Only in memory, and none from private mode. */
+export const slips = [];
+const slip = (words) => { if (!state.private && !slips.includes(words)) slips.splice(0, Math.max(0, slips.length - 7), words); };
+addEventListener("error", (event) => slip(`${event.message} (${String(event.filename).split("/").at(-1)}:${event.lineno})`)); addEventListener("unhandledrejection", (event) => slip(String(event.reason?.message || event.reason).slice(0, 300)));
 const listeners = {};
 export const on = (kinds, run) => kinds.split(" ").forEach((kind) => (listeners[kind] ||= []).push(run));
 export const tell = (kind, data) => (listeners[kind] || []).forEach((run) => run(data));

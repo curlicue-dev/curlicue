@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 import config
-from harness import contexts, devices, documents, environments, extras, ideas, make_room, maps, monitor, news, notes, scheduler, speech, survey, taskbar, timers, trust, voice
+from harness import contexts, devices, documents, environments, extras, ideas, make_room, maps, monitor, news, notes, report, scheduler, speech, survey, taskbar, timers, trust, voice
 from harness.anywhere import Anywhere
 from harness.coder import Coder
 from harness.computer import Computer
@@ -699,6 +699,10 @@ class Handler(LocalHandler):
         """To the window where the text came from. The answer is on the clipboard."""
         if not taskbar.to_front(self.server.anywhere.home):
             raise CommandError("The answer is copied, but its window is closed.")
+
+    def get_report(self, _):
+        """What somebody who helps needs to know. The user reads it first, and sends it, or not."""
+        return {"text": report.write()}
 
     def post_settings(self, d):
         choices = {"news": (config.VERSION,), "persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "simple": (True, False), "thinking": (True, False), "web": (True, False), "notes": (True, False), "toys": (True, False), "updates": (True, False), "background": (True, False), "anywhere": (True, False), "eyes": ("", *config.MODELS)}

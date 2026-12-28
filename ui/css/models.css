@@ -45,3 +45,4 @@ button.found-row.off { opacity: .55; }
 .finder .firsts { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
 .devices table { width: 100%; border-collapse: collapse; font-size: 13.5px; } .devices :is(th, td) { padding: 9px 12px; border-bottom: 1px solid var(--line-soft); text-align: left; vertical-align: top; } .devices .best { color: var(--accent); font-weight: 600; } .devices th button { margin: 4px 0 0 -8px; }
 .tour-switch { gap: 12px; padding: 11px 18px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
+.report { width: 100%; box-sizing: border-box; min-height: 300px; line-height: 1.55; resize: vertical; }

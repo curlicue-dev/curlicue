@@ -21,6 +21,7 @@ CHAT = "private"                                                 # the window kn
 
 class PrivateRoom(Room):
     kind = "private"
+    told = False
 
     def __init__(self, tell=lambda message: None, agent=None):
         super().__init__(tell, agent, ChainMap(contexts.Catalogue(), config.PRIVATE_MODELS))
