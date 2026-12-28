@@ -107,26 +107,26 @@ class Waiting(unittest.TestCase):
             self.tab.pump(1.2)
             self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Agent').click()")
             self.tab.pump(0.8)
-            shown = lambda: json.loads(self.js("JSON.stringify([...document.querySelectorAll('.who-one .pick')].map((b) => b.innerText.trim()))"))
+            shown = lambda: json.loads(self.js("JSON.stringify([...document.querySelectorAll('.cast-one .pick')].map((b) => b.innerText.trim()))"))
             self.assertEqual(shown(), ["Big Planner 30B", "Quick Coder 12B", "Big Planner 30B"])
-            choose = lambda n, name: self.js(f"document.querySelectorAll('.who-one .pick')[{n}].click(); [...document.querySelectorAll('.who-one')[{n}].querySelectorAll('[role=option]')].find((b) => b.innerText.includes('{name}')).click()")
+            choose = lambda n, name: self.js(f"document.querySelectorAll('.cast-one .pick')[{n}].click(); [...document.querySelectorAll('.cast-one')[{n}].querySelectorAll('[role=option]')].find((b) => b.innerText.includes('{name}')).click()")
             choose(1, "Other One")
             self.tab.pump(0.3)
             self.assertEqual(shown()[1], "Other One 20B")
             if os.environ.get("SHOT"):
-                self.js("document.querySelectorAll('.who-one .pick')[2].click()")
+                self.js("document.querySelectorAll('.cast-one .pick')[2].click()")
                 self.tab.pump(0.4)
                 self.tab.screenshot(Path(os.environ["SHOT"]))
-                self.js("document.querySelectorAll('.who-one .pick')[2].click()")
+                self.js("document.querySelectorAll('.cast-one .pick')[2].click()")
             self.js("const t = document.querySelector('.home textarea'); t.value = 'A clock'; [...document.querySelectorAll('.home .composer button')].at(-1).click()")
             self.tab.pump(0.8)
             self.assertEqual((asked, config.CODER), ([{"planner": "big", "coder": "other", "second_coder": "big"}], "quick"))      # for this job only
-            self.js("document.querySelector('.who-one') || [...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Agent').click()")
+            self.js("document.querySelector('.cast-one') || [...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Agent').click()")
             self.tab.pump(0.5)
             choose(1, "Other One")
-            self.js("document.querySelector('.who-keep button').click()")
+            self.js("document.querySelector('.cast-keep button').click()")
             self.tab.pump(0.6)
-            self.assertEqual((config.CODER, config.PLANNER, len(saved), self.js("Boolean(document.querySelector('.who-keep'))")), ("other", "big", 1, False))
+            self.assertEqual((config.CODER, config.PLANNER, len(saved), self.js("Boolean(document.querySelector('.cast-keep'))")), ("other", "big", 1, False))
 
     def test_long_names_stay_inside_the_memory_bars(self):
         self.centre.store.broadcast({"type": "gauges", **self.reading, "users": self.users, "loaded": NAME})
@@ -137,6 +137,10 @@ class Waiting(unittest.TestCase):
             found = json.loads(self.js("""(() => { const edge = document.querySelector('#nav').getBoundingClientRect().right - 10, all = [...document.querySelectorAll('.memory, .memory *')];
               return JSON.stringify({ names: document.querySelector('.nav-about').innerText.includes('Some-Very'), bars: document.querySelectorAll('.memory').length, out: all.filter((e) => e.getBoundingClientRect().right > edge).length }); })()"""))
             self.assertEqual(found, {"names": True, "bars": 2, "out": 0})
+            over = json.loads(self.js("""JSON.stringify([...document.querySelectorAll('.memory')].flatMap((m) => {
+              const lines = [...m.querySelectorAll('*')].filter((e) => !e.children.length && (e.textContent.trim() || e.closest('.bar, .stack'))).map((e) => e.getBoundingClientRect()).filter((b) => b.height && b.width).sort((a, b) => a.top - b.top);
+              return lines.flatMap((a, n) => lines.slice(n + 1).filter((b) => b.top < a.bottom - 2 && b.left < a.right - 1 && b.right > a.left + 1).map((b) => [Math.round(a.top), Math.round(b.top)])); }))"""))
+            self.assertEqual(over, [], "nothing lies over something else")
         if os.environ.get("SHOT"):
             self.tab.screenshot(Path(os.environ["SHOT"]))
 

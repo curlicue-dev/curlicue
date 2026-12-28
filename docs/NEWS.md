@@ -2,6 +2,11 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.14.1
+
+### Fixed
+- The lines under the memory bars in the corner lay over each other since 1.14.0
+
 ## 1.14.0
 
 A fairer and harder comparison of your models, and you choose who does what for the Agent.

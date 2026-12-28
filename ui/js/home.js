@@ -13,13 +13,13 @@ const WHO = { planner: ["Plans and checks", "Reads what you want, makes the plan
 
 /** Which model does what in the next job. The usual ones are picked already. Nothing outside the Agent section changes. */
 function whoDoesWhat() {
-  const box = h("div", { class: "who", role: "group", "aria-label": "Models for this job" });
+  const box = h("div", { class: "cast", role: "group", "aria-label": "Models for this job" });
   const chosen = home.models = Object.fromEntries(Object.keys(WHO).map((key) => [key, state.models[home.models?.[key]] ? home.models[key] : state.roles?.[key]]));
   const draw = () => {
     const options = Object.entries(state.models).filter(([, m]) => m.chat).map(([key, m]) => ({ key, name: m.name, about: m.ready ? m.about : "", off: m.ready ? "" : "Its file is not here" }));
     const other = Object.keys(WHO).some((key) => chosen[key] !== state.roles[key]);
-    box.replaceChildren(...Object.entries(WHO).map(([key, [name, about]]) => h("div", { class: "who-one", title: about }, h("span", { class: "small faint" }, name), picker({ label: name, value: chosen[key], options, down: true, pick: (which) => { chosen[key] = which; draw(); } }))),
-      other ? h("div", { class: "row who-keep" }, h("span", { class: "small muted" }, "For this job."), h("button", { type: "button", class: "small", onclick: async () => { const now = await post("agent-models", chosen); if (now) { state.roles = now.roles; toast("The Agent uses these from now on."); draw(); } } }, icon("check"), "Always use these"), h("button", { type: "button", class: "small quiet", onclick: () => { Object.assign(chosen, state.roles); draw(); } }, "Back to the usual")) : "");
+    box.replaceChildren(...Object.entries(WHO).map(([key, [name, about]]) => h("div", { class: "cast-one", title: about }, h("span", { class: "small faint" }, name), picker({ label: name, value: chosen[key], options, down: true, pick: (which) => { chosen[key] = which; draw(); } }))),
+      other ? h("div", { class: "row cast-keep" }, h("span", { class: "small muted" }, "For this job."), h("button", { type: "button", class: "small", onclick: async () => { const now = await post("agent-models", chosen); if (now) { state.roles = now.roles; toast("The Agent uses these from now on."); draw(); } } }, icon("check"), "Always use these"), h("button", { type: "button", class: "small quiet", onclick: () => { Object.assign(chosen, state.roles); draw(); } }, "Back to the usual")) : "");
   };
   draw();
   return box;
