@@ -13,6 +13,7 @@ from pathlib import Path
 
 import tests.helpers                                        # noqa: F401  (sets the import path)
 import config
+from harness.talk import TalkRoom
 from harness import anywhere
 
 PAGE = r'''
@@ -174,6 +175,15 @@ class InTheWindow(unittest.TestCase):
         self.assertEqual(said["back"], ["Dear all,\nthe meeting is on Friday.", [77]])
         self.assertEqual(said["tour"], [[True], True])
         self.assertEqual((said["after"], said["errors"]), (False, []))
+
+
+class Names(unittest.TestCase):
+    def test_a_chat_is_called_after_the_text_that_was_brought(self):
+        name = lambda text, *files: TalkRoom._title(text, [{"name": n, "text": t} for n, t in files])
+        self.assertEqual(name("Make this shorter.", ("Copied text", "Dear all,\nthe meeting is on Friday.")), "Dear all, the meeting is on Friday.")
+        self.assertEqual(name("What is in it?", ("plan.pdf", "Much text")), "What is in it?")
+        self.assertEqual((name("", ("plan.pdf", "Much text")), name(""), name("Explain", ("Copied text", "  "))), ("plan.pdf", "A picture", "Explain"))
+        self.assertEqual(len(name("x", ("Copied text", "word " * 9000))), 60)
 
 
 if __name__ == "__main__":

@@ -16,6 +16,7 @@ IMAGE = re.compile(r"data:image/(jpeg|png);base64,[A-Za-z0-9+/=]+\Z")
 PICTURES = 8                                                     # in one message
 MEMORY_LETTERS = 8000
 COMPACT_ROOM = 1500                                              # tokens that stay free, so that a full chat can still be summed up
+BROUGHT = "Copied text"                  # what talk.js calls a text that came from another program
 FILE_LETTERS = 400_000                                           # of attached files in one message
 ASKED = re.compile(r"\b(remember|forget|memori[sz]e)\b", re.I)
 JUST_ASKING = re.compile(r"\b(do|did|does) (you|i|we) (still )?(remember|forget)\b", re.I)
@@ -423,6 +424,12 @@ class TalkRoom(Room):
         if used + more > choice["room"]:
             raise CommandError("This chat is full. Compact it to go on in a new one." if used > choice["room"] * 0.9 else "That does not fit in this chat any more. Compact it first, or send less.")
 
+    @staticmethod
+    def _title(text, files):
+        """The name of a new chat. With a text from another program it is what that text says: the wish beside it is always one of the same few."""
+        brought = next((f["text"] for f in files if f["name"] == BROUGHT and f["text"].strip()), "")
+        return " ".join((brought[:500] or text or (files[0]["name"] if files else "A picture")).split())[:60]
+
     # ------------------------------------------------------------ talking
     def send(self, text, model, name="", thinking=False, image="", files=(), notes=False, search=False, images=(), tools=()):
         text, images = str(text).strip(), [i for i in (image, *images) if i]
@@ -435,7 +442,7 @@ class TalkRoom(Room):
         self.check_pictures(images, choice)
         item = {"key": secrets.token_hex(6), "text": text, "model": model, "thinking": thinking, "images": images, "files": files, "notes": bool(notes), "search": bool(search), "tools": extras.valid(tools)}
         with self.lock:
-            talk = self._load(name) if name else {"id": secrets.token_hex(8), "title": " ".join((text or (files[0]["name"] if files else "A picture")).split())[:60], "created": time.time(), "entries": []}
+            talk = self._load(name) if name else {"id": secrets.token_hex(8), "title": self._title(text, files), "created": time.time(), "entries": []}
             item["id"] = talk["id"]
             self._check_room(talk, choice, item)
             try:
