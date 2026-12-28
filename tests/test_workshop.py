@@ -203,6 +203,26 @@ class Tuning(unittest.TestCase):
         with mock.patch.dict(workshop.MIX, {"short": (("python", ("versions",)),)}):
             self.assertEqual([r["passed_on"] for r in self.run_it("code", "short")["rows"]], [0])
 
+    def exam(self, reply, length="short", many=8):
+        asked, tasks = [], [{"id": f"T/{i}", "ask": f"What is {i} + 1?", "answer": str(i + 1)} for i in range(many)]
+        self.room.models.chat = lambda messages, **options: asked.append((messages, options)) or Reply(reply(len(asked)), finish="stop", speed=20)
+        with mock.patch.object(workshop.exams, "questions", lambda which: tasks), mock.patch.object(workshop.exams, "SAMPLE", 4), mock.patch.dict(workshop.exams.EXAMS["exammaths"], {"many": many}):
+            return self.run_it("exammaths", length), asked
+
+    def test_an_official_test_asks_once_and_goes_on_where_it_was(self):
+        now, asked = self.exam(lambda n: f"Some 99 steps.\n#### {n if n != 2 else 77}")
+        self.assertEqual((len(asked), {len(m) for m, _ in asked}, {o["temperature"] for _, o in asked}), (4, {1}, {0}))
+        kept = self.room.results[self.key]["exams"]["exammaths"]
+        self.assertEqual((kept["asked"], kept["of"], kept["scores"][0]["percent"], [w["id"] for w in kept["wrong"]]), (4, 8, 75.0, ["T/1"]))
+        self.assertTrue(kept["scores"][0]["low"] < 75 < kept["scores"][0]["high"])
+        now, asked = self.exam(lambda n: f"#### {n + 4}", "long")
+        self.assertEqual((len(asked), now["exam"]["asked"], now["exam"]["scores"][0]), (4, 8, {"name": "GSM8K", "right": 7, "percent": 87.5, "low": 88, "high": 88}))
+        self.assertEqual(self.exam(lambda n: "", "long")[1], [])
+
+    def test_an_official_test_without_its_questions_says_why(self):
+        with mock.patch.object(workshop.exams, "questions", side_effect=CommandError("The questions could not be fetched.")):
+            self.assertIn("could not be fetched", self.run_it("examcode", "short")["problem"])
+
     def test_what_it_knows(self):
         self.room.models.chat = lambda messages, **options: Reply("It was Canberra." if "Australia?" in messages[1]["content"] else "I am not aware of that.", finish="stop")
         rows = self.run_it("quiz", "short")["rows"]

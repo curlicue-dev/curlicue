@@ -760,6 +760,10 @@ class Handler(LocalHandler):
         """Goes online too, after a click on Set up."""
         return self.server.shop.find_predictor(d["key"])
 
+    def post_shop_published(self, d):
+        """Goes online too, after a click on What others measured."""
+        return self.server.shop.published(d["key"])
+
     def post_shop_delete(self, d):
         if d.get("sure"):
             self._idle(d["key"])

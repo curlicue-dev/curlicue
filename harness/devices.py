@@ -57,7 +57,7 @@ def report(name, results, size_of, file=None):
 
 def answers(results, file=None):
     """What the models of this computer answered in the tests, word for word: (sign, contents). It goes along only when the user presses the button for it."""
-    models = [{"name": m.name, "file": m.path.name, **{k: results[key][k] for k in ("quick", "tuned", "quiz", "code") if results[key].get(k)}} for key, m in config.MODELS.items() if results.get(key)]
+    models = [{"name": m.name, "file": m.path.name, **{k: results[key][k] for k in ("quick", "tuned", "quiz", "code", "exams") if results[key].get(k)}} for key, m in config.MODELS.items() if results.get(key)]
     return sign(file), json.dumps({"version": config.VERSION, "models": models}, ensure_ascii=False, indent=1, default=str).encode()
 
 

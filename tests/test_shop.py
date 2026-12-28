@@ -389,6 +389,17 @@ class Hub(Base):
         (self.home / "downloads.json").write_text(json.dumps([{"repo": "a/b", "files": ["../../x.gguf"]}]))
         self.assertEqual(Shop().unfinished, [])
 
+    # ------------------------------------------------------------ what others measured
+    def test_published_scores_come_with_their_source(self):
+        key = self.fetch("Big-Q4_K_M.gguf")["key"]
+        told = {"maker/Big-GGUF": {"evalResults": [], "baseModels": {"models": [{"id": "maker/Big"}]}},
+                "maker/Big": {"evalResults": [{"verified": True, "data": {"dataset": {"id": "x/gpqa", "task_id": "diamond"}, "value": 61.234, "date": "2026-12-04T10:03:57.000Z", "source": {"url": "https://x.org/a", "name": "Model Card"}}},
+                                              {"data": {"dataset": {"id": "x/y"}, "value": 5, "source": {"url": "javascript:alert(1)"}}}, {"data": {"dataset": {"id": "x/z"}, "value": "much"}}, {}]}}
+        with mock.patch.object(shop.Shop, "_ask", lambda s, path, **query: told[path.removeprefix("models/")]):
+            found = self.shop.published(key)
+        self.assertEqual(found["asked"], ["maker/Big-GGUF", "maker/Big"])
+        self.assertEqual([(r["test"], r["part"], r["value"], r["date"], r["source"], r["link"], r["checked"]) for r in found["rows"]], [("gpqa", "diamond", 61.23, "2026-12-04", "Model Card", "https://x.org/a", True), ("y", "", 5, "", "", "", False)])
+
     # ------------------------------------------------------------ predictors
     def test_a_predictor_is_found_fetched_and_used(self):
         key = self.fetch("Big-Q4_K_M.gguf")["key"]

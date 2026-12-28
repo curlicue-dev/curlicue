@@ -15,7 +15,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import config
-from harness import contexts, exercises, gguf, knowledge, languages, monitor, sandbox, speeds
+from harness import contexts, exams, exercises, gguf, knowledge, languages, monitor, sandbox, speeds
 from harness.files import CommandError
 from harness.models import LowMemory, ModelError, Stopped
 from harness.room import Room
@@ -175,7 +175,7 @@ class Workshop(Room):
             self.now = {"key": key, "name": model.name, "mode": mode, "length": length if length in (*LENGTHS, "contest") else "medium", "begun": time.time(), "battery": not monitor.reading()["plugged_in"], "rows": [], "trials": [], "problem": "", "better": None}
             self.span = (0, 1)
             self.pushed = False
-            self._begin({"setup": self._set_up, "tune": self._tune, "code": self._code, "quiz": self._quiz, "context": self._context}.get(mode, self._quick), model)
+            self._begin({"setup": self._set_up, "tune": self._tune, "code": self._code, "quiz": self._quiz, "context": self._context, exams.CODE: self._exam, exams.MATHS: self._exam}.get(mode, self._quick), model)
 
     def step_aside(self):
         """The user starts something else. A test that they began themselves is not thrown away for it."""
@@ -510,6 +510,56 @@ class Workshop(Room):
             self.now["rows"].append({"kind": kind, "question": question, "answer": reply.text.strip()[:300], "right": knowledge.right(pattern, reply.text)})
             self._show()
         self._keep(model.key, quiz={"length": self.now["length"], "exam": EXAM, "rows": self.now["rows"]})
+
+    # ------------------------------------------------------------ official tests
+    def _exam(self, visit, stop, model):
+        """Every question once, without a second try and always the same way, so that the score can stand beside others. A test that was stopped goes on where it was."""
+        which = self.now["mode"]
+        if which == exams.CODE and not config.SANDBOX_PYTHON.exists():
+            raise ModelError("The programs that run the code are not on this computer. docs/SETUP.md says where they go.")
+        self.now["doing"] = "Fetching the questions"
+        self._say(self.now["doing"], phase="loading", part=0)
+        try:
+            asked = exams.questions(which)
+        except CommandError as error:
+            raise ModelError(str(error)) from None
+        kept = self.results.get(model.key, {}).get("exams", {}).get(which) or {}
+        rows, wrong = list(kept.get("rows", [])), list(kept.get("wrong", []))
+        done = {r["id"] for r in rows}
+        many = len(asked) if self.now["length"] == "long" else exams.SAMPLE
+        todo = [t for t in asked[:many] if t["id"] not in done]
+        self.now["doing"] = "Loading the model"
+        self.models.catalogue = {model.key: model}
+        place = Path(config.PROJECTS_DIR / "_model-test")
+        place.mkdir(parents=True, exist_ok=True)
+
+        def save():
+            self.now["exam"] = exams.score(which, rows)
+            told = {**self.results.get(model.key, {}).get("exams", {}), which: {**self.now["exam"], "rows": rows, "wrong": wrong, "thinking": model.always_thinks, "file": model.path.name}}
+            self._keep(model.key, exams=told)
+
+        try:
+            sandbox.share(place, sandbox.sid_text("model-test"), "edit")
+            self.models.load(model.key, stop)
+            room = min(4000 if which == exams.CODE else 2000, model.context // 3)
+            for number, task in enumerate(todo):
+                self._say(f"Question {len(rows) + 1} of {many}", phase="writing", part=number / len(todo))
+                reply = self.models.chat([{"role": "user", "content": exams.ask(which, task)}], thinking=model.always_thinks, budget=max(1000, min(8000, model.context - 2 * room)), max_tokens=room, temperature=0, stop=stop)
+                marks, problem = exams.judge(which, task, reply.text, place, "model-test", stop)
+                if stop.is_set():                                # its program was stopped too, which is not its fault
+                    raise Stopped
+                rows.append({"id": task["id"], "marks": marks})
+                if not all(marks) and len(wrong) < exams.KEPT:
+                    wrong.append({"id": task["id"], "ask": task["ask"][:1500], "answer": reply.text.strip()[:3000], "problem": problem})
+                self.now["exam"] = exams.score(which, rows)
+                if len(rows) % 5 == 0:
+                    save()
+                self._show()
+        finally:
+            shutil.rmtree(place, ignore_errors=True)
+            if rows:
+                save()
+        self.now["done"] = True
 
     # ------------------------------------------------------------ programming tasks with known answers
     def _code(self, visit, stop, model):

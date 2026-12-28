@@ -678,6 +678,34 @@ class Shop:
             return {"why": "There is a predictor, but both together are too big for this computer."}
         return {"repo": repo, "files": found[0]["files"], "bytes": found[0]["bytes"], "name": found[0]["name"]}
 
+    def published(self, key):
+        """Scores that others published for this model on Hugging Face, each with its source. They are mostly for the full-size model. Goes online."""
+        path = self._path(key)
+        repo = self._source(key, path)
+        if not repo:
+            return {"why": "Curlicue does not know where this model came from."}
+        rows, seen, todo = [], [], [repo]
+        while todo and len(seen) < 4:                            # the file that runs here, and what it was made from
+            name = todo.pop(0)
+            if name in seen:
+                continue
+            seen.append(name)
+            try:
+                about = self._ask(f"models/{name}", **{"expand[]": ["evalResults", "baseModels"]})
+            except Lost:
+                raise
+            except CommandError:                                 # an original that is gone, or needs an account
+                continue
+            todo += [m["id"] for m in (about.get("baseModels") or {}).get("models", [])][:2]
+            for found in about.get("evalResults") or []:
+                data = found.get("data") or {}
+                where, value, link = data.get("dataset") or {}, data.get("value"), str((data.get("source") or {}).get("url") or "")
+                if isinstance(value, (int, float)) and where.get("id"):
+                    task = str(where.get("task_id") or "")
+                    rows.append({"model": name, "test": str(where["id"]).split("/")[-1][:60], "part": task[:40], "value": round(value, 2), "date": str(data.get("date") or "")[:10], "notes": str(data.get("notes") or "")[:300],
+                                 "source": str((data.get("source") or {}).get("name") or "")[:80], "link": link if link.startswith("https://") else "", "checked": bool(found.get("verified"))})
+        return {"rows": rows[:80], "asked": seen}
+
     # ------------------------------------------------------------ the folders for models
     @staticmethod
     def _reach():
