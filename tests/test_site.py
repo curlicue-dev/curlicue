@@ -76,13 +76,16 @@ class OnAScreen(unittest.TestCase):
         browser = _Browser(Site.origin, size)
         self.addCleanup(browser.close)
         tab = _Tab(browser, result, Site)
+        self.house, self.result = house, result
         self.tab, js = tab, lambda code: tab.evaluate(code, 20)
 
         def wait(code, seconds=10):
             end = time.monotonic() + seconds
             while time.monotonic() < end and not js(code):
                 tab.pump(0.1)
-            self.assertTrue(js(code), code)
+            if not js(code):                                     # say whether the browser was drawing at all
+                frames = js("new Promise((ok) => { let n = 0; const count = () => { n++; requestAnimationFrame(count); }; requestAnimationFrame(count); setTimeout(() => ok([n, document.visibilityState, scrollY]), 1000); })")
+                self.fail(f"{code}: not so after {seconds} s; frames in a second, visible, scrolled: {frames}")
         if size[0] < 500:                                        # a window cannot be so narrow, so the browser plays a phone
             tab.call("Emulation.setDeviceMetricsOverride", width=size[0], height=size[1], deviceScaleFactor=1, mobile=True)
             tab.call("Emulation.setTouchEmulationEnabled", enabled=True)
@@ -129,6 +132,16 @@ class OnAScreen(unittest.TestCase):
             mouse("mouseMoved", x - 30 * n, y + 8 * n, 1)
         mouse("mouseReleased", x - 210, y + 56, 0)
         self.assertEqual(js("document.querySelector('#net').textContent"), "Internet: off. It keeps answering.")
+        # a word in light: typed fast, it is drawn here and sent nowhere
+        js("document.querySelector('#write').scrollIntoView()")
+        self.tab.pump(1)
+        asked = len(self.house.asked)
+        for word in ("A", "Al", "", "An acorn", "\U0001f43f", "W" * 24):
+            js(f"(() => {{ const w = document.querySelector('#word'); w.value = {json.dumps(word)}; w.dispatchEvent(new Event('input')); }})()")
+            self.tab.pump(0.25)
+        self.tab.pump(1.2)
+        js("document.querySelector('#write form').requestSubmit()")
+        self.assertEqual((len(self.house.asked), js("location.search"), [str(e) for e in self.result.errors]), (asked, "", []))
         # the slider
         js("(() => { const g = document.querySelector('#gb'); g.value = 3; g.dispatchEvent(new Event('input')); })()")
         self.assertEqual(js("[document.querySelector('#gbout').textContent, document.querySelector('#fits').textContent]"), ["16 GB", "A bigger one that is still quick, or a strong one for code."])

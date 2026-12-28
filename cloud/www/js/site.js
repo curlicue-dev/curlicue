@@ -68,6 +68,17 @@ if (matchMedia("(pointer: coarse)").matches && !/Windows/.test(navigator.userAge
 }
 for (const bar of all(".bar i")) { bar.style.setProperty("--w", still ? bar.dataset.w : 0); if (!still) near(bar, () => bar.style.setProperty("--w", bar.dataset.w), "-12% 0px"); }
 
+// ---------------------------------------------------------------- a word in light. It is drawn here, and sent nowhere
+{
+  const part = $("#write"), field = $("#word"); let wait = 0;
+  if (!light) part.remove(); else {
+    $("#points").textContent = light.count.toLocaleString("en"); $("form", part).addEventListener("submit", (event) => { event.preventDefault(); field.blur(); });
+    near(part, () => { if (!field.value) light.write(part, "hello"); }, "60% 0px");
+    field.addEventListener("input", () => { clearTimeout(wait); wait = setTimeout(() => light.write(part, field.value.trim() || "hello"), 160); }); let wide = innerWidth;
+    addEventListener("resize", () => { if (innerWidth === wide) return; wide = innerWidth; clearTimeout(wait); wait = setTimeout(() => light.write(part, field.value.trim() || "hello"), 300); });
+  }
+}
+
 // ---------------------------------------------------------------- pull the plug
 {
   const talk = [["What can I make with eggs, rice and half a cabbage?", "Fried rice. Slice the cabbage thinly and fry it hot for three minutes, until the edges brown. Push it aside, scramble two eggs in the gap, then add cold rice, soy sauce and a little vinegar. Ten minutes, one pan."], ["Will you still answer without the internet?", "Yes. I run on your graphics card, and everything I know is in one file on your disk. I can't look up today's news without a connection, but I can keep talking all night."], ["Explain tides to a six-year-old.", "The Moon is so big that it pulls on the sea, like a very gentle magnet. The water piles up a little on that side. As the Earth turns, your beach moves into the pile, and then out again. That's the tide coming in and going out."]];
