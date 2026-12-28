@@ -74,7 +74,7 @@ def main():
     harness = Harness(box / "h.db", port=0, demo_delay=0.012)
     harness.start()
     harness.centre.loaded = lambda: next(iter(config.MODELS.values())).name
-    harness.store.set_settings({"theme": "dark", "toured": True})
+    harness.store.set_settings({"theme": "dark", "toured": True, "simple": False, "news": config.VERSION})
     site = type("Site", (), {"origin": f"http://{harness.centre.address}"})
     result = PageResult()
     browser = _Browser(site.origin, (WIDE, HIGH))
