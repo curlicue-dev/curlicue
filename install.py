@@ -197,7 +197,7 @@ def main():
     print("\nWhat is here:")
     for what, there, how in (("Edge, for the window", config.EDGE.exists(), "comes with Windows"), ("Git, for updates, sync and undo", config.GIT.exists(), "winget install -e --id Git.Git"),
                              ("llama.cpp, for models", config.LLAMA_SERVER.exists(), "run this again without --offline"), ("Python for the sandbox", config.SANDBOX_PYTHON.exists(), "run this again"),
-                             ("stable-diffusion.cpp, for pictures", config.SD_CLI.exists(), "optional, see docs/SETUP.md"), ("Voice", config.WHISPER.exists() and config.SPEECH_ENGINE.exists(), "optional, see docs/SETUP.md")):
+                             ("stable-diffusion.cpp, for pictures", config.SD_CLI.exists(), "comes with your first picture model, under Models"), ("Voice", config.WHISPER.exists() and config.SPEECH_ENGINE.exists(), "optional, see docs/SETUP.md")):
         print(f"  {'yes' if there else 'no ':4} {what}" + ("" if there else f" ({how})"))
     if config.LLAMA_SERVER.exists():
         done = subprocess.run([str(config.LLAMA_SERVER), "--list-devices"], capture_output=True, text=True, errors="replace")

@@ -79,6 +79,36 @@ class Tuning(unittest.TestCase):
         self.assertIn("Held", now["trials"][-1]["note"])
         self.assertEqual(config.MODELS[self.key].flags, ("-ngl", "all"))           # nothing is changed until the user says so
 
+    def test_set_up_does_it_all(self):
+        self.speed = lambda flags, context: 20 * (2 if "draft-mtp" in flags else 1)
+        kept, parts = [], []
+        self.room.keep = lambda key, better: kept.append((key, better))
+        self.room.tell = lambda message: parts.append(message["bench"]["meter"].get("part", 0))
+        now = self.run_it("setup")
+        self.assertEqual((now["done"], now["kept"], now["problem"], now["quick"]["right"]), (True, True, "", 8))
+        self.assertEqual((kept[0][0], value(kept[0][1]["flags"], "--spec-type")), (self.key, "draft-mtp"))
+        self.assertIn("draft-mtp", self.loads[-1].flags)         # it is tested with what was found
+        self.assertEqual(Workshop().results[self.key]["quick"]["writing"], 40)
+        self.assertLessEqual(max(parts), 1)
+
+    def test_a_memory_that_was_cut_grows_again(self):
+        real = self.room.models.load
+
+        def load(key, stop=None):
+            real(key, stop)
+            if self.model.context > 4096 and "-ctk" not in self.model.flags:
+                raise LowMemory("full")
+        self.room.models.load = load
+        self.speed = lambda flags, context: 20 * (2 if "draft-mtp" in flags else 1)
+        now = self.run_it("setup")
+        self.assertEqual((now["better"]["context"], now["gain"] > 1.5, now["done"]), (8192, True, True))
+
+    def test_set_up_with_nothing_to_gain(self):
+        kept = []
+        self.room.keep = lambda *a: kept.append(a)
+        now = self.run_it("setup")
+        self.assertEqual((now["done"], now["kept"], kept), (True, False, []))
+
     def test_fast_but_wrong_does_not_win(self):
         self.speed = lambda flags, context: 90 if "draft-mtp" in " ".join(flags) else 20
         self.broken = lambda flags: "draft-mtp" in " ".join(flags)

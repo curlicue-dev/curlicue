@@ -27,7 +27,7 @@ function progress() {
 }
 
 /** A first model for this computer, or for another graphics card. after() runs when a download has begun. */
-export function quickStart(after = () => {}) {
+export function quickStart(after = () => {}, later = false) {
   const box = h("div", { class: "first" });
   let gb = 0, seen = null, problem = "";
   async function look() {
@@ -36,24 +36,48 @@ export function quickStart(after = () => {}) {
   }
   function draw() {
     if (!seen) return box.replaceChildren(h("p", { class: "muted" }, problem || "Looking at your computer…"));
-    const busy = ["running", "checking"].includes(load.state), room = Math.max(0, seen.room / 1024);
+    const busy = !later && ["running", "checking"].includes(load.state), room = Math.max(0, seen.room / 1024);
     box.replaceChildren(...[
       h("p", { class: "muted small" }, gb ? `What suits a card with ${gb} GB of its own memory.` : [h("b", {}, seen.chip || "This computer"), seen.own ? `: its own memory gives a model about ${room.toFixed(0)} GB of room.` : `: it shares the computer's memory, and a model can use about ${room.toFixed(0)} GB of it.`]),
       h("div", { class: "row wrap", role: "group", "aria-label": "Graphics memory" }, h("button", { class: "chip", "aria-pressed": String(!gb), onclick: () => { gb = 0; look(); } }, "This computer"), seen.cards.map((n) => h("button", { class: "chip", "aria-pressed": String(gb === n), onclick: () => { gb = n; look(); } }, `${n} GB`))),
       !seen.program && h("div", { class: "line warn small" }, icon("alert"), "The program that runs models is missing. Run the installer again while you are online."),
       h("div", { class: "firsts" }, seen.picks.map((m, i) => h("article", { class: `first-card ${i ? "" : "best"}` },
-        h("div", { class: "row" }, h("span", { class: "small muted grow" }, KINDS[m.kind]), !i && h("span", { class: "pill good" }, "Start with this")),
+        h("div", { class: "row" }, h("span", { class: "small muted grow" }, KINDS[m.kind]), m.have ? h("span", { class: "pill" }, "You have it") : !i && h("span", { class: "pill good" }, "Start with this")),
         h("h3", {}, m.name), h("p", { class: "small" }, `${m.about}.`),
-        h("div", { class: "small faint num" }, [size(m.bytes), m.sees && "sees pictures", `by ${m.maker}`].filter(Boolean).join(" · ")),
+        h("div", { class: "small faint num" }, [size(m.bytes), m.sees && "sees pictures", m.quicker && "with a predictor, for speed", `by ${m.maker}`].filter(Boolean).join(" · ")),
         m.fits_here !== "good" && h("div", { class: "line warn small" }, icon("alert"), m.fits_here === "big" ? "Too big to be quick on this computer." : "Only just fits on this computer."),
-        h("div", { class: "row card-foot" }, h("button", { class: i ? "" : "main", disabled: busy, onclick: async () => { if (await post("shop-download", { repo: m.repo, files: m.files })) { load = { state: "running", total: 0, done: 0 }; draw(); after(); } } }, icon("save"), "Download"),
+        h("div", { class: "row card-foot" }, h("button", { class: i ? "" : "main", disabled: busy || m.have, onclick: async () => { if (await post("shop-download", { repo: m.repo, files: m.files })) { if (load.state !== "running") load = { state: "running", total: 0, done: 0 }; draw(); after(); } } }, icon("save"), "Download"),
           h("a", { class: "small", href: `https://huggingface.co/${m.repo}`, target: "_blank", rel: "noreferrer" }, "Read about it")))),
       ),
-      h("p", { class: "faint small" }, `Downloads come from huggingface.co. ${size(seen.free)} of your disk is free. You can add others later, or a file you already have, under Models.`),
+      h("p", { class: "faint small" }, `Downloads come from huggingface.co. ${size(seen.free)} of your disk is free. ${later ? "You can start several: they come one after another." : "You can add others later, or a file you already have, under Models."}`),
     ].filter(Boolean));
   }
   draw(); look();
-  return Object.assign(box, { redraw: draw });
+  return Object.assign(box, { redraw: draw, look });
+}
+
+/** Models that draw. One press gets everything: the model, its parts, and the program that draws. */
+export function pictureStart(after = () => {}) {
+  const box = h("div", { class: "first" }), KIND = { draw: "Draws from words", change: "Draws, and changes photos" };
+  let seen = null, problem = "";
+  async function look() {
+    try { seen = await get("painters"); problem = ""; } catch (error) { problem = error.message; }
+    draw();
+  }
+  function draw() {
+    if (!seen) return box.replaceChildren(h("p", { class: "muted" }, problem || "Looking at your computer…"));
+    box.replaceChildren(h("p", { class: "muted small" }, "The size that suits this computer is chosen already. When a download is done, the model is ready in the Image section."),
+      h("div", { class: "firsts" }, seen.picks.map((m, i) => h("article", { class: `first-card ${i ? "" : "best"}` },
+        h("div", { class: "row" }, h("span", { class: "small muted grow" }, KIND[m.kind]), m.have ? h("span", { class: "pill" }, "You have it") : !i && h("span", { class: "pill good" }, "Start with this")),
+        h("h3", {}, m.name), h("p", { class: "small" }, `${m.about}.`),
+        h("div", { class: "small faint num" }, [m.have ? size(m.whole) : `${size(m.bytes)} to download`, !m.have && m.bytes < m.whole * 0.98 && `${size(m.whole)} in all, some of it is here already`, `by ${m.maker}`].filter(Boolean).join(" · ")),
+        !m.have && m.fits !== "good" && h("div", { class: "line warn small" }, icon("alert"), m.fits === "big" ? "Too big for this computer. It may be very slow, or not work." : "Only just fits on this computer."),
+        h("div", { class: "row card-foot" }, m.have ? h("button", { onclick: () => tell("go", { to: "image", text: "" }) }, icon("image"), "Draw") : h("button", { class: i ? "" : "main", onclick: async () => { if (await post("shop-picture", { id: m.id })) { after(); look(); } } }, icon("save"), "Download"),
+          h("a", { class: "small", href: `https://huggingface.co/${m.repo}`, target: "_blank", rel: "noreferrer" }, "Read about it"))))),
+      h("p", { class: "faint small" }, `Models come from huggingface.co, and the program that draws, stable-diffusion.cpp, from github.com. ${size(seen.free)} of your disk is free.`));
+  }
+  draw(); look();
+  return Object.assign(box, { look });
 }
 
 // ---------------------------------------------------------------- the tour
@@ -65,7 +89,7 @@ const PAGES = [
   ["eyeoff", "Private mode", "The switch in the corner of Chat and Image. Curlicue saves nothing in it, and leaving wipes it.",
     ["Everything else is kept on this computer until you delete it."]],
   ["hammer", "More rooms", "They are in the sidebar.",
-    ["Image draws pictures. It needs a picture model of its own, see the setup guide.", "Agent plans, writes and tests a small program for you. That can take an hour.", "Toys are for while you wait."]],
+    ["Image draws pictures. It needs a model of its own: get one under Models > For pictures.", "Agent plans, writes and tests a small program for you. That can take an hour.", "Toys are for while you wait."]],
 ];
 
 /** first: the very first start, so it begins with the choice of a model. */
@@ -87,7 +111,7 @@ export function welcome(first = Boolean(state.unlinked)) {
     const page = pages[at];
     if (page === "model") body.replaceChildren(h("div", { class: "row tour-head" }, hero, h("div", {}, h("h2", {}, "Welcome to Curlicue"), h("p", { class: "muted" }, "Your own AI, on your own computer. It needs a model to think with, so pick your first one."))), start);
     else if (page === "end") body.replaceChildren(h("div", { class: "tour-one" }, hero, h("h2", {}, "That is all"), h("p", { class: "muted" }, first && load.state === "running" ? "Your model is still on its way. You can close this and look around: the Models section shows how far it is." : first && load.state === "idle" && !restart ? "You still need a model before you can chat." : "You find this tour again in the settings."),
-      h("p", { class: "muted small" }, "Later, Models > Tune finds the fastest settings for your computer.")));
+      h("p", { class: "muted small" }, "One more tip: press “Set it up” on your model under Models. It finds the fastest settings for your computer.")));
     else { const [sign, title, text, points] = page; body.replaceChildren(h("div", { class: "tour-one" }, h("span", { class: "tour-sign" }, icon(sign)), h("h2", {}, title), h("p", { class: "muted" }, text), h("ul", {}, points.map((p) => h("li", {}, p))))); }
     if (replay && (page === "model" || page === "end")) { hero.rest(); hero.once(); }
     under();

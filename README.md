@@ -42,7 +42,7 @@ Your chats and pictures never leave your computer, unless you set up sync betwee
 | **Image** | Make pictures in three shapes and sizes, change one (all of it, or only the part you paint over), and make short videos from words or from a picture |
 | **Agent** | You describe a program or web page. It asks what it needs to know, shows you a plan, writes tests, writes the code and fixes it until the tests pass. It can also change a project you already have, and undo everything |
 | **Toys** | 78 little things to play with, also while you wait |
-| **Models** | Find models on Hugging Face and download them, or link files you have. It says what fits on your computer, tests a model, asks what it knows, lets it solve small programs in up to five languages, compares models, writes a report, and tunes one: it tries every llama.cpp build you have, helpers that guess ahead and other settings, in a short, medium or long run |
+| **Models** | Suggests models that fit your computer, or finds others on Hugging Face, and downloads them one after another. Picture models too: one press fetches everything that drawing needs. **Set it up** does the rest in one press: it fetches a predictor (a tiny model that guesses the next words) if there is one, finds the fastest settings by measuring them, and tests the result. For who wants to know more: tests of knowledge and coding, a comparison, a report, and longer tuning |
 
 **Private mode** is a switch in the corner of Chat and Image. It works with every model. Nothing is saved or logged, your memory and instructions stay out of it, and leaving wipes it. Windows' own swap file is out of its reach.
 
@@ -66,7 +66,7 @@ Both download [llama.cpp](https://github.com/ggml-org/llama.cpp), which runs the
 2. While it loads, take the short tour.
 3. Press **Start chatting**.
 
-Later, **Models > Tune** finds the fastest settings for your hardware. To look around without a model, choose **Agent > Watch a demo**.
+Then press **Set it up** on your model under **Models**: it finds the fastest settings for your hardware. To look around without a model, choose **Agent > Watch a demo**.
 
 | Memory of the graphics card | What to expect |
 |---|---|
@@ -90,7 +90,7 @@ Curlicue updates itself: a copy from the zip takes the newest [release](../../re
 ## Good to know
 
 - One model is loaded at a time. A job of the agent can take from 20 minutes to a few hours, depending on your computer.
-- What goes online: the look for new versions (it can be switched off), sync if you set it up, the Models section when you search or download, and two switches that start off: Search in Chat, and web access for the agent.
+- What goes online: the look for new versions (it can be switched off), sync if you set it up, the Models section when you search, download, or set up a model (Hugging Face, and GitHub for the program that draws), and two switches that start off: Search in Chat, and web access for the agent.
 - Finished work can still have mistakes. Try it out, and read code before you run it outside the app.
 
 ## Safety

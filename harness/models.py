@@ -485,7 +485,7 @@ class ModelManager:
         """Makes one picture or video, with the usual picture model or another one from config.PICTURE_MODELS. Unloads the chat model first."""
         kind = kind or config.PICTURE_MODELS.get(config.PICTURES)
         if not kind or not kind.ready():
-            raise ModelError("No picture model is ready. Check [pictures] in machine.toml.")
+            raise ModelError("No picture model is ready. Get one under Models > Pictures.")
         with self.lock:
             self._keep_open_chat()
             self.unload()

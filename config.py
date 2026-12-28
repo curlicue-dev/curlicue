@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent          # this folder
-VERSION = "1.1.1"
+VERSION = "1.2.0"
 
 # ---------------------------------------------------------------- this computer
 MACHINE_FILE = Path(os.environ.get("CURLICUE_MACHINE") or PROJECT_DIR / "machine.toml")
@@ -48,14 +48,18 @@ def _with_linked(machine, added):
         models[key] = {**models.get(key, {}), **table}
     private = {k: {**t, **added.get("tuned", {}).get(k, {})} for k, t in machine.get("private", {}).items()}
     models = {k: {**t, **added.get("tuned", {}).get(k, {})} for k, t in models.items()}
-    return {**machine, "models": models, "private": private, "roles": {**machine.get("roles", {}), **added.get("roles", {})}}
+    return {**machine, "models": models, "private": private, "pictures": {**machine.get("pictures", {}), **added.get("pictures", {})}, "roles": {**machine.get("roles", {}), **added.get("roles", {})}}
 
 
 if not os.environ.get("CURLICUE_MODELS"):
     _MACHINE = _with_linked(_MACHINE, linked())
 NO_MODELS = not _MACHINE.get("models")                  # nothing linked yet: the made-up ones take their places, so that the window and the demo work
 if NO_MODELS:
-    _MACHINE = {**_MACHINE, **{k: v for k, v in _read(PROJECT_DIR / "profiles" / "example.toml").items() if k in ("roles", "models", "pictures")}}
+    _made_up = {k: v for k, v in _read(PROJECT_DIR / "profiles" / "example.toml").items() if k in ("roles", "models", "pictures")}
+    if _MACHINE.get("pictures") and _made_up:           # a real picture model can be there before the first model to talk to
+        _made_up["pictures"] = _MACHINE["pictures"]
+        _made_up["roles"] = {k: v for k, v in _made_up["roles"].items() if k != "pictures"}
+    _MACHINE = {**_MACHINE, **_made_up}
 LINK_ONE = "No model is linked yet. Open Models in the sidebar to find one, or to link a file that you have."
 _FOLDERS, _PROGRAMS, _VOICE, _LIMITS, _ROLES = (_MACHINE.get(k, {}) for k in ("folders", "programs", "voice", "limits", "roles"))
 
@@ -225,6 +229,23 @@ def put(key, table):
     if not NO_MODELS:
         MODELS[key] = _build(Model, key, table)
         REPLY_ROOM[key] = MODELS[key].reply_room
+
+
+def put_picture(key, table):
+    """Links a picture model while the app runs, and takes away the made-up one."""
+    global PICTURES
+    for old in [k for k, p in PICTURE_MODELS.items() if NO_MODELS and k not in linked().get("pictures", {})]:
+        del PICTURE_MODELS[old]
+    PICTURE_MODELS[key] = _build(PictureModel, key, table)
+    if PICTURES not in PICTURE_MODELS or not PICTURE_MODELS[PICTURES].ready():
+        PICTURES = key
+
+
+def drop_picture(key):
+    global PICTURES
+    PICTURE_MODELS.pop(key, None)
+    if PICTURES == key:
+        PICTURES = next((k for k, p in PICTURE_MODELS.items() if p.makes == "picture"), "")
 
 
 def change(key, **settings):

@@ -34,7 +34,7 @@ def press(text):
     tab.pump(0.3)
 last = "[...document.querySelectorAll('.tour-foot button')].at(-1)"
 shop = harness.centre.shop
-def download(repo, files):
+def download(repo, files, setup=''):
     asked.append([repo, files])
     shop._show(state="running", repo=repo, done=0, total=1000, speed=0, file="")
 shop.download = download
@@ -100,7 +100,8 @@ class FirstStart(unittest.TestCase):
         self.assertIn("SAID", done.stdout, done.stderr[-2000:])
         said = json.loads(done.stdout.split("SAID")[1])
         self.assertTrue(said["unlinked"] and said["cards"])
-        self.assertEqual((len(said["asked"]), len(said["asked"][0][1])), (1, 2))      # the model and its eyes
+        self.assertEqual(len(said["asked"]), 1)
+        self.assertIn(len(said["asked"][0][1]), (2, 3))          # the model, its eyes, and its predictor if there is room
         self.assertEqual(said["page"], "Just ask")
         self.assertEqual((said["waits"], said["again"], said["toured"], said["errors"]), (True, [1], True, []))
 

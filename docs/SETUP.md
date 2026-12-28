@@ -2,7 +2,7 @@
 
 The [README](../README.md#install) has the short way: `install.py` does the parts marked with a star here. This is for everything else.
 
-What belongs to your computer is kept in two files next to `config.py`, and git ignores both: `linked.json`, which the Models section writes, and `machine.toml`, which only you write. You need the second one only for other folders, picture models, voices and special flags.
+What belongs to your computer is kept in two files next to `config.py`, and git ignores both: `linked.json`, which the Models section writes, and `machine.toml`, which only you write. You need the second one only for other folders, other picture models, videos, voices and special flags.
 
 ## 1. A folder for everything
 
@@ -43,7 +43,9 @@ For the ROCm build that is `setx HIP_VISIBLE_DEVICES 0`. Then open Curlicue agai
 
 ## 3. Link your models
 
-Open **Models** in the app. Search, pick the size marked “Best for this computer”, and it is downloaded, checked and linked. Files you already have can be linked there too. Then press **Test**, and **Tune** to find the fastest settings. Tuning changes nothing until you press **Use them**, and you can undo it.
+Open **Models** in the app. Take one of the suggestions, or search: the size that suits your computer is chosen already. It is downloaded, checked and linked. A download that was broken off stays in the list, and **Go on** continues where it stopped. Files you already have can be added there too.
+
+Then press **Set it up**. It fetches a predictor if the maker offers one, tries a few settings, keeps the fastest and tests the model. You can undo that under **Details**. **Tests > Look for faster settings** is the thorough version, and there nothing changes until you press **Use them**.
 
 By hand, for everything the window does not offer:
 
@@ -54,9 +56,13 @@ By hand, for everything the window does not offer:
 
 The planner looks at screenshots of the pages it makes, so give that job to a model that can see pictures, with its `mmproj` file. In Chat, a model that can see also describes pictures for one that cannot. The first one linked does it, unless you name another with `eyes` under `[roles]` or beside the picture.
 
-### Changing pictures, and videos
+### Pictures
 
-Every picture and video model is a `[pictures.…]` table in `machine.toml`; `profiles/example.toml` has one of each to copy. The files go to `sd-cli` of stable-diffusion.cpp, so any model that it can run works. Its own documentation says which files and flags a model needs.
+Open **Models > For pictures** and press **Download**. That fetches the model, its parts and `sd-cli`, and links it: the Image section can use it at once. The sizes come from `profiles/starters.json`.
+
+### Other picture models, and videos
+
+Any other picture or video model is a `[pictures.…]` table in `machine.toml`; `profiles/example.toml` has one of each to copy. The files go to `sd-cli` of stable-diffusion.cpp, so any model that it can run works. Its own documentation says which files and flags a model needs.
 
 - **Changing pictures** works with every picture model: it paints over the picture. A model that was made for editing, which does what you ask (“make it night”), gets `edit = "reference"`.
 - **Videos** need `makes = "video"`. Set `begins` to what the model can start from, `fps` to its usual speed, and `frame_step` to 8 if it wants a multiple of 8 frames plus one. Start with the smallest size and the shortest length. If memory runs out, use a smaller file for the model, or add `--offload-to-cpu` to `flags`.
@@ -66,7 +72,7 @@ Videos stay on the computer that made them: they are too large for sync.
 
 ## 4. Make it fast by hand
 
-**Tune** in the Models section does most of this, in a short, medium or long run. It also compares every llama.cpp build in your `apps` folder (each in a folder of its own, such as Vulkan beside ROCm, CUDA or SYCL), because the same model can be much faster with another one. Plug a laptop in first. By hand: start with `flags = ["-ngl", "all", "-np", "1"]`, which puts the whole model on the graphics card. Then measure:
+**Tests > Look for faster settings** in the Models section does most of this, in a short, medium or long run. It also compares every llama.cpp build in your `apps` folder (each in a folder of its own, such as Vulkan beside ROCm, CUDA or SYCL), because the same model can be much faster with another one. Plug a laptop in first. By hand: start with `flags = ["-ngl", "all", "-np", "1"]`, which puts the whole model on the graphics card. Then measure:
 
 | Command | What it shows |
 |---|---|
@@ -74,7 +80,7 @@ Videos stay on the computer that made them: they are too large for sync.
 | `python tests/flag_trial.py <key> "name: flags" ...` | Compares sets of flags |
 | `python tests/memory_trial.py` | Does it survive many long conversations? Run it after every change |
 
-What usually helps: a newer llama.cpp, guessing ahead with a small helper model (`--spec-type`, `--spec-draft-model`), and `-ctk q8_0 -ctv q8_0` for more context in the same memory. When a speed suddenly jumps, read the text too: a model that repeats itself is very fast.
+What usually helps: a newer llama.cpp, guessing ahead with a predictor, a small helper model (`--spec-type`, `--spec-draft-model`), and `-ctk q8_0 -ctv q8_0` for more context in the same memory. When a speed suddenly jumps, read the text too: a model that repeats itself is very fast.
 
 ## 5. A shortcut *
 

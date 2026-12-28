@@ -23,3 +23,7 @@ button.chip[aria-pressed=true] { background: var(--accent-soft); border-color: v
 .tour-one { display: grid; justify-items: center; align-content: center; text-align: center; gap: 14px; min-height: inherit; padding: 10px; } .tour-one > p { max-width: 56ch; } .tour-one ul { text-align: left; display: grid; gap: 9px; margin: 6px 0 0; padding-left: 20px; max-width: 58ch; } .tour-one li::marker { color: var(--accent); }
 .tour-sign { width: 68px; height: 68px; border-radius: 22px; background: var(--accent-soft); color: var(--accent-strong); display: grid; place-items: center; } .tour-sign svg { width: 32px; height: 32px; }
 .tour-foot .dots { display: flex; justify-content: center; gap: 7px; } .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); } .dots i.on { background: var(--accent); }
+/* One press to set up, the list of tests, and downloads that wait */
+.block { display: block; } .steps-list .size-row > svg, .test-row > svg { flex: none; color: var(--accent-strong); width: 22px; height: 22px; } .steps-list .size-row { padding: 13px 4px; gap: 15px; }
+.test-list { display: grid; gap: 10px; } button.test-row { justify-content: flex-start; gap: 16px; text-align: left; white-space: normal; padding: 14px 16px; border-radius: 14px; background: var(--ground); } button.test-row b { font-size: 15.5px; }
+.later .size-row { padding: 9px 0; } .sizes details summary { cursor: pointer; padding: 10px 4px; } .shop-now details summary { cursor: pointer; margin-bottom: 8px; }

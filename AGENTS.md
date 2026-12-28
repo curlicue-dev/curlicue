@@ -9,7 +9,7 @@ Do this when somebody asks you to set up Curlicue here. Ask before you change gr
 1. Run `py -3.13 install.py`. It says what is missing and which graphics chips llama.cpp sees.
 2. More than one chip? Follow "Two graphics chips" in docs/SETUP.md.
 3. Ask what the models are for. Pick them in the app under Models, or link files. Each one belongs in its own folder in the models folder.
-4. Close all other heavy programs, then measure: Models > Test and Tune, or `tests/quick_check.py` and `tests/flag_trial.py`. Compare the Vulkan build with the one for the maker of the card, on the same model with the same flags. Only what was measured on this computer counts.
+4. Close all other heavy programs, then measure: Models > Set it up, and Tests for more, or `tests/quick_check.py` and `tests/flag_trial.py`. Compare the Vulkan build with the one for the maker of the card, on the same model with the same flags. Only what was measured on this computer counts.
 5. Pictures and voice are optional: docs/SETUP.md, then `machine.toml`.
 6. Sync: the user does this in Settings > Sync. Connecting sends their chats, so do not do it for them.
 

@@ -17,20 +17,34 @@ def ask(path):
 
 def main():
     saved, wrong = json.loads(FILE.read_text("utf-8")), []
-    for repo in sorted({m["repo"] for m in saved["models"]}):
+    parts = [p for m in saved["pictures"] for p in m["parts"]]
+    for repo in sorted({m["repo"] for m in (*saved["models"], *parts)}):
         about, sizes = ask(repo), {f["path"]: f.get("size", 0) for f in ask(f"{repo}/tree/main?recursive=true")}
         licence = next((t[8:] for t in about.get("tags", []) if t.startswith("license:")), "")
         if about.get("gated") or licence not in OPEN:
             wrong.append(f"{repo}: licence {licence or 'unknown'}, sign-in {about.get('gated')}")
+        for p in parts:
+            if p["repo"] == repo:
+                if p["file"] not in sizes:
+                    wrong.append(f"{repo}: {p['file']} is gone")
+                p.update(bytes=sizes.get(p["file"], 0), licence=licence)
         for m in saved["models"]:
             if m["repo"] != repo:
                 continue
-            missing = [f for f in m["files"] if f not in sizes]
+            helper = m.get("helper")                             # its predictor, in a file of its own
+            missing = [f for f in (*m["files"], *([helper["file"]] if helper else [])) if f not in sizes]
             if missing:
                 wrong.append(f"{repo}: {', '.join(missing)} is gone")
                 continue
             m.update(bytes=sum(sizes[f] for f in m["files"]), licence=licence)
+            if helper:
+                helper["bytes"] = sizes[helper["file"]]
             print(f"{m['bytes'] / 2**30:6.2f} GB  {m['kind']:6} {m['name']}  ({m['files'][0]}, {licence})")
+    for m in saved["pictures"]:
+        print(f"{sum(p['bytes'] for p in m['parts']) / 2**30:6.2f} GB  {m['kind']:6} {m['id']}")
+    with urllib.request.urlopen(urllib.request.Request(saved["painter"]["address"], method="HEAD"), timeout=40) as answer:
+        if int(answer.headers["Content-Length"]) != saved["painter"]["bytes"]:
+            wrong.append("The program that draws has changed.")
     if "--write" in sys.argv and not wrong:
         saved["checked"] = datetime.date.today().isoformat()
         FILE.write_text(json.dumps(saved, indent=1, ensure_ascii=False) + "\n", "utf-8", newline="\n")

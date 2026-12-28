@@ -64,6 +64,7 @@ class ControlCentre(LocalSite):
         self.speaker = speech.Speaker()
         self.easel = ImageRoom(store.broadcast, engine)
         self.workshop, self.shop = Workshop(store.broadcast, engine), Shop(store.broadcast)
+        self.workshop.keep, self.shop.ready = self.shop.keep, self._set_up
         self.rooms = [self.private, self.talk, self.easel, self.workshop]
         for room in self.rooms:
             room.wanted_eye = lambda: store.settings().get("eyes", "")
@@ -74,6 +75,13 @@ class ControlCentre(LocalSite):
         self.sync = Sync(self.talk, store.broadcast, store.folder / "sync")
         store.on_broadcast = self._remember
         threading.Thread(target=self._gauges, daemon=True).start()
+
+    def _set_up(self, key):
+        """A model has everything that it was waiting for."""
+        try:
+            self.workshop.start(key, "setup")
+        except CommandError as error:
+            self.store.broadcast({"type": "shop", "note": f"The predictor is here. Press Set it up when nothing else runs. ({error})"})
 
     def live(self, kind, data):
         """Called by the model manager for things that are shown but not saved."""
@@ -514,10 +522,36 @@ class Handler(LocalHandler):
         return self.server.shop.files(d["repo"])
 
     def post_shop_download(self, d):
-        self.server.shop.download(d["repo"], d["files"])
+        self.server.shop.download(d["repo"], d["files"], d.get("setup", ""))
 
     def post_shop_cancel(self, _):
         self.server.shop.cancel()
+
+    def get_painters(self, _):
+        return self.server.shop.pictures()
+
+    def post_shop_picture(self, d):
+        self.server.shop.download_picture(d["id"])
+
+    def post_shop_picture_delete(self, d):
+        if d.get("sure"):
+            self._idle(d["key"])
+        return self.server.shop.delete_picture(d["key"], bool(d.get("sure")))
+
+    def post_shop_carry_on(self, d):
+        self.server.shop.carry_on(d["id"])
+
+    def post_shop_drop(self, d):
+        self.server.shop.drop(d["id"])
+
+    def post_shop_predictor(self, d):
+        """Goes online too, after a click on Set up."""
+        return self.server.shop.find_predictor(d["key"])
+
+    def post_shop_delete(self, d):
+        if d.get("sure"):
+            self._idle(d["key"])
+        return self.server.shop.delete(d["key"], bool(d.get("sure")))
 
     def post_shop_link(self, d):
         return {"key": self.server.shop.link(d["path"])}

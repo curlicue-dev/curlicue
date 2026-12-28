@@ -1,6 +1,6 @@
 // The Image section: describe a picture or a video, change a picture, and find the earlier ones back. In private mode the same room shows pictures that only live in memory.
 import { h, icon, onFrame, toast } from "./util.js";
-import { get, on, post, state } from "./state.js";
+import { get, on, post, state, tell } from "./state.js";
 import { picker } from "./menu.js";
 import { privateSide, roomBar } from "./private.js";
 import { waiting } from "./waiting.js";
@@ -112,7 +112,8 @@ export function easelRoom() {
       text.placeholder = mode !== "edit" ? MODES[mode].hint : kind.edit === "reference" ? "Say what to change: make it night, take the car away…" : "Describe the whole picture, as it should become…";
       switcher.replaceChildren(segments("What to do", Object.entries(MODES).map(([k, m]) => [k, m.name]), mode, (v) => { mode = v; strength = null; choose(); }));
       const slider = h("input", { type: "range", min: 0.5, max: 1, step: 0.05, value: strength ?? kind.strength ?? 0.8, "aria-label": "How much may change", oninput: () => { strength = slider.valueAsNumber; } });
-      below.replaceChildren(...[!model && MODES[mode].none && view.models.length > 0 && h("div", { class: "line small" }, icon("info"), h("span", { class: "grow" }, MODES[mode].none)),
+      below.replaceChildren(...[!model && mode !== "video" && !state.private && h("div", { class: "line small" }, icon("image"), h("span", { class: "grow" }, mode === "edit" && view.models.some((m) => m.ready) ? "None of your models can change pictures yet." : "Drawing needs a picture model. Getting one takes one press."), h("button", { class: "main small", onclick: () => { state.want = "pictures"; tell("go", { to: "models", text: "" }); } }, icon("save"), "Get one")),
+        !model && MODES[mode].none && (mode === "video" || state.private) && view.models.length > 0 && h("div", { class: "line small" }, icon("play"), h("span", { class: "grow" }, MODES[mode].none)),
         mode === "edit" && start.has && kind.edit === "start" && h("label", { class: "row small" }, h("span", { class: "muted" }, "Keep most of it"), slider, h("span", { class: "muted" }, "Change a lot"))].filter(Boolean));
       below.hidden = !below.children.length;
     }

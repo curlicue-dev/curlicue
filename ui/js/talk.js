@@ -26,6 +26,8 @@ let efforts = savedEfforts();
 const nothing = { talks: [], models: [], talk: null, working: false, busy: false, status: "" };
 let view = nothing, current = "", picked = kept("model") || "", thinking = kept("think") === "1", notes = kept("notes") === "1", searching = false, images = [], files = [], reads = 0, doing = "", editing = -1, found = null, draw = null, asked = 0, spoken = false, reading = null, draft = "", before = null;
 /** What goes with a question: false, true for the usual effort, or the name of a level. */
+/** Opens Chat with this model picked. */
+export function chatWith(key) { picked = key; keep("model", key); tell("go", { to: "chat", text: "" }); }
 const think = () => thinking && (efforts[picked] || true);
 /** The tools that are on. The model is only told about these, and they are remembered. */
 const savedTools = () => { try { const all = JSON.parse(kept("tools") || "[]"); return Array.isArray(all) ? all : []; } catch { return []; } };

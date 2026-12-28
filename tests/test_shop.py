@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -16,6 +17,8 @@ import config
 from harness import gguf, shop
 from harness.files import CommandError
 from harness.shop import Shop
+
+REAL_OPEN = Shop.__dict__["_open_program"]
 
 
 def model_file(kind="tiny", talks=True, **more):
@@ -96,7 +99,7 @@ class Linking(Base):
             self.shop.unlink(config.PLANNER)
 
     def test_only_models_can_be_linked(self):
-        for kind, words in (("clip", "eyes"), ("dflash", "helper"), ("flux", "not a model to chat")):
+        for kind, words in (("clip", "eyes"), ("dflash", "predictor"), ("flux", "not a model to chat")):
             with self.assertRaisesRegex(CommandError, words):
                 self.shop.link(self.put(f"x/{kind}.gguf", model_file(kind, kind == "dflash")))
         with self.assertRaisesRegex(CommandError, "no such file"):
@@ -187,6 +190,195 @@ class Hub(Base):
                 self.shop.download("maker/Big-GGUF", [bad])
         with self.assertRaises(CommandError):
             self.shop.download("../..", ["x.gguf"])
+
+
+    # ------------------------------------------------------------ several at once, and broken off ones
+    def settle(self):
+        for _ in range(200):
+            busy = [t for t in threading.enumerate() if "_download" in t.name]
+            if not busy:
+                return
+            for t in busy:
+                t.join(10)
+
+    def test_the_next_one_waits_and_then_comes(self):
+        self.data["Small-Q4_K_M.gguf"] = model_file() + b"s" * 1000
+        gate, real = threading.Event(), self.open
+        with mock.patch.object(shop.Shop, "_open", side_effect=lambda a, h=None, timeout=0: (gate.wait(10), real(a, h))[1]):
+            self.shop.download("maker/Big-GGUF", ["Big-Q4_K_M.gguf"])
+            self.shop.download("maker/Small-GGUF", ["Small-Q4_K_M.gguf"])
+            self.assertEqual([w["repo"] for w in self.shop.view({})["waiting"]], ["maker/Small-GGUF"])
+            self.assertEqual(len(json.loads((self.home / "downloads.json").read_text())), 2)
+            for repo, file in (("maker/Big-GGUF", "Big-Q4_K_M.gguf"), ("maker/Small-GGUF", "Small-Q4_K_M.gguf")):
+                with self.assertRaisesRegex(CommandError, "already"):
+                    self.shop.download(repo, [file])
+            gate.set()
+            self.settle()
+        self.assertEqual(len(config.linked()["models"]), 2)
+        self.assertEqual(sorted(config.linked()["sources"].values()), ["maker/Big-GGUF", "maker/Small-GGUF"])
+        self.assertEqual((json.loads((self.home / "downloads.json").read_text()), self.shop.view({})["unfinished"]), ([], []))
+
+    def test_one_that_was_broken_off_is_remembered_and_goes_on(self):
+        with mock.patch.object(shop.Shop, "_stream", side_effect=CommandError("The internet is gone.")):
+            self.fetch("Big-Q4_K_M.gguf")
+        half = config.MODELS_DIR / "big-gguf" / "Big-Q4_K_M.gguf.part"
+        half.write_bytes(self.data["Big-Q4_K_M.gguf"][:1000])
+        self.shop = Shop(self.said.append)                       # the app was closed and opened
+        row, = self.shop.view({})["unfinished"]
+        self.assertEqual((row["repo"], row["have"]), ("maker/Big-GGUF", 1000))
+        self.assertEqual(self.shop.load["state"], "idle")        # nothing goes online by itself
+        self.shop.carry_on(row["id"])
+        self.settle()
+        self.assertEqual((self.shop.load["state"], self.shop.view({})["unfinished"]), ("done", []))
+        self.assertIn({"Range": "bytes=1000-"}, [h for _, h in self.asked])
+
+    def test_a_broken_off_one_can_be_dropped(self):
+        with mock.patch.object(shop.Shop, "_stream", side_effect=CommandError("gone")):
+            self.fetch("Big-Q4_K_M.gguf")
+        half = config.MODELS_DIR / "big-gguf" / "Big-Q4_K_M.gguf.part"
+        half.write_bytes(b"x")
+        self.shop.drop(self.shop.view({})["unfinished"][0]["id"])
+        self.assertEqual((half.exists(), self.shop.view({})["unfinished"], Shop().unfinished), (False, [], []))
+
+    def test_a_list_that_somebody_changed_is_not_trusted(self):
+        (self.home / "downloads.json").write_text(json.dumps([{"repo": "a/b", "files": ["../../x.gguf"]}]))
+        self.assertEqual(Shop().unfinished, [])
+
+    # ------------------------------------------------------------ predictors
+    def test_a_predictor_is_found_fetched_and_used(self):
+        key = self.fetch("Big-Q4_K_M.gguf")["key"]
+        self.assertIn("no predictor", self.shop.find_predictor(key)["why"])
+        self.data["mtp-Big.gguf"] = model_file() + b"p" * 500    # says that it is a whole model, as a real one does
+        found = self.shop.find_predictor(key)
+        self.assertEqual((found["repo"], found["files"]), ("maker/Big-GGUF", ["mtp-Big.gguf"]))
+        ready = []
+        self.shop.ready = ready.append
+        self.shop.download(found["repo"], found["files"], key)
+        self.settle()
+        self.assertEqual((ready, self.shop.load["state"], len(config.linked()["models"])), ([key], "done", 1))
+        self.assertEqual(self.shop.find_predictor(key), {"have": "beside"})
+        self.assertEqual(self.shop.loose([]), [r for r in self.shop.loose([]) if "mtp" not in r["name"]])
+
+    def test_a_model_from_before_is_found_again_by_its_names(self):
+        key = self.fetch("Big-Q4_K_M.gguf")["key"]
+        Shop._save(lambda saved: saved.pop("sources"))
+        real = self.open
+        with mock.patch.object(shop.Shop, "_open", side_effect=lambda a, h=None, timeout=0: Answer(b'[{"id":"x/Other"},{"id":"maker/Big-GGUF"}]') if "/models?" in a else real(a, h)):
+            self.assertEqual(self.shop._source(key, config.MODELS[key].path), "maker/Big-GGUF")
+
+    def test_names_of_predictors(self):
+        for name, role in (("mtp-Big-Q4_0.gguf", "helper"), ("dflash-Big.gguf", "helper"), ("Big-Q2_0-mtp.gguf", "model"), ("Big-draft-edition.gguf", "model")):
+            self.assertEqual(Shop.role_of(self.put(f"r/{name}")), role, name)
+
+    # ------------------------------------------------------------ deleting
+    def test_delete_takes_what_belongs_to_it_and_nothing_else(self):
+        key = self.fetch("Big-Q4_K_M.gguf", "mmproj-F16.gguf")["key"]
+        folder = config.MODELS_DIR / "big-gguf"
+        said = self.shop.delete(key)
+        self.assertEqual((sorted(said["files"]), folder.exists()), (["Big-Q4_K_M.gguf", "mmproj-F16.gguf"], True))      # only asked
+        other = self.put("big-gguf/Second-Q8_0.gguf")
+        self.assertEqual(self.shop.delete(key)["files"], ["Big-Q4_K_M.gguf"])
+        self.shop.delete(key, True)
+        self.assertEqual((other.exists(), (folder / "mmproj-F16.gguf").exists(), key in config.linked()["models"]), (True, True, False))
+        outside = self.home / "mine.gguf"
+        outside.write_bytes(model_file())
+        with self.assertRaisesRegex(CommandError, "leaves it alone"):
+            self.shop.delete(self.shop.link(outside), True)
+        self.assertTrue(outside.exists())
+
+
+
+class PictureModels(Base):
+    """From one press to a linked picture model: parts from several repositories, and the program that draws."""
+    def setUp(self):
+        super().setUp()
+        packed = io.BytesIO()
+        with zipfile.ZipFile(packed, "w") as z:
+            z.writestr("sd-cli.exe", "program")
+            z.writestr("ggml.dll", "part")
+        self.program = packed.getvalue()
+        part = lambda flag, repo, file, n: {"flag": flag, "repo": repo, "file": file, "bytes": n}
+        model = lambda size, n: {"id": f"tiny-{size}", "name": "Tiny Painter", "kind": "draw", "maker": "M", "about": "Draws", "steps": 8, "flags": ["--cfg-scale", "1.0"], "edit": "start",
+                                 "parts": [part("--diffusion-model", "a/Paint-GGUF", f"paint-{size}.gguf", n), part("--vae", "b/parts", "split/vae/ae.safetensors", 300), part("--llm", "c/Words-GGUF", "words.gguf", 500)]}
+        self.list = {"checked": "x", "models": [], "pictures": [model("small", 1000), model("large", 2 * 10**9), model("huge", 90 * 10**9)],
+                     "painter": {"name": "painter", "address": "https://github.com/x/y.zip", "bytes": len(self.program), "sha256": hashlib.sha256(self.program).hexdigest()}}
+        (self.home / "starters.json").write_text(json.dumps(self.list))
+        self.sizes = {"paint-small.gguf": 1000, "paint-large.gguf": 2000, "ae.safetensors": 300, "words.gguf": 500}
+        for target, name, new in ((shop, "STARTERS", self.home / "starters.json"), (config, "SD_CLI", self.home / "apps" / "sd" / "sd-cli.exe"), (config, "PICTURE_MODELS", {}), (config, "PICTURES", ""),
+                                  (shop.monitor, "model_room", lambda: (8000, False))):
+            patch = mock.patch.object(target, name, new)
+            patch.start()
+            self.addCleanup(patch.stop)
+        for name, does in (("_open", self.open), ("_open_program", lambda a: Answer(self.program))):
+            patch = mock.patch.object(Shop, name, side_effect=does)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.asked = []
+
+    def open(self, address, headers=None, timeout=0):
+        name = address.split("?")[0].rsplit("/", 1)[1]
+        self.asked.append(name)
+        if "/tree/main" in address:
+            return Answer(json.dumps([{"type": "file", "path": p["file"], "size": self.sizes.get(p["file"].split("/")[-1], 1), "lfs": {"oid": hashlib.sha256(b"d" * self.sizes.get(p["file"].split("/")[-1], 1)).hexdigest()}}
+                                      for m in self.list["pictures"] for p in m["parts"] if f"/{p['repo']}/" in address]).encode())
+        return Answer(b"d" * self.sizes[name])
+
+    def fetch(self, which):
+        self.shop.download_picture(which)
+        for thread in threading.enumerate():
+            if "_download" in thread.name:
+                thread.join(20)
+        return self.shop.load
+
+    def test_the_best_size_is_offered(self):
+        pick, = self.shop.pictures()["picks"]
+        self.assertEqual((pick["id"], pick["fits"], pick["have"], pick["bytes"]), ("tiny-large", "good", False, 2 * 10**9 + 800 + len(self.program)))
+
+    def test_one_press_does_everything(self):
+        load = self.fetch("tiny-small")
+        self.assertEqual((load["state"], load.get("problem"), load["picture"]), ("done", None, "tiny-small"))
+        self.assertEqual((config.SD_CLI.read_text(), (config.SD_CLI.parent / "ggml.dll").exists()), ("program", True))
+        painter = config.PICTURE_MODELS["tiny-small"]
+        self.assertTrue(painter.ready() and config.PICTURES == "tiny-small")
+        self.assertEqual([flag for flag, _ in painter.files], ["--diffusion-model", "--vae", "--llm"])
+        self.assertEqual(self.shop.view({})["pictures"][0]["mine"], True)
+        self.assertTrue(self.shop.pictures()["picks"][0]["have"])
+        self.assertEqual(config._with_linked({}, config.linked())["pictures"]["tiny-small"]["steps"], 8)      # and at the next start
+
+    def test_a_shared_part_is_fetched_once_and_stays(self):
+        self.fetch("tiny-small")
+        self.fetch("tiny-large")
+        self.assertEqual((self.asked.count("words.gguf"), self.asked.count("ae.safetensors")), (1, 1))
+        self.assertEqual(self.shop.delete_picture("tiny-small")["files"], ["paint-small.gguf"])
+        self.shop.delete_picture("tiny-small", True)
+        self.assertEqual((list(config.PICTURE_MODELS), config.PICTURES, config.PICTURE_MODELS["tiny-large"].ready()), (["tiny-large"], "tiny-large", True))
+        self.shop.delete_picture("tiny-large", True)
+        self.assertEqual((list(config.MODELS_DIR.rglob("*.*")), config.PICTURES), ([], ""))
+
+    def test_a_changed_program_is_not_used(self):
+        self.program += b"!"
+        load = self.fetch("tiny-small")
+        self.assertEqual((load["state"], "damaged" in load["problem"], config.SD_CLI.exists(), config.PICTURE_MODELS), ("failed", True, False, {}))
+
+    def test_a_broken_off_one_goes_on(self):
+        with mock.patch.object(Shop, "_stream", side_effect=CommandError("gone")):
+            self.fetch("tiny-small")
+        row, = Shop().view({})["unfinished"]
+        self.assertEqual(row["title"], "Tiny Painter")
+        self.shop.carry_on(row["id"])
+        for thread in threading.enumerate():
+            if "_download" in thread.name:
+                thread.join(20)
+        self.assertEqual((self.shop.load["state"], self.shop.unfinished), ("done", []))
+
+    def test_the_real_list(self):
+        for m in json.loads((config.PROJECT_DIR / "profiles" / "starters.json").read_text("utf-8"))["pictures"]:
+            self.assertTrue(all(shop.REPO.fullmatch(p["repo"]) and Shop._safe(p["file"]) and p["bytes"] > 0 and p["licence"] in ("apache-2.0", "mit") for p in m["parts"]), m["id"])
+            config._build(config.PictureModel, m["id"], {"name": m["name"], "steps": m["steps"], "flags": m["flags"], "edit": m["edit"], "files": [[p["flag"], p["file"]] for p in m["parts"]]})
+
+    def test_the_program_comes_only_from_github(self):
+        with mock.patch.object(Shop, "_open_program", REAL_OPEN), mock.patch("urllib.request.urlopen", return_value=mock.Mock(url="https://evil.example/x")), self.assertRaisesRegex(CommandError, "unknown place"):
+            Shop._open_program("https://github.com/x")
 
 
 class Redirects(unittest.TestCase):

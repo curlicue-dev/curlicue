@@ -11,7 +11,9 @@ import threading
 import time
 import urllib.error
 import urllib.parse
+import tempfile
 import urllib.request
+import zipfile
 from pathlib import Path
 
 import config
@@ -23,6 +25,7 @@ KINDS = {"chat": {"pipeline_tag": "text-generation"}, "code": {"search": "coder"
 REPO = re.compile(r"[A-Za-z0-9][\w.-]{0,95}/[A-Za-z0-9][\w.-]{0,95}")
 QUANT = re.compile(r"(?:^|[-_.])((?:IQ|TQ|Q)\d(?:_[A-Z0-9]+)*|BF16|F16|F32|INT\d)(?=[-_.]|$)", re.I)
 PIECE = re.compile(r"-(\d{5})-of-(\d{5})(?=\.gguf$)", re.I)
+OWN_FILE = re.compile(r"(mtp|dflash\d?|eagle\d?|draft)[-_.]", re.I)      # a predictor in a file of its own begins with the word. One that ends with it is a model with a predictor inside
 HELPER = re.compile(r"(?:^|[-_.])(mtp|draft|dflash\d?|eagle\d?|assistant|speculator)(?=[-_.]|$)", re.I)
 ROLES = {"planner": "PLANNER", "coder": "CODER", "second_coder": "SECOND_CODER", "helper": "HELPER"}
 PLAIN = ["-ngl", "all", "-np", "1", "--cache-ram", "0"]
@@ -53,6 +56,8 @@ class Shop:
     def __init__(self, tell=lambda message: None):
         self.tell, self.lock, self.stop = tell, threading.Lock(), threading.Event()
         self.load = {"state": "idle"}                            # the download
+        self.waiting, self.unfinished = [], self._remembered()   # those after it, and those that were broken off
+        self.ready = lambda key: None                            # called when a model has everything that it was waiting for, to set it up
 
     # ------------------------------------------------------------ Hugging Face
     @staticmethod
@@ -132,12 +137,51 @@ class Shop:
             fitting = [m for m, fits in own_kind if fits == "good"] or [m for m, fits in own_kind if fits == "tight"]
             if fitting:
                 best = max(fitting, key=lambda m: m["bytes"])
-                picks.append({**best, "fits_here": verdict(best["bytes"] / 2**20, here)})
+                extra = best.get("helper")                       # its predictor comes along if there is room for both
+                if extra and verdict((best["bytes"] + extra["bytes"]) / 2**20, room) == "good":
+                    best = {**best, "files": [*best["files"], extra["file"]], "bytes": best["bytes"] + extra["bytes"]}
+                there = config.MODELS_DIR / best["repo"].split("/")[1].lower() / Path(best["files"][0]).name
+                picks.append({**best, "quicker": bool(extra and extra["file"] in best["files"] or best.get("predicts")), "have": there.exists(), "fits_here": verdict(best["bytes"] / 2**20, here)})
         if not picks:                                            # very little memory: the smallest, which may still run slowly
             least = min(saved["models"], key=lambda m: m["bytes"])
             picks.append({**least, "fits_here": verdict(least["bytes"] / 2**20, here)})
         return {"picks": picks, "cards": CARDS, "gb": gb if gb in CARDS else 0, "checked": saved["checked"], "room": round(here), "own": own, "chip": next((name for name, mb in sorted(monitor.graphics(), key=lambda c: -c[1])), ""),
                 "free": shutil.disk_usage(config.AI_DIR if config.AI_DIR.exists() else config.AI_DIR.anchor).free, "program": config.LLAMA_SERVER.exists()}
+
+    @staticmethod
+    def _folder(repo):
+        return config.MODELS_DIR / repo.split("/")[1].lower()
+
+    @classmethod
+    def _part(cls, part):
+        """Where a file of a picture model goes. Two models that need the same file share it."""
+        return cls._folder(part["repo"]) / Path(part["file"]).name
+
+    @classmethod
+    def pictures(cls):
+        """Picture models that fit this computer: the best size of each. All parts are in one press, also the program that draws."""
+        room, own = monitor.model_room()
+        saved, picks = json.loads(STARTERS.read_text("utf-8")), []
+        for name in dict.fromkeys(m["name"] for m in saved["pictures"]):
+            sizes = [(m, verdict(max(p["bytes"] for p in m["parts"]) / 2**20, room)) for m in saved["pictures"] if m["name"] == name]      # the parts take turns in memory
+            have = next((s for s in sizes if s[0]["id"] in config.PICTURE_MODELS and config.PICTURE_MODELS[s[0]["id"]].ready()), None)
+            fitting = [s for s in sizes if s[1] == "good"] or [s for s in sizes if s[1] == "tight"] or sizes[:1]
+            m, fits = have or fitting[-1]
+            missing = sum(p["bytes"] for p in m["parts"] if not cls._part(p).exists()) + (0 if config.SD_CLI.exists() else saved["painter"]["bytes"])
+            picks.append({k: m[k] for k in ("id", "name", "kind", "maker", "about", "edit")} | {"repo": m["parts"][0]["repo"], "bytes": missing, "whole": sum(p["bytes"] for p in m["parts"]), "fits": fits, "have": bool(have)})
+        return {"picks": picks, "free": shutil.disk_usage(config.AI_DIR if config.AI_DIR.exists() else config.AI_DIR.anchor).free}
+
+    @staticmethod
+    def _picture(which):
+        found = next((m for m in json.loads(STARTERS.read_text("utf-8"))["pictures"] if m["id"] == which), None)
+        if not found:
+            raise CommandError("That picture model is not in the list any more.")
+        return found
+
+    def download_picture(self, which):
+        """Fetches all parts of a picture model and what draws with it, and links it."""
+        m = self._picture(which)
+        self._add({"repo": m["parts"][0]["repo"], "files": [m["parts"][0]["file"]], "setup": "", "picture": which, "title": m["name"]})
 
     @staticmethod
     def _safe(path):
@@ -149,21 +193,208 @@ class Shop:
         self.load = {**self.load, **data}
         self.tell({"type": "shop", "load": self.load})
 
-    def download(self, repo, files):
-        """Fetches files of one repository in the background, then links the model among them."""
+    @property
+    def _list(self):
+        return config.LINKED_FILE.with_name("downloads.json")
+
+    @staticmethod
+    def _id(item):
+        return f"{item['repo']}|{item['files'][0]}"
+
+    def _remembered(self):
+        """Downloads that were not done when the app was closed. They only go on when the user says so."""
+        try:
+            return [i for i in json.loads(self._list.read_text("utf-8")) if REPO.fullmatch(str(i["repo"])) and i["files"] and all(self._safe(f) for f in i["files"])]
+        except (OSError, ValueError, KeyError, TypeError):
+            return []
+
+    def _remember(self, *now):
+        rows = [{k: v for k, v in i.items() if k != "problem"} for i in (*now, *self.waiting, *self.unfinished)]
+        try:
+            if rows or self._list.exists():
+                self._list.write_text(json.dumps(rows, indent=1), "utf-8")
+        except OSError:                                          # then it is only not remembered
+            pass
+
+    def download(self, repo, files, setup=""):
+        """Fetches files of one repository in the background, then links the model among them. While another one runs it waits for its turn.
+        setup: the key of a model that is set up when they are here."""
         if not REPO.fullmatch(str(repo)) or not files or not all(self._safe(f) and str(f).lower().endswith(".gguf") for f in files):
             raise CommandError("Choose a model of this repository first.")
+        self._add({"repo": str(repo), "files": [str(f) for f in files], "setup": str(setup or "")})
+
+    def _add(self, item):
         with self.lock:
-            if self.load["state"] == "running":
-                raise CommandError("Another download is running. Wait for it, or stop it.")
-            self.stop, self.load = threading.Event(), {"state": "running", "repo": repo, "done": 0, "total": 0, "speed": 0, "file": ""}
-        threading.Thread(target=self._download, args=(repo, [str(f) for f in files], self.stop), daemon=True).start()
+            busy = self.load["state"] in ("running", "checking")
+            if busy and self._id(item) == self.load.get("id") or self._id(item) in map(self._id, self.waiting):
+                raise CommandError("That one is on its way already.")
+            self.unfinished = [i for i in self.unfinished if self._id(i) != self._id(item)]
+            if busy:
+                self.waiting.append(item)
+                self._remember(self.now)
+            else:
+                self._begin(item)
+        self.tell({"type": "shop", "changed": True})
+
+    def _begin(self, item):
+        """Call this with the lock held."""
+        self.now = item
+        self.stop, self.load = threading.Event(), {"state": "running", "id": self._id(item), "repo": item["repo"], "title": item.get("title", ""), "done": 0, "total": 0, "speed": 0, "file": ""}
+        self._remember(item)
+        threading.Thread(target=self._download, args=(item, self.stop), daemon=True).start()
 
     def cancel(self):
         self.stop.set()
 
-    def _download(self, repo, files, stop):
+    def carry_on(self, which):
+        """Goes on with a download that was broken off, from where it was."""
+        item = next((i for i in self.unfinished if self._id(i) == which), None)
+        if not item:
+            raise CommandError("That download is not in the list any more.")
+        if item.get("picture"):
+            return self.download_picture(item["picture"])
+        self.download(item["repo"], item["files"], item.get("setup", ""))
+
+    def drop(self, which):
+        """Forgets a download that waits or was broken off, with the half files."""
+        with self.lock:
+            gone = [i for i in (*self.waiting, *self.unfinished) if self._id(i) == which]
+            self.waiting, self.unfinished = [i for i in self.waiting if i not in gone], [i for i in self.unfinished if i not in gone]
+            self._remember(*([self.now] if self.load["state"] in ("running", "checking") else []))
+        for item in gone:
+            for target in self._targets(item):
+                target.with_name(target.name + ".part").unlink(missing_ok=True)
+        self.tell({"type": "shop", "changed": True})
+
+    @classmethod
+    def _targets(cls, item):
+        if item.get("picture"):
+            try:
+                return [cls._part(p) for p in cls._picture(item["picture"])["parts"]]
+            except CommandError:
+                return []
+        return [cls._folder(item["repo"]) / Path(f).name for f in item["files"]]
+
+    @classmethod
+    def _have(cls, item):
+        return sum(p.stat().st_size for t in cls._targets(item) for p in (t, t.with_name(t.name + ".part")) if p.exists())
+
+    def _download(self, item, stop):
+        problem = self._get_picture(item["picture"], stop) if item.get("picture") else self._get(item["repo"], item["files"], stop, item.get("setup", ""))
+        with self.lock:
+            if problem:
+                self.unfinished.append({**item, "problem": problem})
+            if self.waiting:
+                self._begin(self.waiting.pop(0))
+            else:
+                self._remember()
+        self.tell({"type": "shop", "changed": True})
+        if not problem and item.get("setup"):
+            self.ready(item["setup"])
+
+    def _get_picture(self, which, stop):
+        """All parts of a picture model, from several places. Answers what went wrong, or ""."""
+        def work():
+            m, wanted = self._picture(which), []
+            painter = json.loads(STARTERS.read_text("utf-8"))["painter"]
+            for part in m["parts"]:
+                known = next((f for f in self._ask(f"models/{part['repo']}/tree/main", recursive="true") if f.get("path") == part["file"]), None)
+                if not known:
+                    raise CommandError(f"{Path(part['file']).name} is not at its place on Hugging Face any more. A newer version of Curlicue may know where it is.")
+                wanted.append((part, known))
+            program = 0 if config.SD_CLI.exists() else painter["bytes"]
+            total = program + sum(f["size"] for _, f in wanted)
+            here = self._have({"picture": which})
+            config.MODELS_DIR.mkdir(parents=True, exist_ok=True)
+            if shutil.disk_usage(config.MODELS_DIR).free < total - here + 3 * 2**30:
+                raise CommandError(f"This needs {(total - here) / 2**30:.1f} GB, and 3 GB of the disk should stay free.")
+            self._show(total=total)
+            if program:
+                self._get_program(painter, stop)
+            before = program
+            for part, f in wanted:
+                self._part(part).parent.mkdir(parents=True, exist_ok=True)
+                self._fetch(part["repo"], f, self._part(part), before, stop)
+                before += f["size"]
+            self._show(state="checking", file="")
+            self.link_picture(which)
+            self._show(state="done", key="", picture=which, done=total)
+        return self._attempt(work)
+
+    def link_picture(self, which):
+        m, (_, own) = self._picture(which), monitor.model_room()
+        largest = max(self._part(p).stat().st_size for p in m["parts"]) / 2**20
+        table = {"name": m["name"], "about": m["about"], "steps": m["steps"], "flags": m["flags"], "edit": m["edit"], "needs_free_mb": 2500 if own else round(largest + 700), "files": [[p["flag"], str(self._part(p))] for p in m["parts"]]}
+        self._save(lambda saved: saved.setdefault("pictures", {}).update({which: table}))
+        config.put_picture(which, table)
+        self.tell({"type": "shop", "changed": True})
+
+    @staticmethod
+    def _open_program(address):
+        answer = urllib.request.urlopen(urllib.request.Request(address, headers={"User-Agent": "curlicue"}), timeout=40)
+        host = urllib.parse.urlsplit(answer.url)
+        if host.scheme != "https" or not ("." + (host.hostname or "")).endswith((".github.com", ".githubusercontent.com")):
+            answer.close()
+            raise CommandError("The download was sent on to an unknown place, so it was stopped.")
+        return answer
+
+    def _get_program(self, painter, stop):
+        """The program that draws. One version that was tried out, and only if its sum is right."""
+        self._show(file=painter["name"])
+        data = bytearray()
+        with self._open_program(painter["address"]) as answer:
+            while piece := answer.read(2**18):
+                if stop.is_set():
+                    raise InterruptedError
+                data += piece
+                if len(data) > painter["bytes"]:
+                    break
+                self._show(done=len(data))
+        if hashlib.sha256(data).hexdigest() != painter["sha256"]:
+            raise CommandError("The program that draws arrived damaged and was thrown away. Try it again.")
+        home = config.SD_CLI.parent
+        home.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=home.parent, ignore_cleanup_errors=True) as box:
+            packed = Path(box) / "program.zip"
+            packed.write_bytes(data)
+            with zipfile.ZipFile(packed) as z:
+                z.extractall(Path(box) / "all")                  # leaves out ".." and drive letters by itself
+            found = next((Path(box) / "all").rglob("sd-cli.exe"), None)
+            if not found:
+                raise CommandError("The program that draws is not in that download.")
+            shutil.copytree(found.parent, home, dirs_exist_ok=True)
+
+    def _attempt(self, work):
         try:
+            work()
+            return ""
+        except InterruptedError:
+            self._show(state="stopped", problem="Stopped. What was fetched is kept, so it goes on from there next time.")
+        except (CommandError, OSError, ValueError, zipfile.BadZipFile) as error:
+            self._show(state="failed", problem=str(error))
+        return self.load["problem"]
+
+    def delete_picture(self, key, sure=False):
+        """A picture model that was downloaded here. Parts that another one needs stay."""
+        table = config.linked().get("pictures", {}).get(key)
+        if not table:
+            raise CommandError("This one is in machine.toml, a file that only you change.")
+        used = {f.resolve() for k, p in config.PICTURE_MODELS.items() if k != key for _, f in p.files}
+        files = [f for f in (Path(name) for _, name in table["files"]) if f.exists() and f.resolve() not in used and config.MODELS_DIR.resolve() in f.resolve().parents]
+        said = {"files": [f.name for f in files], "bytes": sum(f.stat().st_size for f in files)}
+        if sure:
+            for f in files:
+                f.unlink()
+                if not any(f.parent.iterdir()):
+                    f.parent.rmdir()
+            self._save(lambda saved: saved["pictures"].pop(key))
+            config.drop_picture(key)
+            self.tell({"type": "shop", "changed": True})
+        return said
+
+    def _get(self, repo, files, stop, setup=""):
+        """Answers what went wrong, or ""."""
+        def work():
             known = {f["path"]: f for f in self._ask(f"models/{repo}/tree/main", recursive="true") if f.get("type") == "file"}
             wanted = [known[f] for f in files if f in known]
             if len(wanted) < len(files):
@@ -180,11 +411,11 @@ class Shop:
                 before += f["size"]
             self._show(state="checking", file="")
             main = next((folder / Path(f["path"]).name for f in wanted if self.role_of(folder / Path(f["path"]).name) == "model"), None)
-            self._show(state="done", key=self.link(main) if main else "", done=total)
-        except InterruptedError:
-            self._show(state="stopped", problem="Stopped. What was fetched is kept, so it goes on from there next time.")
-        except (CommandError, OSError, ValueError) as error:
-            self._show(state="failed", problem=str(error))
+            key = self.link(main) if main and not self._linked(main) else ""
+            if key:
+                self._save(lambda saved: saved.setdefault("sources", {}).update({key: repo}))
+            self._show(state="done", key=key, setup=setup, done=total)
+        return self._attempt(work)
 
     def _fetch(self, repo, f, target, before, stop):
         """One file. It goes on where an earlier download stopped, and is checked against the sum that Hugging Face gives."""
@@ -252,6 +483,8 @@ class Shop:
             return "other"
         if about["type"] == "mmproj" or about["kind"] == "clip":
             return "eyes"
+        if OWN_FILE.match(Path(path).name):                      # MEASURED: some say in the file that they are the whole model
+            return "helper"
         if about["kind"].startswith(("dflash", "eagle", "dspark")) or about["kind"].endswith("assistant"):
             return "helper"
         return "model" if about["talks"] and about["layers"] else "other"
@@ -272,6 +505,89 @@ class Shop:
         piece = PIECE.search(path.name)
         files = path.parent.glob(PIECE.sub("-*-of-" + piece[2], path.name)) if piece else [path]
         return sum(f.stat().st_size for f in files if f.exists()) / 2**20
+
+    @staticmethod
+    def _linked(path):
+        """The key of the model with this file, or ""."""
+        models = {**{k: m.path for k, m in ({} if config.NO_MODELS else config.MODELS).items()}, **{k: Path(t["path"]) for k, t in config.linked().get("models", {}).items()}}
+        return next((k for k, p in models.items() if p.resolve() == Path(path).resolve()), "")
+
+    # ------------------------------------------------------------ predictors
+    @classmethod
+    def predictor(cls, path):
+        """What guesses ahead for this model: "inside" it, "beside" it, or "" if there is nothing."""
+        try:
+            if _facts(str(path), *Path(path).stat()[6:9:2])["predicts"]:
+                return "inside"
+        except (OSError, ValueError):
+            return ""
+        return "beside" if cls.beside(path)["helper"] else ""
+
+    def _path(self, key):
+        table = config.linked().get("models", {}).get(key)
+        model = None if config.NO_MODELS else config.MODELS.get(key)
+        if not (table or model):
+            raise CommandError("That model is not in the list any more.")
+        return model.path if model else Path(table["path"])
+
+    def _source(self, key, path):
+        """The repository that a model came from: remembered, or found again by the names of its folder and its file."""
+        known = config.linked().get("sources", {}).get(key)
+        if known:
+            return known
+        for m in json.loads(STARTERS.read_text("utf-8"))["models"]:
+            if path.name == m["files"][0] and path.parent.name == m["repo"].split("/")[1].lower():
+                return m["repo"]
+        for r in self._ask("models", search=path.parent.name, filter="gguf", limit=10):
+            if r["id"].split("/")[1].lower() == path.parent.name.lower() and any(path.name == Path(f["path"]).name for f in self._ask(f"models/{r['id']}/tree/main", recursive="true")):
+                return r["id"]
+        return ""
+
+    def find_predictor(self, key):
+        """Is there a predictor for this model where it came from? Goes online."""
+        path = self._path(key)
+        have = self.predictor(path)
+        if have:
+            return {"have": have}
+        if path.parent.parent.resolve() != config.MODELS_DIR.resolve():
+            return {"why": "This model was not downloaded here, so Curlicue does not know where a predictor for it would be."}
+        repo = self._source(key, path)
+        if not repo or repo.split("/")[1].lower() != path.parent.name.lower():
+            return {"why": "Curlicue does not know where this model came from."}
+        found = self.files(repo)["helpers"]
+        if not found:
+            return {"why": "Its maker offers no predictor for it."}
+        room, _ = monitor.model_room()
+        if verdict(self.size_of(path) + found[0]["bytes"] / 2**20, room) == "big":
+            return {"why": "There is a predictor, but both together are too big for this computer."}
+        return {"repo": repo, "files": found[0]["files"], "bytes": found[0]["bytes"], "name": found[0]["name"]}
+
+    # ------------------------------------------------------------ taking a model off the disk
+    def delete(self, key, sure=False):
+        """What would go, and with sure it goes: the model, and its eyes and predictors if no other model is in that folder."""
+        if key not in config.linked().get("models", {}):
+            raise CommandError("This one is in machine.toml, a file that only you change.")
+        path = Path(config.linked()["models"][key]["path"])
+        if config.MODELS_DIR.resolve() not in path.resolve().parents:
+            raise CommandError("This file is not in the folder for models, so Curlicue leaves it alone. You can unlink it.")
+        piece = PIECE.search(path.name)
+        files = list(path.parent.glob(PIECE.sub("-*-of-" + piece[2], path.name))) if piece else [path]
+        others = [f for f in path.parent.glob("*.gguf") if f not in files and self.role_of(f) in ("model", "other")]
+        if not others and path.parent.resolve() != config.MODELS_DIR.resolve():
+            used = " ".join(str(x) for k, m in config.MODELS.items() if k != key for x in (m.path, m.mmproj, *m.flags)).lower()      # another model may borrow one
+            files += [f for f in path.parent.glob("*.gguf") if f not in files and str(f).lower() not in used]
+        files = [f for f in files if f.exists()]
+        said = {"files": [f.name for f in files], "bytes": sum(f.stat().st_size for f in files)}
+        if sure:
+            try:
+                for f in files:
+                    f.unlink()
+            except PermissionError:
+                raise CommandError(f"{f.name} is in use. Stop the model, then try again.") from None
+            self.unlink(key)
+            if path.parent.resolve() != config.MODELS_DIR.resolve() and not any(path.parent.iterdir()):
+                path.parent.rmdir()
+        return said
 
     @staticmethod
     def _save(change):
@@ -295,7 +611,7 @@ class Shop:
             raise CommandError(str(error)) from None
         role = self.role_of(path)
         if role != "model":
-            raise CommandError({"eyes": "This file only gives a model its eyes. Link the model itself: files in the same folder are found by themselves.", "helper": "This is a helper that guesses ahead for a bigger model. Link the big one: helpers in the same folder are found by themselves."}
+            raise CommandError({"eyes": "This file only gives a model its eyes. Link the model itself: files in the same folder are found by themselves.", "helper": "This is a predictor: it guesses ahead for a bigger model. Link the big one: predictors in the same folder are found by themselves."}
                                .get(role, "This file is not a model to chat with. For pictures, see docs/SETUP.md."))
         room, own = monitor.model_room()
         size, eyes = self.size_of(path), self.beside(path)["eyes"]
@@ -324,6 +640,7 @@ class Shop:
         def change(saved):
             saved["models"].pop(key)
             saved.get("tuned", {}).pop(key, None)
+            saved.get("sources", {}).pop(key, None)
             saved["roles"] = {role: k for role, k in saved.get("roles", {}).items() if k != key}
         self._save(change)
         if not config.NO_MODELS and key not in (config.PLANNER, config.CODER, config.SECOND_CODER, config.HELPER):
@@ -346,7 +663,8 @@ class Shop:
 
     def keep(self, key, better):
         """Uses the settings that tuning found, or with None the ones from before."""
-        model = config.MODELS.get(key) or config.PRIVATE_MODELS[key]
+        table = config.linked().get("models", {}).get(key) if config.NO_MODELS else None      # the first one, before the app has opened again
+        model = config._build(config.Model, key, table) if table else config.MODELS.get(key) or config.PRIVATE_MODELS[key]
 
         def change(saved):
             tuned = saved.setdefault("tuned", {})
@@ -370,13 +688,19 @@ class Shop:
         for private, models in ((False, {} if config.NO_MODELS else config.MODELS), (True, config.PRIVATE_MODELS)):
             for key, m in models.items():
                 ready = m.path.exists()
-                rows.append({"key": key, "name": m.name, "file": str(m.path), "mb": round(self.size_of(m.path)) if ready else 0, "context": m.context, "sees": m.mmproj is not None, "thinks": m.can_think, "ready": ready,
+                rows.append({"key": key, "name": m.name, "file": str(m.path), "mb": round(self.size_of(m.path)) if ready else 0, "context": m.context, "sees": m.mmproj is not None, "thinks": m.can_think, "ready": ready, "predictor": self.predictor(m.path) if ready else "",
                              "private": private, "mine": key in saved.get("models", {}), "tuned": key in saved.get("tuned", {}), "flags": list(m.flags), "program": str(m.program or config.LLAMA_SERVER), "roles": [r for r, k in roles.items() if k == key], "results": results.get(key)})
         waiting = [{"key": k, "name": t["name"], "file": t["path"], "mb": round(self.size_of(t["path"])), "context": t["context"], "sees": "mmproj" in t, "thinks": t["can_think"], "ready": True, "private": False, "mine": True,
-                    "tuned": False, "flags": t["flags"], "program": str(config.LLAMA_SERVER), "roles": [], "results": results.get(k)} for k, t in saved.get("models", {}).items() if config.NO_MODELS]
+                    "tuned": k in saved.get("tuned", {}), "predictor": self.predictor(t["path"]), "flags": t["flags"], "program": str(config.LLAMA_SERVER), "roles": [], "results": results.get(k)} for k, t in saved.get("models", {}).items() if config.NO_MODELS]
         running = {role: getattr(config, name) for role, name in ROLES.items()}
-        return {"models": rows + waiting, "loose": self.loose(rows + waiting), "load": self.load, "room": round(room), "own": own, "chips": [name for name, _ in monitor.graphics()], "program": config.LLAMA_SERVER.exists(),
+        return {"models": rows + waiting, "loose": self.loose(rows + waiting), "load": self.load, "pictures": self._painters(), "waiting": [{"id": self._id(i), "repo": i["repo"], "title": i.get("title", "")} for i in self.waiting],
+                "unfinished": [{"id": self._id(i), "repo": i["repo"], "title": i.get("title", ""), "have": self._have(i), "problem": i.get("problem", "")} for i in self.unfinished], "room": round(room), "own": own, "chips": [name for name, _ in monitor.graphics()], "program": config.LLAMA_SERVER.exists(),
                 "folder": str(config.MODELS_DIR), "restart": bool(waiting) or any(running.get(role) != key for role, key in saved.get("roles", {}).items())}
+
+    @staticmethod
+    def _painters():
+        mine = config.linked().get("pictures", {})
+        return [{"key": k, "name": p.name, "about": p.about, "makes": p.makes, "edit": p.edit, "mine": k in mine, "mb": round(sum(f.stat().st_size for _, f in p.files) / 2**20)} for k, p in config.PICTURE_MODELS.items() if p.ready()]
 
     def loose(self, rows):
         """Models in the models folder that are not linked, also not for private mode."""

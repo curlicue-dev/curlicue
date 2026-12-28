@@ -126,13 +126,13 @@ def helpers(model):
     except (OSError, ValueError):
         return found
     if about["predicts"] and "draft-mtp" in known:
-        found.append(("its own built-in helper", "draft-mtp", None))
+        found.append(("its built-in predictor", "draft-mtp", None))
     for file in Shop.beside(model.path)["helper"][:4]:
         kind, word = gguf.facts(file)["kind"], (HELPER.search(file.stem) or [""])[0].lower()
         way = ("draft-mtp" if kind.endswith("assistant") or "mtp" in word else "draft-eagle3" if kind.startswith("eagle") else "draft-dspark" if kind.startswith("dspark")
                else "draft-dflash2" if "dflash2" in word and "draft-dflash2" in known else "draft-dflash" if kind.startswith("dflash") else "draft-simple")
         if way in known:
-            found.append((f"the helper {file.stem[:40]}", way, str(file)))
+            found.append((f"the predictor {file.stem[:40]}", way, str(file)))
     return found
 
 
@@ -142,6 +142,8 @@ class Workshop(Room):
     def __init__(self, tell=lambda message: None, agent=None):
         super().__init__(tell, agent, {})
         self.now = {}                                            # {key, name, mode, plan, trials: [...]}
+        self.span = (0, 1)                                       # the piece of the bar that the running part of the work fills
+        self.keep = lambda key, better: None                     # Shop.keep, for the settings that "Set up" finds
         try:
             self.results = json.loads(RESULTS.read_text("utf-8"))
         except (OSError, ValueError):
@@ -161,12 +163,13 @@ class Workshop(Room):
         if not model or not model.path.exists():
             raise CommandError("That model is not on this computer.")
         if not (model.program or config.LLAMA_SERVER).exists():
-            raise CommandError("llama-server is missing. docs/SETUP.md says where it goes.")
+            raise CommandError("The program that runs models is missing. Run the installer again while you are online.")
         with self.lock:
             self.check_free()
             self.models.quiet = key in config.PRIVATE_MODELS     # otherwise the log says why a setting did not work
             self.now = {"key": key, "name": model.name, "mode": mode, "length": length if length in LENGTHS else "medium", "begun": time.time(), "battery": not monitor.reading()["plugged_in"], "rows": [], "trials": [], "problem": "", "better": None}
-            self._begin({"tune": self._tune, "code": self._code, "quiz": self._quiz}.get(mode, self._quick), model)
+            self.span = (0, 1)
+            self._begin({"setup": self._set_up, "tune": self._tune, "code": self._code, "quiz": self._quiz}.get(mode, self._quick), model)
 
     def _note(self, text):
         self.now["problem"] = text
@@ -186,12 +189,28 @@ class Workshop(Room):
 
     def _say(self, text, **meter):
         self.status = text
+        if "part" in meter:
+            meter["part"] = self.span[0] + (self.span[1] - self.span[0]) * meter["part"]
         self.meter = {**self.meter, **meter}
         self._show()
 
     def _keep(self, key, **data):
         self.results[key] = {**self.results.get(key, {}), **data, "time": time.time()}
         RESULTS.write_text(json.dumps({k: r for k, r in self.results.items() if k not in config.PRIVATE_MODELS}, indent=1), "utf-8")
+
+    # ------------------------------------------------------------ all in one, for somebody who only wants a good model
+    def _set_up(self, visit, stop, model):
+        """Finds fast settings, uses them, and tests the model with them."""
+        self.now["length"], self.span = "short", (0, 0.8)
+        self._tune(visit, stop, model)
+        better = self.now["better"]
+        if better:
+            self.keep(model.key, better)
+            model = replace(model, program=Path(better["program"]), flags=tuple(better["flags"]), context=better["context"])
+        self.now["kept"], self.span = bool(better), (0.8, 1)
+        self.models.unload()
+        self._quick(visit, stop, model)
+        self.now["done"] = True
 
     # ------------------------------------------------------------ a quick test
     def _ask(self, stop, text, tokens, **options):
@@ -277,6 +296,7 @@ class Workshop(Room):
             mine = next(((c, n) for _, c, n, p in builds() if p == (model.program or config.LLAMA_SERVER)), ("", 0))
             others = [b for b in others if b[2] == max(n for _, c, n, _ in others if c == b[1]) and (b[1] != mine[0] or b[2] > mine[1])]
         self.now["plan"] = len(others) + len(helpers(model)) + {"short": 6, "medium": 14, "long": 20}[length]
+        wanted = model.context
         first = start = self._try(stop, model, "As it is now")
         if start["seconds"] is None:                             # it does not even run: ask less of the computer
             for name, other in (("A shorter memory", replace(model, context=4096)), ("Part of it on the processor", replace(model, context=4096, flags=("-np", "1", "--cache-ram", "0")))):
@@ -356,7 +376,9 @@ class Workshop(Room):
             most = min(65536, gguf.facts(model.path)["context"] or 0)
         except (OSError, ValueError):
             most = 0
-        while length != "short" and best["model"].context * 2 <= most and attempt(f"Remembering {best['model'].context * 2 // 1024}k tokens", 1.04, context=best["model"].context * 2):
+        if length == "short":                                    # MEASURED: it was cut to 4k to run at all, and with a conversation in half the memory the old length fitted again
+            most = min(most, wanted) if first["seconds"] is None else 0
+        while best["model"].context * 2 <= most and attempt(f"Remembering {best['model'].context * 2 // 1024}k tokens", 1.04, context=best["model"].context * 2):
             pass                                                 # a longer memory for nearly the same speed is a win too
         row = best["row"]
         changed = best["model"].flags != flags or best["model"].program != model.program or best["model"].context != first["context"] or first["seconds"] is None
@@ -376,7 +398,7 @@ class Workshop(Room):
                 self.now["problem"] = "The faster settings ran out of memory in a long conversation, so nothing is changed."
         if changed:
             self.now["better"] = {"program": str(best["model"].program or config.LLAMA_SERVER), "flags": list(best["model"].flags), "context": best["model"].context}
-            self.now["gain"] = round(usual / row["seconds"], 2) if first["seconds"] else None
+            self.now["gain"] = round((usual if first["seconds"] else start["seconds"]) / row["seconds"], 2)
         self._keep(model.key, tuned={"trials": self.now["trials"], "better": self.now["better"], "gain": self.now.get("gain"), "length": length, "held": self.now.get("held")})
 
     def _fill(self, stop, model):
