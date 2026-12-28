@@ -36,6 +36,9 @@ def until(true, seconds=15):
     return False
 
 
+REAL_EDGE = main.open_edge
+
+
 class Restart(unittest.TestCase):
     def setUp(self):
         box = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -43,7 +46,7 @@ class Restart(unittest.TestCase):
         with socket.socket() as free:
             free.bind(("127.0.0.1", 0))
             port = free.getsockname()[1]
-        self.windows, self.copies, self.looked = [], [], []
+        self.windows, self.copies, self.looked, self.again = [], [], [], []
         self.slow = threading.Event()                            # set: the last sync is done
         real, home = main.Harness, Path(box.name)
 
@@ -59,7 +62,7 @@ class Restart(unittest.TestCase):
             self.windows.append(Window(address))
             return self.windows[-1]
         for thing, name, value in ((main, "Harness", harness), (main, "open_edge", edge), (main, "RUNNING_FILE", home / "running.json"), (main.config, "GUI_PORT", port), (main.config, "PROBLEM", ""), (main, "GRACE", 1), (main.taskbar, "close", lambda _: None),
-                                   (main.maps, "tidy", lambda: None), (main.taskbar, "mark_soon", lambda *_: None), (main.Updater, "install", lambda _: False), (main.sys, "argv", ["main.py"])):
+                                   (main.maps, "tidy", lambda: None), (main, "start_again", lambda: self.again.append(1)), (main.taskbar, "mark_soon", lambda *_: None), (main.Updater, "install", lambda _: False), (main.sys, "argv", ["main.py"])):
             patch = mock.patch.object(thing, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -149,7 +152,25 @@ class Restart(unittest.TestCase):
             self.assertTrue(one.again.is_set())
             self.assertEqual(len(self.windows), 1)
             self.slow.set()
-            self.assertTrue(until(lambda: one.centre.stopping))
+            self.threads[0].join(20)
+            self.assertEqual((self.again, self.threads[0].is_alive()), ([1], False))
+
+    def test_no_test_can_open_the_real_window(self):
+        with mock.patch.object(main.subprocess, "Popen") as run, self.assertRaises(SystemExit):
+            REAL_EDGE("http://127.0.0.1:1")
+        run.assert_not_called()
+
+    def test_the_window_has_no_developer_tools(self):
+        with tempfile.TemporaryDirectory() as box:
+            file = Path(box) / "Default" / "Preferences"
+            main.calm_profile(Path(box))
+            self.assertEqual(json.loads(file.read_text("utf-8")), {"devtools": {"availability": 2}})
+            file.write_text(json.dumps({"a": "ü", "devtools": {"x": 1}}), "utf-8")
+            main.calm_profile(Path(box))
+            self.assertEqual(json.loads(file.read_text("utf-8")), {"a": "ü", "devtools": {"x": 1, "availability": 2}})
+            file.write_text("broken", "utf-8")
+            main.calm_profile(Path(box))
+            self.assertEqual(file.read_text("utf-8"), "broken")
 
 
 if __name__ == "__main__":

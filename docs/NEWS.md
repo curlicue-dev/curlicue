@@ -2,6 +2,14 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.6.1
+
+The window behaves like an app of its own.
+
+### Better
+- F12 and the other keys of a browser do nothing any more, and the developer tools are switched off
+- Right click offers “Copy” when something is selected. In text fields the usual menu stays, for pasting and spelling
+
 ## 1.6.0
 
 A much harder test for OpenClaw models, news after each update, and pictures you can choose and bring back.

@@ -1,4 +1,5 @@
 // Puts the page together: the sidebar, the five sections, and the studio of the agent.
+import "./keys.js";
 import { gigabytes, h, icon, onFrame, toast } from "./util.js";
 import { connect, load, on, post, state, tell } from "./state.js";
 import { BUSY, JOB, OPEN } from "./words.js";

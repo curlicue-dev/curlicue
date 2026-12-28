@@ -65,6 +65,18 @@ class Waiting(unittest.TestCase):
         if os.environ.get("SHOT"):
             self.tab.screenshot(Path(os.environ["SHOT"]))
 
+    def test_keys_and_menus_of_a_browser_do_nothing(self):
+        press = "JSON.stringify([%s].map(([key, more]) => !document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more }))))"
+        gone = "['F12', {}], ['I', { ctrlKey: true, shiftKey: true }], ['u', { ctrlKey: true }], ['j', { ctrlKey: true }], ['p', { ctrlKey: true }], ['f', { altKey: true }]"
+        kept = "['c', { ctrlKey: true }], ['v', { ctrlKey: true }], ['f', { ctrlKey: true }], ['a', {}], ['e', { ctrlKey: true, altKey: true }]"
+        self.assertEqual(json.loads(self.js(press % gone)), [True] * 6)
+        self.assertEqual(json.loads(self.js(press % kept)), [False] * 5)
+        click = "(() => { const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 9000, clientY: 9000 }); document.querySelector('%s').dispatchEvent(e); const m = document.querySelector('.copy-menu')?.getBoundingClientRect(); return JSON.stringify([e.defaultPrevented, Boolean(m), !m || m.right < innerWidth && m.bottom < innerHeight]); })()"
+        self.assertEqual(json.loads(self.js(click % "#nav")), [True, False, True])
+        self.assertEqual(json.loads(self.js(click % "textarea")), [False, False, True])
+        self.js("getSelection().selectAllChildren(document.querySelector('.nav-about'))")
+        self.assertEqual(json.loads(self.js(click % "#nav")), [True, True, True])
+
     def test_the_list_of_model_folders(self):
         home = Path(config.PICTURES_DIR) / "f"
         for name in ("now", "before"):

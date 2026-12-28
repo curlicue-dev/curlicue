@@ -3,6 +3,7 @@
 Running it again while it is already open brings up its window instead of starting a second copy.
 """
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -29,7 +30,26 @@ EDGE_FLAGS = ["--window-size=1440,900", "--no-first-run", "--no-default-browser-
               "--renderer-process-limit=1", "--disable-features=msEdgeSidebarV2,msUndersideButton,Translate"]
 
 
+def calm_profile(folder=config.UI_PROFILE):
+    """The window has no developer tools: F12 does nothing. Only in our own profile, never in the user's Edge."""
+    file = folder / "Default" / "Preferences"
+    try:
+        saved = json.loads(file.read_text("utf-8")) if file.exists() else {}
+        if saved.get("devtools", {}).get("availability") == 2:
+            return
+        saved.setdefault("devtools", {})["availability"] = 2
+        file.parent.mkdir(parents=True, exist_ok=True)
+        fresh = file.with_name("Preferences.new")
+        fresh.write_text(json.dumps(saved, separators=(",", ":")), "utf-8")
+        fresh.replace(file)
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass                                                 # then it is only the keys that ui/js/keys.js holds back
+
+
 def open_edge(address):
+    if os.environ.get("CURLICUE_NO_WINDOW"):                 # set for all tests: none of them may ever show a window
+        raise SystemExit("A test tried to open the real window.")
+    calm_profile()
     return subprocess.Popen([str(config.EDGE), f"--app={address}", f"--user-data-dir={config.UI_PROFILE}", *EDGE_FLAGS])
 
 

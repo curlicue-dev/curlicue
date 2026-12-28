@@ -1,4 +1,5 @@
 """Shared set-up for the safety tests. Every script here is hand-written, never by a model."""
+import os
 import shutil
 import sys
 import unittest
@@ -6,6 +7,7 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+os.environ["CURLICUE_NO_WINDOW"] = "1"                      # no test may open the real app
 import config                                               # noqa: E402
 from harness import sandbox                                 # noqa: E402
 from harness.files import Workspace                         # noqa: E402

@@ -1,5 +1,6 @@
 """Runs every test class at the same time and prints one line for each. Usage: python tests/run_all.py [word ...]"""
 import ast
+import os
 import subprocess
 import sys
 import time
@@ -13,7 +14,7 @@ SLOW = ("test_engine", "test_existing.Existing", "test_library", "test_testing",
 
 def run(name):
     started = time.monotonic()
-    done = subprocess.run([sys.executable, "-W", "ignore", "-m", "unittest", *(f"tests.{part}" for part in name.split())], cwd=HERE.parent,
+    done = subprocess.run([sys.executable, "-W", "ignore", "-m", "unittest", *(f"tests.{part}" for part in name.split())], cwd=HERE.parent, env={**os.environ, "CURLICUE_NO_WINDOW": "1"},
                           capture_output=True, text=True, encoding="utf-8", errors="replace")
     return name, done.returncode, time.monotonic() - started, done.stderr
 
