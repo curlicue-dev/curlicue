@@ -22,6 +22,7 @@ import { SQUIRRELS } from "./squirrel_toys.js";
 import { TABLES } from "./table_toys.js";
 import { LITTLE } from "./little_toys.js";
 import { CARDS } from "./card_toys.js";
+import { PUZZLES } from "./puzzle_toys.js";
 
 const FIGURES = ["🦊", "🐙", "🚀", "🦋", "🍄", "🐢", "🐳", "🌵", "🦉", "🎈", "🐝", "🍉", "🦖", "🌻", "🐧", "🍩", "⛵", "🐸"];
 export const pick = (list, not) => { const others = list.filter((x) => x !== not); return others[Math.floor(Math.random() * others.length)]; };
@@ -400,7 +401,7 @@ export const TOYS = {
   cradle: { name: "Newton's cradle", hint: "Drag a ball aside and let go.", make: cradleToy },
   creature: { name: "Creature", hint: "Stir the dots with the mouse. Click to burst them.", make: creatureToy },
   ...CLASSICS,
-  ...SQUIRRELS, ...TABLES, ...LITTLE, ...CARDS,
+  ...SQUIRRELS, ...TABLES, ...LITTLE, ...CARDS, ...PUZZLES,
   ...TOWNS,
   ...HANDS,
   ...ROLLS,

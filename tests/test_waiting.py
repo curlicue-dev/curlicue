@@ -551,6 +551,43 @@ class Waiting(unittest.TestCase):
         self.assertEqual(said["poker"], [30, 0, [0]])
         self.assertEqual(said["leaf"], [3, True, 0])
 
+    def test_curldle_takes_letters_only_after_a_click_on_the_word_field(self):
+        said = self.toy("""const { marks } = await import('/js/puzzle_toys.js'), { FIVE } = await import('/js/five_words.js'), judged = [['aabbb', 'ccaad'], ['apple', 'apple'], ['speed', 'erase'], ['geese', 'eagle'], ['zzzzz', 'crane']].map((p) => marks(...p).join(''));
+            const { toyRoom } = await import('/js/playground.js'), room = toyRoom(), main = document.querySelector('main') || document.body; localStorage.removeItem('toy-curldle'); room.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;z-index:99'; main.append(room);
+            const search = room.side.querySelector('input'); search.value = 'curldle'; search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await rest(400);
+            const press = (key) => room.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })), title = () => room.querySelector('h1').textContent; const t = TOYS.curldle.make(800, 560); let out = { judged, words: [FIVE.length, FIVE.every((f) => /^[a-z]{5}$/.test(f)), new Set(FIVE).size], title: title() };
+            // the toy on its own: letters count only when it asks for them, and the keys on the screen always work
+            t.poke(0, 0); frame(t); out.asks = t.typing; t.poke(...t.now().field); out.after = t.typing; const word = t.now().word, tap = (key) => { const k = t.now().keys.find((n) => n[0] === key); t.poke(k[1], k[2]); }; tap('a'); out.off = t.typing; tap('backspace'); for (const l of word) t.type(l); t.type('enter'); for (let k = 0; k < 90; k++) frame(t); out.won = [t.now().state, t.now().streak, localStorage.getItem('toy-curldle')];
+            for (let k = 0; k < 120; k++) frame(t); t.type('enter'); for (let n = 0; n < 7; n++) { let g; do g = FIVE[Math.floor(Math.random() * FIVE.length)]; while (g === t.now().word || t.now().rows.some((r) => r.text === g)); for (const l of g) t.type(l); t.type('enter'); for (let k = 0; k < 90; k++) frame(t); } out.lost = [t.now().state, t.now().streak];
+            // in the real page: before the click F is fast forward, and afterwards it is a letter
+            const quick = () => room.textContent.match(/(\\d)× speed/)?.[1] || '1', canvas = room.querySelector('canvas'), box = canvas.getBoundingClientRect(), click = (x, y) => { const at = { clientX: box.left + box.width / 2 + x, clientY: box.top + box.height / 2 + y, button: 0, buttons: 1, bubbles: true }; canvas.dispatchEvent(new MouseEvent('mousedown', at)); canvas.dispatchEvent(new MouseEvent('mouseup', { ...at, buttons: 0 })); };
+            press('f'); out.before = quick(); for (let k = 0; k < 3; k++) press('f'); const same = TOYS.curldle.make(box.width, box.height); same.poke(0, 0); click(0, 0); await rest(60); click(...same.now().field); await rest(60); press('f'); out.typed = quick(); press('r'); await rest(60); out.still = title(); room.remove(); return out;""")
+        self.assertEqual(said["judged"], ["11000", "22222", "10110", "11002", "00000"])
+        self.assertEqual(said["words"][1:], [True, said["words"][0]])
+        self.assertEqual([said["asks"], said["after"], said["off"]], [False, True, True])
+        self.assertEqual([said["won"], said["lost"]], [["won", 1, "1"], ["lost", 0]])
+        self.assertEqual([said["title"], said["before"], said["typed"], said["still"]], ["Curldle", "2", "1", "Curldle"])
+
+    def test_every_mahjong_board_can_be_solved(self):
+        said = self.toy("""const { faces, loose, LAYOUTS } = await import('/js/puzzle_toys.js'); let bad = 0, none = 0; const sizes = LAYOUTS.map((l) => l.spots.length);
+            for (const l of LAYOUTS) for (let g = 0; g < 60; g++) { let tiles, order, tries = 0; do { tiles = l.spots.map((t) => ({ ...t })); order = faces(tiles, Array.from({ length: tiles.length / 2 }, (_, i) => i % 36)); } while (!order && ++tries < 50); if (!order) { none++; continue; } const count = {}; for (const t of tiles) count[t.kind] = (count[t.kind] || 0) + 1; if (Object.values(count).some((n) => n % 2)) bad++; for (const [a, b] of order) { if (a.kind !== b.kind || !loose(a, tiles) || !loose(b, tiles)) bad++; tiles = tiles.filter((t) => t !== a && t !== b); } if (tiles.length) bad++; }
+            localStorage.removeItem('toy-mahjong'); const t = TOYS.mahjong.make(1000, 620); for (let k = 0; k < 6000; k++) frame(t); const alone = localStorage.getItem('toy-mahjong'); t.poke(0, 0); frame(t); const all = t.now().left; let mixes = 0, turns = 0;
+            const key = (id) => { const b = t.now().buttons.find((x) => x[0] === id && x[3]); if (b) t.poke(b[1], b[2]); return Boolean(b); };
+            { const [a, b] = t.now().pairs[0]; t.poke(...a); t.poke(...b); frame(t); } const less = t.now().left; key('back'); frame(t); const undone = t.now().left;
+            while (!t.now().done && turns++ < 400) { for (let k = 0; k < 3; k++) frame(t); const p = t.now().pairs[0]; if (p) { t.poke(...p[0]); t.poke(...p[1]); } else { mixes++; if (!key('mix')) break; } }
+            return { bad, none, sizes, alone, steps: [all - less, undone - all], done: t.now().done, kept: localStorage.getItem('toy-mahjong') };""")
+        self.assertEqual([said["bad"], said["none"], said["sizes"]], [0, 0, [72, 144]])
+        self.assertEqual([said["alone"], said["steps"], said["done"], said["kept"]], [None, [2, 0], True, "1"])
+
+    def test_the_cupboard_with_the_mouse(self):
+        said = self.toy("""localStorage.removeItem('toy-cupboard'); const t = TOYS.cupboard.make(900, 600); for (let k = 0; k < 6000; k++) frame(t); const alone = localStorage.getItem('toy-cupboard'); t.poke(0, 0); const out = [];
+            for (let level = 1; level < 6; level++) { const n = t.now(); let wrong = 0; { const a = n.things.at(-1); t.poke(a.x, a.y); for (let k = 0; k < 30; k++) frame(t, { x: 0, y: a.y - 20, down: true }); frame(t, { x: 0, y: a.y - 20, down: false }); for (let k = 0; k < 60; k++) frame(t); wrong = t.now().things.filter((x) => x.home).length; }
+              for (let tries = 0; tries < 80 && !t.now().done; tries++) { const open = t.now().things.filter((x) => !x.home), a = open.at(-1); t.poke(a.x, a.y); const h = t.now().things.at(-1), to = { x: h.tx + (a.x - h.x), y: h.ty + (a.y - h.base), down: true }; for (let k = 0; k < 40; k++) frame(t, to); frame(t, { ...to, down: false }); for (let k = 0; k < 6; k++) frame(t); }
+              out.push([n.level, wrong, t.now().done, n.things.length]); for (let k = 0; k < 50; k++) frame(t); t.poke(0, 0); }
+            return { alone, out, kept: localStorage.getItem('toy-cupboard') };""")
+        self.assertEqual([o[:3] for o in said["out"]], [[n, 0, True] for n in range(1, 6)], said)
+        self.assertEqual([said["alone"], said["kept"]], [None, "5"])
+
     def test_forest_match(self):
         """Every swap that counts makes a row of three, what falls down fills the board, and only a round played by hand counts."""
         said = self.toy("""localStorage.removeItem('toy-match'); const t = TOYS.match.make(700, 600), settle = () => { let k = 0; do frame(t); while (t.now().state !== 'idle' && k++ < 4000); return k; }; settle();

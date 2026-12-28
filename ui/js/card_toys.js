@@ -40,7 +40,7 @@ function flights(look, cw, ch) {
   };
 }
 /** The buttons of a table. set() takes [id, text, on], from left to right. */
-function buttons(size) {
+export function buttons(size) {
   let list = [], glow = {};
   const inside = (b, x, y) => Math.abs(x - b.x) < b.w / 2 && Math.abs(y - b.y) < b.h / 2;
   return {
@@ -97,7 +97,7 @@ function face(pen, name, x, y, r, on = 0, gone = false) {
   pen.scale(r * 0.86, r * 0.86); HEADS[name](pen); pen.restore();
 }
 /** A few words on a dark band, so that they can be read on everything. */
-function banner(pen, text, x, y, size, colour = CREAM) { pen.font = `600 ${size}px ${SERIF}`; const wide = (pen.measureText(text).width || 100) + size * 1.6; pen.fillStyle = "rgb(20 18 15 / .8)"; plate(pen, x - wide / 2, y - size * 0.95, wide, size * 1.9, size * 0.95); pen.fill(); say(pen, text, x, y + size * 0.04, size, colour, "600"); }
+export function banner(pen, text, x, y, size, colour = CREAM) { pen.font = `600 ${size}px ${SERIF}`; const wide = (pen.measureText(text).width || 100) + size * 1.6; pen.fillStyle = "rgb(20 18 15 / .8)"; plate(pen, x - wide / 2, y - size * 0.95, wide, size * 1.9, size * 0.95); pen.fill(); say(pen, text, x, y + size * 0.04, size, colour, "600"); }
 
 // ---------------------------------------------------------------- blackjack
 function blackjackToy(w, tall) {
