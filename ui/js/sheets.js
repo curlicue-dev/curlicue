@@ -131,7 +131,7 @@ export function syncSheet(code = "") {
   showSheet("Sync", s.possible ? [
     h("p", {}, "The same chats on all your PCs. No account."), s.problem ? words : null, h("div", { class: "row" }, h("button", { class: "main", onclick: act("sync-connect", () => ({ address: "new" }), () => toast("Sync is on. Now add your other PC.")) }, "Switch on")),
     h("div", { class: "sync-join" }, h("label", {}, "It is on already on another PC? Type the code from there", typed), h("button", { onclick: join }, "Connect")),
-    h("p", { class: "muted small" }, "Your chats are locked on this PC before they leave. Our server keeps them, up to 10 MB of text, and cannot read them: only your PCs have the key. It does see how much there is, when it changes, and your internet address. What nobody asked for in 180 days is deleted there. Lose all your PCs, and nobody can open it, not even we."),
+    h("p", { class: "muted small" }, "Your chats are locked on this PC before they leave. Our server keeps them, up to 10 MB of text, and cannot read them: only your PCs have the key. It does see how much there is, when it changes, when your PCs are on, and your internet address. What nobody asked for in 180 days is deleted there. Lose all your PCs, and nobody can open it, not even we."),
     h("details", {}, h("summary", { class: "small" }, "Use a repository of your own, with pictures"), h("div", { class: "sync-own" }, own)),
   ] : [...own, words]);
 }

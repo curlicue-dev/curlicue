@@ -134,11 +134,36 @@ class Straight(test_vault.Base):
         bus.run()
         self.assertEqual(self.b.drawn(), ["fox.png"])
 
+    def test_news_make_the_others_look(self):
+        self.a.go(), self.b.go()
+        bus = Bus(self.a, self.b).run()
+        bus.seen.clear()
+        self.a.chat("a", "One")
+        self.a.go(), self.a.go()
+        self.assertEqual(len(bus.seen), 1, "a round that sends nothing is no news")
+        with self.b:
+            self.b.direct.heard(bus.seen[0])
+        self.assertTrue(self.b.sync.hurry.is_set())
+        self.b.go()
+        self.assertEqual(len(bus.seen), 1, "to fetch something is no news either, or they would never stop")
+
+    def test_only_one_has_the_switch_on(self):
+        self.a.draw("fox.png"), self.b.draw("owl.png")
+        self.a.chat("a", "Look", "Nice", image=image(PNG + b"1"))
+        self.a.go(), self.b.go()
+        bus = Bus(self.a, self.b)
+        self.b.direct.wanted = lambda: False
+        bus.run()
+        with self.b:
+            self.b.direct._give("x", "picture:owl.png", 0, True)
+            said = json.loads(self.b.direct.key.open(bus.seen[-1]).split(b"\n")[0])
+        self.assertEqual(said["t"], "none")
+        self.assertEqual((self.a.drawn(), self.b.drawn(), self.a.direct.theirs, "away" in self.b.chats()["a"]["entries"][0]), (["fox.png"], ["owl.png"], {}, True))
+
     def test_off_means_off(self):
         self.a.go()
         with self.a:
-            self.assertIsNone(Direct(self.a.sync).ready())
-            self.assertIsNotNone(Direct(self.a.sync, lambda: True).ready())
+            self.assertIsNotNone(Direct(self.a.sync).ready())
             self.a.sync.disconnect()
             self.assertIsNone(Direct(self.a.sync, lambda: True).ready())
         self.assertIs(config.DEFAULT_SETTINGS["sync_pictures"], False)

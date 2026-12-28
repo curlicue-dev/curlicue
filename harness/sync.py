@@ -75,6 +75,7 @@ class Sync:
         self.unsure, self.kept, self.sent = set(), set(), None   # things that could not be read just now, chats that stay on this PC, and how it looked after the last visit
         self.turn = ""                                           # the mark of this copy of the app, see replaced()
         self.answers = None                                      # (sign, contents) of the tests, when the user wants to send them along once
+        self.hurry, self.news = threading.Event(), lambda: None  # another computer sent something, and this one did (direct.py)
         self.report = None                                       # answers what this computer can do, for the others
         self.way = None                                          # vault.Vault, when the server of Curlicue is used
         self._choose(self.address())
@@ -493,7 +494,8 @@ class Sync:
 
     def _send(self, address, ask):
         if self.way:
-            self.way.push(lambda: not self.replaced())
+            if self.way.push(lambda: not self.replaced()):
+                self.news()
             return
         self.git("add", "-A", seconds=300)
         if self.git("status", "--porcelain"):
@@ -747,18 +749,20 @@ class Sync:
                 try:
                     if self.address():
                         signs = self._signs()
-                        if (signs != seen and not self.talk.working) or time.time() - visited > EVERY:
+                        if (signs != seen and not self.talk.working) or time.time() - visited > EVERY or self.hurry.is_set():
+                            self.hurry.clear()
                             self.run()
                             seen, visited = self._signs(), time.time()
                 except (CommandError, OSError, subprocess.SubprocessError) as error:
                     self._show(state="failed", problem=str(error))
                     visited = time.time()
-                self.closing.wait(LOOK)
+                self.hurry.wait(LOOK)
         threading.Thread(target=look, daemon=True).start()
 
     def last_call(self, seconds=10):
         """When the app closes: sends what is new, but never keeps the computer waiting for long."""
         self.closing.set()
+        self.hurry.set()
         if self.address() and self._signs() != self.sent:
             thread = threading.Thread(target=self.run, daemon=True)
             thread.start()

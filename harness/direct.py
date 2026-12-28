@@ -1,4 +1,5 @@
-"""Pictures go straight from one computer of a person to another, while both are on. The small server (cloud/vault.js) only passes the pieces on:
+"""The computers of one person talk to each other while they are on: who sent something new to the server says so, and the others fetch it at once.
+And when the user wants it, pictures go straight from one to the other. The small server (cloud/vault.js) only passes the pieces on:
 they are locked (lock.py) with a key that only these computers have, and nothing of them is kept there.
 
 Whoever lacks a picture asks for it, piece by piece; whoever has it answers, and remembers nothing. So a connection that breaks costs one piece.
@@ -27,7 +28,8 @@ HEADS = {"png": b"\x89PNG\r\n\x1a\n", "jpeg": b"\xff\xd8\xff", "webp": b"RIFF", 
 
 class Direct:
     def __init__(self, sync, wanted=lambda: False):
-        self.sync, self.wanted = sync, wanted                    # wanted: did the user switch it on?
+        self.sync, self.wanted = sync, wanted                    # wanted: did the user switch pictures on?
+        sync.news = self.news
         self.me, self.file = secrets.token_hex(8), Path(sync.folder) / "had.json"
         self.lock, self.wire, self.others = threading.Lock(), None, 0
         self.theirs, self.stamps, self.now, self.tired = {}, {}, None, {}     # {computer: {name: (sha, size)}}, {file: (stamp, sha)}, what is being fetched, {name: not before}
@@ -78,6 +80,13 @@ class Direct:
             return file.read_bytes(), about
         return None
 
+    def news(self):
+        """Something new is on the server."""
+        try:
+            self.say(t="news")
+        except OSError:
+            pass                                                 # they look by themselves now and then
+
     # ------------------------------------------------------------ what is missing
     def lacks(self):
         """[(name, sha, size or 0, from whom or "")]"""
@@ -100,6 +109,8 @@ class Direct:
 
     def greet(self, answer):
         """What this computer has. answer: the others say the same."""
+        if not self.wanted():
+            return self.say(t="here", answer=answer, pictures=None)
         newest = sorted(self.mine().items(), key=lambda p: p[0], reverse=True)[:MOST]
         self.say(t="here", answer=answer, pictures=[[name, sha, size] for name, (sha, size) in newest])
 
@@ -108,7 +119,7 @@ class Direct:
         if self.now and time.time() - self.now["asked"] > PATIENCE:
             self.tired[self.now["name"]] = time.time() + EVERY
             self.now = None
-        if self.now or not self.others:
+        if self.now or not self.others or not self.wanted():
             return
         rows = self.lacks()
         self._show(len(rows))
@@ -125,7 +136,14 @@ class Direct:
             who, kind = head["from"], head["t"]
             if who == self.me or head.get("to") not in (None, "", self.me) or not isinstance(who, str) or len(who) > 32:
                 return
-            if kind == "here":
+            if kind == "news":
+                self.sync.hurry.set()
+            elif kind == "here" and head["pictures"] is None:    # it wants none and gives none
+                self.theirs.pop(who, None)
+                if head.get("answer"):
+                    self.greet(False)
+                self._show(0)
+            elif kind == "here":
                 self.theirs[who] = {n: (s, z) for n, s, z in head["pictures"][:MOST] if isinstance(n, str) and PICTURE.fullmatch(n) and isinstance(s, str) and len(s) == 64 and isinstance(z, int) and 0 < z <= BIGGEST}
                 if head.get("answer"):
                     self.greet(False)
@@ -141,7 +159,7 @@ class Direct:
             pass
 
     def _give(self, who, name, at, asked_me):
-        found = self._find(name) if isinstance(name, str) else None
+        found = self._find(name) if isinstance(name, str) and self.wanted() else None
         if not found:
             if asked_me:
                 self.say(t="none", to=who, name=name)
@@ -186,19 +204,19 @@ class Direct:
         return True
 
     def _show(self, left):
-        now = {"others": self.others, "left": left}
+        now = {"others": len(self.theirs), "left": left}         # others: with the same switch on
         if self.sync.state.get("direct") != now:
             self.sync._show(direct=now)
 
     # ------------------------------------------------------------ the connection
     def ready(self):
-        """The way to the server, when this is switched on and there is one."""
-        return self.sync.way if self.wanted() and self.sync.address() and not self.sync.replaced() else None
+        """The way to the server, when there is one."""
+        return self.sync.way if self.sync.address() and not self.sync.replaced() else None
 
     def _line(self, way):
         """One connection, as long as it lasts."""
         self.key, self.theirs, self.now, self.others = lock.Lock(way.direct), {}, None, 0
-        told, looked = None, time.time()
+        told, looked, on = None, time.time(), self.wanted()
         self.wire = Wire(f"{config.PHONE_SERVER}{way.path}/live", ("curlicue.v1", way.word))
         try:
             while not self.sync.closing.is_set() and (now := self.ready()) and now.path == way.path:
@@ -211,20 +229,24 @@ class Direct:
                     self.heard(said)
                 elif said != "pong":
                     before, self.others = self.others, int(json.loads(said)["others"])
-                    if self.others > before:
+                    if self.others != before:                    # somebody came or went: who is there now?
+                        self.theirs = {}
                         self.greet(True)
-                        told = set(self.mine())
+                        told = set(self.mine()) if on else None
                     if not self.others:
-                        self.theirs, self.now = {}, None
+                        self.now = None
                     self._show(0)
-                if time.time() - looked > 60:                    # something new may have been drawn
+                if on != self.wanted():                          # the switch was moved
+                    on, self.now = not on, None
+                    self.greet(True)
+                if on and time.time() - looked > 60:                    # something new may have been drawn
                     looked = time.time()
                     if self.others and set(self.mine()) != told:
                         self.greet(False)
                         told = set(self.mine())
                 self.step()
         finally:
-            wire, self.wire, self.others = self.wire, None, 0
+            wire, self.wire, self.others, self.theirs = self.wire, None, 0, {}
             wire.close()
             self._show(0)
 

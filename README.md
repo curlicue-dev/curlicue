@@ -109,7 +109,7 @@ These are tokens a second. A token is about three quarters of a word. Your compu
 
 **Settings > Sync > Switch on.** Then press **Add another PC**, and type the code that you see there on your other computer. That is all: no account.
 
-Your chats, memory and instructions are then the same on all your computers. They are locked on your PC before they leave it. The server (`cloud/vault.js`, at Cloudflare) keeps them, up to 10 MB of text, and cannot read them: only your computers have the key. It does see how much there is, when it changes, and from which internet address. **Delete it from the server** removes it there, and what nobody asked for in 180 days goes by itself. If you lose all your computers, nobody can open it.
+Your chats, memory and instructions are then the same on all your computers. They are locked on your PC before they leave it. The server (`cloud/vault.js`, at Cloudflare) keeps them, up to 10 MB of text, and cannot read them: only your computers have the key. It does see how much there is, when it changes, when your computers are on, and from which internet address. **Delete it from the server** removes it there, and what nobody asked for in 180 days goes by itself. If you lose all your computers, nobody can open it.
 
 Pictures stay on the computer where they are, until you switch on **Pictures too**, on both computers. Then they go from one to the other while both are on, those in chats and those of the Image section. They are locked in the same way, and pass through the server without being kept there. A picture that you delete on one computer stays on the other.
 
