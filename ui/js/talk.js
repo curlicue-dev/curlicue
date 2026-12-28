@@ -9,7 +9,7 @@ import { BUSY, JOB, OPEN } from "./words.js";
 import { stream, waiting } from "./waiting.js";
 import { recorder } from "./voice.js";
 import { attach, PICTURES } from "./attach.js";
-import { card, forget, inPlace, placing, readReport, resultCard, runner, typeOut } from "./cards.js";
+import { card, cookAt, forget, inPlace, placing, readReport, resultCard, runner, typeOut } from "./cards.js";
 import { kitchen } from "./cook.js";
 import { pagesOf, showable, stage, titleOf } from "./stage.js";
 import { EXAMPLES, toolMenu } from "./tools.js";
@@ -37,7 +37,7 @@ let writing = false;
 const results = () => [...(view.talk?.entries || []).filter((e) => e.who === "you"), ...(view.queued || [])].map((e) => readReport(e.text)?.fixed).filter(Boolean);
 function block(kind, code, busy) {
   if (showable(kind, code) && (code.length > 400 || tools.includes("pages"))) return h("button", { class: "sheet-card", disabled: busy, onclick: () => act.page(code) }, icon("page"), h("span", {}, h("b", { class: "clip" }, titleOf(code)), h("span", { class: `faint small num ${busy ? "typing" : ""}` }, busy ? `Writing it: ${code.split("\n").length} lines` : `${code.split("\n").length} lines. Press to open`)));
-  return card(kind, code, busy && writing, { say: (text, slowly) => act.say(text, slowly), cook: (recipe) => act.cook(recipe), free: !state.private || !view.working, sent: (fixed) => results().includes(fixed) });      // an answer that was stopped is not being written any more
+  return card(kind, code, busy && writing, { say: (text, slowly) => act.say(text, slowly), cook: (recipe, step) => act.cook(recipe, step), chat: () => current, free: !state.private || !view.working, sent: (fixed) => results().includes(fixed) });      // an answer that was stopped is not being written any more
 }
 const below = (kind, code, busy) => (busy || state.private || !/^(python|py|python3)$/.test(kind) || !view.tools?.some((t) => t.key === "code") ? null : runner(code, (text, now) => (now ? act.say(text) : act.put(text))));
 /** Saved chats and private mode have the same orders, with another name in front. */
@@ -55,6 +55,12 @@ async function open(id = current) {
   if (!view.models.some((m) => m.key === picked && m.ready)) picked = view.models.find((m) => m.ready)?.key || "";
   draw?.();
 }
+/** Somebody clicked on a timer: to its chat, and to the step in the cooking view. */
+on("timer-open", async ({ key, id, step, chat }) => {
+  if (state.private !== key.startsWith("p")) return toast("That recipe is in a saved chat. Leave private mode to open it.");
+  if (!document.querySelector(".talk-main")) { tell("go", { to: "chat" }); await open(chat); } else if (current !== chat) await open(chat);
+  if (current !== chat || !cookAt(id, step)) toast("That recipe is not there any more.");
+});
 const redraw = onFrame(() => draw?.());
 function hear(message) {
   if (message.goto) { if (message.problem) toast(message.problem); if (message.id === current) return open(message.goto); return; }
@@ -178,7 +184,7 @@ export function talkRoom() {
     },
     toEnd() { goal = "end"; draw(); },
     /** Opens a recipe over the panel, or with null closes it. */
-    cook(recipe) { if (recipe) { cookChat = current; stove.start(recipe); } else stove.close(); },
+    cook(recipe, step) { if (recipe) { cookChat = current; stove.start(recipe, step); } else stove.close(); },
     page(code) { theatre.show(code); room.classList.add("staged"); },
   };
   const theatre = stage({ say: (text) => act.say(text), aim: (what) => { aimed = what; draw(); input.focus(); }, closed: () => room?.classList.remove("staged") });

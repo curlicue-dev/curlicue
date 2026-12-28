@@ -50,39 +50,43 @@ export function scaled(amount, times) {
     return nice(value * times);
   });
 }
-const COMMON = /^(large|small|medium|fresh|ground|chopped|sliced|diced|minced|grated|dried|whole|extra|virgin|cooked|unsalted|salted|plain|optional|taste|with|into|from)$/;
+const COMMON = /^(large|small|medium|fresh|ground|chopped|sliced|diced|minced|grated|dried|whole|extra|virgin|cooked|unsalted|salted|plain|optional|taste|with|into|from|boneless|skinless|light|dark|sweet)$/;
 /** Which ingredients a step uses, by their names: the last word of each ("garlic" of "cloves of garlic"), or a word that no other ingredient has. */
 export function usedIn(step, names) {
-  const words = names.map((name) => (name.toLowerCase().replace(/\(.*?\)|,.*/g, "").match(/\p{L}+/gu) || []).filter((w) => !COMMON.test(w))), said = (w) => new RegExp(`(?<!\\p{L})${w.replace(/(?<=o|sh|ch|x|ss)es$|(?<!s)s$/, "")}(es|s)?(?!\\p{L})`, "iu").test(step);
-  return names.map((_, i) => i).filter((i) => words[i].some((w, n) => (n === words[i].length - 1 ? w.length > 2 : w.length > 3 && !words.some((other, k) => k !== i && other.includes(w))) && said(w)));
+  const split = (text) => (text.toLowerCase().match(/\p{L}+/gu) || []).filter((w) => !COMMON.test(w)), said = (w) => new RegExp(`(?<!\\p{L})${w.replace(/(?<=o|sh|ch|x|ss)es$|(?<!s)s$/, "")}(es|s)?(?!\\p{L})`, "iu").test(step);
+  const words = names.map((name) => { const bare = name.replace(/\(.*?\)/g, ""), front = split(bare.split(",")[0]); return front.length ? front : split(bare); });      // "boneless, skinless chicken thighs" has its name after the comma
+  const alone = (w, i) => !words.some((other, k) => k !== i && other.includes(w));
+  return names.map((_, i) => i).filter((i) => words[i].some((w, n) => alone(w, i) && w.length > (n === words[i].length - 1 ? 2 : 3) && said(w)));      // "pepper" alone does not say which pepper
 }
 export function swapWords(good, title, people) { return `I don't have ${good} for “${title}”. What can I use instead? Say in a line which swap is best and what it changes, then write the whole recipe again with it, for ${people}.`; }
 const redraw = new Map();                                        // the card of each recipe that was drawn last, for what is done in the cooking view
+/** Opens the cooking view of a recipe that is on the page, at a step. False if it is not there. */
+export function cookAt(id, step) { return redraw.get(id)?.begin(step) || false; }
 let asking = false;
-function recipe(source, busy, { say, cook } = {}) {
+function recipe(source, busy, { say, cook, chat } = {}) {
   const all = pairs(source), one = (name) => plain(all.find(([k]) => k === name)?.[1] || ""), many = (...names) => all.filter(([k]) => names.includes(k)).map(([, v]) => split(plain(v)));
   const goods = many("ingredient", "ingredients"), steps = many("step", "steps"), tips = all.filter(([k]) => k === "tip" || k === "tips").map(([, v]) => v), title = one("title") || "Recipe";
   if (!goods.length && !steps.length) return null;
   const base = Math.max(1, parseInt(one("serves") || one("servings"), 10) || 2), m = memory(source, () => ({ serves: base, have: [], done: [] })), s = m.all, body = h("div", { class: "recipe" });
   const id = `${state.private ? "p" : "c"}${mark(source)}`, amount = (i) => scaled(goods[i][0], s.serves / base);
   const good = (i) => h("span", {}, goods[i][0] && h("b", { class: "num" }, `${amount(i)} `), goods[i][1]);
-  const clock = (i, words) => { const long = parseFloat(steps[i][0]); return long > 0 && long < 1000 && timer(`${id}${i}`, long, steps[i][1].slice(0, 60), title, words?.(long)); };
+  const clock = (i, words) => { const long = parseFloat(steps[i][0]); return long > 0 && long < 1000 && timer(`${id}${i}`, long, steps[i][1].slice(0, 60), title, words?.(long), { id, step: i, chat: chat?.() }); };
   /** Asks the model what to use in place of an ingredient. */
   const swap = (i) => !busy && say && h("button", { class: "small quiet swap", title: `I don't have ${goods[i][1]}: ask what to use instead`, onclick: async () => {
     if (asking) return;
     asking = true;
     try { if (await say(swapWords([amount(i), goods[i][1]].filter(Boolean).join(" "), title, s.serves))) cook?.(null); } finally { asking = false; }
   } }, "Substitute");
-  const begin = () => cook({ title, goods, steps, tips, s, good, swap, flip: (list, i) => (redraw.get(id) || (() => {}))(list, i), used: (i) => usedIn(steps[i][1], goods.map(([, n]) => n)), plain: (i) => steps[i][1], timer: (i) => clock(i, (long) => `Start ${long} min timer`) });
+  const begin = (step) => cook({ title, goods, steps, tips, s, good, swap, flip: (list, i) => redraw.get(id)?.flip(list, i), used: (i) => usedIn(steps[i][1], goods.map(([, n]) => n)), plain: (i) => steps[i][1], timer: (i) => clock(i, (long) => `Start ${long} min timer`) }, step);
   const flip = (list, i) => { s[list] = s[list].includes(i) ? s[list].filter((x) => x !== i) : [...s[list], i]; m.save(); draw(); };
   const people = (by) => { s.serves = Math.min(99, Math.max(1, s.serves + by)); m.save(); draw(); };
   function draw() {
-    body.replaceChildren(h("div", { class: "row small muted" }, h("span", { class: "row stepper" }, h("button", { class: "icon small", "aria-label": "Fewer people", disabled: s.serves < 2, onclick: () => people(-1) }, "−"), h("b", { class: "num" }, `Serves ${s.serves}`), h("button", { class: "icon small", "aria-label": "More people", onclick: () => people(1) }, "+")), one("time") && h("span", {}, one("time")), s.serves !== base && h("button", { class: "quiet small", onclick: () => { s.serves = base; m.save(); draw(); } }, "Back to the original"), !busy && cook && steps.length > 0 && h("button", { class: "small main cook-start", onclick: begin }, icon("pot"), s.done.length > 0 && s.done.length < steps.length ? "Carry on cooking" : "Start cooking")),
+    body.replaceChildren(h("div", { class: "row small muted" }, h("span", { class: "row stepper" }, h("button", { class: "icon small", "aria-label": "Fewer people", disabled: s.serves < 2, onclick: () => people(-1) }, "−"), h("b", { class: "num" }, `Serves ${s.serves}`), h("button", { class: "icon small", "aria-label": "More people", onclick: () => people(1) }, "+")), one("time") && h("span", {}, one("time")), s.serves !== base && h("button", { class: "quiet small", onclick: () => { s.serves = base; m.save(); draw(); } }, "Back to the original"), !busy && cook && steps.length > 0 && h("button", { class: "small main cook-start", onclick: () => begin() }, icon("pot"), s.done.length > 0 && s.done.length < steps.length ? "Carry on cooking" : "Start cooking")),
       h("div", { class: "recipe-parts" }, goods.length > 0 && h("ul", { class: "goods" }, goods.map((_, i) => h("li", {}, h("label", { class: s.have.includes(i) ? "done" : "" }, h("input", { type: "checkbox", checked: s.have.includes(i), onchange: () => flip("have", i) }), good(i)), swap(i)))),
         steps.length > 0 && h("ol", { class: "steps" }, steps.map(([, text], i) => h("li", { class: s.done.includes(i) ? "done" : "" }, h("button", { class: "step-mark num", "aria-pressed": String(s.done.includes(i)), "aria-label": `Step ${i + 1} is done`, onclick: () => flip("done", i) }, s.done.includes(i) ? icon("check") : i + 1), h("div", {}, inline(text)), clock(i))))),
       ...tips.map((t) => h("p", { class: "small muted" }, inline(`Tip: ${t}`))), busy ? h("div", { class: "faint small typing" }, "Writing it down") : "");
   }
-  redraw.set(id, flip);
+  if (!busy) redraw.set(id, { flip, begin: (step) => { if (!body.isConnected || !steps[step]) return false; begin(step); return true; } });
   draw();
   return frame("recipe", "pot", title, body, busy ? [] : [small("copy", "Copy the shopping list", () => copy(goods.filter((_, i) => !s.have.includes(i)).map(([a, n]) => `- ${[scaled(a, s.serves / base), n].filter(Boolean).join(" ")}`).join("\n")))]);
 }

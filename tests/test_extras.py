@@ -39,6 +39,27 @@ class Tools(unittest.TestCase):
         room.models.chat = lambda messages, **_: asked.append(messages[0]["content"]) or room._from_model("stream", {"part": "reply", "text": "ok"})
         return room, asked
 
+    def test_the_cooking_view_cannot_be_stretched_by_a_long_step(self):
+        style = (Path(__file__).resolve().parent.parent / "ui/css/cards.css").read_text("utf-8")
+        self.assertRegex(style, r"\.cook \{[^}]*grid-template: [^;}]*/ minmax\(0, 1fr\)")
+        self.assertRegex(style, r"\.cook-middle \{[^}]*grid-template-columns: \d+px minmax\(0, 1fr\) \d+px")
+
+    def test_the_bell_of_a_timer(self):
+        with tempfile.TemporaryDirectory() as home:
+            source = (config.UI_DIR / "js" / "sound.js").read_text("utf-8")
+            (Path(home) / "sound.js").write_text(re.sub(r"^export ", "", source, flags=re.M), "utf-8")
+            check = """// load: sound.js
+test("it rings and then dies out", () => {
+  const data = new Float32Array(44100 * 2.6); ringOf(data, 44100);
+  const loudest = (from, to) => data.slice(from * 44100, to * 44100).reduce((most, v) => Math.max(most, Math.abs(v)), 0);
+  if (!(data.every(Number.isFinite))) throw new Error("not so");
+  if (!(loudest(0, 1.3) > 0.4 && loudest(0, 2.6) <= 0.501)) throw new Error("not so");
+  if (!(loudest(2.4, 2.6) < 0.005)) throw new Error("not so");
+});"""
+            rows = run_page_tests(Workspace(Path(home)), {"test_sound.js": check}, 30).tests
+        self.assertEqual([(r["name"], r["error"]) for r in rows if not r["ok"]], [])
+        self.assertEqual(len(rows), 1)
+
     def test_the_tools_menu_stays_on_the_page_while_you_switch(self):
         root = Path(__file__).resolve().parent.parent / "ui/js"
         self.assertEqual((root / "tools.js").read_text("utf-8").count('class: "menu-list"'), 1)
@@ -113,7 +134,8 @@ class Tools(unittest.TestCase):
     def test_the_cards_count_right(self):
         """The part of cards.js that calculates, as a plain script in the hidden browser."""
         source = (config.UI_DIR / "js" / "cards.js").read_text("utf-8")
-        source = re.sub(r"^import [^\n]+\n", "", source, flags=re.M).replace("export function", "function")
+        source = re.sub(r"^import [^\n]+\n", "", source, flags=re.M)
+        source = re.sub(r"^export ", "", source, flags=re.M)
         (self.home / "cards.js").write_text("const state = {}; const matchMedia = () => ({}); const h = () => ({}), icon = h, svg = h, inline = h;\n" + source, "utf-8")
         same = lambda name, code, answer: f"test({json.dumps(name)}, () => assertEqual(JSON.stringify({code}), {json.dumps(json.dumps(answer, separators=(',', ':'), ensure_ascii=False), ensure_ascii=False)}));"
         value = 'const value = (text, given) => { const rows = lines(text); const all = worth(rows, given); return rows.map((r) => all.get(r.name.toLowerCase())).map((v) => v instanceof Error ? "wrong" : Math.round(v * 1000) / 1000); };'
@@ -137,11 +159,13 @@ class Tools(unittest.TestCase):
                       ["Sky: a “test”", 1, [["right", "Jupiter", "Jupiter", False], ["wrong", "St. Venus", "Mr. Mars", True], ["skipped", "", "Earth", False]], True]),
                  same("what a step uses", """((names) => ["Fry the garlic and onion in the oil.", "Add the chicken and one clove.", "Pour in the stock, then the tomatoes.", "Set the table.", "Boil the eggplant."].map((t) => usedIn(t, names)))(["cloves of garlic, crushed", "red onion", "olive oil", "chicken thighs", "chicken stock", "ripe tomato", "large eggs"])""",
                       [[0, 1, 2], [0], [4, 5], [], []]),
+                 same("which chicken and which pepper", """((names) => ["Pat the chicken dry, then rub with salt and pepper.", "Toss in the bell pepper.", "Pour in the cream."].map((t) => usedIn(t, names)))(["boneless, skinless chicken thighs", "red bell pepper (about 1/4)", "salt and black pepper", "cream (or light chicken stock)"])""",
+                      [[0, 2], [1], [3]]),
                  same("the message for a swap", 'swapWords("200 g butter", "Cake", 4).startsWith("I don\'t have 200 g butter for “Cake”.") && swapWords("a", "b", 4).endsWith("for 4.")', True),
                  same("another question under a result, or none", '((text) => { const { fixed } = readReport(text); return [readReport(`${fixed}\\n\\nWhy?\\n\\nReally?`).ask, readReport(fixed).ask, readReport(fixed).rows.length]; })(report("Sky", questions(pairs("q: Ours?\\na*: Earth\\na: Pluto")), { 0: 0 }))', ["Why?\n\nReally?", "", 1]),
                  same("another message is no result", '[readReport("I finished the quiz, it was fun.\\n\\n1. a\\n\\nb"), readReport("")]', [None, None])]
         rows = run_page_tests(Workspace(self.home), {"test_cards.js": "\n".join(tests)}, 30).tests
-        self.assertEqual(([(r["name"], r["error"]) for r in rows if not r["ok"]], len(rows)), ([], 19))
+        self.assertEqual(([(r["name"], r["error"]) for r in rows if not r["ok"]], len(rows)), ([], 20))
 
 
 if __name__ == "__main__":

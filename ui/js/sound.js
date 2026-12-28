@@ -103,6 +103,31 @@ function hiss(from, to, long, loud, kind = "bandpass", q = 1, wait = 0, rise = 0
   s.connect(f); f.connect(g); g.connect(out); g.connect(room); s.start(at, Math.random() * 2); s.stop(at + long + 0.02);
 }
 
+/** The ring of a wind-up kitchen timer: a hammer runs against a small steel bell, slows down with its spring, and the bell rings on. */
+export function ringOf(data, rate) {
+  const one = new Float32Array(Math.ceil(rate * 1.5)), base = 1720;
+  struck(base, [[1, 0.42, 1.3], [1.0035, 0.34, 1.15], [2.63, 0.3, 0.62], [2.641, 0.2, 0.55], [4.72, 0.17, 0.3], [7.1, 0.08, 0.14]], 0.00003, 0.05)(one, rate);      // two of each, close together: no bell is quite round, and that makes it shimmer
+  let at = 0.01, gap = 0.043;
+  for (let n = 0; at < 1.25; n++) {
+    const from = Math.floor(at * rate), loud = (n % 2 ? 0.62 : 1) * some(0.8, 1.1) * Math.min(1, 0.55 + n * 0.12);      // the hammer hits harder one way than the other
+    for (let i = 0; i < one.length && from + i < data.length; i++) data[from + i] += one[i] * loud;
+    at += gap * some(0.93, 1.07); gap *= 1.022;
+  }
+  for (const [late, part] of [[0.011, 0.28], [0.019, 0.2], [0.031, 0.13]]) { const by = Math.floor(late * rate); for (let i = data.length - 1; i >= by; i--) data[i] += data[i - by] * part; }      // the table and the walls
+  let top = 0, low = 0;
+  for (let i = 0; i < data.length; i++) { low += (data[i] - low) * 0.62; data[i] = low; top = Math.max(top, Math.abs(low)); }
+  for (let i = 0; i < data.length; i++) data[i] *= 0.5 / top * Math.min(1, (data.length - i) / (rate * 0.2));
+}
+let ringing = null;
+/** Rings once. It is not a toy, so it also sounds when those are silent. */
+export function bell() {
+  try {
+    const own = new AudioContext(), s = own.createBufferSource();
+    if (!ringing || ringing.sampleRate !== own.sampleRate) { ringing = own.createBuffer(1, Math.ceil(own.sampleRate * 2.6), own.sampleRate); ringOf(ringing.getChannelData(0), own.sampleRate); }
+    s.buffer = ringing; s.connect(own.destination); s.onended = () => own.close(); s.start();
+  } catch { /* it is still shown */ }
+}
+
 export const sfx = {
   pop: (high = 1) => { if (ready("pop", 0.018)) hit("cork", 0.75, some(0.8, 1.25) * high); },
   tick: (i = 0, loud = 0.25) => { if (ready("tick", 0.022)) hit("twig", loud * 1.5, pitch(i) / 262); },
