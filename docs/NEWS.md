@@ -2,6 +2,20 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.21.0
+
+There and back again, and a report when something does not work.
+
+### New
+- **Copy and go back**: when you asked from another program, one press copies the answer and brings you back to where you were. Then press Ctrl+V
+- **Write a report**: when something does not work, Curlicue writes down what your PC is made of and what went wrong, for whoever helps you. You read it first and take out what you like. No chats are in it, and nothing is sent. It is in the settings, and beside each problem
+- The tour shows how to ask from any program, with the switch for it
+
+### Better
+- **A game goes on when you make the window bigger**, or switch to the full screen. Before, it started anew
+- The list of toys has more room while something is running
+- "Make it friendlier" keeps what you wrote, and "Write a reply" answers as you, not as the sender
+
 ## 1.20.0
 
 Help in every program, not only in Curlicue.
