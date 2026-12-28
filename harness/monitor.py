@@ -243,6 +243,7 @@ def reading():
         "ram_total": memory.total // 2**20,
         "ram_free": memory.available // 2**20,
         "gpu_used": _card_used() if own_card() else gpu_mb(),
+        "gpu_own": bool(own_card()),
         "gpu_total": own_card() or config.GPU_LIMIT_MB,
         "gpu_own": bool(own_card()),
         "commit_used": (memory.total_commit - memory.available_commit) // 2**20,

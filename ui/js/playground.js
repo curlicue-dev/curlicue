@@ -3,7 +3,7 @@ import { h, icon } from "./util.js";
 import { fullButton } from "./full.js";
 import { sound, soundChoice } from "./sound.js";
 import { state } from "./state.js";
-import { hurry, pace, SPEEDS } from "./toybox.js";
+import { hurry, pace, power, SPEEDS } from "./toybox.js";
 import { find, groups, inGroup, isLoved, keepGroup, lastGroup, love } from "./toy_shelf.js";
 import { lucky, TOYS } from "./toys.js";
 
@@ -31,6 +31,10 @@ export function toyRoom() {
   }
   const voice = h("button", { class: "icon quiet", onclick: () => { may.flip(); label(); } }), label = () => { voice.replaceChildren(icon(may.on ? "speaker" : "mute")); voice.title = may.on ? "Sound is on" : "Sound is off"; voice.setAttribute("aria-label", "Sound"); voice.setAttribute("aria-pressed", String(may.on)); };
   label();
+  const card = state.gauges?.gpu_own; power.usual = Boolean(card);
+  let shown = 0, counted = 0; const rate = h("span", { class: "num" }), strong = h("button", { onclick: () => { power.flip(); fine = pace(); shown = 0; counted = performance.now(); rate.textContent = ""; strength(); } }, icon("spark"), h("span", {}, "Performance"), rate);
+  const strength = () => { strong.classList.toggle("main", power.on); strong.setAttribute("aria-pressed", String(power.on)); strong.title = power.on ? "Every picture that your screen can show, and sharp. Press to save power" : "Saves power and leaves room for the model. Press for smoother pictures"; };
+  strength();
   let times = 1;
   const fast = h("button", { title: "Fast forward (F)", onclick: () => { times = SPEEDS[(SPEEDS.indexOf(times) + 1) % SPEEDS.length]; quick(); } }), quick = () => { fast.replaceChildren(icon("fast"), times === 1 ? "Fast forward" : `${times}× speed`); fast.classList.toggle("main", times > 1); };
   quick();
@@ -40,9 +44,10 @@ export function toyRoom() {
     if (!room.isConnected) return;                               // another section was opened
     requestAnimationFrame(frame);
     const model = state.latest.model, working = model?.model && model.state !== "empty";   // then the graphics chip is needed there: 30 pictures a second, less sharp
-    if (document.hidden || time - last < (working || toy?.slow ? 30 : 14)) return;
-    const dt = Math.max(0.001, Math.min(0.034, (time - last) / 1000 || 0.016)), w = canvas.clientWidth, tall = canvas.clientHeight, ratio = Math.min(working ? 1 : 2, fine(time, w, tall, toy));
-    last = time;
+    if (document.hidden || time - last < power.wait(toy, working && (!power.on || model.state !== "ready"))) return;
+    const dt = Math.max(0.001, Math.min(0.034, (time - last) / 1000 || 0.016)), w = canvas.clientWidth, tall = canvas.clientHeight, ratio = Math.min(working && !power.on ? 1 : 2, fine(time, w, tall, toy));
+    last = time; shown++;
+    if (time - counted > 1000) { rate.textContent = `${Math.round(shown * 1000 / (time - counted))} a second`; counted = time; shown = 0; }
     if (w < 50 || tall < 50) return;
     if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(tall * ratio)) { canvas.width = Math.round(w * ratio); canvas.height = Math.round(tall * ratio); }
     if (!toy || Math.abs(wide - w) > 60 || Math.abs(high - tall) > 60) { toy = TOYS[chosen].make(w, tall); [wide, high] = [w, tall]; }
@@ -54,13 +59,13 @@ export function toyRoom() {
   }
   const place = (event, down) => { const box = canvas.getBoundingClientRect(); return { x: event.clientX - box.left - box.width / 2, y: event.clientY - box.top - box.height / 2, down }; };
   canvas.addEventListener("pointermove", (event) => { mouse = place(event, event.buttons > 0); });
-  canvas.addEventListener("pointerdown", (event) => { canvas.setPointerCapture(event.pointerId); mouse = place(event, true); toy?.poke?.(mouse.x, mouse.y); });
+  canvas.addEventListener("pointerdown", (event) => { canvas.setPointerCapture(event.pointerId); room.focus({ preventScroll: true }); mouse = place(event, true); toy?.poke?.(mouse.x, mouse.y); });
   canvas.addEventListener("pointerup", () => { if (mouse) mouse.down = false; });
   canvas.addEventListener("pointerleave", () => { mouse = null; });
-  const keys = (event) => { if (event.target === search) { if (event.key === "Enter" && listed()[0]) { show(listed()[0]); room.focus(); } if (event.key === "Escape") { search.value = ""; shelf(); room.focus(); } return; } if (event.key === "/") { event.preventDefault(); search.focus(); } if (event.key === "ArrowRight") step(1); if (event.key === "ArrowLeft") step(-1); if (event.key === "f") fast.click(); if (event.key === "r" && !event.ctrlKey) show(lucky(chosen)); };
+  const keys = (event) => { if (event.target === search) { if (event.key === "Enter" && listed()[0]) { show(listed()[0]); room.focus(); } if (event.key === "Escape") { search.value = ""; shelf(); room.focus(); } return; } if (!event.ctrlKey && !event.altKey && !event.metaKey && !event.target.closest?.("button") && toy?.key?.(event.key, true)) return event.preventDefault(); if (event.key === "/") { event.preventDefault(); search.focus(); } if (event.key === "ArrowRight") step(1); if (event.key === "ArrowLeft") step(-1); if (event.key === "f") fast.click(); if (event.key === "r" && !event.ctrlKey) show(lucky(chosen)); };
   const side = h("div", { class: "toy-shelf", onkeydown: keys }, search, kinds, row);
-  const room = h("section", { class: "toy-room", tabindex: "-1", onkeydown: keys },
-    h("div", { class: "row toy-bar" }, h("button", { class: "icon", title: "The one before (left arrow)", "aria-label": "The toy before", onclick: () => step(-1) }, icon("prev")), title, star, h("button", { class: "icon", title: "The next one (right arrow)", "aria-label": "The next toy", onclick: () => step(1) }, icon("next")), hint, fullButton(), h("button", { title: "Show a random toy (R)", onclick: () => show(lucky(chosen)) }, icon("dice"), "Random"), fast, voice, h("button", { class: "icon quiet", title: "Start this toy again", "aria-label": "Start this toy again", onclick: () => show(chosen) }, icon("again"))),
+  const room = h("section", { class: "toy-room", tabindex: "-1", onkeydown: keys, onkeyup: (event) => toy?.key?.(event.key, false) },
+    h("div", { class: "row toy-bar" }, h("button", { class: "icon", title: "The one before (left arrow)", "aria-label": "The toy before", onclick: () => step(-1) }, icon("prev")), title, star, h("button", { class: "icon", title: "The next one (right arrow)", "aria-label": "The next toy", onclick: () => step(1) }, icon("next")), hint, fullButton(), h("button", { title: "Show a random toy (R)", onclick: () => show(lucky(chosen)) }, icon("dice"), "Random"), strong, fast, voice, h("button", { class: "icon quiet", title: "Start this toy again", "aria-label": "Start this toy again", onclick: () => show(chosen) }, icon("again"))),
     canvas);
   show(chosen);
   requestAnimationFrame((time) => { room.focus(); frame(time); });

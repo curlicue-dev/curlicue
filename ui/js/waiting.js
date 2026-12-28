@@ -4,7 +4,7 @@ import { h, icon } from "./util.js";
 import { sound, soundChoice } from "./sound.js";
 import { post, state } from "./state.js";
 import { squirrel } from "./squirrel.js";
-import { hurry, pace, SPEEDS } from "./toybox.js";
+import { hurry, pace, power, SPEEDS } from "./toybox.js";
 import { lucky, pick, TOYS } from "./toys.js";
 
 const WORDS = {
@@ -89,7 +89,7 @@ export function waiting({ small = false } = {}) {
     sound(toys && may.on);
     requestAnimationFrame(frame);
     if (!toys) { if (time - last < 60) return; last = time; tellTime(time, part(time)); return; }
-    if (time - last < (toy?.slow ? 30 : 14)) return;                                // 60 pictures a second are enough on a faster screen
+    if (time - last < (power.on ? 14 : toy?.slow ? 30 : 14)) return;                     // 60 pictures a second are enough here: something else is working
     const dt = Math.max(0.001, Math.min(0.034, (time - last) / 1000 || 0.016)), w = canvas.clientWidth, tall = canvas.clientHeight, ratio = Math.min(w * tall < 2e5 ? 2 : 1.25, fine(time, w, tall, toy));
     last = time;
     if (!w || !tall) return;

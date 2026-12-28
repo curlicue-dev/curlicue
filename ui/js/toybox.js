@@ -60,10 +60,31 @@ export function cells(cols, rows) {
 export const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
 /** The model needs the graphics chip too. When the pictures come too slowly, the next ones are drawn a bit less finely. Give it the time of each frame and the size, it answers with the sharpness. A big picture never gets more than 1.1 million dots: MEASURED with tests/toys_gpu.py, dots times pictures per second is what costs the graphics chip, and no toy may use more than 5% of it. A toy with slow: true gets 30 pictures a second on purpose, and may ask for more dots. */
-export function pace() {
+function saving() {
   const levels = [1.5, 1.2, 1, 0.8]; let level = 0, last = 0, slow = 0;
   return (time, w, tall, toy) => { const took = time - last; last = time; if (took > 0 && took < 200) slow += (took - slow) * 0.03; if (slow > (toy?.slow ? 48 : 25) && level < levels.length - 1) { level++; slow = toy?.slow ? 33 : 16; } return Math.min(levels[level], devicePixelRatio || 1, Math.sqrt((toy?.dots || 1.1e6) / (w * tall || 1))); };
 }
+
+/** Performance mode: as many pictures a second as the screen shows, and sharp. Without a choice it is on for a computer with a graphics card of its own. */
+export const power = {
+  usual: false,
+  get on() { try { const said = localStorage.getItem("toys-power"); return said === null ? this.usual : said === "1"; } catch { return this.usual; } },
+  flip() { try { localStorage.setItem("toys-power", this.on ? "0" : "1"); } catch { this.usual = !this.usual; } return this.on; },
+  /** Milliseconds that have to pass before the next picture. busy: a model works, and it needs the graphics chip too. */
+  wait(toy, busy) { return this.on ? (busy ? 14 : 3) : toy?.slow || busy ? 30 : 14; },
+};
+let quickest = 1000;                                             // the time between two pictures that this screen can do
+/** Only when a powerful computer cannot keep up either, the pictures get less sharp. At most as many dots as a 4K screen has. */
+function full() {
+  const levels = [2, 1.5, 1.2, 1, 0.8]; let level = 0, last = 0, usual = 0, seen = 0;
+  return (time, w, tall) => {
+    const took = time - last; last = time;
+    if (took > 0 && took < 200) { usual = usual ? usual + (took - usual) * 0.03 : took; if (++seen > 40) quickest = Math.min(quickest, usual); }
+    if (seen > 90 && usual > Math.max(12, quickest * 1.7) && level < levels.length - 1) { level++; seen = 0; usual = 0; }
+    return Math.min(levels[level], devicePixelRatio || 1, Math.sqrt(8.3e6 / (w * tall || 1)));
+  };
+}
+export function pace() { const [a, b] = [saving(), full()]; return (time, w, tall, toy) => (power.on ? b : a)(time, w, tall, toy); }
 
 /** For toys with many long lines: the processor paints them, and only the finished picture goes to the graphics chip. MEASURED: such lines took 300 to 380 MB of graphics memory, this way it is 70 to 90 MB, and faster too. fine below 1 paints fewer dots. */
 export const inked = (make, fine = 1) => (w, tall) => {

@@ -2,6 +2,22 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.9.0
+
+Seven new toys, and a performance mode for fast computers.
+
+### New
+- Chess against the computer, with three levels. Drag a piece or click it, and take moves back
+- Pinball, with flippers on the arrow keys, targets, and several balls at once
+- Acorn run: run, jump and collect acorns through the woods, with the arrow keys and space or with the mouse
+- Peg shooter: aim, shoot, and clear the orange pegs
+- Steamboat: an old film in black and white. Click to spin the wheel, and pull the cord for the whistle
+- Laser room: turn the mirrors until the beam lights every crystal
+- Corner logo: it bounces around, and now and then it hits the corner exactly
+
+### Better
+- Toys: “Performance” draws as many pictures a second as your screen shows, and sharper. It is on by itself with a graphics card of its own, and the button says how many pictures a second you get
+
 ## 1.8.0
 
 A model that works on this computer for you, built into Curlicue.

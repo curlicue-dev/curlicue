@@ -318,6 +318,41 @@ class Waiting(unittest.TestCase):
             self.tab.pump(0.8)
             self.assertEqual((room.chats(), self.js("document.querySelectorAll('.slot-list .talk').length")), ([], 0))
 
+    # ------------------------------------------------------------ the toys that need more than a picture
+    def toy(self, code):
+        """Runs code in the page of the app, with TOYS, a pen that draws nowhere anybody sees, and rest(milliseconds)."""
+        return json.loads(self.js("(async () => { const { TOYS } = await import('/js/toys.js'), pen = document.createElement('canvas').getContext('2d'), rest = (ms) => new Promise((done) => setTimeout(done, ms)), frame = (toy, mouse = null) => toy.frame(pen, 0.0167, { time: performance.now(), shape: 1, mouse }); %s })().then(JSON.stringify)" % code))
+
+    def test_the_rules_of_chess(self):
+        known = [("", 3, 8902), ("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1", 3, 97862), ("8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", 4, 43238), ("rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8", 3, 62379)]
+        found = self.toy("const c = await import('/js/chess.js'); return %s.map(([fen, deep]) => c.count(c.setUp(fen || undefined), deep));" % json.dumps(known))
+        self.assertEqual(found, [n for *_, n in known])          # these numbers are known: en passant, castling and promotion are in them
+
+    def test_chess_answers_a_move(self):
+        said = self.toy("""const t = TOYS.chess.make(600, 600), S = 600 * 0.94 / 8, at = (c, r) => [(c - 3.5) * S, (r - 3.5) * S]; localStorage.setItem('toy-chess-level', '0'); frame(t);
+            t.poke(...at(4, 6)); t.poke(...at(4, 4)); const first = t.now();
+            for (let k = 0; k < 300 && t.now().moves.length < 2; k++) { frame(t); await rest(15); } const then = t.now(); t.poke(...at(4, 4)); t.poke(...at(4, 1)); return [first, then, t.now().moves.length];""")
+        self.assertEqual((said[0]["moves"], said[0]["side"], said[0]["mine"]), (["e4"], -1, True))
+        self.assertEqual((len(said[1]["moves"]), said[1]["side"], said[2]), (2, 1, 2))      # it answered, and a pawn does not jump over the board
+
+    def test_pinball_and_the_run_can_be_played_with_keys(self):
+        said = self.toy("""const p = TOYS.pinball.make(900, 600), r = TOYS.run.make(900, 600); p.key(' ', true); for (let k = 0; k < 70; k++) frame(p); p.key(' ', false); let most = 0; for (let k = 0; k < 900; k++) { frame(p); most = Math.max(most, p.now().score); }
+            r.key('ArrowRight', true); for (let k = 0; k < 40; k++) frame(r); return [most, r.now().x, p.key('x', true)];""")
+        self.assertGreater(said[0], 0)
+        self.assertGreater(said[1], 4)
+        self.assertFalse(said[2])
+
+    def test_performance_mode(self):
+        self.js("[...document.querySelectorAll('.link')].find((l) => l.textContent === 'Toys').click()")
+        self.tab.pump(1.5)
+        button = "[...document.querySelectorAll('.toy-bar button')].find((b) => b.textContent.startsWith('Performance'))"
+        on = self.js(f"{button}.getAttribute('aria-pressed')")
+        self.assertRegex(self.js(f"{button}.textContent"), r"\d+ a second")
+        self.js(f"{button}.click()")
+        self.assertNotEqual(self.js(f"{button}.getAttribute('aria-pressed')"), on)
+        waits = self.toy("const { power } = await import('/js/toybox.js'), all = () => [power.wait({ slow: true }, false), power.wait({}, false), power.wait({}, true)]; localStorage.setItem('toys-power', '1'); const fast = all(); localStorage.setItem('toys-power', '0'); const saving = all(); localStorage.removeItem('toys-power'); return [fast, saving];")
+        self.assertEqual(waits, [[3, 3, 14], [30, 14, 30]])
+
     # ------------------------------------------------------------ what runs, in every section
     def test_running_work_is_shown_beside_the_toys_and_told_when_ready(self):
         c = self.centre

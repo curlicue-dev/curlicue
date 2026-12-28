@@ -2,10 +2,10 @@
 import { TOYS } from "./toys.js";
 
 export const GROUPS = {
-  Games: "coins tetris sandtetris snake bricks space swing hole katamari pegs pool stack merge slice marblerace fight dungeon",
+  Games: "chess run pinball pegshooter laser coins tetris sandtetris snake bricks space swing hole katamari pegs pool stack merge slice marblerace fight dungeon",
   Puzzles: "parking cube maze life opening unwrap border guess",
   Physics: "rings marbles trampoline dominoes cradle pendulums chaos chain press jelly cloth gears magnet ferro",
-  Calm: "clocks snow rain mirror gold zen lava pond tree swirl water sand wrap popcorn fireworks spiro",
+  Calm: "corner boat clocks snow rain mirror gold zen lava pond tree swirl water sand wrap popcorn fireworks spiro",
   Music: "hop walls marimba harp plate",
   Living: "creature octopus flock slime foodweb",
   Worlds: "airport train planets planetmaker galaxy pipes",
@@ -14,6 +14,8 @@ export const GROUPS = {
 // Other words that somebody may look for
 const ALSO = {
   mirror: "glass pattern colours symmetry gems",
+  boat: "steamboat captain wheel old cartoon film ship", run: "platform jump squirrel forest",
+  chess: "board king queen checkmate", corner: "dvd logo screensaver bounce television", laser: "beam mirror light bounce reflect", pinball: "arcade flipper machine", pegshooter: "peg balls bucket cannon",
   coins: "arcade money gold machine penny",
   rain: "window drops water weather night fog glass city",
   snow: "snowflake ice winter frost crystal",
