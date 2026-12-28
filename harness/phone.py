@@ -20,6 +20,7 @@ NAME, LOOK, PING = "curlicue.v1", 0.2, 45
 LONGEST = 700_000                       # letters of one message. Longer chats go without their beginning
 WAITS = (2, 4, 8, 15, 30, 60)
 MOST_TEXT = 40_000
+MOST_PICTURE = 900_000                  # letters of all pictures of one message: the server passes on a million bytes at most. The phone makes them smaller first
 
 
 def _entry(e):
@@ -29,7 +30,7 @@ def _entry(e):
 
 
 class Phone:
-    ACTIONS = ("hello", "open", "send", "again", "stop")
+    ACTIONS = ("hello", "open", "send", "again", "stop", "look")
 
     def __init__(self, talk, tell=lambda message: None, server=None, file=None):
         self.talk, self.tell, self.server, self.file = talk, tell, server or config.PHONE_SERVER, file or FILE
@@ -209,10 +210,23 @@ class Phone:
         text = str(d.get("text", ""))
         if len(text) > MOST_TEXT:
             raise CommandError("That is too long.")
-        found = self.talk.send(text, str(d.get("model", "")), self._mine(d.get("id")), bool(d.get("thinking")))
+        pictures = [str(p) for p in d.get("pictures") or []]
+        if len(pictures) > 3 or sum(map(len, pictures)) > MOST_PICTURE:
+            raise CommandError("Those pictures are too big.")
+        found = self.talk.send(text, str(d.get("model", "")), self._mine(d.get("id")), bool(d.get("thinking")), images=pictures)
         self.watched[phone] = found["id"]
         self.say("sent", phone=phone, id=found["id"], key=str(d.get("key", ""))[:32])
         self._send_chat(found["id"])
+
+    def _do_look(self, phone, d):
+        """One picture of a chat that the phone can see."""
+        name, at, number = self._mine(d["id"]), int(d["at"]), int(d.get("number", 0))
+        entries = self.talk.view(name)["talk"]["entries"] if name else []
+        found = pictures_of(entries[at]) if 0 <= at < len(entries) else []
+        if not 0 <= number < len(found):
+            raise CommandError("That picture is not there any more.")
+        data = found[number] if len(found[number]) <= MOST_PICTURE else ""      # nothing here can make it smaller
+        self.say("picture", phone=phone, id=name, at=at, number=number, data=data)
 
     def _do_again(self, phone, d):
         self.talk.again(self._mine(d["id"]), str(d.get("model", "")), bool(d.get("thinking")))
@@ -229,7 +243,7 @@ class Phone:
 
     def _state(self):
         return {"talks": [{k: t[k] for k in ("id", "title", "updated", "pinned", "state")} for t in self._talks()[:200]],
-                "models": [{k: m[k] for k in ("key", "name", "about", "thinks")} for m in self.talk.choices() if m["ready"]]}
+                "models": [{**{k: m[k] for k in ("key", "name", "about", "thinks")}, "sees": bool(m["sees"] or self.talk.eye())} for m in self.talk.choices() if m["ready"]]}
 
     def _send_chat(self, name):
         view = self.talk.view(name)

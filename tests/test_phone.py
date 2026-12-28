@@ -22,7 +22,9 @@ import config
 from harness import lock, wire
 from harness.files import CommandError
 from harness.pages import PageResult, _Browser, _Tab
+from harness import phone as phones
 from harness.phone import Phone
+from harness.room import with_pictures
 from tests import test_talk
 from tools import cloud
 
@@ -113,16 +115,19 @@ class Talk:
         return [{**{k: t[k] for k in ("id", "title", "updated", "here")}, "pinned": False, "state": ""} for t in self.all.values()]
 
     def choices(self):
-        return [{"key": "good", "name": "Good One", "about": "Good", "thinks": True, "ready": True, "path": "C:/private/place"}, {"key": "gone", "name": "Gone", "about": "", "thinks": False, "ready": False}]
+        return [{"key": "good", "name": "Good One", "about": "Good", "thinks": True, "sees": True, "ready": True, "path": "C:/private/place"}, {"key": "gone", "name": "Gone", "about": "", "thinks": False, "sees": False, "ready": False}]
 
     def view(self, name):
         return {"talk": json.loads(json.dumps(self.all[name])), "working": self.working and self.open is self.all[name], "status": self.status, "queued": []}
 
-    def send(self, text, model, name="", thinking=False):
+    def eye(self):
+        return ""
+
+    def send(self, text, model, name="", thinking=False, images=()):
         if text == "too much":
             raise CommandError("This chat is full.")
         talk = self.all[name or self.add(text[:30], [])]
-        talk["entries"] += [{"who": "you", "text": text}, {"who": "model", "text": ""}]
+        talk["entries"] += [{"who": "you", "text": text, **with_pictures(list(images))}, {"who": "model", "text": ""}]
         self.open, self.working, self.halted = talk, True, False
         threading.Thread(target=self.write, args=(talk,), daemon=True).start()
         return {"id": talk["id"]}
@@ -240,7 +245,7 @@ class WhatAPhoneMayDo(Base):
     def test_it_sees_chats_but_not_those_that_stay_here(self):
         p = self.pocket(self.ready())
         self.assertEqual([t["title"] for t in self.first["talks"]], ["Dinner"])
-        self.assertEqual(self.first["models"], [{"key": "good", "name": "Good One", "about": "Good", "thinks": True}])
+        self.assertEqual(self.first["models"], [{"key": "good", "name": "Good One", "about": "Good", "thinks": True, "sees": True}])
         p.say("open", id=self.talk.known)
         self.assertEqual([e["text"] for e in p.hear("chat")["entries"]], ["What can I cook?", "**Prawns** with rice."])
         for name in (self.talk.here, "../../x", 5):
@@ -274,6 +279,23 @@ class WhatAPhoneMayDo(Base):
         p.say("hello")
         p.hear("state")
         self.assertFalse(self.talk.halted)
+
+    def test_a_picture_goes_there_and_comes_back(self):
+        p, small, big = self.pocket(self.ready()), "data:image/jpeg;base64,AAAA", "data:image/png;base64," + "A" * phones.MOST_PICTURE
+        self.assertTrue(self.first["models"][0]["sees"])
+        p.say("send", text="", model="good", pictures=[small, small + "BBBB"])
+        name = p.hear("sent")["id"]
+        self.assertEqual(p.hear("chat")["entries"][0]["pictures"], 2)
+        p.say("look", id=name, at=0, number=1)
+        self.assertEqual(p.hear("picture")["data"], small + "BBBB")
+        for ask in ({"at": 0, "number": 2}, {"at": -1}, {"at": 99}, {"at": 0, "id": self.talk.here}):
+            p.say("look", **{"id": name, **ask})
+            self.assertEqual(p.hear("picture", "problem")["t"], "problem")
+        p.say("send", text="", model="good", pictures=[big])
+        self.assertIn("too big", p.hear("sent", "problem")["text"])
+        self.talk.all[self.talk.known]["entries"][0]["image"] = big
+        p.say("look", id=self.talk.known, at=0)
+        self.assertEqual(p.hear("picture")["data"], "")
 
     def test_nothing_else_is_possible(self):
         p = self.pocket(self.ready())
@@ -410,6 +432,22 @@ class ThePage(Base):
             wait("document.querySelector('.box .main').getAttribute('aria-label') === 'Send'")
             self.assertEqual(js("document.querySelector('.prose').textContent.trim()"), self.talk.open["entries"][-1]["text"].strip())
             self.assertEqual(js("[document.documentElement.scrollWidth <= innerWidth, location.hash.length]"), [True, 46])
+            js("""(async () => { const c = document.createElement('canvas'); c.width = 3000; c.height = 2000; const p = c.getContext('2d'); p.fillStyle = '#c33'; p.fillRect(0, 0, 3000, 2000);
+                const f = new File([await new Promise((ok) => c.toBlob(ok))], 'a.png', { type: 'image/png' }), all = new DataTransfer(); all.items.add(f); const i = document.querySelector('input[type=file]'); i.files = all.files; i.dispatchEvent(new Event('change')); })()""")
+            wait("document.querySelectorAll('.strip img').length === 1")
+            if os.environ.get("PHONE_SHOT"):
+                tab.pump(0.3)
+                tab.screenshot(Path(os.environ["PHONE_SHOT"]) / "strip.png")
+            js("document.querySelector('.box .main').click()")
+            wait("document.querySelector('.mine .photo')?.naturalWidth === 1536 && !document.querySelector('.strip img')")
+            js("document.querySelector('[aria-label=\"All chats\"]').click()")
+            js("document.querySelector('.talks button:last-child').click()")
+            wait("document.querySelectorAll('.photos button').length === 1")
+            js("document.querySelector('.photos button').click()")
+            wait("document.querySelector('.mine .photo')?.naturalWidth === 1536")
+            if os.environ.get("PHONE_SHOT"):
+                tab.pump(0.3)
+                tab.screenshot(Path(os.environ["PHONE_SHOT"]) / "shown.png")
             self.phone.switch(False)
             wait("document.querySelector('.where').textContent === 'PC is off'")
             self.phone.switch(True)

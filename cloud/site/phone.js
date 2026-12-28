@@ -59,8 +59,12 @@ async function open(data) {
   if (d.n <= heard) return; heard = d.n;
   if (d.phone && d.phone !== me) return;
   if (d.t === "state") { state.talks = d.talks; state.models = d.models; if (!state.models.some((m) => m.key === model)) model = state.models[0]?.key || ""; draw(); }
-  else if (d.t === "sent") { waits = null; if (state.id === "" || state.id === d.id) { state.id = d.id; input.value = ""; grow(); } draw(); }
-  else if (d.t === "chat" && d.id === state.id) { state.chat = d; draw(); }
+  else if (d.t === "sent") { waits = null; if (pictures.length) { sent = { id: d.id, pictures }; pictures = []; } if (state.id === "" || state.id === d.id) { state.id = d.id; input.value = ""; grow(); } draw(); }
+  else if (d.t === "chat" && d.id === state.id) {
+    if (sent?.id === d.id) { const at = d.entries.findLastIndex((e) => e.who === "you"); if (d.entries[at]?.pictures === sent.pictures.length) { sent.pictures.forEach((data, i) => looks.set(`${at + d.cut}/${i}`, photo(data))); sent = null; } }
+    state.chat = d; draw();
+  }
+  else if (d.t === "picture" && d.id === state.id) { if (d.data) looks.set(`${d.at}/${d.number}`, photo(d.data)); else toast("This picture is too big to send. It is on your PC."); draw(); }
   else if (d.t === "live" && d.id === state.id && state.chat) {
     const last = state.chat.entries.at(-1); if (!last || last.who === "you") return; if (last.text.length < d.at) return say("open", { id: d.id });
     last.text = last.text.slice(0, d.at) + d.text; state.chat.status = d.status; state.chat.working = true; soon();
@@ -72,36 +76,55 @@ const again = () => { if (document.hidden || !secret) return; if (!socket || soc
 document.addEventListener("visibilitychange", again); addEventListener("online", again); addEventListener("pageshow", again);
 
 // ---------------------------------------------------------------- what is seen
+let pictures = [], sent = null; const looks = new Map();             // pictures to send, those just sent, and those that are shown
 let waits = null;                                                // what was sent and not answered for yet
 const app = document.getElementById("app"), input = h("textarea", { rows: 1, placeholder: "Ask anything…", "aria-label": "Your message", enterkeyhint: "enter" });
 const grow = () => { input.style.height = "auto"; input.style.height = `${input.scrollHeight}px`; };
 input.addEventListener("input", () => { grow(); buttons(); });
 const head = h("header"), main = h("main"), foot = h("footer"), choice = h("select", { "aria-label": "Model", onchange: () => { model = choice.value; keep("model", model); buttons(); } });
+const file = h("input", { type: "file", accept: "image/*", multiple: true, hidden: true, onchange: async () => {
+  for (const one of [...file.files].slice(0, 3 - pictures.length)) try { pictures.push(await smaller(one)); } catch { toast("That picture cannot be used."); }
+  file.value = ""; buttons();
+} });
+const photo = (data) => h("img", { src: data, alt: "A picture", class: "photo" });
+/** A photo of a phone has far more points than a model looks at, so it is made smaller before it leaves the phone. That also drops the place where it was taken. */
+async function smaller(one) {
+  const whole = await createImageBitmap(one), paper = document.createElement("canvas"), pen = paper.getContext("2d");
+  for (let side = 1536, good = 0.86; ; side *= 0.8, good -= 0.05) {
+    const scale = Math.min(1, side / Math.max(whole.width, whole.height)); paper.width = Math.max(1, Math.round(whole.width * scale)); paper.height = Math.max(1, Math.round(whole.height * scale));
+    pen.fillStyle = "#fff"; pen.fillRect(0, 0, paper.width, paper.height); pen.drawImage(whole, 0, 0, paper.width, paper.height);
+    const data = paper.toDataURL("image/jpeg", good); if (data.length < 290000 || side < 300) return data;
+  }
+}
+const add = h("button", { class: "plain round", "aria-label": "Add a picture", onclick: () => file.click() }, icon("image")), strip = h("div", { class: "strip" });
 const think = h("button", { class: "plain think", onclick: () => { thinking = !thinking; keep("think", thinking ? "1" : "0"); buttons(); } }, icon("brain"), "Think"), go = h("button", { class: "main round" });
-foot.append(h("div", { class: "box" }, input, h("div", { class: "row" }, h("div", { class: "grow" }, choice), think, go)));
+foot.append(h("div", { class: "box" }, strip, input, file, h("div", { class: "row" }, add, h("div", { class: "grow" }, choice), think, go)));
 app.append(head, main, foot);
 main.addEventListener("scroll", () => { bottom = main.scrollHeight - main.scrollTop - main.clientHeight < 80; });
 const working = () => Boolean(state.chat?.working), ready = () => state.line && state.pc && boot;
 
 function send() {
-  if (working() && !input.value.trim()) return say("stop");
-  const words = input.value.trim(); if (!words || waits || !ready() || !model) return;
+  const words = input.value.trim(), empty = !words && !pictures.length;
+  if (working() && empty) return say("stop");
+  if (empty || waits || !ready() || !model) return;
   waits = letters(crypto.getRandomValues(new Uint8Array(6))); const mine = waits; bottom = true; buttons();
-  say("send", { id: state.id || "", text: words, model, thinking: thinking && Boolean(state.models.find((m) => m.key === model)?.thinks), key: waits });
-  setTimeout(() => { if (waits === mine) { waits = null; toast("No answer from your PC. Your words are still here."); buttons(); } }, 15000);
+  say("send", { id: state.id || "", text: words, model, thinking: thinking && Boolean(state.models.find((m) => m.key === model)?.thinks), key: waits, ...(pictures.length ? { pictures } : {}) });
+  setTimeout(() => { if (waits === mine) { waits = null; toast("No answer from your PC. Your words are still here."); buttons(); } }, pictures.length ? 60000 : 15000);
 }
 go.addEventListener("click", send);
 function buttons() {
-  const stop = working() && !input.value.trim(); go.replaceChildren(icon(stop ? "stop" : "send")); go.setAttribute("aria-label", stop ? "Stop" : "Send"); go.disabled = !ready() || Boolean(waits) || (!stop && (!input.value.trim() || !model));
+  const empty = !input.value.trim() && !pictures.length, stop = working() && empty; go.replaceChildren(icon(stop ? "stop" : "send")); go.setAttribute("aria-label", stop ? "Stop" : "Send"); go.disabled = !ready() || Boolean(waits) || (!stop && (empty || !model));
+  add.hidden = !state.models.find((m) => m.key === model)?.sees; add.disabled = pictures.length > 2 || Boolean(waits);
+  strip.replaceChildren(...pictures.map((data, i) => h("button", { class: "plain", "aria-label": "Take this picture out", disabled: Boolean(waits), onclick: () => { pictures.splice(i, 1); buttons(); } }, photo(data), icon("cross"))));
   think.hidden = !state.models.find((m) => m.key === model)?.thinks; think.setAttribute("aria-pressed", String(thinking));
   const key = JSON.stringify(state.models); if (choice.dataset.key !== key) { choice.dataset.key = key; choice.replaceChildren(...state.models.map((m) => h("option", { value: m.key }, m.name))); } choice.value = model; choice.hidden = !state.models.length;
 }
-const show = (id) => { state.id = id; state.list = id === null; state.chat = null; bottom = true; if (id !== null) say("open", { id }); draw(); };
+const show = (id) => { state.id = id; state.list = id === null; state.chat = null; looks.clear(); bottom = true; if (id !== null) say("open", { id }); draw(); };
 const when = (t) => { const d = new Date(t * 1000), same = d.toDateString() === new Date().toDateString(); return same ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString([], { day: "numeric", month: "short" }); };
 const middle = (title, ...rest) => { const s = squirrel(74); s.play?.(1); return h("div", { class: "middle" }, s, h("h2", {}, title), ...rest); };
 
-function entry(e, last) {
-  if (e.who === "you") return h("div", { class: "mine" }, e.pictures ? h("div", { class: "faint" }, e.pictures === 1 ? "A picture" : `${e.pictures} pictures`) : null, e.files ? h("div", { class: "faint" }, e.files.join(", ")) : null, e.text);
+function entry(e, last, at) {
+  if (e.who === "you") return h("div", { class: "mine" }, e.pictures ? h("div", { class: "photos" }, Array.from({ length: e.pictures }, (_, i) => looks.get(`${at}/${i}`) || (state.models.some((m) => "sees" in m) ? h("button", { class: "faint", onclick: () => say("look", { id: state.id, at, number: i }) }, icon("image"), "Show the picture") : h("span", { class: "faint" }, "A picture")))) : null, e.files ? h("div", { class: "faint" }, e.files.join(", ")) : null, e.text);
   return h("div", {}, e.text ? h("div", { class: "prose" }, markdown(e.text)) : null, last && working() && !e.text ? h("div", { class: "busy" }, state.chat.status || "Thinking") : null, e.note ? h("p", { class: "faint" }, e.note) : null);
 }
 let shown = "";
@@ -117,7 +140,7 @@ function draw() {
     else if (!state.chat) main.replaceChildren(state.id === "" ? middle("What is on your mind?") : h("p", { class: "busy" }, "Fetching the chat"));
     shown = key; if (lost || state.list || !state.chat) return;
   }
-  const c = state.chat, list = c.entries.map((e, i) => entry(e, i === c.entries.length - 1)); if (c.cut) list.unshift(h("p", { class: "faint" }, "The beginning of this long chat is only on your PC.")); for (const w of c.waiting || []) list.push(h("div", { class: "mine waiting" }, w));
+  const c = state.chat, list = c.entries.map((e, i) => entry(e, i === c.entries.length - 1, i + c.cut)); if (c.cut) list.unshift(h("p", { class: "faint" }, "The beginning of this long chat is only on your PC.")); for (const w of c.waiting || []) list.push(h("div", { class: "mine waiting" }, w));
   main.replaceChildren(h("div", { class: "chat", role: "log" }, list)); if (bottom) main.scrollTop = main.scrollHeight;
 }
 const soon = onFrame(draw);
