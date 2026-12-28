@@ -485,7 +485,7 @@ class Waiting(unittest.TestCase):
         said = self.toy(tools + """
             const s = TOYS.stack.make(500, 500); s.poke(0, 0); let before = 9; for (let k = 0; k < 900 && s.now().floors < 4; k++) { go(s, 1); const off = s.now().off; if (off !== null && before < 0 && off >= 0) s.poke(0, 0); before = off === null ? 9 : off; }
             const m = TOYS.merge.make(500, 500); m.poke(0, 0); for (let k = 0; k < 40; k++) { go(m, 25, { x: 0, y: 0 }); m.poke(0, 0); }
-            const c = TOYS.chain.make(500, 500); c.poke(0, 0); go(c, 1200);
+            const c = TOYS.chain.make(500, 500); for (let k = 0; k < 20 && !localStorage.getItem('toy-chain'); k++) { c.poke(0, 0); go(c, 200); }      // now and then nothing is there to be hit
             const v = TOYS.space.make(500, 500); v.poke(0, 0); go(v, 400, { x: 0, y: 200, down: true }); const own = v.now();
             const h = TOYS.hole.make(500, 500); h.poke(); for (let k = 0; k < 90 && (k < 8 || !localStorage.getItem('toy-hole')); k++) go(h, 60, { x: k % 2 ? 200 : -200, y: k % 3 ? 100 : -100 });      // the city is another one each time: until it swallowed something
             const mine = kept(), floors = [s.now().floors, Number(localStorage.getItem('toy-stack'))]; go(s, 60 * 20); const later = Number(localStorage.getItem('toy-stack'));
