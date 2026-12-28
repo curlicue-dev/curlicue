@@ -101,7 +101,7 @@ function golfToy(w, tall) {
       if (sunk && !done) { const n = strokes - hole.par; banner(pen, strokes === 1 ? "Hole in one!" : n < 0 ? `${-n} under par` : n === 0 ? "Par" : `${n} over par`, 0, py(4.6), z * 1.6, n <= 0 ? GOLD : CREAM); }
       if (done) { banner(pen, `${sum} strokes for nine holes, par is ${par()}`, 0, py(4.2), z * 1.45, GOLD); if (mine) banner(pen, best ? "Your best round. Click for another" : "Click for another round", 0, py(5.4), z); } else if (!mine) banner(pen, "Click to play", 0, tall / 2 - z * 1.2, z); else if (!at && !strokes && !aim) banner(pen, "Drag back from the ball, and let go", 0, tall / 2 - z * 1.2, z);
     },
-    poke(x, y) { if (!mine) { mine = true; card = []; done = false; begin(0); return; } if (done) { if (rest > 0.7) { done = false; card = []; begin(0); } return; } if (sunk > 0.4) return next(); if (live() && Math.hypot(x - px(ball.x), y - py(ball.y)) < U * 2.2) aim = { x, y, down: true }; },
+    poke(x, y) { if (!mine) { mine = true; card = []; done = false; begin(0); } if (done) { if (rest > 0.7) { done = false; card = []; begin(0); } return; } if (sunk > 0.4) return next(); if (live() && Math.hypot(x - px(ball.x), y - py(ball.y)) < U * 2.2) aim = { x, y, down: true }; },
   };
   function pull(m) { return [(px(ball.x) - m.x) / U * 4.2, (py(ball.y) - m.y) / U * 4.2]; }
 }

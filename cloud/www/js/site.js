@@ -172,3 +172,10 @@ if (crypto.subtle) {
   middle.addEventListener("keydown", (event) => { const go = { ArrowRight: 1, ArrowLeft: -1 }[event.key], next = go && middle.children[[...middle.children].indexOf(event.target) + go]; if (next) { event.preventDefault(); next.focus(); } });
   field.addEventListener("input", seal); near($("#sealed"), seal);
 }
+
+// ---------------------------------------------------------------- the film
+{
+  const film = $("#film"), video = $("video", film);
+  $("#watch").addEventListener("click", (event) => { event.preventDefault(); film.showModal(); video.play().catch(() => { /* then the button of the player does it */ }); });
+  film.addEventListener("close", () => video.pause()); film.addEventListener("click", (event) => { if (event.target === film) film.close(); });
+}

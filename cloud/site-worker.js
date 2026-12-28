@@ -25,6 +25,16 @@ async function guard(request, env, at) {
   return env.PASSWORD && until > Date.now() / 1000 && proof === await sign(env.PASSWORD, `door ${until}`) ? null : door("");
 }
 
+/** An iPhone asks for a film in pieces, and plays nothing if it gets the whole. */
+export async function part(request, found) {
+  const [, from, to] = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get("Range") || "") || [], headers = new Headers(found.headers); headers.set("Accept-Ranges", "bytes");
+  if (found.status !== 200 || (!from && !to)) return new Response(found.body, { status: found.status, headers });
+  const all = await found.arrayBuffer(), size = all.byteLength, first = from ? +from : Math.max(0, size - +to), last = from && to ? Math.min(+to, size - 1) : size - 1;
+  if (first > last) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
+  headers.set("Content-Range", `bytes ${first}-${last}/${size}`); headers.set("Content-Length", String(last - first + 1));
+  return new Response(all.slice(first, last + 1), { status: 206, headers });
+}
+
 export default {
   async fetch(request, env) {
     const at = new URL(request.url);
@@ -32,6 +42,7 @@ export default {
     if (env.DOOR !== "open") { const stopped = await guard(request, env, at); if (stopped) return stopped; }
     if (at.pathname !== "/download") {
       const found = await env.ASSETS.fetch(request);
+      if (/^video\//.test(found.headers.get("Content-Type") || "")) return part(request, found);
       if (!/^text\/html/.test(found.headers.get("Content-Type") || "")) return found;
       const page = new Response(found.body, found); page.headers.set("Cache-Control", "no-cache, no-transform");      // or Cloudflare puts its visitor counter into the page
       return page;

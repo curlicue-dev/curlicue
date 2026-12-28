@@ -64,7 +64,9 @@ class OnAScreen(unittest.TestCase):
     def walk(self, size):
         box = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(box.cleanup)
-        house = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Files, directory=cloud.build_site(Path(box.name) / "www")))
+        site = cloud.build_site(Path(box.name) / "www")
+        (site / "worker.js").write_text((config.PROJECT_DIR / "cloud" / "site-worker.js").read_text("utf-8"), "utf-8")
+        house = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Files, directory=site))
         house.asked, house.handle_error = [], lambda *a: None
         threading.Thread(target=house.serve_forever, args=(0.05,), daemon=True).start()
         self.addCleanup(house.server_close)
@@ -159,6 +161,19 @@ class OnAScreen(unittest.TestCase):
         say("Again")
         wait("document.querySelector('#opened').textContent === 'Again' && !document.querySelector('.hit')")
         self.assertEqual((len(self.house.asked), [str(e) for e in self.result.errors]), (asked, []))
+        # the film: nothing of it is loaded before somebody wants it, then it plays, and it stops with its window
+        self.assertFalse([path for path in self.house.asked if "film.mp4" in path])
+        js("document.querySelector('#watch').click()")
+        wait("document.querySelector('#film').open && document.querySelector('#film video').currentTime > 0.3", 20)
+        self.assertEqual(js("(() => { const v = document.querySelector('#film video'); return [v.videoWidth, v.videoHeight, v.duration > 25 && v.duration < 35, v.error]; })()"), [1600, 1000, True, None])
+        js("document.querySelector('#film button').click()")
+        self.tab.pump(0.3)
+        self.assertEqual(js("[document.querySelector('#film').open, document.querySelector('#film video').paused]"), [False, True])
+        # an iPhone asks for it in pieces
+        js("""(async () => { const { part } = await import("/worker.js"), file = () => new Response(new Uint8Array(100).map((_, i) => i), { headers: { "Content-Type": "video/mp4" } }), out = [];
+            for (const range of ["bytes=0-1", "bytes=90-", "bytes=-5", "bytes=50-900", "bytes=100-", null]) { const r = await part(new Request("/film.mp4", range ? { headers: { Range: range } } : {}), file()), d = new Uint8Array(await r.arrayBuffer()); out.push([r.status, r.headers.get("Content-Range"), d.length, d[0] ?? -1]); } window.pieces = out; })()""")
+        wait("window.pieces")
+        self.assertEqual(js("window.pieces"), [[206, "bytes 0-1/100", 2, 0], [206, "bytes 90-99/100", 10, 90], [206, "bytes 95-99/100", 5, 95], [206, "bytes 50-99/100", 50, 50], [416, "bytes */100", 0, -1], [200, None, 100, 0]])
         # the slider
         js("(() => { const g = document.querySelector('#gb'); g.value = 3; g.dispatchEvent(new Event('input')); })()")
         self.assertEqual(js("[document.querySelector('#gbout').textContent, document.querySelector('#fits').textContent]"), ["16 GB", "A bigger one that is still quick, or a strong one for code."])

@@ -773,6 +773,12 @@ class Waiting(unittest.TestCase):
             t.poke(0, 0); go(3); const [x, y] = t.now().sling, u = t.now().unit; out.before = t.now().left; t.poke(x, y); go(2, { x: x - 1, y, down: true }); go(1, { x: x - 1, y, down: false }); out.tiny = t.now().left; t.poke(x, y); go(3, { x: x - u * 1.9, y, down: true }); go(1, { x: x - u * 1.9, y, down: false }); out.after = t.now().left; out.state = t.now().state; go(500); out.end = t.now().state; return out;""")
         self.assertEqual((3, 3, 2, "fly"), (said["before"], said["tiny"], said["after"], said["state"])); self.assertIn(said["end"], ("aim", "won"))
 
+    def test_the_very_first_pull_counts(self):
+        """Until somebody touches it, a game shows itself. The first press ends that, and is a pull already."""
+        said = self.toy("""const t = TOYS.slingshot.make(1000, 560); let time = 0; const go = (n, mouse = null) => { for (let k = 0; k < n; k++) t.frame(pen, 1 / 60, { mouse, time: time += 16 }); };
+            go(3); const [x, y] = t.now().sling, u = t.now().unit; t.poke(x, y); go(3, { x: x - u * 1.9, y, down: true }); go(1, { x: x - u * 1.9, y, down: false }); return [t.now().left, t.now().state];""")
+        self.assertEqual([2, "fly"], said)
+
     def test_the_pins_have_an_answer_and_a_wrong_way(self):
         said = self.toy("""const F = await import("/js/forest_toys.js"), out = { right: F.PINS.map((l) => F.tryPins(l, l.answer)) }; out.wrong = F.PINS.slice(1).map((l) => l.pins.some((_, i) => F.tryPins(l, [i]) === "lost"));
             const t = TOYS.pins.make(900, 600); let time = 0; const go = (n) => { for (let k = 0; k < n; k++) t.frame(pen, 1 / 60, { mouse: null, time: time += 16 }); };

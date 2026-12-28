@@ -169,6 +169,7 @@ test("it rings and then dies out", () => {
         value = 'const value = (text, given) => { const rows = lines(text); const all = worth(rows, given); return rows.map((r) => all.get(r.name.toLowerCase())).map((v) => v instanceof Error ? "wrong" : Math.round(v * 1000) / 1000); };'
         tests = ["// load: cards.js", value,
                  same("amounts", '[scaled("1 1/2 cups", 2), scaled("200-250 g", 2), scaled("½ tsp", 3), scaled("2 tins (400 g each)", 2), scaled("a pinch", 2), scaled("0.5 l", 0.5), scaled("1 to 2", 3)]', ["3 cups", "400-500 g", "1½ tsp", "4 tins (400 g each)", "a pinch", "¼ l", "3 to 6"]),
+                 same("one bar too many in an ingredient", '["1 | cup | water", "200 g | rice", "2 | egg | beaten", "salt", "1 | tbsp | oil |", "3 |"].map(good)', [["1 cup", "water"], ["200 g", "rice"], ["2", "egg, beaten"], ["", "salt"], ["1 tbsp", "oil"], ["3", ""]]),
                  same("order of signs", 'value("a = 2 + 3 * 4\\nb = (2 + 3) * 4\\nc = 2 ^ 3 ^ 2\\nd = -2 ^ 2\\ne = 10 - 4 - 3")', [14, 20, 512, -4, 3]),
                  same("names with spaces, in any order", 'value("fuel cost = distance / 100 * use per 100 km * 2\\ndistance = 640 | km\\nuse per 100 km = 7.5 | litres")', [96, 640, 7.5]),
                  same("percent and money", 'value("price = $1,200 | $\\ntip = 10%\\ntotal = price * (1 + tip)\\nhalf = price * 50%")', [1200, 0.1, 1320, 600]),
@@ -194,7 +195,7 @@ test("it rings and then dies out", () => {
                  same("another question under a result, or none", '((text) => { const { fixed } = readReport(text); return [readReport(`${fixed}\\n\\nWhy?\\n\\nReally?`).ask, readReport(fixed).ask, readReport(fixed).rows.length]; })(report("Sky", questions(pairs("q: Ours?\\na*: Earth\\na: Pluto")), { 0: 0 }))', ["Why?\n\nReally?", "", 1]),
                  same("another message is no result", '[readReport("I finished the quiz, it was fun.\\n\\n1. a\\n\\nb"), readReport("")]', [None, None])]
         rows = run_page_tests(Workspace(self.home), {"test_cards.js": "\n".join(tests)}, 30).tests
-        self.assertEqual(([(r["name"], r["error"]) for r in rows if not r["ok"]], len(rows)), ([], 21))
+        self.assertEqual(([(r["name"], r["error"]) for r in rows if not r["ok"]], len(rows)), ([], 22))
 
 
 if __name__ == "__main__":

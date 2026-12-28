@@ -91,7 +91,7 @@ function slingToy(w, tall) {
       const y = -tall / 2 + z * 1.3; say(pen, `Level ${level + 1}`, -w / 2 + z, y, z * 1.05, CREAM, "600", "left"); say(pen, mine && streak ? `${streak} in a row${record.best > streak ? `, best ${record.best}` : ""}` : record.best ? `Best ${record.best} in a row` : "", w / 2 - z, y, z * 0.9, DIM, "", "right");
       if (state === "won") banner(pen, mine ? (best && streak > 1 ? `The nuts are safe. ${streak} in a row, your best` : "The nuts are safe. Click for the next level") : "The nuts are safe", 0, -tall * 0.2, z * 1.4, GOLD); else if (state === "lost") banner(pen, mine ? "The crows laugh. Click to try again" : "The crows laugh", 0, -tall * 0.2, z * 1.4); else if (!mine) banner(pen, "Click to play", 0, tall / 2 - z * 1.3, z); else if (!level && left === LEVELS[0].many && state === "aim" && !pull) banner(pen, "Pull the squirrel back, and let go", 0, tall / 2 - z * 1.3, z);
     },
-    poke(x, y) { if (!mine) { mine = true; level = 0; streak = 0; begin(); return; } if (state === "won") { if (clock > 0.6) { level++; begin(); } return; } if (state === "lost") { if (clock > 0.6) begin(); return; } if (state === "aim" && Math.hypot(x - px(SLING[0]), y - py(SLING[1])) < U * 1.5) pull = { x, y, down: true }; },
+    poke(x, y) { if (!mine) { mine = true; level = 0; streak = 0; begin(); } if (state === "won") { if (clock > 0.6) { level++; begin(); } return; } if (state === "lost") { if (clock > 0.6) begin(); return; } if (state === "aim" && Math.hypot(x - px(SLING[0]), y - py(SLING[1])) < U * 1.5) pull = { x, y, down: true }; },
   };
 }
 

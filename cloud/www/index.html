@@ -28,7 +28,7 @@
   <div class="words">
     <h1>Your own AI, on&nbsp;your own&nbsp;PC.</h1>
     <p class="lead">Made for people who don't want to learn about AI. You press one button. Curlicue finds the best model for your computer, makes it fast, and you start talking.</p>
-    <p class="act"><a class="button big" href="/download">Download for Windows</a><a class="quiet" href="#speed">See how it works</a></p>
+    <p class="act"><a class="button big" href="/download">Download for Windows</a><a class="quiet play" id="watch" href="/film.mp4"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg>Watch it, 30 seconds</a></p>
     <p class="small">Free forever. Windows 10 and 11. No account.</p>
   </div>
 </section>
@@ -163,6 +163,7 @@
   </div></div>
 </section>
 </main>
+<dialog class="film" id="film" aria-label="Curlicue in 30 seconds"><video controls playsinline muted preload="none" poster="/film.jpg" width="1600" height="1000"><source src="/film.mp4" type="video/mp4"></video><form method="dialog"><p class="small">The real app, recorded on a laptop. There is no sound.</p><button class="button ghost small" autofocus>Close</button></form></dialog>
 
 <footer class="bottom"><div class="wrap"><p class="brand"><img src="/icon.svg" alt="" width="34" height="34">Curlicue</p><nav aria-label="More"><a href="/download">Download</a><a href="https://github.com/curlicue-dev/curlicue">Code</a><a href="https://github.com/curlicue-dev/curlicue/releases">What is new</a><a href="https://github.com/curlicue-dev/curlicue/issues">Report a problem</a><a href="/privacy">Privacy</a></nav><p class="small">This page sets no cookies and counts no visitors.</p></div></footer>
 <script type="module" src="/js/site.js"></script>
