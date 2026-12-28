@@ -111,12 +111,13 @@ function katamariToy(w, tall) {
   const sky = Array.from({ length: 90 }, () => [between(-0.5, 0.5) * w, between(-0.5, 0.3) * tall, between(0.6, 1.8)]), rand = Array.from({ length: 64 }, () => Math.random());
   const blend = (a, b, t) => `rgb(${[1, 3, 5].map((i) => Math.round(mix(parseInt(a.slice(i, i + 2), 16), parseInt(b.slice(i, i + 2), 16), t))).join()})`;
   const length = (cm) => { const d = cm * 2; const [n, u] = d < 100 ? [d, "cm"] : d < 1e5 ? [d / 100, "m"] : d < 1e11 ? [d / 1e5, "km"] : [d / 1e11, "million km"]; return `${n < 10 ? n.toFixed(1) : Math.round(n).toLocaleString("en")} ${u}`; };
+  const LEAP = 8.4;                                                // it rises 2.7 times its radius, and the biggest thing in the way needs 1.5
   const LAND = 0.12;                                               // things sink a little into the ground, so that they look planted
   return {
-    poke() { if (Z <= 0.02 * R && !ending) { jump = 1; } },
+    poke() { if (!ending) jump = 0.28; },
     frame(pen, dt, { time, mouse }) {
-      const push = mouse ? clamp(1 + (mouse.x / w) * 1.7, 0.25, 1.9) : 1.05; v += ((slow > 0 ? 0.25 : push) - v) * Math.min(1, dt * 3.5); slow -= dt; const go = ending ? 1.2 : v * 3.1;
-      X += go * R * dt; turn += go * dt; scroll += go * dt; if (jump) { vz = 5.6 * R; jump = 0; sfx.boing(3, 0.25); }
+      const push = mouse ? clamp(1 + (mouse.x / w) * 1.7, 0.25, 1.9) : 1.05; v += ((slow > 0 ? 0.25 : push) - v) * Math.min(1, dt * 3.5); slow -= dt; const go = ending ? 1.2 : (Z > 0 && slow <= 0 ? Math.max(v, 1.05) : v) * 3.1;
+      X += go * R * dt; turn += go * dt; scroll += go * dt; jump -= dt; if (jump > 0 && Z <= 0.02 * R) { vz = LEAP * R; jump = 0; sfx.boing(3, 0.25); }
       vz -= 13 * R * dt; Z += vz * dt; if (Z < 0) { if (vz < -3 * R) sfx.thud(0.18); Z = 0; vz = 0; }
       const s = big / shown, right = (w * 0.62) / s + X; shown += (R - shown) * Math.min(1, dt * 1.8);
       while (spawnAt < right && !ending) {                         // new things come up on the right
@@ -129,8 +130,8 @@ function katamariToy(w, tall) {
         if (t.block) {
           if (t.hit) continue;
           if (R > t.c * 0.8) { t.block = false; continue; }
-          if (!mouse && dx > 0 && dx < R * 3.1 + t.c * 0.3 && Z === 0 && auto <= 0) { auto = 1; if (Math.random() < 0.86) { vz = Math.sqrt(2 * 13 * R * t.c * 0.98); sfx.boing(3, 0.18); } }
-          if (Math.abs(dx) < t.c * 0.33 + R * 0.55 && Z < t.c * 0.62) { t.hit = true; slow = 0.55; v = -0.9; sfx.thud(0.5); for (const x of stuck.splice(-4)) lost.push({ e: x.e, c: x.c, x: X + between(-0.5, 0.5) * R, y: R * 1.4, vx: between(-3, 1) * R, vy: between(3, 6) * R, a: 0, spin: between(-6, 6), age: 0 }); }
+          if (!mouse && dx > 0 && dx < R * 2.2 && Z === 0 && auto <= 0) { auto = 1; if (Math.random() < 0.86) { vz = LEAP * R; sfx.boing(3, 0.18); } }
+          if (Math.abs(dx) < t.c * 0.3 + R * 0.3 && Z < t.c * 0.56) { t.hit = true; slow = 0.55; v = -0.9; sfx.thud(0.5); for (const x of stuck.splice(-4)) lost.push({ e: x.e, c: x.c, x: X + between(-0.5, 0.5) * R, y: R * 1.4, vx: between(-3, 1) * R, vy: between(3, 6) * R, a: 0, spin: between(-6, 6), age: 0 }); }
           continue;
         }
         if (far < R + t.c * 0.3 && dx < R) {

@@ -16,6 +16,7 @@ import { describe, easelRoom } from "./easel.js";
 import { toyRoom } from "./playground.js";
 import { modelRoom } from "./models.js";
 import { fullButton } from "./full.js";
+import { follow, running } from "./running.js";
 import { greetNew } from "./welcome.js";
 import { tellNews } from "./news.js";
 import "./room.js";
@@ -46,7 +47,7 @@ const fold = () => { remember(studio() ? "slim-studio" : "slim", slim() ? "0" : 
 
 const mark = squirrel(30, "logo"), slot = h("div", { class: "slot" }), links = h("div", { class: "links" }), about = h("div", { class: "nav-about" }), tools = h("div", { class: "nav-tools" });
 const folder = h("button", { class: "icon quiet fold", onclick: fold }, icon("panel"));
-nav.append(h("div", { class: "nav-top" }, h("button", { class: "brand", title: "Curlicue: start a new chat", onclick: () => { greet(); go("chat"); } }, mark, h("span", {}, "Curlicue")), folder), links, slot, h("div", { class: "nav-foot" }, about, tools));
+nav.append(h("div", { class: "nav-top" }, h("button", { class: "brand", title: "Curlicue: start a new chat", onclick: () => { greet(); go("chat"); } }, mark, h("span", {}, "Curlicue")), folder), links, running, slot, h("div", { class: "nav-foot" }, about, tools));
 
 function drawNav() {
   const job = state.job, busy = Boolean(job && BUSY.includes(job.state) && state.online), light = root.dataset.theme === "light", narrow = slim();
@@ -84,7 +85,7 @@ function drawAbout() {
   if (!g) return about.replaceChildren();
   const card = g.gpu_own && g.gpu_used !== null;
   // Which lists are open: what you chose by pressing a bar, or else what fits, because a low window needs its room for the chats
-  const opened = (name) => (recall(`memory-${name}`) ?? (innerHeight > (card && name === "RAM" ? 880 : 740) ? "1" : "0")) === "1";
+  const opened = (name) => (recall(`memory-${name}`) ?? (innerHeight - running.offsetHeight > (card && name === "RAM" ? 880 : 740) ? "1" : "0")) === "1";
   // A graphics card has memory of its own, and that is where models go. Other chips use the computer's memory, so there is only one bar
   const full = (name, used, total, who) => {
     const part = used / (total || 1), rows = parts(used, total, who, loaded), closed = !opened(name);
@@ -193,6 +194,13 @@ function drawMain() {
 const drawAll = () => { drawNav(); drawTop(); drawMain(); };
 
 const refreshToy = onFrame(() => drawToy()), refreshTop = onFrame(() => { drawNav(); drawTop(); }), refreshTab = onFrame(() => current?.()), refreshAbout = onFrame(() => { if (!about.querySelector(":active")) drawAbout(); });      // not between pressing a bar and letting go: the press would be lost
+/** To a piece of work that the sidebar shows. */
+function visit({ to, chat, private: hidden }) {
+  if (to in OTHER || to === "agent") remember("agent-side", to === "agent" ? "" : to);
+  if (to === "chat" && chat && !hidden) return section === "chat" ? tell("chat-open", chat) : (go("chat"), tell("chat-open", chat));
+  go(to in OTHER ? "agent" : to);
+}
+follow(() => otherSide() || section, visit);
 let opened = false;
 // A change of the job must not tear down a chat that is being written, so the other sections stay as they are
 on("reload", () => { pausing = false; drawNav(); drawTop(); if (section === "agent" || !opened) drawMain(); opened = true; });

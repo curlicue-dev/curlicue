@@ -102,17 +102,30 @@ def told(kind, more):
     return {**({"seconds_long": more["seconds"]} if "seconds" in more else {}), **({"edited": True} if "start" in more and kind.makes == "picture" else {})}
 
 
-# What makes a description better, for each way to use it
-BETTER = {"draw": "Rewrite the description of a picture below, for a program that draws it. Keep everything the user asked for: the same subject, number, names, colours and style, and words in quotation marks letter by letter. "
-                  "Add what is missing: where it is, how the picture is composed, the light, the colours and the materials. Write one paragraph of 40 to 90 words of plain, exact description.",
+# What makes a description better, for each way to use it. Small models write it and small models draw it, so it says exactly what to do, in order, with an example
+KEEP = "First find what must not change: who or what it shows, how many, what they do, and every name, colour, style and word in quotation marks. All of that is in your text, exactly."
+BETTER = {"draw": "Rewrite the description of a picture below, for a program that draws it. " + KEEP + " If the user gives only an idea or a task, such as a logo or a birthday card, decide on one finished picture and describe that.\n"
+                  "Then write one paragraph of 60 to 110 words in this order:\n1. The kind of picture (photo, oil painting, flat drawing...) and the main subject, with what it looks like and what it does. Without a wish for a style it is a photo.\n"
+                  "2. Where everything is: in the front, in the middle, behind; left or right; how near we are and from where we look.\n3. The light: where it comes from and its colour.\n4. The main colours, and what things are made of.\n"
+                  "Example. The user wrote: a cat in a bookshop\nYour text: A photo of a grey tabby cat with green eyes, lying on a stack of three old books on a wooden counter. The cat fills the middle of the picture and looks straight at us, seen from close by at the height of its eyes. "
+                  "Behind it, tall shelves full of worn leather books go out of focus. Warm light from a brass lamp on the left falls on its fur, and the right side is in soft shadow. The colours are brown, dark red and gold.",
           # for a model that is told what to change
           "edit": "You see a picture. Rewrite the user's wish below for a program that changes it. Keep exactly what the user wants and add no other changes. Name what is changed by how it looks and where it is, say how it then looks so that it fits the light, the colours and the style "
                   "of the picture, and say that everything else stays as it is. One to three sentences.",
           # for one that paints over it, and wants to know how the whole picture looks in the end
-          "repaint": "You see a picture. A program paints over it, and needs a description of the whole picture as it looks after the change that the user wants below. Describe what you see, with that change made as if it had always been there: the subject, the place, the light, the colours "
-                     "and the style. Never mention the change itself, or how it was before. Add nothing else that is not in the picture. Write one paragraph of 40 to 90 words.",
-          "video": "Rewrite the description of a short video below, for a program that makes it. Keep everything the user asked for. Add what moves and how, what the camera does, the place and the light. It lasts a few seconds, so only one thing happens. "
-                   "Write one paragraph of 40 to 90 words of plain, exact description."}
+          "repaint": "You see a picture. A program paints over it, and needs a description of the whole picture as it looks after the change that the user wants below. It does not know the picture or the old words: what you leave out may come out different.\n"
+                     "Write one paragraph of 60 to 110 words in this order:\n1. The kind of picture (photo, drawing...).\n2. What the user wants, as if it had always been there: how it looks, how big it is, where in the picture, and what it touches.\n"
+                     "3. The rest as you see it: the subject, what is left, right and behind, and from where we look.\n4. The light, the colours and the style that you see.\nNever mention the change itself, or how it was before. Add nothing else that is not in the picture.",
+          "video": "Rewrite the description of a short video below, for a program that makes it. " + KEEP + " It lasts a few seconds, so only one thing happens. Write one paragraph of 50 to 100 words in this order: the subject and where it is; the one movement, from how it begins to how it ends; "
+                   "what the camera does, or that it stands still; the light and the colours."}
+EXACT = "\nWrite only what an eye can see. No comparisons, no feelings, no praise such as beautiful or stunning, and no words such as 8K or masterpiece."
+WORDS = " Words that stand in the picture go in quotation marks, letter by letter, with where they stand and how the letters look. Write only the words that the user gave."
+WANTS_WORDS = re.compile(r"[\"“”]|\b(?:says?|saying|reads?|reading|text|words?|letters?|lettering|written|writing|signs?|title[ds]?|titled|logo|poster|captions?|slogan|label(?:led|ed|s)?|names?|named|called|card|cover|banner|meme|quote|neon)\b", re.I)
+WRITING = re.compile(r'["“”]|\b(?:the (?:words?|text|caption|title|letters)|text (?:appears|reads|says)|captions?)\b', re.I)
+# Models that draw in a few steps do not weigh what is unwanted: "no people" puts people in the picture
+QUICK = " The program knows only what is there, not what is missing. So never write no, not or without: say what is there in its place, such as an empty street for a street with no people. Say clearly which colour belongs to which thing, and give each thing its place."
+MISSING = re.compile(r"\b(?:no|not|without|none|never|nothing|isn't|aren't|doesn't|don't)\b", re.I)
+QUOTED = re.compile(r'["“]([^"“”]{1,80})["”]')
 
 
 MARKED = (" You get the picture twice. The first one only shows WHERE: a red line was drawn around the part that may change, and the rest was made paler. The last one is the real picture: take the colours, the light and the style from that one only. "
@@ -137,12 +150,18 @@ def writer(wanted="", sees=False):
 
 
 def check_wish(prompt, mode, model, painter, photo, marked):
-    """What a request for better words must be, here and in private mode. Answers what improved() needs: (prompt, kind of work, model, pictures)."""
+    """What a request for better words must be, here and in private mode. Answers what improved() needs: (prompt, kind of work, model, pictures, whether the painter draws in a few steps)."""
     prompt, kind = check_words(prompt), config.PICTURE_MODELS.get(painter)
     if mode == "edit" and not photo:
         raise CommandError("Choose a picture first.")
     pictures = [f"data:image/png;base64,{base64.b64encode(_png(p, 'picture')).decode()}" for p in ((marked, photo) if photo and mode != "draw" else ()) if p]
-    return prompt, "repaint" if mode == "edit" and kind and kind.edit == "start" else mode if mode in BETTER else "draw", writer(model, bool(pictures)), pictures
+    return prompt, "repaint" if mode == "edit" and kind and kind.edit == "start" else mode if mode in BETTER else "draw", writer(model, bool(pictures)), pictures, bool(kind and quick(kind))
+
+
+def quick(kind):
+    """Models that were taught to draw in a few steps, such as those with Turbo in their name. They follow words more loosely, and cannot be told what to leave out."""
+    flags = [str(f) for f in kind.flags]
+    return kind.steps <= 12 or any(f == "--cfg-scale" and float(after) <= 1 for f, after in zip(flags, flags[1:]))
 
 
 def check_words(prompt):
@@ -152,22 +171,46 @@ def check_words(prompt):
     return prompt
 
 
-def improved(models, prompt, mode, model, pictures, stop):
+def improved(models, prompt, mode, model, pictures, few_steps, stop):
     """A better description by a text model. It leaves the memory again, because the picture model needs it."""
+    few_steps = few_steps and mode != "edit"                     # an instruction may say what stays as it is
+    ask = BETTER[mode] + (" The picture is what the video begins with: describe how it goes on from there." if pictures and mode == "video" else "") + (MARKED if len(pictures) > 1 else "") + EXACT + (WORDS if (words := mode == "edit" or bool(WANTS_WORDS.search(prompt))) else "") + (QUICK if few_steps else "")
+    ask += f"\nWrite in English, no list and no title. Give only the new text.\n\nTHE USER WROTE\n{prompt}"
+    talk = [{"role": "user", "content": [*({"type": "image_url", "image_url": {"url": p}} for p in pictures), {"type": "text", "text": ask}] if pictures else ask}]
     try:
         models.load(model, stop=stop)
-        ask = BETTER[mode] + (" The picture is what the video begins with: describe how it goes on from there." if pictures and mode == "video" else "") + (MARKED if len(pictures) > 1 else "")
-        ask += f" Write in English, no list and no title. Give only the new text.\n\nTHE USER WROTE\n{prompt}"
-        said = models.chat([{"role": "user", "content": [*({"type": "image_url", "image_url": {"url": p}} for p in pictures), {"type": "text", "text": ask}] if pictures else ask}], max_tokens=600, temperature=0.7, stop=stop).text
+        said = _plain(models.chat(talk, max_tokens=700, temperature=0.6, stop=stop).text)
+        if wrong := _wrong(said, prompt, few_steps):             # once more, with what was wrong: small models forget such rules, and mend them when told
+            again = _plain(models.chat([*talk, {"role": "assistant", "content": said}, {"role": "user", "content": f"{wrong} Write the whole text again with that put right, and change nothing else. Give only the new text."}],
+                                       max_tokens=700, temperature=0.3, stop=stop).text)
+            if len(again) > 40 and len(_wrong(again, prompt, few_steps)) < len(wrong):
+                said = again
+        if not words and (kept := [s for s in re.split(r"(?<=[.!?])\s+", said) if not WRITING.search(s)]):
+            said = " ".join(kept)                                # small models like to make up signs and captions, and the picture then has them
+        if few_steps:                                            # it stays without what was wanted away, which is better than naming it
+            said = " ".join(re.sub(r",?\s*\b(?:(?:and|but|with)\s+)*(?:no|without)\b[^,.;]*(?=[,.;]|$)", "", piece) for piece in re.split(r"(?<=[.!?])\s+", said) if not re.search(r"\b(?:empty|free|devoid) of\b", piece)).strip() if not QUOTED.search(said) else said
     finally:
         models.unload()
-    said = re.sub(r"^(?:here(?:'s| is)[^\n:]*:|(?:new |improved |rewritten )?(?:description|prompt|text):)\s*", "", said.strip(), flags=re.I).strip()
-    if said and said[:1] in "\"“" and said[-1:] in "\"”" and said.count(said[0]) <= 2:
-        said = said[1:-1]
-    said = " ".join(said.split())[:1990]
     if len(said) < 3:
         raise ModelError("The model gave no answer. Try it again, or pick another model for this.")
     return said
+
+
+def _wrong(said, prompt, few_steps):
+    """What a program can see is wrong with the new words, told to the model. "" if nothing."""
+    if len(said) < 3:
+        return ""
+    lost = [w for w in QUOTED.findall(prompt) if w.lower() not in said.lower()]
+    missing = sorted({m.lower() for m in MISSING.findall(QUOTED.sub("", said))}) if few_steps else []
+    return " ".join(([f"These words of the user are missing or changed: {', '.join(chr(34) + w + chr(34) for w in lost)}."] if lost else [])
+                    + ([f"You wrote {', '.join(missing)}. Leave out what is not in the picture, or say what is there in its place."] if missing else []))
+
+
+def _plain(said):
+    said = re.sub(r"^(?:here(?:'s| is)[^\n:]*:|(?:your |new |improved |rewritten )?(?:description|prompt|text):)\s*", "", said.strip(), flags=re.I).strip()
+    if said and said[:1] in "\"“" and said[-1:] in "\"”" and said.count(said[0]) <= 2:
+        said = said[1:-1]
+    return " ".join(said.split())[:1990]
 
 
 class ImageRoom(Room):
@@ -217,8 +260,8 @@ class ImageRoom(Room):
             self._begin(self._improve, *wish)
         self._show(changed=True)
 
-    def _improve(self, visit, stop, prompt, mode, model, pictures):
-        self.better = {"text": improved(self.models, prompt, mode, model, pictures, stop), "of": prompt}
+    def _improve(self, visit, stop, *wish):
+        self.better = {"text": improved(self.models, *wish, stop), "of": wish[0]}
 
     def _draw(self, visit, stop, prompt, kind, shape, size, count, seed, more):
         for number in range(count):

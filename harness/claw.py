@@ -394,6 +394,7 @@ class Claw(Room):
             pass
         finally:
             self.models.unload()
+            self.how = "stopped" if self.stop.is_set() else "failed" if len(problems) == len(keys) else "ready"
             self.working, self.testing, self.problem = False, None, " ".join(problems)
             self._show(state=self.state)
 

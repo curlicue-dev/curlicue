@@ -116,7 +116,7 @@ class BetterWords(Case):
 
     def test_it_sees_the_picture_and_what_may_change(self):
         for painter, words in (("told", "Rewrite the user's wish"), ("over", "description of the whole picture")):
-            with self.subTest(painter), mock.patch.object(config, "PICTURE_MODELS", {"told": Bag(edit="reference"), "over": Bag(edit="start")}):
+            with self.subTest(painter), mock.patch.object(config, "PICTURE_MODELS", {"told": Bag(edit="reference", steps=30, flags=()), "over": Bag(edit="start", steps=8, flags=("--cfg-scale", "1.0"))}):
                 self.did.clear()
                 self.room.improve("make it night", "edit", "b", painter, PNG, PNG)      # b cannot see, so a does it
                 self.room.thread.join(10)
@@ -127,6 +127,34 @@ class BetterWords(Case):
         self.room.improve("make it night", "edit", "", "", PNG)
         self.room.thread.join(10)
         self.assertNotIn("red line", self.did[-2][-1]["text"])   # nothing was painted
+
+    def test_a_few_step_model_is_told_only_what_is_there(self):
+        answers = ["A photo of a street with no people.", "A photo of an empty street at dawn, with wet stones."]
+        self.room.models.chat = lambda messages, **_: self.did.append([m["content"] for m in messages]) or Bag(text=answers[len([d for d in self.did if isinstance(d, list)]) - 1])
+        with mock.patch.object(config, "PICTURE_MODELS", {"fast": Bag(edit="start", steps=8, flags=("--cfg-scale", "1.0")), "slow": Bag(edit="start", steps=30, flags=("--cfg-scale", "4.5"))}):
+            self.room.improve("a street with no people", "draw", "", "fast")
+            self.room.thread.join(10)
+            self.assertEqual(self.room.better["text"], answers[1])
+            self.assertIn("You wrote no.", self.did[2][-1])
+            self.did.clear()
+            self.room.improve("a street with no people", "draw", "", "slow")
+            self.room.thread.join(10)
+        self.assertEqual(self.room.better["text"], answers[0])   # this one can be told what to leave out
+        self.assertNotIn("never write no", self.did[1][0])
+
+    def test_words_in_the_picture_are_kept(self):
+        self.assertIn('"OPEN LATE"', easel._wrong("A neon sign says open.", 'a neon sign that says "OPEN LATE"', False))
+        self.assertEqual(easel._wrong('A neon sign says "Open late" and "No dogs".', 'a neon sign that says "OPEN LATE"', True), "")
+
+    def test_made_up_writing_is_left_out(self):
+        self.answer = 'A photo of three cats at a table. The text "three cats" appears on the left. The room is empty of people. Warm light falls on their fur.'
+        with mock.patch.object(config, "PICTURE_MODELS", {"fast": Bag(edit="start", steps=8, flags=("--cfg-scale", "1.0"))}):
+            for asked, wanted in (("three cats playing cards", "A photo of three cats at a table. Warm light falls on their fur."), ('three cats and the text "three cats"', self.answer)):
+                with self.subTest(asked):
+                    self.room.improve(asked, "draw", "", "fast")
+                    self.room.thread.join(10)
+                    self.assertEqual(self.room.better["text"].replace(" The room is empty of people.", ""), wanted.replace(" The room is empty of people.", ""))
+                    self.assertEqual("quotation marks, letter by letter" in self.did[-2][0] if isinstance(self.did[-2], list) else "letter by letter" in self.did[-2], '"' in asked)
 
     def test_without_a_model_that_sees(self):
         with mock.patch.dict(self.models, {"a": self.models["b"]}), self.assertRaisesRegex(CommandError, "none of your models can see"):

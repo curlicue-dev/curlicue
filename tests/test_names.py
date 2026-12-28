@@ -34,7 +34,7 @@ class Names(unittest.TestCase):
                 found += [f"{name}:{n}: {m[0]}" for n, line in enumerate((HOME / name).read_text("utf-8", "replace").splitlines(), 1) for m in look.finditer(line)]
         # The one place that may name models: first ones for somebody who has none. Its own words must not
         starters = json.loads((HOME / "profiles" / "starters.json").read_text("utf-8"))
-        self.assertEqual(set(starters), {"checked", "models", "pictures", "painter"})
+        self.assertEqual(set(starters), {"checked", "models", "pictures", "painter", "families", "beside"})
         self.assertEqual(set(starters["painter"]), {"name", "address", "bytes", "sha256", "licence"})
         for m in starters["models"]:
             self.assertEqual(set(m) - {"helper", "predicts"}, {"name", "kind", "maker", "repo", "files", "sees", "about", "bytes", "licence"})
@@ -44,6 +44,10 @@ class Names(unittest.TestCase):
             self.assertEqual(set(m), {"id", "name", "kind", "maker", "about", "steps", "flags", "edit", "parts"})
             self.assertTrue(all(set(p) == {"flag", "repo", "file", "bytes", "licence"} for p in m["parts"]))
             self.assertFalse(look.search(m["about"]), m["about"])
+        for f in starters["families"]:
+            self.assertEqual(set(f) - {"no", "makes", "fps", "frame_step", "begins"}, {"id", "match", "about", "steps", "flags", "edit", "parts"})
+            self.assertTrue(all(set(p) == {"flag", "repo", "file", "bytes", "licence"} for p in f["parts"]))
+            self.assertFalse(look.search(f["about"]), f["about"])
         self.assertEqual(found, [])
 
     def config(self, text, *show):

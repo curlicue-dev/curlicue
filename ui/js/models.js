@@ -1,6 +1,6 @@
-// The Models section: what is linked, finding more, downloading, testing and tuning. It goes online only when you search or download.
+// The Models section: what is linked, finding more, downloading, testing and tuning. Opening it asks Hugging Face for its list.
 import { h, icon, onFrame, plural, size, toast } from "./util.js";
-import { get, on, post, state, tell } from "./state.js";
+import { ask, get, on, post, state, tell } from "./state.js";
 import { showSheet } from "./sheets.js";
 import { copy } from "./markdown.js";
 import { chatWith } from "./talk.js";
@@ -46,16 +46,21 @@ async function start(key, mode, length = "medium") { if (await post("bench-start
 async function link(path) { const done = await post("shop-link", { path }); if (done) { toast("Added. Press “Set it up” to make it quick."); refresh(); } }
 async function browse() { const picked = await post("browse", { model: true }); if (picked?.folder) link(picked.folder); }
 
-async function search() {
-  looking = true; problem = ""; draw();
-  const answer = await post("shop-search", { words, kind, order });
-  looking = false;
+const DRAWS = { pictures: "Pictures", videos: "Videos" };
+let turn = 0, asked = 0;
+async function search(quiet = false) {
+  const mine = ++turn;
+  looking = true; problem = ""; draw?.();
+  const answer = quiet ? await ask("shop-search", { words, kind, order }) : await post("shop-search", { words, kind, order });
+  if (mine !== turn) return;                                     // another search began meanwhile
+  looking = false; asked = Date.now(); if (!answer) found = null;
   if (answer?.repo) repository(answer.repo); else if (answer) found = answer.found;
   draw?.();
 }
 
 /** One repository: which size, and what goes with it. */
-async function repository(repo) {
+async function repository(repo, paints = kind in DRAWS) {
+  if (paints) return painting(repo);
   const waiting = showSheet(repo, h("p", { class: "muted" }, "Looking what is in it…"), true), data = await post("shop-files", { repo });
   if (!waiting.box.isConnected) return;
   if (!data) return waiting.close();
@@ -72,6 +77,27 @@ async function repository(repo) {
     !best && h("div", { class: "line warn small" }, icon("alert"), "No size of this one fits this computer well. It may be slow, or not start."),
     h("div", { class: "sizes", role: "radiogroup", "aria-label": "Size" }, row(usual), others.length > 0 && h("details", {}, h("summary", { class: "small muted" }, `Other sizes (${others.length})`), h("p", { class: "muted small" }, "It is the same model each time. A bigger file is a little cleverer, slower, and needs more memory."), others.map(row))),
     h("div", {}, extra(data.eyes, "Can see pictures", "You can show it photos and screenshots."), extra(data.helpers, "Predictor", "A tiny model that guesses the next words. It can make the big one much faster.")), h("div", { class: "row" }, total, go)], true);
+}
+/** One that makes pictures or videos: which size. The other files that it needs come along by themselves. */
+async function painting(repo) {
+  const waiting = showSheet(repo, h("p", { class: "muted" }, "Looking what is in it…"), true), data = await post("shop-painter", { repo });
+  if (!waiting.box.isConnected) return;
+  if (!data) return waiting.close();
+  const read = h("a", { href: `https://huggingface.co/${repo}`, target: "_blank", rel: "noreferrer" }, "Read about it on Hugging Face");
+  if (!data.models.length) return showSheet(repo.split("/")[1], [h("p", {}, data.why), h("p", { class: "small" }, read)]);
+  const best = data.models.find((m) => m.best), usual = best || data.models[0], total = h("span", { class: "muted small grow" });
+  let chosen = usual;
+  const about = h("p"), parts = h("p", { class: "muted small" });
+  const add = () => { about.textContent = `${chosen.about}.`; parts.textContent = chosen.more > 0 ? `${size(chosen.more)} of other files come along, which it needs to understand your words and to finish the ${data.video ? "video" : "picture"}. Then it is ready in the Image section.` : "Everything else that it needs is here already."; total.textContent = `${size(chosen.bytes + chosen.more)} to download. ${size(data.free)} of disk is free.`; };
+  const row = (m) => h("label", { class: "size-row" }, h("input", { type: "radio", name: "size", checked: m === chosen, onchange: () => { chosen = m; add(); } }), h("span", { class: "grow break" }, h("b", {}, m === best ? "The best one for this computer" : m.quant || m.name), h("span", { class: "faint small" }, ` ${m === best || m.quant ? m.name : ""}`)), h("span", { class: `pill ${FITS[m.fits][1]}` }, FITS[m.fits][0]), h("span", { class: "num small size-of" }, size(m.bytes)));
+  const others = data.models.filter((m) => m !== usual);
+  add();
+  const sheet = showSheet(repo.split("/")[1], [about, h("p", { class: "muted small" }, `By ${repo.split("/")[0]}. `, read),
+    data.gated && h("div", { class: "line warn small" }, icon("alert"), "Its maker asks for a sign-in on Hugging Face first, so the download will probably be refused."),
+    !best && h("div", { class: "line warn small" }, icon("alert"), "No size of this one fits this computer well. It may be very slow, or not work."),
+    h("div", { class: "sizes", role: "radiogroup", "aria-label": "Size" }, row(usual), others.length > 0 && h("details", {}, h("summary", { class: "small muted" }, `Other sizes (${others.length})`), h("p", { class: "muted small" }, "A bigger file draws finer details, and needs more memory."), others.map(row))),
+    parts,
+    h("div", { class: "row" }, total, h("button", { class: "main", onclick: async () => { if (await post("shop-picture", { id: chosen.id })) { sheet.close(); toTop(); refresh(); } } }, icon("save"), "Download"))], true);
 }
 const toTop = () => document.querySelector(".shop-room")?.scrollTo({ top: 0, behavior: "smooth" });
 
@@ -265,7 +291,7 @@ function folderCard() {
 export function modelRoom() {
   const firsts = quickStart(() => { toTop(); refresh(); }, true);
   const paints = pictureStart(() => { toTop(); refresh(); }), sort = h("div", { class: "row" }), choice = h("div");
-  let shown = "", want = state.want === "pictures" ? "pictures" : "words";
+  let shown = "", want = state.want === "pictures" || kind in DRAWS ? (kind === "videos" ? "videos" : "pictures") : "words";
   if (want === "pictures") setTimeout(() => sort.scrollIntoView({ block: "center", behavior: "smooth" }), 500);
   state.want = "";
   const others = h("section", { class: "shop-part" });
@@ -275,10 +301,15 @@ export function modelRoom() {
   const chip = h("p", { class: "muted" });
   const room = h("section", { class: "shop-room" }, h("div", { class: "shop-inner" }, h("header", {}, h("h1", {}, "Models"), chip), now, yours,
     h("section", { class: "shop-part" }, h("div", { class: "row" }, h("h2", { class: "grow" }, "Get a model"), h("button", { onclick: browse }, icon("file"), "Add a file you have")), sort, choice), others));
-  others.append(h("h2", {}, "Search for others"), h("div", { class: "row shop-search" }, text, h("button", { class: "main", onclick: search }, "Search")), kinds, results);
-  const sorted = () => { sort.replaceChildren(h("div", { class: "segments", role: "group", "aria-label": "What for" }, [["words", "To talk to", "chat"], ["pictures", "For pictures", "image"]].map(([k, name, sign]) => h("button", { "aria-pressed": String(k === want), onclick: () => { want = k; sorted(); } }, icon(sign), name)))); choice.replaceChildren(want === "pictures" ? paints : firsts); others.hidden = want === "pictures"; };
-  sorted();
+  const title = h("h2");
+  others.append(title, h("div", { class: "row shop-search" }, text, h("button", { class: "main", onclick: () => search() }, "Search")), kinds, results);
+  const sorted = () => { sort.replaceChildren(h("div", { class: "segments", role: "group", "aria-label": "What for" }, [["words", "To talk to", "chat"], ["pictures", "For pictures", "image"], ["videos", "For videos", "play"]].map(([k, name, sign]) => h("button", { "aria-pressed": String(k === want), onclick: () => { if (want === k) return; want = k; text.value = words = ""; sorted(); } }, icon(sign), name)))); choice.replaceChildren(...(want === "pictures" ? [paints] : want === "words" ? [firsts] : [h("p", { class: "muted" }, "Making videos takes a strong graphics card, and even then a few minutes for some seconds. The sizes that fit this computer are marked.")]));
+    title.textContent = want === "videos" ? "On Hugging Face" : "Others on Hugging Face";
+    const fits = want === "words" ? !(kind in DRAWS) : kind === want;
+    if (!fits) { kind = want === "words" ? "chat" : want; found = null; }
+    if (!found || Date.now() - asked > 600000) search(true); };
   const cards = h("div", { class: "model-cards" });
+  sorted();
   draw = () => {
     if (!room.isConnected && draw.done) return;
     draw.done = true;
@@ -291,9 +322,9 @@ export function modelRoom() {
       compared(view.models), view.pictures.length > 0 && h("div", { class: "model-cards" }, view.pictures.map(painter)), view.loose.length > 0 && h("div", { class: "loose" }, h("p", { class: "muted small" }, "Also in your models folder, but not in use:"), view.loose.map((f) => h("div", { class: "size-row" }, h("span", { class: "grow break small" }, f.name), h("span", { class: "num small faint" }, gb(f.mb)), h("button", { class: "small", onclick: () => link(f.path) }, "Add")))), known && folderCard()].filter(Boolean));
     const have = JSON.stringify([view.models.map((m) => m.file), view.load.state, view.waiting.length, view.pictures.length]);
     if (known && have !== shown) { shown = have; firsts.look(); paints.look(); }
-    kinds.replaceChildren(segments("Kind", KINDS, kind, (v) => { kind = v; }), segments("Order", ORDERS, order, (v) => { order = v; }));
-    results.replaceChildren(...(looking ? [h("p", { class: "muted" }, "Asking Hugging Face…")] : !found ? [h("p", { class: "faint small" }, "Searching asks huggingface.co, and only then goes online. Anyone can put models there, so look at who made one.")] : !found.length ? [h("p", { class: "muted" }, "Nothing found.")]
-      : found.map((r) => { const [maker, name] = r.repo.split("/"); return h("button", { class: "found-row", onclick: () => repository(r.repo) }, h("span", { class: "break" }, h("b", {}, name), h("span", { class: "faint small" }, ` by ${maker}`)), h("span", { class: "faint small num" }, [`${many(r.downloads)} downloads`, `${many(r.likes)} likes`, r.context && `${tokens(r.context)} tokens`, r.licence, r.gated && "asks for a sign-in"].filter(Boolean).join(" · "))); })));
+    kinds.replaceChildren(...[want === "words" && segments("Kind", KINDS, kind, (v) => { kind = v; })].filter(Boolean), segments("Order", ORDERS, order, (v) => { order = v; }));
+    results.replaceChildren(...(looking ? [h("p", { class: "muted" }, "Asking Hugging Face…")] : !found ? [h("p", { class: "faint small" }, "Hugging Face could not be asked just now. Press Search to try again.")] : !found.length ? [h("p", { class: "muted" }, "Nothing found.")]
+      : found.map((r) => { const [maker, name] = r.repo.split("/"); return h("button", { class: `found-row ${r.works === false ? "off" : ""}`, onclick: () => repository(r.repo) }, h("span", { class: "break" }, h("b", {}, name), h("span", { class: "faint small" }, ` by ${maker}`), r.about && r.works && h("span", { class: "muted small block" }, r.about)), h("span", { class: "faint small num" }, [`${many(r.downloads)} downloads`, `${many(r.likes)} likes`, r.context && `${tokens(r.context)} tokens`, r.licence, r.gated && "asks for a sign-in", r.works === false && "not supported yet"].filter(Boolean).join(" · "))); })));
     side.replaceChildren(h("h2", {}, "Yours"), ...view.models.map((m) => h("button", { class: "slot-row", title: m.name, onclick: () => details(m) }, h("span", { class: "clip" }, m.name))));
   };
   draw();

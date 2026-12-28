@@ -422,5 +422,613 @@
   "bytes": 23999917,
   "sha256": "8deed846e8ca3d3aff009f64bbde37b23719b9484e8fd091382640bfecce694a",
   "licence": "mit"
- }
+ },
+ "families": [
+  {
+   "id": "z-image-turbo",
+   "match": "z.?image.?turbo",
+   "about": "Draws well from a description, also people and words in a picture",
+   "steps": 8,
+   "flags": [
+    "--cfg-scale",
+    "1.0"
+   ],
+   "edit": "start",
+   "parts": [
+    {
+     "flag": "--vae",
+     "repo": "Comfy-Org/z_image_turbo",
+     "file": "split_files/vae/ae.safetensors",
+     "bytes": 335304388,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--llm",
+     "repo": "unsloth/Qwen3-4B-GGUF",
+     "file": "Qwen3-4B-Q4_K_M.gguf",
+     "bytes": 2497281312,
+     "licence": "apache-2.0"
+    }
+   ]
+  },
+  {
+   "id": "z-image",
+   "match": "z.?image(?!.?(edit|omni|l2p))",
+   "about": "Draws from a description. Slower than its Turbo version, with more variety",
+   "steps": 20,
+   "flags": [
+    "--cfg-scale",
+    "5.0"
+   ],
+   "edit": "start",
+   "parts": [
+    {
+     "flag": "--vae",
+     "repo": "Comfy-Org/z_image_turbo",
+     "file": "split_files/vae/ae.safetensors",
+     "bytes": 335304388,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--llm",
+     "repo": "unsloth/Qwen3-4B-GGUF",
+     "file": "Qwen3-4B-Q4_K_M.gguf",
+     "bytes": 2497281312,
+     "licence": "apache-2.0"
+    }
+   ]
+  },
+  {
+   "id": "flux2-klein-4b",
+   "match": "flux.?2.?klein.?4b",
+   "about": "Draws, and changes photos as you tell it",
+   "steps": 4,
+   "flags": [
+    "--cfg-scale",
+    "1.0"
+   ],
+   "edit": "reference",
+   "parts": [
+    {
+     "flag": "--vae",
+     "repo": "Comfy-Org/flux2-klein-4B",
+     "file": "split_files/vae/flux2-vae.safetensors",
+     "bytes": 336211292,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--llm",
+     "repo": "unsloth/Qwen3-4B-GGUF",
+     "file": "Qwen3-4B-Q4_K_M.gguf",
+     "bytes": 2497281312,
+     "licence": "apache-2.0"
+    }
+   ]
+  },
+  {
+   "id": "flux2-klein-9b",
+   "match": "flux.?2.?klein.?9b",
+   "no": "true|kv",
+   "about": "Draws, and changes photos as you tell it",
+   "steps": 4,
+   "flags": [
+    "--cfg-scale",
+    "1.0"
+   ],
+   "edit": "reference",
+   "parts": [
+    {
+     "flag": "--vae",
+     "repo": "Comfy-Org/flux2-klein-4B",
+     "file": "split_files/vae/flux2-vae.safetensors",
+     "bytes": 336211292,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--llm",
+     "repo": "unsloth/Qwen3-8B-GGUF",
+     "file": "Qwen3-8B-Q4_K_M.gguf",
+     "bytes": 5027784512,
+     "licence": "apache-2.0"
+    }
+   ]
+  },
+  {
+   "id": "flux3-klein",
+   "match": "flux.?3.?image.?klein",
+   "no": "klein.?base",
+   "about": "Draws, also words in a picture",
+   "steps": 16,
+   "flags": [
+    "--cfg-scale",
+    "1.0",
+    "--sampling-method",
+    "euler"
+   ],
+   "edit": "start",
+   "parts": [
+    {
+     "flag": "--vae",
+     "repo": "Comfy-Org/flux2-klein-4B",
+     "file": "split_files/vae/flux2-vae.safetensors",
+     "bytes": 336211292,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--llm",
+     "repo": "Qwen/Qwen3-VL-4B-Instruct-GGUF",
+     "file": "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+     "bytes": 2497281664,
+     "licence": "apache-2.0"
+    }
+   ]
+  },
+  {
+   "id": "flux1-schnell",
+   "match": "flux.?1.?schnell",
+   "about": "Draws from a description in few steps",
+   "steps": 4,
+   "flags": [
+    "--cfg-scale",
+    "1.0",
+    "--sampling-method",
+    "euler"
+   ],
+   "edit": "start",
+   "parts": [
+    {
+     "flag": "--vae",
+     "repo": "Comfy-Org/z_image_turbo",
+     "file": "split_files/vae/ae.safetensors",
+     "bytes": 335304388,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--clip_l",
+     "repo": "comfyanonymous/flux_text_encoders",
+     "file": "clip_l.safetensors",
+     "bytes": 246144152,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--t5xxl",
+     "repo": "city96/t5-v1_1-xxl-encoder-gguf",
+     "file": "t5-v1_1-xxl-encoder-Q4_K_M.gguf",
+     "bytes": 2896123072,
+     "licence": "apache-2.0"
+    }
+   ]
+  },
+  {
+   "id": "flux1-kontext",
+   "match": "flux.?1.?kontext",
+   "about": "Changes photos as you tell it",
+   "steps": 20,
+   "flags": [
+    "--cfg-scale",
+    "1.0",
+    "--sampling-method",
+    "euler"
+   ],
+   "edit": "reference",
+   "parts": [
+    {
+     "flag": "--vae",
+     "repo": "Comfy-Org/z_image_turbo",
+     "file": "split_files/vae/ae.safetensors",
+     "bytes": 335304388,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--clip_l",
+     "repo": "comfyanonymous/flux_text_encoders",
+     "file": "clip_l.safetensors",
+     "bytes": 246144152,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--t5xxl",
+     "repo": "city96/t5-v1_1-xxl-encoder-gguf",
+     "file": "t5-v1_1-xxl-encoder-Q4_K_M.gguf",
+     "bytes": 2896123072,
+     "licence": "apache-2.0"
+    }
+   ]
+  },
+  {
+   "id": "flux1-dev",
+   "match": "flux.?1.?dev",
+   "no": "fill|canny|depth|redux",
+   "about": "Draws from a description",
+   "steps": 20,
+   "flags": [
+    "--cfg-scale",
+    "1.0",
+    "--sampling-method",
+    "euler"
+   ],
+   "edit": "start",
+   "parts": [
+    {
+     "flag": "--vae",
+     "repo": "Comfy-Org/z_image_turbo",
+     "file": "split_files/vae/ae.safetensors",
+     "bytes": 335304388,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--clip_l",
+     "repo": "comfyanonymous/flux_text_encoders",
+     "file": "clip_l.safetensors",
+     "bytes": 246144152,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--t5xxl",
+     "repo": "city96/t5-v1_1-xxl-encoder-gguf",
+     "file": "t5-v1_1-xxl-encoder-Q4_K_M.gguf",
+     "bytes": 2896123072,
+     "licence": "apache-2.0"
+    }
+   ]
+  },
+  {
+   "id": "chroma",
+   "match": "chroma",
+   "no": "radiance",
+   "about": "Draws from a description, in many styles",
+   "steps": 20,
+   "flags": [
+    "--cfg-scale",
+    "4.0",
+    "--sampling-method",
+    "euler",
+    "--model-args",
+    "chroma_use_dit_mask=false"
+   ],
+   "edit": "start",
+   "parts": [
+    {
+     "flag": "--vae",
+     "repo": "Comfy-Org/z_image_turbo",
+     "file": "split_files/vae/ae.safetensors",
+     "bytes": 335304388,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--t5xxl",
+     "repo": "city96/t5-v1_1-xxl-encoder-gguf",
+     "file": "t5-v1_1-xxl-encoder-Q4_K_M.gguf",
+     "bytes": 2896123072,
+     "licence": "apache-2.0"
+    }
+   ]
+  },
+  {
+   "id": "qwen-image-2.1-turbo",
+   "match": "qwen.?image.?2\\.1.*turbo",
+   "about": "Draws well, also long words in a picture, and changes photos",
+   "steps": 8,
+   "flags": [
+    "--cfg-scale",
+    "1.0",
+    "--sampling-method",
+    "euler",
+    "--sigmas",
+    "qwen-image-2.1-turbo"
+   ],
+   "edit": "reference",
+   "parts": [
+    {
+     "flag": "--vae",
+     "repo": "Comfy-Org/Qwen-Image-2.1",
+     "file": "vae/qwen_image_2.1_vae_bf16.safetensors",
+     "bytes": 675509688,
+     "licence": "other"
+    },
+    {
+     "flag": "--llm",
+     "repo": "Qwen/Qwen3-VL-8B-Instruct-GGUF",
+     "file": "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+     "bytes": 5027784800,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--llm_vision",
+     "repo": "Qwen/Qwen3-VL-8B-Instruct-GGUF",
+     "file": "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf",
+     "bytes": 752289728,
+     "licence": "apache-2.0"
+    }
+   ],
+   "no": "viggle"
+  },
+  {
+   "id": "qwen-image-2.1",
+   "match": "qwen.?image.?2\\.1",
+   "about": "Draws well, also long words in a picture, and changes photos",
+   "steps": 20,
+   "flags": [
+    "--cfg-scale",
+    "6.0",
+    "--sampling-method",
+    "euler"
+   ],
+   "edit": "reference",
+   "parts": [
+    {
+     "flag": "--vae",
+     "repo": "Comfy-Org/Qwen-Image-2.1",
+     "file": "vae/qwen_image_2.1_vae_bf16.safetensors",
+     "bytes": 675509688,
+     "licence": "other"
+    },
+    {
+     "flag": "--llm",
+     "repo": "Qwen/Qwen3-VL-8B-Instruct-GGUF",
+     "file": "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+     "bytes": 5027784800,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--llm_vision",
+     "repo": "Qwen/Qwen3-VL-8B-Instruct-GGUF",
+     "file": "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf",
+     "bytes": 752289728,
+     "licence": "apache-2.0"
+    }
+   ],
+   "no": "turbo|lightning|distill"
+  },
+  {
+   "id": "qwen-image-edit-2511",
+   "match": "qwen.?image.?edit.?2511",
+   "no": "rapid|lightning",
+   "about": "Changes photos as you tell it",
+   "steps": 20,
+   "flags": [
+    "--cfg-scale",
+    "2.5",
+    "--sampling-method",
+    "euler",
+    "--flow-shift",
+    "3",
+    "--model-args",
+    "qwen_image_zero_cond_t=true"
+   ],
+   "edit": "reference",
+   "parts": [
+    {
+     "flag": "--vae",
+     "repo": "Comfy-Org/Qwen-Image_ComfyUI",
+     "file": "split_files/vae/qwen_image_vae.safetensors",
+     "bytes": 253806246,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--llm",
+     "repo": "mradermacher/Qwen2.5-VL-7B-Instruct-GGUF",
+     "file": "Qwen2.5-VL-7B-Instruct.Q4_K_M.gguf",
+     "bytes": 4683072512,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--llm_vision",
+     "repo": "mradermacher/Qwen2.5-VL-7B-Instruct-GGUF",
+     "file": "Qwen2.5-VL-7B-Instruct.mmproj-Q8_0.gguf",
+     "bytes": 853119712,
+     "licence": "apache-2.0"
+    }
+   ]
+  },
+  {
+   "id": "qwen-image-edit",
+   "match": "qwen.?image.?edit",
+   "no": "rapid|lightning|meitu",
+   "about": "Changes photos as you tell it",
+   "steps": 20,
+   "flags": [
+    "--cfg-scale",
+    "2.5",
+    "--sampling-method",
+    "euler",
+    "--flow-shift",
+    "3"
+   ],
+   "edit": "reference",
+   "parts": [
+    {
+     "flag": "--vae",
+     "repo": "Comfy-Org/Qwen-Image_ComfyUI",
+     "file": "split_files/vae/qwen_image_vae.safetensors",
+     "bytes": 253806246,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--llm",
+     "repo": "mradermacher/Qwen2.5-VL-7B-Instruct-GGUF",
+     "file": "Qwen2.5-VL-7B-Instruct.Q4_K_M.gguf",
+     "bytes": 4683072512,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--llm_vision",
+     "repo": "mradermacher/Qwen2.5-VL-7B-Instruct-GGUF",
+     "file": "Qwen2.5-VL-7B-Instruct.mmproj-Q8_0.gguf",
+     "bytes": 853119712,
+     "licence": "apache-2.0"
+    }
+   ]
+  },
+  {
+   "id": "qwen-image",
+   "match": "qwen.?image",
+   "no": "layered|2512.*(lightning|turbo)|rapid|lightning",
+   "about": "Draws well, also words in a picture",
+   "steps": 20,
+   "flags": [
+    "--cfg-scale",
+    "2.5",
+    "--sampling-method",
+    "euler",
+    "--flow-shift",
+    "3"
+   ],
+   "edit": "start",
+   "parts": [
+    {
+     "flag": "--vae",
+     "repo": "Comfy-Org/Qwen-Image_ComfyUI",
+     "file": "split_files/vae/qwen_image_vae.safetensors",
+     "bytes": 253806246,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--llm",
+     "repo": "mradermacher/Qwen2.5-VL-7B-Instruct-GGUF",
+     "file": "Qwen2.5-VL-7B-Instruct.Q4_K_M.gguf",
+     "bytes": 4683072512,
+     "licence": "apache-2.0"
+    }
+   ]
+  },
+  {
+   "id": "krea2-turbo",
+   "match": "krea.?2.*turbo",
+   "about": "Draws from a description, with a photo look",
+   "steps": 8,
+   "flags": [
+    "--cfg-scale",
+    "1.0"
+   ],
+   "edit": "start",
+   "parts": [
+    {
+     "flag": "--vae",
+     "repo": "Comfy-Org/Wan_2.1_ComfyUI_repackaged",
+     "file": "split_files/vae/wan_2.1_vae.safetensors",
+     "bytes": 253815318,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--llm",
+     "repo": "Qwen/Qwen3-VL-4B-Instruct-GGUF",
+     "file": "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+     "bytes": 2497281664,
+     "licence": "apache-2.0"
+    }
+   ],
+   "no": "edit|style"
+  },
+  {
+   "id": "fastwan-5b",
+   "match": "fastwan.?2\\.2.*ti2v.?5b",
+   "about": "Short videos in few steps, from words or from a picture",
+   "steps": 3,
+   "flags": [
+    "--cfg-scale",
+    "1.0",
+    "--sampling-method",
+    "lcm",
+    "--sigmas",
+    "1,0.757,0.522,0",
+    "--vae-tiling"
+   ],
+   "edit": "",
+   "begins": "both",
+   "makes": "video",
+   "fps": 24,
+   "frame_step": 4,
+   "parts": [
+    {
+     "flag": "--vae",
+     "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+     "file": "split_files/vae/wan2.2_vae.safetensors",
+     "bytes": 1409400960,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--t5xxl",
+     "repo": "city96/umt5-xxl-encoder-gguf",
+     "file": "umt5-xxl-encoder-Q4_K_M.gguf",
+     "bytes": 3655145312,
+     "licence": "apache-2.0"
+    }
+   ]
+  },
+  {
+   "id": "wan22-5b",
+   "match": "wan.?2\\.2.*ti2v.?5b",
+   "no": "turbo|distill|lightning|fun|fastwan",
+   "about": "Short videos, from words or from a picture",
+   "steps": 20,
+   "flags": [
+    "--cfg-scale",
+    "6.0",
+    "--sampling-method",
+    "euler",
+    "--flow-shift",
+    "3.0",
+    "--vae-tiling"
+   ],
+   "edit": "",
+   "begins": "both",
+   "makes": "video",
+   "fps": 24,
+   "frame_step": 4,
+   "parts": [
+    {
+     "flag": "--vae",
+     "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+     "file": "split_files/vae/wan2.2_vae.safetensors",
+     "bytes": 1409400960,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--t5xxl",
+     "repo": "city96/umt5-xxl-encoder-gguf",
+     "file": "umt5-xxl-encoder-Q4_K_M.gguf",
+     "bytes": 3655145312,
+     "licence": "apache-2.0"
+    }
+   ]
+  },
+  {
+   "id": "wan21-t2v",
+   "match": "wan.?2\\.1.*t2v",
+   "no": "vace|distill|lightning|causvid|turbo|fusionx|fun|forcing|lightx2v",
+   "about": "Short videos from words",
+   "steps": 20,
+   "flags": [
+    "--cfg-scale",
+    "6.0",
+    "--sampling-method",
+    "euler",
+    "--flow-shift",
+    "3.0"
+   ],
+   "edit": "",
+   "begins": "words",
+   "makes": "video",
+   "fps": 16,
+   "frame_step": 4,
+   "parts": [
+    {
+     "flag": "--vae",
+     "repo": "Comfy-Org/Wan_2.1_ComfyUI_repackaged",
+     "file": "split_files/vae/wan_2.1_vae.safetensors",
+     "bytes": 253815318,
+     "licence": "apache-2.0"
+    },
+    {
+     "flag": "--t5xxl",
+     "repo": "city96/umt5-xxl-encoder-gguf",
+     "file": "umt5-xxl-encoder-Q4_K_M.gguf",
+     "bytes": 3655145312,
+     "licence": "apache-2.0"
+    }
+   ]
+  }
+ ],
+ "beside": "qwen.?(?:2\\.?5|3).?(?:vl|\\d+b)|mistral|gemma"
 }

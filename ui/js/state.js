@@ -17,14 +17,16 @@ export async function get(path, query = {}) {
   return data;
 }
 
-export async function post(path, body = {}) {
+/** Like post, for what nobody pressed: it does not complain when it fails. */
+export const ask = (path, body) => post(path, body, true);
+export async function post(path, body = {}, quiet = false) {
   try {
     const reply = await fetch(`/api/${path}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Token": state.token }, body: JSON.stringify(body) });
     const data = await reply.json();
     if (!reply.ok) throw new Error(data.error);
     return data;
   } catch (error) {
-    toast(error.message === "Failed to fetch" ? "Curlicue did not answer. If this happens again, close it and open it again." : error.message);
+    if (!quiet) toast(error.message === "Failed to fetch" ? "Curlicue did not answer. If this happens again, close it and open it again." : error.message);
     return null;
   }
 }

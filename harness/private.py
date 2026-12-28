@@ -151,11 +151,11 @@ class PrivateRoom(Room):
             self._begin(self._improve, *wish)
         self._show(changed=True)
 
-    def _improve(self, visit, stop, prompt, mode, model, pictures):
-        text = improved(self.models, prompt, mode, model, pictures, stop)
+    def _improve(self, visit, stop, *wish):
+        text = improved(self.models, *wish, stop)
         with self.lock:
             if visit == self.visit:
-                self.better = {"text": text, "of": prompt}
+                self.better = {"text": text, "of": wish[0]}
 
     def _draw(self, visit, stop, prompt, kind, shape, size, count, seed, more):
         for number in range(count):

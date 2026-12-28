@@ -1,12 +1,14 @@
 // Private mode: the switch in the corner of Chat and Image. The harness keeps what happens in it in memory only, and leaving wipes it.
 import { h, icon, toast } from "./util.js";
 import { post, state, tell } from "./state.js";
+import { land } from "./player.js";
 
 /** Wipes everything private. Answers false if something would not go; the harness has then said so. */
 export async function wipe() {
   const main = document.getElementById("main");
   main.classList.add("burning");
   tell("private-wiping");
+  land();                                                        // a small player would go on showing it
   for (const box of main.querySelectorAll("textarea")) box.value = "";
   const done = await post("private-fire");
   setTimeout(() => main.classList.remove("burning"), 500);

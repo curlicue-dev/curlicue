@@ -23,6 +23,10 @@ from harness.files import CommandError, inside, real
 
 HUB = "https://huggingface.co"
 KINDS = {"chat": {"pipeline_tag": "text-generation"}, "code": {"search": "coder"}, "sees": {"pipeline_tag": "image-text-to-text"}}
+DRAWS = {"pictures": ("text-to-image", "image-to-image"), "videos": ("text-to-video", "image-to-video")}
+BESIDES = re.compile(r"mmproj|(?:^|[-_.])(?:vae|ae|te|clip|text|umt5|t5|encoder|projector|connectors?|lora|upscaler)(?=[-_.]|$)|encoder", re.I)      # what lies beside a picture model and does not draw
+ADULT = re.compile(r"nsfw|porn|hentai|xxx|sexy|nude|uncensored|ablit|heretic|erotic|10eros|biglove", re.I)
+WRITES = re.compile(r"text.?encoder|[-_.]te[-_.]", re.I)      # a repository with only the part that reads the words
 REPO = re.compile(r"[A-Za-z0-9][\w.-]{0,95}/[A-Za-z0-9][\w.-]{0,95}")
 QUANT = re.compile(r"(?:^|[-_.])((?:IQ|TQ|Q)\d(?:_[A-Z0-9]+)*|BF16|F16|F32|INT\d)(?=[-_.]|$)", re.I)
 PIECE = re.compile(r"-(\d{5})-of-(\d{5})(?=\.gguf$)", re.I)
@@ -97,6 +101,8 @@ class Shop:
         repo = self.repo_in(words)
         if repo:
             return {"repo": repo}
+        if kind in DRAWS:
+            return {"found": self._painters_online(words, kind, order)}
         query = {"filter": "gguf", "limit": 40, "sort": order if order in ("trendingScore", "downloads", "createdAt", "likes") else "trendingScore",
                  "expand[]": ["downloads", "likes", "gated", "createdAt", "tags", "gguf", "pipeline_tag"], **KINDS.get(kind, {})}
         if words:
@@ -107,6 +113,59 @@ class Shop:
             rows.append({"repo": r["id"], "downloads": r.get("downloads", 0), "likes": r.get("likes", 0), "gated": bool(r.get("gated")), "created": str(r.get("createdAt", ""))[:10],
                          "context": inside.get("context_length", 0), "sees": r.get("pipeline_tag") == "image-text-to-text", "licence": next((t[8:] for t in tags if t.startswith("license:")), "")})
         return {"found": rows}
+
+    def _painters_online(self, words, kind, order):
+        """Picture or video models. Those that Curlicue can put together by itself come first."""
+        found = {}
+        for tag in DRAWS[kind]:
+            query = {"filter": "gguf", "pipeline_tag": tag, "limit": 40, "sort": order if order in ("trendingScore", "downloads", "createdAt", "likes") else "trendingScore", "expand[]": ["downloads", "likes", "gated", "createdAt", "tags", "trendingScore"]}
+            for r in self._ask("models", **query, **({"search": words} if words else {})):
+                tags = r.get("tags") or []
+                if not words and ("not-for-all-audiences" in tags or ADULT.search(r["id"])):
+                    continue                                     # only who looks for those finds them
+                if WRITES.search(r["id"]):
+                    continue
+                family = self.family(r["id"], tags)
+                found[r["id"]] = {"repo": r["id"], "downloads": r.get("downloads", 0), "likes": r.get("likes", 0), "trendingScore": r.get("trendingScore") or 0, "gated": bool(r.get("gated")), "created": str(r.get("createdAt", ""))[:10], "createdAt": str(r.get("createdAt", "")),
+                                  "context": 0, "sees": False, "licence": next((t[8:] for t in tags if t.startswith("license:")), ""), "about": family["about"] if family else "", "works": bool(family) and (family.get("makes") == "video") == (kind == "videos")}
+        rows = sorted(found.values(), key=lambda r: r[order if order in ("downloads", "likes", "createdAt") else "trendingScore"], reverse=True)
+        return sorted(rows, key=lambda r: not r["works"])[:60]
+
+    @staticmethod
+    def family(repo, tags=()):
+        """How the picture models of a repository are put together: which other files they need, and their settings. None if nobody told Curlicue."""
+        names = [repo, *(t.split(":", 1)[1] for t in tags if t.startswith("base_model:"))]
+        for f in json.loads(STARTERS.read_text("utf-8"))["families"]:
+            if any(re.search(f["match"], n, re.I) for n in names):      # the first that fits decides, also that it is a kind that does not work
+                return None if "no" in f and any(re.search(f["no"], n, re.I) for n in names) else f
+        return None
+
+    def painter_files(self, repo):
+        """The sizes of a picture or video model in a repository, and what else has to come along."""
+        if not REPO.fullmatch(str(repo)):
+            raise CommandError("Write it as owner/name.")
+        about, tree, room = self._ask(f"models/{repo}", **{"expand[]": ["tags", "gated"]}), self._ask(f"models/{repo}/tree/main", recursive="true"), monitor.model_room()[0]
+        beside = re.compile(json.loads(STARTERS.read_text("utf-8")).get("beside") or r"(?!)", re.I)      # models that only read the words
+        family, rows, by = self.family(repo, about.get("tags") or []), [], {}
+        for f in tree:                                           # a file's own name says it best: some repositories hold several kinds
+            by[f.get("path", "")] = self.family(Path(f.get("path", "")).stem) or (family if family and not ("no" in family and re.search(family["no"], Path(f.get("path", "")).stem, re.I)) else None)
+        family = family or next((f for path, f in by.items() if f and path.lower().endswith(".gguf")), None)
+        if not family:
+            return {"repo": repo, "models": [], "why": "Curlicue does not know yet which other files this one needs to draw. It can be linked by hand, see the guide."}
+        for f in tree:
+            name = Path(f.get("path", "")).name
+            mine = by[f.get("path", "")]
+            if mine and f.get("type") == "file" and name.lower().endswith(".gguf") and self._safe(f["path"]) and not PIECE.search(name) and not BESIDES.search(Path(name).stem) and not beside.search(name) and f.get("size", 0) > 300 * 2**20:
+                rows.append({"name": name, "files": [f["path"]], "bytes": f["size"], "quant": quant(name), "fits": verdict(max(f["size"], *(p["bytes"] for p in mine["parts"])) / 2**20, room), "id": f"{mine['id']}|{repo}|{f['path']}", "about": mine["about"], "more": self._missing(mine)})
+        rows.sort(key=lambda r: r["bytes"])
+        good = [r for r in rows if r["fits"] == "good" and r["quant"] not in ("F16", "BF16", "F32")]
+        if good:
+            good[-1]["best"] = True
+        return {"repo": repo, "models": rows, "why": "" if rows else "There is no file in this repository that Curlicue can use.", "about": family["about"], "gated": bool(about.get("gated")), "video": family.get("makes") == "video",
+                "free": shutil.disk_usage(config.AI_DIR).free}
+
+    def _missing(self, family):
+        return sum(p["bytes"] for p in family["parts"] if not self._part(p).exists()) + (0 if config.SD_CLI.exists() else json.loads(STARTERS.read_text("utf-8"))["painter"]["bytes"])
 
     @staticmethod
     def repo_in(words):
@@ -188,6 +247,14 @@ class Shop:
 
     @staticmethod
     def _picture(which):
+        """From the list of good ones by its name there, or family|owner/name|file for one that was found by searching."""
+        family, _, rest = str(which).partition("|")
+        repo, _, file = rest.partition("|")
+        if file:
+            f = next((f for f in json.loads(STARTERS.read_text("utf-8"))["families"] if f["id"] == family), None)
+            if not f or not REPO.fullmatch(repo) or not Shop._safe(file) or not file.lower().endswith(".gguf"):
+                raise CommandError("That picture model cannot be used.")
+            return {**f, "id": which, "name": re.sub(r"[-_]+", " ", Path(file).stem), "parts": [{"flag": "--diffusion-model", "repo": repo, "file": file, "bytes": 0}, *f["parts"]]}
         found = next((m for m in json.loads(STARTERS.read_text("utf-8"))["pictures"] if m["id"] == which), None)
         if not found:
             raise CommandError("That picture model is not in the list any more.")
@@ -196,6 +263,9 @@ class Shop:
     def download_picture(self, which):
         """Fetches all parts of a picture model and what draws with it, and links it."""
         m = self._picture(which)
+        known = {f.resolve() for p in config.PICTURE_MODELS.values() for _, f in p.files}
+        if "|" in str(which) and self._part(m["parts"][0]).exists() and self._part(m["parts"][0]).resolve() in known:
+            raise CommandError("You have this one already.")
         self._add({"repo": m["parts"][0]["repo"], "files": [m["parts"][0]["file"]], "setup": "", "picture": which, "title": m["name"]})
 
     @staticmethod
@@ -361,8 +431,10 @@ class Shop:
         m, (_, own) = self._picture(which), monitor.model_room()
         largest = max(self._part(p).stat().st_size for p in m["parts"]) / 2**20
         table = {"name": m["name"], "about": m["about"], "steps": m["steps"], "flags": m["flags"], "edit": m["edit"], "needs_free_mb": 2500 if own else round(largest + 700), "files": [[p["flag"], str(self._part(p))] for p in m["parts"]]}
-        self._save(lambda saved: saved.setdefault("pictures", {}).update({which: table}))
-        config.put_picture(which, table)
+        table |= {k: m[k] for k in ("makes", "fps", "frame_step", "begins") if k in m}
+        key = re.sub(r"[^a-z0-9]+", "-", Path(m["parts"][0]["file"]).stem.lower()).strip("-") if "|" in str(which) else which
+        self._save(lambda saved: saved.setdefault("pictures", {}).update({key: table}))
+        config.put_picture(key, table)
         self.tell({"type": "shop", "changed": True})
 
     @staticmethod

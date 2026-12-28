@@ -22,6 +22,7 @@ from harness.files import CommandError, Workspace, check_project_folder, inside,
 from harness.local_site import LocalHandler, LocalSite
 from harness.private import PrivateRoom
 from harness.room import AGENT_BUSY
+from harness.running import Running
 from harness.sandbox import NO_WINDOW
 from harness.talk import TalkRoom
 from harness.shop import Shop
@@ -85,6 +86,7 @@ class ControlCentre(LocalSite):
             room.wanted_eye = lambda: store.settings().get("eyes", "")
             room.others = [r for r in self.rooms if r is not room]
         engine.real_models.make_room = lambda: [room.release() for room in self.rooms]
+        self.running = Running(self)
         self.open_again = open_again                         # closes the app and starts it once more
         self.updater = Updater(tell=store.broadcast)
         self.sync = Sync(self.talk, store.broadcast, store.folder / "sync")
@@ -496,6 +498,9 @@ class Handler(LocalHandler):
             raise CommandError("That step does not exist.")
         return {"step": step, "events": self.server.store.events(job["id"], step_id=step["id"], limit=300)}
 
+    def get_running(self, _):
+        return self.server.running.view()
+
     def get_queue(self, _):
         return {"queue": self.server.queue()}
 
@@ -633,6 +638,9 @@ class Handler(LocalHandler):
 
     def post_shop_files(self, d):
         return self.server.shop.files(d["repo"])
+
+    def post_shop_painter(self, d):
+        return self.server.shop.painter_files(d["repo"])
 
     def post_shop_download(self, d):
         self.server.shop.download(d["repo"], d["files"], d.get("setup", ""))

@@ -65,6 +65,12 @@ on("timer-open", async ({ key, id, step, chat }) => {
   if (!document.querySelector(".talk-main")) { tell("go", { to: "chat" }); await open(chat); } else if (current !== chat) await open(chat);
   if (current !== chat || !cookAt(id, step)) toast("That recipe is not there any more.");
 });
+/** To one chat, from anywhere. */
+on("chat-open", async (chat) => {
+  if (state.private) return toast("Leave private mode to open that chat.");
+  if (!document.querySelector(".talk-main")) tell("go", { to: "chat" });
+  if (current !== chat) await open(chat);
+});
 const redraw = onFrame(() => draw?.());
 function hear(message) {
   if (message.goto) { if (message.problem) toast(message.problem); if (message.id === current) return open(message.goto); return; }

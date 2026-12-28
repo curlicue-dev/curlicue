@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent          # this folder
-VERSION = "1.6.2"
+VERSION = "1.7.0"
 
 # ---------------------------------------------------------------- this computer
 MACHINE_FILE = Path(os.environ.get("CURLICUE_MACHINE") or PROJECT_DIR / "machine.toml")
@@ -247,7 +247,7 @@ def put_picture(key, table):
     for old in [k for k, p in PICTURE_MODELS.items() if NO_MODELS and k not in linked().get("pictures", {})]:
         del PICTURE_MODELS[old]
     PICTURE_MODELS[key] = _build(PictureModel, key, table)
-    if PICTURES not in PICTURE_MODELS or not PICTURE_MODELS[PICTURES].ready():
+    if PICTURE_MODELS[key].makes == "picture" and (PICTURES not in PICTURE_MODELS or not PICTURE_MODELS[PICTURES].ready()):
         PICTURES = key
 
 

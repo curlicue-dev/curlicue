@@ -29,6 +29,10 @@ browser = _Browser(Site.origin, (1200, 800))
 tab = _Tab(browser, result, Site)
 js = lambda code: tab.evaluate(code, 20)
 def press(text):
+    for _ in range(40):                                          # a busy computer takes longer to draw it
+        if js("[...document.querySelectorAll('#sheet button')].some((b) => b.textContent.trim() === %s && !b.disabled)" % json.dumps(text)):
+            break
+        tab.pump(0.25)
     found = js("(() => { const b = [...document.querySelectorAll('#sheet button')].find((b) => b.textContent.trim() === %s && !b.disabled); if (b) b.click(); return Boolean(b); })()" % json.dumps(text))
     assert found, text
     tab.pump(0.3)

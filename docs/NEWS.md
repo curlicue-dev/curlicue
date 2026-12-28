@@ -2,6 +2,20 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.7.0
+
+Find picture and video models without leaving Curlicue, and play while you wait.
+
+### New
+- Models: search Hugging Face for picture models and video models too, next to the ones to talk to. Those that Curlicue can put together come first, and one press downloads the size that fits with all the other files it needs, then it is ready in Image
+- What runs and what waits is shown at the side, in every section. Go to the toys while you wait: a message says when it is ready, and “Show” takes you there
+- Videos have controls of their own: pause, a slider and the sound. A small player keeps one in sight while you go to other sections, with its name on it and not the address of this computer
+
+### Better
+- Models: the list from Hugging Face comes by itself when you open the section
+- Image: “Improve the words” writes for models that draw in a few steps, which do not understand “no” or “without”. It keeps names, numbers and colours, says where things are, and leaves out signs and captions that nobody asked for
+- Katamari: the ball jumps higher, and a click just before landing counts, so the jumps can be made
+
 ## 1.6.2
 
 “Improve the words” works with real photos again, and the coin pusher is new.

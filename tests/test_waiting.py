@@ -277,6 +277,42 @@ class Waiting(unittest.TestCase):
                 self.tab.pump(0.6)
                 self.assertGreater(self.js("(() => { const page = document.querySelector('.claw'), more = document.createElement('div'); more.style.height = '3000px'; page.append(more); page.scrollTop = 9999; return page.scrollTop; })()"), 1500)
 
+    # ------------------------------------------------------------ what runs, in every section
+    def test_running_work_is_shown_beside_the_toys_and_told_when_ready(self):
+        c = self.centre
+        rows = "JSON.stringify([...document.querySelectorAll('.running-row')].map((r) => [r.querySelector('.clip').textContent, r.querySelector('.live-dot').classList.contains('live')]))"
+        self.assertTrue(self.js("document.querySelector('.running').hidden"))
+        self.js("[...document.querySelectorAll('.link')].find((l) => l.textContent === 'Toys').click()")
+        c.easel.working, c.easel.status, c.easel.how = True, "Drawing, step 4 of 8", "stopped"
+        c.easel.now, c.easel.meter = {"prompt": "A lighthouse in a storm", "count": 4, "number": 2}, {"phase": "drawing", "step": 4, "steps": 8}
+        c.talk.queue = [{"key": "k1", "id": "a", "text": "What is the tallest tree?", "images": [], "files": []}]
+        c.talk._show(changed=True)
+        self.tab.pump(1.6)
+        self.assertEqual(json.loads(self.js(rows)), [["A lighthouse in a storm", True], ["What is the tallest tree?", False]])
+        self.assertEqual(self.js("document.querySelector('.running .slot-title').textContent"), "Running · 1 waiting")
+        self.assertEqual(self.js("document.querySelector('.running-row .bar').style.getPropertyValue('--part')"), "0.375")      # one and a half of four
+        if os.environ.get("SHOT"):
+            self.tab.screenshot(Path(os.environ["SHOT"]))
+        c.easel.working, c.easel.how, c.talk.queue = False, "ready", []
+        c.easel._show(changed=True)
+        self.tab.pump(1.6)
+        self.assertIn("A lighthouse in a storm: ready", self.js("document.querySelector('#toasts').textContent"))
+        self.js("[...document.querySelectorAll('#toasts button')].at(-1).click()")
+        self.tab.pump(0.6)
+        self.assertEqual(self.js("document.querySelector('.link[aria-current=page]').textContent"), "Image")
+        self.assertTrue(self.js("document.querySelector('.running').hidden"))
+
+    def test_only_work_that_came_to_an_end_is_told(self):
+        c, look = self.centre, self.centre.running.view
+        for how, told in (("stopped", []), ("failed", ["failed"]), ("ready", ["failed", "ready"])):
+            c.workshop.working, c.workshop.now = True, {"name": "Some model"}
+            self.assertEqual([r["title"] for r in look()["rows"]], ["Testing Some model"])
+            c.workshop.working, c.workshop.how = False, how
+            self.assertEqual([o["how"] for o in look()["over"]], told)
+        c.private.working, c.private.entries = True, [{"who": "you", "text": "a secret"}]
+        self.assertNotIn("secret", json.dumps(look()))
+        c.private.working = False
+
     # ------------------------------------------------------------ a picture to change
     def test_another_picture_of_the_same_shape_takes_its_place(self):
         found = json.loads(self.js(STARTER + """(async () => { const one = plate('#c00'), two = plate('#00c'), look = () => [...node.querySelector('canvas').getContext('2d').getImageData(20, 20, 1, 1).data];

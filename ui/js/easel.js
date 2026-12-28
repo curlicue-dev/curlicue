@@ -4,6 +4,7 @@ import { get, on, post, state, tell } from "./state.js";
 import { picker } from "./menu.js";
 import { privateSide, roomBar } from "./private.js";
 import { waiting } from "./waiting.js";
+import { land, player } from "./player.js";
 import { starter } from "./alter.js";
 import { swap } from "./motion.js";
 
@@ -83,6 +84,7 @@ export function easelRoom() {
   async function drop(names) {
     if (!await post(from().drop, { names })) return false;
     if (names.includes(shown)) shown = "";
+    for (const p of view.pictures.filter((x) => names.includes(x.name))) land(address(p));
     chosen = null;
     fetchAll();
     if (!state.private) toast(names.length === 1 ? "Deleted." : `${names.length} pictures deleted.`, async () => { if (await post("easel-restore", { names })) fetchAll(); });
@@ -117,7 +119,7 @@ export function easelRoom() {
     const close = () => { sheet.hidden = true; sheet.replaceChildren(); }, step = (by) => { const next = view.pictures[at + by]; if (next) look(next.name); };
     const arrow = (sign, label, by) => h("button", { class: "icon", title: label, "aria-label": label, disabled: !view.pictures[at + by], onclick: () => step(by) }, icon(sign));
     const box = h("div", { class: "sheet viewer", role: "dialog", "aria-modal": "true", "aria-label": "Picture", tabindex: "-1", onkeydown: (event) => { const by = { ArrowLeft: -1, ArrowRight: 1 }[event.key]; if (by) { event.preventDefault(); step(by); } } },
-      shows(p, isVideo(p) ? { controls: true, autoplay: true } : {}),
+      isVideo(p) ? player({ src: address(p), title: p.prompt || "Video" }) : shows(p),
       h("div", { class: "viewer-side" }, h("div", { class: "row" }, arrow("prev", "Newer (left arrow)", -1), arrow("next", "Older (right arrow)", 1), h("span", { class: "grow faint small num" }, `${at + 1} of ${view.pictures.length}`), h("button", { class: "icon quiet", "aria-label": "Close", onclick: close }, icon("cross"))), about(p, close)));
     sheet.replaceChildren(box);
     sheet.hidden = false;
@@ -164,7 +166,7 @@ export function easelRoom() {
     if (easel.dataset.key !== key2) easel.dataset.key = key2, swap(easel, [
       view.problem && h("div", { class: "banner bad", "data-id": "problem" }, icon("alert"), h("span", { class: "grow break" }, view.problem)),
       view.working && wait.node,
-      front && h("div", { class: "easel-shown", "data-id": `picture ${front.name}` }, h("button", { class: "bare", title: "See it bigger", onclick: () => look(front.name) }, shows(front, { class: front.name === arrived ? "arrive" : "", ...(isVideo(front) ? { autoplay: true } : {}) })), about(front)),
+      front && h("div", { class: "easel-shown", "data-id": `picture ${front.name}` }, isVideo(front) ? player({ src: address(front), title: front.prompt || "Video", bigger: () => { easel.querySelector("video")?.pause(); look(front.name); } }) : h("button", { class: "bare", title: "See it bigger", onclick: () => look(front.name) }, shows(front, { class: front.name === arrived ? "arrive" : "" })), about(front)),
       none && mode === "draw" && !view.problem && h("div", { class: "wishes", "data-id": "wishes" }, WISHES.map((wish) => h("button", { class: "chip", onclick: () => { text.value = words = wish; text.focus(); } }, wish))),
     ].filter(Boolean));
     if (chosen) chosen = new Set([...chosen].filter((name) => view.pictures.some((p) => p.name === name)));
