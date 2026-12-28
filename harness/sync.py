@@ -70,6 +70,7 @@ class Sync:
         self.file, self.trash = self.folder / "agreed.json", self.folder / "removed"
         self.name = re.sub(r"[^\w -]", "", name or platform.node())[:30] or "PC"
         self.lock, self.state, self.known = threading.Lock(), {"state": "off", "problem": "", "last": 0}, {}
+        self.long, self.sizes = [], {}                           # chats that are too long for the server, and {file: (stamp, bytes there)}
         self.gone = set()                                        # computers to take off the list in the next round
         self.unsure, self.kept, self.sent = set(), set(), None   # things that could not be read just now, chats that stay on this PC, and how it looked after the last visit
         self.turn = ""                                           # the mark of this copy of the app, see replaced()
@@ -142,7 +143,7 @@ class Sync:
     # ------------------------------------------------------------ what is here
     def collect(self):
         """{name in the cloud: contents} of everything that may be sent. Nothing else in this file reads the user's things."""
-        found, self.unsure, self.kept = {}, set(), set()
+        found, self.unsure, self.kept, self.long = {}, set(), set(), []
         for file in sorted(config.TALKS_DIR.glob("*.json")) if config.TALKS_DIR.exists() else ():
             if CHAT.fullmatch(file.stem) and file.stem not in self._busy():
                 try:
@@ -154,7 +155,10 @@ class Sync:
                 except (OSError, ValueError, KeyError, TypeError, AttributeError):
                     self.unsure.add(f"chats/{file.name}")        # it is there, so it was not deleted
                     continue
-                if packed:
+                if packed and self.way and self._size(file.name, stamp, packed[0]) > vault.ONE:
+                    self.unsure.add(f"chats/{file.name}")        # it stays as it is, here and there, and does not stop the others
+                    self.long.append(json.loads(packed[0])["title"])
+                elif packed:
                     found[f"chats/{file.name}"] = packed
                 else:
                     self.kept.add(f"chats/{file.name}")
@@ -177,6 +181,11 @@ class Sync:
             except (OSError, ValueError):
                 self.unsure.add(f"pictures/{file.name}")
         return found
+
+    def _size(self, name, stamp, data):
+        if self.sizes.get(name, (None,))[0] != stamp:
+            self.sizes[name] = (stamp, self.way.size(f"chats/{name}", data))
+        return self.sizes[name][1]
 
     def _busy(self):
         """Chats that are being written to now. They wait for the next time."""
@@ -555,7 +564,7 @@ class Sync:
                             raise
                 self._empty_trash()
                 self.sent = self._signs()
-                self._show(state="ok", last=time.time(), changed=changed, **(self.way.sizes if self.way else {}))
+                self._show(state="ok", last=time.time(), changed=changed, crowded=False, long=self.long, **(self.way.sizes if self.way else {}))
                 return True
             except vault.Closed as error:
                 self._forget()
@@ -563,7 +572,7 @@ class Sync:
             except (Offline, vault.Unreachable, subprocess.TimeoutExpired):
                 self._show(state="waiting", problem="No connection. It goes on by itself later.")
             except CommandError as error:
-                self._show(state="failed", problem=str(error))
+                self._show(state="failed", problem=str(error), crowded=isinstance(error, vault.Full))
             except OSError as error:
                 text = str(error)
                 refused = re.search(r"Authentication|could not read (Username|Password)|terminal prompts disabled|Repository not found|403|Cannot prompt|user interactivity", text, re.I)
@@ -621,6 +630,24 @@ class Sync:
             return vault.offer(self._own())
         except vault.Unreachable:
             raise CommandError("There is no connection just now. Try again later.") from None
+
+    def make_room(self, sure=False):
+        """The oldest chats stay on this PC only, until a third of the place is free. First it only says which."""
+        self._own()
+        full, out = self.state.get("full") or 10 * 2**20, []
+        with self.lock:
+            here = {name: data for name, (data, _) in self.collect().items()}
+            sizes = {name: self.way.size(name, data) for name, data in here.items()}
+            chats = sorted((t for n, d in here.items() if n.startswith("chats/") for t in [json.loads(d)]), key=lambda t: (bool(t.get("pinned")), t.get("updated", 0)))
+            left = sum(sizes.values())
+            while chats[1:] and left > full * 2 / 3:             # the last one that was used is never among them
+                out.append(chats.pop(0))
+                left -= sizes[f"chats/{out[-1]['id']}.json"]
+        if sure:
+            for talk in out:
+                self.talk.keep_here(talk["id"], True)
+            self.run()
+        return {"chats": len(out), "until": max((t.get("updated", 0) for t in out), default=0)}
 
     def delete_all(self):
         """Nothing stays on the server. The chats stay on every computer, and the other ones stop as well."""

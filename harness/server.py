@@ -860,6 +860,9 @@ class Handler(LocalHandler):
     def post_sync_code(self, _):
         return {"code": self.server.sync.code()}
 
+    def post_sync_room(self, d):
+        return self.server.sync.make_room(bool(d.get("sure")))
+
     def post_sync_delete(self, _):
         self.server.sync.delete_all()
 

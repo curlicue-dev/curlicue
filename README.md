@@ -112,7 +112,7 @@ Your chats, memory and instructions are then the same on all your computers. The
 
 Pictures stay on the computer where they are. If you want those synced as well, use a private git repository of your own: **Use a repository of your own** on the same page. Curlicue refuses one that anybody can read. Whoever runs that site could read what is in it, and only there can you send the full answers of the model tests along, by pressing a button for it.
 
-In both ways one small file about each computer goes along: its chip, its memory and how its models did in the tests, so that **Models** can show your computers beside each other. Private mode, jobs and settings are never sent, and a chat with the lock stays where it is. A chat that was changed on two computers at once is kept twice. What was deleted elsewhere stays in `sync/removed` in the data folder for 30 days.
+In both ways one small file about each computer goes along: its chip, its memory and how its models did in the tests, so that **Models** can show your computers beside each other. Private mode, jobs and settings are never sent, and a chat with the lock stays where it is. A chat that was changed on two computers at once is kept twice. A chat that was deleted on another computer can be brought back for 30 days, under the list of chats. Pictures like that are in `sync/removed` in the data folder.
 
 ## New versions
 

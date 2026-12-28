@@ -578,4 +578,26 @@ def run(program, args, project_id, cwd, limits=config.LIMITS, stop: threading.Ev
         for handle in handles:
             k32.CloseHandle(handle)
         adv.FreeSid(sid)
-        shutil.rmtree(temp, ignore_errors=True)
+        away(temp, 3)
+
+
+def away(folder, seconds=10):
+    """Deletes a temporary folder. Windows may hold its files for a moment after the program has ended. Answers whether it is gone."""
+    end = time.monotonic() + seconds
+    while True:
+        shutil.rmtree(folder, ignore_errors=True)
+        if not folder.exists():
+            return True
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.15)
+
+
+def tidy(older=86400):
+    """What stayed behind because the app was closed or the PC went off in the middle. A folder that a program still uses cannot be renamed, so it stays."""
+    for folder in list(config.SANDBOX_DIR.iterdir()) if config.SANDBOX_DIR.is_dir() else ():
+        try:
+            if folder.is_dir() and time.time() - folder.stat().st_ctime > older:
+                away(folder.rename(folder.with_name(f"old-{uuid.uuid4().hex[:12]}")), 1)
+        except OSError:
+            pass

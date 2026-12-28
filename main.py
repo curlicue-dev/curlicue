@@ -15,7 +15,7 @@ from pathlib import Path
 
 import config
 import uninstall
-from harness import maps, taskbar, trust
+from harness import maps, sandbox, taskbar, trust
 from harness.engine import ACTIVE, Engine
 from harness.fake_model import FakeModels
 from harness.files import CommandError
@@ -207,6 +207,7 @@ def main():
     harness.centre.tasks.watch()
     harness.centre.finder.watch()
     threading.Thread(target=maps.tidy, daemon=True).start()
+    threading.Thread(target=sandbox.tidy, daemon=True).start()
     try:
         uninstall.enter(config.VERSION)                      # an installed copy tells the list of apps in Windows its number
     except OSError:

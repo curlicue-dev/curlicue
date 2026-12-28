@@ -179,6 +179,17 @@ class OnTheServer(Base):
             way.word = "x" * 43
             self.assertRaises(CommandError, way.pull)
 
+    def test_a_chat_that_is_too_long_does_not_stop_the_others(self):
+        self.a.chat("a", "One"), self.a.chat("b", "Two", title="Long")
+        self.a.go(), self.b.go()
+        with mock.patch.object(vault, "ONE", 3000):
+            self.a.chat("b", "Two", base64.b64encode(os.urandom(4000)).decode(), title="Long")
+            self.a.chat("c", "Three")
+            self.a.go(), self.b.go(), self.a.go()
+        self.assertEqual((self.a.sync.state["long"], set(self.b.chats()), self.b.texts("b"), len(self.a.texts("b"))), (["Long"], {"a", "b", "c"}, ["Two"], 2))
+        self.a.go(), self.b.go()                                 # and when it fits, it goes along
+        self.assertEqual((self.a.sync.state["long"], len(self.b.texts("b"))), ([], 2))
+
     def test_two_that_send_at_once(self):
         one, two = (vault.Vault(self.cloud, c.home / "way") for c in (self.a, self.b))
         self.assertEqual((one.pull(), two.pull()), (False, False))
@@ -246,6 +257,25 @@ class WhatTheServerSees(Base):
         self.house.down = False
         self.a.go(), self.b.go()
         self.assertEqual(set(self.b.chats()), {"a", "b"})
+
+    def test_making_room(self):
+        self.house.full = 17_000
+        words = lambda: base64.b64encode(os.urandom(3000)).decode()
+        for n in range(4):
+            self.a.chat("abcd"[n], words(), updated=1000 + n, pinned=n == 0)
+        self.a.go(), self.b.go()
+        self.a.chat("e", words(), words(), updated=2000)
+        with self.a:
+            self.assertFalse(self.a.sync.run())
+            self.assertTrue(self.a.sync.state["crowded"])
+            asked = self.a.sync.make_room()
+            self.assertEqual((asked["chats"], asked["until"], any(t.get("here_only") for t in self.a.chats().values())), (3, 1003, False))
+            self.a.sync.make_room(True)
+        self.assertEqual((self.a.sync.state["state"], self.a.sync.state["crowded"]), ("ok", False))
+        self.b.go()
+        self.assertEqual((set(self.a.chats()), set(self.b.chats())), (set("abcde"), {"a", "e"}))      # the pinned one, though it is the oldest, and the new one
+        with self.b:
+            self.assertEqual(len(self.b.room.deleted()), 3, "they can be brought back there")
 
     def test_a_server_that_forgot_is_filled_again(self):
         self.a.chat("a", "One")

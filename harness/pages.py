@@ -15,7 +15,6 @@ import os
 import posixpath
 import re
 import secrets
-import shutil
 import threading
 import time
 from dataclasses import dataclass, field
@@ -25,7 +24,7 @@ from urllib.parse import unquote, urlsplit
 import config
 from harness import library, survey
 from harness.files import CommandError, Refused, Workspace
-from harness.sandbox import Job, Unseen
+from harness.sandbox import Job, Unseen, away
 
 TOOLS = Path(__file__).parent / "page_tools"
 POLICY = ("default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; frame-ancestors 'self'; "
@@ -270,11 +269,7 @@ class _Browser:
                 os.close(handle)
             except OSError:
                 pass
-        for _ in range(20):
-            shutil.rmtree(self.profile, ignore_errors=True)
-            if not self.profile.exists():
-                break
-            time.sleep(0.15)
+        away(self.profile)
 
 
 class _Tab:

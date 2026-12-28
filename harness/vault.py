@@ -21,7 +21,11 @@ ONE, ONCE = 1_890_000, 6_000_000           # bytes: one thing at most, and one m
 LONGEST = 60 * 2**20                       # of one chat, unpacked
 SIGNS = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"  # no letters that look like others
 CODE = 12
-FULL = "Your sync is full. Keep some long chats on this PC only (in the menu of a chat), or delete some that you do not need any more."
+FULL = "Your sync is full, so new messages stay on this PC for now. Open Settings, Sync, and press Make room."
+
+
+class Full(CommandError):
+    """No room on the server for what is new."""
 
 
 class Faster(OSError):
@@ -76,6 +80,10 @@ class Vault:
     # ------------------------------------------------------------ one thing
     def shut(self, name, data):
         return self.lock.close(zlib.compress(name.encode() + b"\n" + data, 6))
+
+    def size(self, name, data):
+        """How much room it takes on the server."""
+        return len(zlib.compress(name.encode() + b"\n" + data, 6)) + 28
 
     def open(self, sign, data):
         """(name, contents), or None for what is not from one of the own computers."""
@@ -185,7 +193,7 @@ class Vault:
             if code == 409:
                 raise Faster
             if code == 413:
-                raise CommandError(FULL)
+                raise Full(FULL)
             if code == 410:
                 raise Closed("Your chats were deleted from the server on another computer, so this one has stopped too. What is here stays here.")
             if code == 507:

@@ -9,7 +9,11 @@ The same chats on all your PCs, without an account.
 ### New
 - **Sync without GitHub**: press Switch on under Settings, Sync, then type a code on your other PC. Your chats are locked before they leave your PC, up to 10 MB of text, and our server cannot read them. A repository of your own still works as before, and is the way to sync pictures
 - **Delete it from the server** removes everything there at once. Your PCs keep their chats
+- **Make room**: when sync is full, one press keeps the oldest chats on this PC only. A chat that is too long stays home, and does not stop the others
 - **Check the download**: after each release, GitHub builds it again from the public source and compares every file. The results are on the project's page, under Actions
+
+### Fixed
+- Temporary folders of the test browser sometimes stayed in the data folder. They are removed now, old ones as well
 
 ## 1.18.0
 
