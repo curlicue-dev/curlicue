@@ -121,9 +121,10 @@ class Tools(unittest.TestCase):
                       ["I finished the quiz “Sky” with 1 of 3 right.", "1. Largest?\nI said Jupiter: right.", "2. Red?\nI said Venus: wrong, the quiz says Mars.", "3. Ours?\nNot answered. The quiz says Earth."]),
                  same("the window reads the same back, to show it as a card", '(({ title, won, rows, ask }) => [title, won, rows.map((r) => [r.state, r.mine, r.right, r.doubtful]), ask.length > 5])(readReport(report("Sky: a “test”", questions(pairs("q: Largest?\\na*: Jupiter\\na: Mars\\nq: Red? 1. Really: yes.\\na: St. Venus\\na*: Mr. Mars\\nwhy: St. Venus is.\\nq: Ours?\\na*: Earth\\na: Pluto")), { 0: 0, 1: 0 })))',
                       ["Sky: a “test”", 1, [["right", "Jupiter", "Jupiter", False], ["wrong", "St. Venus", "Mr. Mars", True], ["skipped", "", "Earth", False]], True]),
+                 same("another question under a result, or none", '((text) => { const { fixed } = readReport(text); return [readReport(`${fixed}\\n\\nWhy?\\n\\nReally?`).ask, readReport(fixed).ask, readReport(fixed).rows.length]; })(report("Sky", questions(pairs("q: Ours?\\na*: Earth\\na: Pluto")), { 0: 0 }))', ["Why?\n\nReally?", "", 1]),
                  same("another message is no result", '[readReport("I finished the quiz, it was fun.\\n\\n1. a\\n\\nb"), readReport("")]', [None, None])]
         rows = run_page_tests(Workspace(self.home), {"test_cards.js": "\n".join(tests)}, 30).tests
-        self.assertEqual(([(r["name"], r["error"]) for r in rows if not r["ok"]], len(rows)), ([], 16))
+        self.assertEqual(([(r["name"], r["error"]) for r in rows if not r["ok"]], len(rows)), ([], 17))
 
 
 if __name__ == "__main__":

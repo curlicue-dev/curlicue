@@ -1,4 +1,5 @@
 """What Chat, Image and private mode share: one model that answers in the background while the window shows every word."""
+import json
 import threading
 import time
 
@@ -51,6 +52,7 @@ class Room:
         self.meter = {"phase": "loading", "part": 0}             # how far the work is, for the picture that the window shows meanwhile
         self.working, self.status, self.visit = False, "", 0     # visit goes up when the conversation is wiped, so that late answers are dropped
         self.stop, self.lock, self.thread = threading.Event(), threading.RLock(), None
+        self.taken = None                                        # messages that were just deleted, for Undo: (chat, all as they were, how it was left)
         self.short = None                                        # the work that ran out of memory, to do it again when there is room: (work, details)
 
     def _show(self, **data):
@@ -226,6 +228,27 @@ class Room:
             text = "\n\n".join(t for t in texts if t)
             messages.append({"role": role, "content": [{"type": "image_url", "image_url": {"url": i}} for i in images] + [{"type": "text", "text": text or "What is in this picture?"}] if images else text})
         return messages
+
+    # ------------------------------------------------------------ deleting messages
+    def _cut(self, name, entries, index, after):
+        """Takes one message out, or with after also everything that follows it. Call this with the lock held."""
+        index = int(index)
+        if not 0 <= index < len(entries):
+            raise CommandError("That message is gone.")
+        before = json.loads(json.dumps(entries))
+        del entries[index:len(entries) if after else index + 1]
+        for e in entries[index:]:
+            e.pop("context", None)                               # the size was counted with what is gone now
+        self.taken, self.short = (name, before, self._shape(entries)), None
+
+    def _uncut(self, name, entries):
+        if not self.taken or self.taken[0] != name or self.taken[2] != self._shape(entries):
+            raise CommandError("The chat went on since then, so that cannot be undone.")
+        entries[:], self.taken = self.taken[1], None
+
+    @staticmethod
+    def _shape(entries):
+        return [(e["who"], e.get("text", "")) for e in entries]
 
     # ------------------------------------------------------------ ending
     def halt(self):

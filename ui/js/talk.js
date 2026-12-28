@@ -9,7 +9,7 @@ import { BUSY, JOB, OPEN } from "./words.js";
 import { stream, waiting } from "./waiting.js";
 import { recorder } from "./voice.js";
 import { attach, PICTURES } from "./attach.js";
-import { card, forget, inPlace, placing, resultCard, runner, typeOut } from "./cards.js";
+import { card, forget, inPlace, placing, readReport, resultCard, runner, typeOut } from "./cards.js";
 import { pagesOf, showable, stage, titleOf } from "./stage.js";
 import { EXAMPLES, toolMenu } from "./tools.js";
 import { choice, follower, hush, onSpeaking, readAloud, speaking, voiceSheet, warm } from "./speech.js";
@@ -28,13 +28,15 @@ let view = nothing, current = "", picked = kept("model") || "", thinking = kept(
 const think = () => thinking && (efforts[picked] || true);
 /** The tools that are on. The model is only told about these, and they are remembered. */
 const savedTools = () => { try { const all = JSON.parse(kept("tools") || "[]"); return Array.isArray(all) ? all : []; } catch { return []; } };
-let tools = savedTools(), aimed = null, act = { say() {}, page() {}, put() {} };
+let tools = savedTools(), aimed = null, act = { say() {}, page() {}, put() {}, retake() {}, toEnd() {} };
 const using = () => (view.tools || []).map((t) => t.key).filter((k) => tools.includes(k));
 /** Blocks in an answer that are more than code. A page can always be opened, also when the tool is off: that takes nothing from the conversation. */
 let writing = false;
+/** The results of quizzes that are in this chat. */
+const results = () => [...(view.talk?.entries || []).filter((e) => e.who === "you"), ...(view.queued || [])].map((e) => readReport(e.text)?.fixed).filter(Boolean);
 function block(kind, code, busy) {
   if (showable(kind, code) && (code.length > 400 || tools.includes("pages"))) return h("button", { class: "sheet-card", disabled: busy, onclick: () => act.page(code) }, icon("page"), h("span", {}, h("b", { class: "clip" }, titleOf(code)), h("span", { class: `faint small num ${busy ? "typing" : ""}` }, busy ? `Writing it: ${code.split("\n").length} lines` : `${code.split("\n").length} lines. Press to open`)));
-  return card(kind, code, busy && writing, { say: (text, slowly) => act.say(text, slowly), free: !state.private || !view.working });      // an answer that was stopped is not being written any more
+  return card(kind, code, busy && writing, { say: (text, slowly) => act.say(text, slowly), free: !state.private || !view.working, sent: (fixed) => results().includes(fixed) });      // an answer that was stopped is not being written any more
 }
 const below = (kind, code, busy) => (busy || state.private || !/^(python|py|python3)$/.test(kind) || !view.tools?.some((t) => t.key === "code") ? null : runner(code, (text, now) => (now ? act.say(text) : act.put(text))));
 /** Saved chats and private mode have the same orders, with another name in front. */
@@ -83,13 +85,29 @@ for (const name of ["online", "offline"]) addEventListener(name, () => draw?.())
 
 const tool = (sign, name, run) => h("button", { class: "icon quiet", title: name, "aria-label": name, onclick: run }, icon(sign));
 
+async function drop(i) {
+  const id = current;
+  if (await order("cut", { id, index: i })) { await open(); toast("Message deleted.", () => putBack(id)); }
+}
+async function putBack(id) { if (await order("cut", { id, back: true }) && id === current) open(); }
+/** Back to how the chat was before this message of yours, which you can then write anew, or to right after an answer. */
+async function rollBack(e, i) {
+  const id = current, mine = e.who === "you";
+  if (!await order("cut", { id, index: mine ? i : i + 1, after: true })) return;
+  await open();
+  act.toEnd();
+  const undo = mine ? act.retake(readReport(e.text) ? {} : e) : null;
+  toast(mine ? "Rolled back to before this message." : "Rolled back to this answer.", () => { undo?.(); putBack(id); });
+}
+
 function editor(e, i) {
-  const box = h("textarea", { value: e.text, "aria-label": "Change this message" });
+  const quiz = e.who === "you" && readReport(e.text);             // the result of a quiz stays as it is, only the question under it can change
+  const box = h("textarea", { value: quiz ? quiz.ask : e.text, "aria-label": quiz ? "Change what you ask about your result" : "Change this message" });
   const end = () => { editing = -1; draw(); };
-  const save = async () => { if (await order("edit", { id: current, index: i, text: box.value, model: picked, thinking: think(), search: online(), tools: using() })) { editing = -1; open(); } };
+  const save = async () => { if (await order("edit", { id: current, index: i, text: quiz ? [quiz.fixed, box.value.trim()].filter(Boolean).join("\n\n") : box.value, model: picked, thinking: think(), search: online(), tools: using() })) { editing = -1; open(); } };
   box.addEventListener("keydown", (event) => { if (event.key === "Escape") end(); if (event.key === "Enter" && event.ctrlKey) save(); });
   setTimeout(() => { box.style.height = `${Math.min(box.scrollHeight + 4, 480)}px`; box.focus(); });
-  return h("div", { class: "editor" }, box, h("div", { class: "row" }, h("span", { class: "grow faint small" }, e.summary ? "The model reads this in place of the earlier chat." : e.who === "you" ? "It answers again, and what came after this goes." : "From now on it believes it said this."),
+  return h("div", { class: "editor" }, quiz && resultCard(quiz.fixed), box, h("div", { class: "row" }, h("span", { class: "grow faint small" }, e.summary ? "The model reads this in place of the earlier chat." : e.who === "you" ? "It answers again, and what came after this goes." : "From now on it believes it said this."),
     h("button", { onclick: end }, "Cancel"), h("button", { class: "main", onclick: save }, e.who === "you" && !e.summary ? "Send" : "Save")));
 }
 
@@ -115,7 +133,7 @@ function entry(e, last, i) {
   const edit = tool("pencil", "Edit", () => { editing = i; draw(); });
   if (e.summary) return h("div", { class: "summed" }, h("div", { class: "row" }, icon("shrink"), h("b", { class: "grow" }, "Summary of the earlier chat"), !state.private && h("button", { class: "quiet small", onclick: () => open(e.from) }, "Open it"), !view.working && edit), h("details", { open: view.talk.entries.length < 2 }, h("summary", {}, "What it knows"), h("div", { class: "prose" }, markdown(e.text))));
   if (e.who === "you") return h("div", { class: "mine" }, resultCard(e.text) || h("div", { class: "bubble you break" }, [e.image, ...(e.images || [])].filter(Boolean).map((src) => h("img", { src, alt: "Your picture" })), e.seen && h("details", { class: "seen" }, h("summary", {}, `Described by ${e.seen.by}`), h("div", { class: "small" }, e.seen.told.join("\n\n"))), (e.files || []).map((f) => h("div", { class: "file" }, icon("file"), f.name)), e.text),
-    h("div", { class: `row tools ${view.working ? "later" : ""}` }, tool("copy", "Copy", () => copy(e.text)), edit));      // its place is kept, or everything below it would shift
+    h("div", { class: `row tools ${view.working ? "later" : ""}` }, tool("copy", "Copy", () => copy(e.text)), edit, tool("back", "Roll back to before this message", () => rollBack(e, i)), tool("bin", "Delete this message", () => drop(i))));      // its place is kept, or everything below it would shift
   const busy = last && view.working;
   writing = busy; placing(`${current}:${i}`);
   if (busy && !e.text) return live;                               // one block that stays, so that nothing flickers
@@ -130,6 +148,7 @@ function entry(e, last, i) {
       e.text && tool("copy", "Copy", () => copy(e.text)), e.text && edit,
       last && tool("again", "Answer again, with the model picked below", () => order("again", { id: current, model: picked, thinking: think(), search: online(), tools: using() })),
       e.text && view.voices?.length > 0 && tool("speaker", "Read aloud, or stop", () => { reading = null; readAloud(e.text); }), !state.private && tool("split", "New chat from here", () => branch(i)),
+      !view.working && !last && tool("back", "Roll back to here: what comes after goes", () => rollBack(e, i)), !view.working && tool("bin", "Delete this message", () => drop(i)),
       h("span", { class: "faint small" }, [e.model, e.edited ? "edited by you" : e.speed && `${e.speed} tokens/s`].filter(Boolean).join(" · "))));
 }
 
@@ -148,6 +167,15 @@ export function talkRoom() {
     /** Sends this now, and leaves alone what is being typed. Answers whether it went. */
     say(text, slowly = false) { if (view.working && state.private) { toast("It is still busy."); return false; } aimed = null; return send(text, slowly); },
     put(text) { input.value = draft = [text, input.value.trim()].filter(Boolean).join("\n\n"); grow(); input.focus(); },
+    /** Puts a message back in the box to write it anew. Answers how to take it out again. */
+    retake(e) {
+      const words = e.text || "", held = [images, files];
+      if (words) { input.value = draft = [words, input.value.trim()].filter(Boolean).join("\n\n"); images = [e.image, ...(e.images || []), ...images].filter(Boolean); files = [...(e.files || []), ...files]; }
+      const now = input.value;
+      grow(); draw(); input.focus();
+      return () => { if (words && input.value === now) { input.value = draft = now === words ? "" : now.slice(words.length + 2); [images, files] = held; grow(); draw(); } };
+    },
+    toEnd() { goal = "end"; draw(); },
     page(code) { theatre.show(code); room.classList.add("staged"); },
   };
   const theatre = stage({ say: (text) => act.say(text), aim: (what) => { aimed = what; draw(); input.focus(); }, closed: () => room?.classList.remove("staged") });
@@ -424,7 +452,7 @@ export function talkRoom() {
     listen();
     if (shown !== current) { nodes = []; shown = current; goal = "end"; gliding++; if (speaking() && reading?.id !== current) hush(); }
     const next = entries.map((e, i) => {                         // only what changed is drawn again: a long reply would flicker otherwise
-      const last = i === entries.length - 1, key = JSON.stringify([editing === i, editing === i || e.edited, Boolean(e.seen), view.working, e.text, e.text || !last || !view.working ? e.thinking : "live", e.note, last, last && view.working, last && view.working && view.meter?.phase === "memory", e.memory, e.search, last && picked, thinking]);
+      const last = i === entries.length - 1, key = JSON.stringify([editing === i, editing === i || e.edited, Boolean(e.seen), view.working, e.text, e.text || !last || !view.working ? e.thinking : "live", e.note, last, last && view.working, last && view.working && view.meter?.phase === "memory", e.memory, e.search, last && picked, thinking, e.who === "model" && results().length]);
       if (nodes[i]?.key === key) return nodes[i];
       const before = nodes[i]?.node, opened = before?.querySelector("details[open]"), node = inPlace(before, entry(e, last, i));
       if (opened) node.querySelector("details")?.setAttribute("open", "");

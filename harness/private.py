@@ -115,6 +115,13 @@ class PrivateRoom(Room):
                 self._answer(choice, thinking, tools)
         self._show(changed=True)
 
+    def cut(self, index, after=False, back=False):
+        with self.lock:
+            if self.working:
+                raise CommandError("It is still busy. Press Stop first.")
+            self._uncut(CHAT, self.entries) if back else self._cut(CHAT, self.entries, index, after)
+        self._show(changed=True)
+
     def carry_on(self, entries):
         """Goes on with a copy of a saved chat. The saved one stays as it is."""
         with self.lock:
@@ -184,7 +191,7 @@ class PrivateRoom(Room):
         with self.lock:
             self.visit += 1
             self.stop.set()
-            self.short = None
+            self.short = self.taken = None
             self.entries, self.pictures, self.data, self.now = [], [], {}, {}
             self.working, self.drawing, self.status, self.problem = False, False, "", ""
         ended = self._join()

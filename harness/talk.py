@@ -472,6 +472,17 @@ class TalkRoom(Room):
             del talk["entries"][int(index) + 1:]
             self._answer(talk, choice, thinking, False, search, tools)
 
+    def cut(self, name, index, after=False, back=False):
+        """Deletes a message, or rolls the chat back to before it. back: puts back what the last call took."""
+        with self.lock:
+            if self.working and self.open and self.open["id"] == name:
+                raise CommandError("It is still answering. Press Stop first.")
+            talk = self._load(name)
+            self._uncut(name, talk["entries"]) if back else self._cut(name, talk["entries"], index, after)
+            talk["updated"] = time.time()
+            self._save(talk)
+        self._show(changed=True)
+
     def branch(self, name, index):
         """A new conversation with everything up to this message."""
         with self.lock:

@@ -90,6 +90,44 @@ class Talking(unittest.TestCase):
             self.room.try_again()
         self.assertEqual(self.room.list(), [])
 
+    def test_messages_can_be_deleted_rolled_back_and_put_back(self):
+        texts = lambda name: [e["text"] for e in TalkRoom().view(name)["talk"]["entries"]]      # as it is on disk
+        name = self.say("One")
+        self.say("Two", name)
+        full = ["One", "answer 1", "Two", "answer 2"]
+        self.room.cut(name, 1)
+        self.assertEqual(texts(name), ["One", "Two", "answer 2"])
+        self.say("Three", name)
+        self.assertEqual([m["role"] for m in self.asked[-1]], ["system", "user", "assistant", "user"])      # the two sides still take turns
+        with self.assertRaises(CommandError):                    # it went on since then
+            self.room.cut(name, 0, back=True)
+        name = self.say("One")
+        self.say("Two", name)
+        full = texts(name)
+        self.room.cut(name, 2, after=True)
+        self.assertEqual(texts(name), full[:2])
+        self.room.cut(name, 0, back=True)
+        self.assertEqual(texts(name), full)
+        self.room.cut(name, 0, after=True)                       # all of it
+        self.assertEqual(texts(name), [])
+        self.assertEqual(self.say("Anew", name), name)
+        for wrong in (-1, 9):
+            with self.assertRaises(CommandError):
+                self.room.cut(name, wrong)
+        self.room.working = True
+        with self.assertRaises(CommandError):
+            self.room.cut(name, 0)
+        self.room.working = False
+        private = PrivateRoom()
+        private.entries = [{"who": "you", "text": "a"}, {"who": "model", "text": "b"}]
+        private.cut(1)
+        private.cut(0, back=True)
+        private.cut(0, after=True)
+        self.assertEqual(private.entries, [])
+        private.fire()
+        with self.assertRaises(CommandError):                    # wiping also wipes what Undo knew
+            private.cut(0, back=True)
+
     def test_two_conversations_stay_apart(self):
         first, second = self.say("One"), self.say("Two")
         self.say("One more", first)

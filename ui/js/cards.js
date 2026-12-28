@@ -116,12 +116,12 @@ function report(title, good, picks) {
 /** The other way round: what report() wrote, as {title, won, rows, ask}, or null when a message is something else. */
 export function readReport(text) {
   const [head, ...parts] = String(text || "").split("\n\n"), m = /^I finished the quiz “(.*)” with (\d+) of (\d+) right\.$/.exec(head);
-  if (!m || parts.length < 2) return null;
-  const ask = parts.pop(), rows = parts.map((p) => {
+  if (!m || !Number(m[3]) || parts.length < Number(m[3])) return null;
+  const ask = parts.splice(Number(m[3])).join("\n\n"), rows = parts.map((p) => {
     const r = /^\d+\. (.*)\n(?:I said (.*?): (?:right\.|wrong, the quiz says (.*?)\.)|Not answered\. The quiz says (.*?)\.)( But its explanation names another answer, so check this one\.)?$/.exec(p);
     return r && { ask: r[1], mine: r[2] ?? "", right: r[3] ?? r[4] ?? r[2], state: r[2] === undefined ? "skipped" : r[3] === undefined ? "right" : "wrong", doubtful: Boolean(r[5]) };
   });
-  return rows.length === Number(m[3]) && rows.every(Boolean) ? { title: m[1], won: Number(m[2]), rows, ask } : null;
+  return rows.every(Boolean) ? { title: m[1], won: Number(m[2]), rows, ask, fixed: [head, ...parts].join("\n\n") } : null;      // fixed: all but the question at the end
 }
 // The result that is being typed out now. It goes by the clock, so that drawing the message again does not start it over
 let typed = { text: "", at: 0 };
@@ -135,7 +135,7 @@ export function resultCard(text) {
   const marks = r.rows.map((row) => h("i", { class: row.state }));
   const title = write("h3", r.title), rows = r.rows.map((row) => h("li", { class: row.state }, h("span", { class: "result-sign" }, icon(row.state === "right" ? "check" : row.state === "wrong" ? "cross" : "dot")),
     h("div", {}, write("div", row.ask, { class: "small muted" }), h("div", { class: "result-said" }, row.state === "skipped" ? write("span", "Not answered", { class: "muted" }) : write(row.state === "wrong" ? "s" : "b", row.mine), row.state !== "right" && write("b", row.right)), row.doubtful && write("div", "The quiz may be wrong here", { class: "small warn" }))));
-  const node = h("section", { class: "result-card", "aria-label": `Your result: ${r.won} of ${r.rows.length} right` }, h("header", {}, icon("brain"), title, h("span", { class: "result-score num" }, h("b", {}, r.won), ` of ${r.rows.length}`)), h("div", { class: "result-marks", "aria-hidden": "true" }, marks), h("ol", {}, rows), write("p", r.ask));
+  const node = h("section", { class: "result-card", "aria-label": `Your result: ${r.won} of ${r.rows.length} right` }, h("header", {}, icon("brain"), title, h("span", { class: "result-score num" }, h("b", {}, r.won), ` of ${r.rows.length}`)), h("div", { class: "result-marks", "aria-hidden": "true" }, marks), h("ol", {}, rows), r.ask && write("p", r.ask));
   const all = leaves.reduce((sum, l) => sum + l.words.length, 0), lasts = Math.min(5200, Math.max(1800, all * 14));
   /** Everything has its place from the start: what is not written yet is only invisible, so nothing moves. */
   function show(upTo) {
@@ -162,7 +162,7 @@ const live = new Map();
 let place = { at: "", n: 0 };
 /** Call this before a message is drawn: which message it is. */
 export function placing(at) { place = { at: `${state.private ? "p" : "c"}${at}`, n: 0 }; }
-function quiz(source, busy, { say, free = true } = {}) {
+function quiz(source, busy, { say, free = true, sent } = {}) {
   const all = pairs(source), title = plain(all.find(([k]) => k === "title")?.[1] || "") || "Quiz", good = questions(all, busy);
   if (!good.length && !(busy && all.length)) return null;
   const key = `${place.at}:${place.n++}`, same = good.length ? `${title}|${good[0].ask}` : "";
@@ -173,20 +173,22 @@ function quiz(source, busy, { say, free = true } = {}) {
     for (const [old, { node }] of live) if (live.size > 40 && old !== key && !node.isConnected) live.delete(old);
   }
   q.same = same;
-  q.update(title, good, source, busy, say, free);
+  q.update(title, good, source, busy, say, free, sent);
   return q.node.isConnected ? Object.assign(h("div", { class: "held" }), { held: q.node }) : q.node;      // it is on the page already: inPlace() leaves it there
 }
 function quizCard() {
-  let title = "", good = [], busy = true, say = null, free = true, settled = null, s = { picks: {} }, save = () => {}, armed = false;
+  let title = "", good = [], busy = true, say = null, free = true, settled = null, s = { picks: {} }, save = () => {}, armed = false, flying = false, there = () => false;
+  const sent = () => flying || (tried() > 0 && there(readReport(report(title, good, s.picks))?.fixed));      // the chat itself knows: a result that was deleted can be sent again
   // The question that is being written: its words as they come. The answers are only grey bars until all are there, because the right one is written first
   const words = h("legend"), bars = h("div", { class: "answers" }), soon = h("fieldset", { class: "soon", "aria-busy": "true" }, words, bars);
   const rows = [], list = h("div", { class: "quiz" }), told = h("span", { class: "grow muted num" });
   const submit = h("button", { class: "small main", onclick: () => { if (armed && waits()) armed = false; else if (waits()) armed = true; else return send(); paint(); } });
-  const again = h("button", { class: "small", onclick: () => { s.picks = {}; s.sent = armed = false; save(); paint(); } }, icon("again"), "Start again");
+  const again = h("button", { class: "small", onclick: () => { s.picks = {}; armed = false; save(); paint(); } }, icon("again"), "Start again");
   const waits = () => busy || !free, tried = () => good.filter((_, i) => s.picks[i] !== undefined).length;
   async function send() {
-    armed = false; s.sent = true; save(); paint();
-    if (!await say(report(title, good, s.picks), true)) { s.sent = false; save(); paint(); }
+    armed = false; flying = true; paint();
+    await say(report(title, good, s.picks), true);
+    flying = false; paint();
   }
   function row(q, i) {
     const signs = q.answers.map(() => h("span", { class: "sign" }));
@@ -219,15 +221,16 @@ function quizCard() {
     }
     const n = tried(), left = good.length - n, won = good.filter((q, i) => q.answers[s.picks[i]]?.right).length;
     told.textContent = busy ? `${n ? `${n} answered. ` : ""}Writing ${good.length ? "more" : "the"} questions` : armed && left ? `${left} to go, then it is submitted` : !left ? `${won} of ${good.length} right` : `${n} of ${good.length} answered`;
-    submit.hidden = !say; submit.disabled = Boolean(s.sent) || (!n && !armed);
-    submit.textContent = s.sent ? "Submitted" : armed && waits() ? "Submits when it is ready" : "Submit";
-    submit.title = s.sent ? "" : waits() ? "Sends your answers as soon as the quiz is written and you have answered everything" : left ? "Sends what you have answered so far" : "Sends your answers, so that the model can say how you did";
+    const over = sent();
+    submit.hidden = !say; submit.disabled = over || (!n && !armed);
+    submit.textContent = over ? "Submitted" : armed && waits() ? "Submits when it is ready" : "Submit";
+    submit.title = over ? "" : waits() ? "Sends your answers as soon as the quiz is written and you have answered everything" : left ? "Sends what you have answered so far" : "Sends your answers, so that the model can say how you did";
     again.hidden = !n || busy;
     if (armed && !waits() && !left) { armed = false; setTimeout(send); }      // not in the middle of drawing
   }
   const node = frame("quiz", "brain", "Quiz", h("div", { class: "quiz" }, list, soon, h("div", { class: "row small" }, told, again, submit)));
-  return { node, done: () => settled !== null, update(name, next, source, writing, tell, may) {
-    [good, busy, say, free] = [next, writing, tell, may];
+  return { node, done: () => settled !== null, update(name, next, source, writing, tell, may, inChat = () => false) {
+    [good, busy, say, free, there] = [next, writing, tell, may, inChat];
     if (name !== title) { title = name; node.querySelector("h3").textContent = name; node.setAttribute("aria-label", name); }
     if (!busy && source !== settled) {                           // it is whole: from now on the answers are remembered with it
       const m = memory(source, () => ({ picks: {} }));

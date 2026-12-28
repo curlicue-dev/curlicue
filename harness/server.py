@@ -243,6 +243,12 @@ class Handler(LocalHandler):
     def post_talk_edit(self, d):
         self.server.talk.edit(d["id"], d["index"], d["text"], d.get("model", ""), d.get("thinking", False), d.get("search", False), d.get("tools", ()))
 
+    def post_talk_cut(self, d):
+        self.server.talk.cut(d["id"], d.get("index", -1), bool(d.get("after")), bool(d.get("back")))
+
+    def post_private_cut(self, d):
+        self.server.private.cut(d.get("index", -1), bool(d.get("after")), bool(d.get("back")))
+
     def post_talk_branch(self, d):
         return self.server.talk.branch(d["id"], d["index"])
 
