@@ -12,8 +12,9 @@
 .bins { display: grid; gap: 7px; max-height: 46vh; overflow-y: auto; } .toast button { margin-left: 12px; background: none; color: inherit; border-color: currentColor; }
 .talk-main { height: 100%; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 /* an empty chat is the home screen: the greeting, the box in the middle, and the ways to the rest */
-.talk-main.fresh .chat { flex: none; overflow: visible; margin-top: auto; padding-bottom: 14px; } .talk-main.fresh .talk-box { padding-bottom: 0; } .talk-main.fresh .talk-box textarea { min-height: 62px; }
-.talk-main.fresh::after { content: ""; margin-bottom: auto; height: 6vh; }
+.talk-main.fresh .chat { flex: none; overflow: visible; padding-bottom: 14px; } .talk-main.fresh .talk-box { padding-bottom: 0; } .talk-main.fresh .talk-box textarea { min-height: 62px; }
+/* The space above and below is shared out as if the examples were not there, so they push down what is under them and never the box above */
+.under { flex: none; } .talk-main.fresh .air { flex: 1 1 0; } .talk-main.fresh .under { --under: 82px; flex: 1 1 calc(var(--under) + 6vh); } .talk-main.fresh .under:has(.launch[hidden]) { --under: 0px; }
 .launch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; width: min(764px, 100% - 48px); margin: 16px auto 0; }
 .launch button { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 1px 11px; text-align: left; justify-content: stretch; padding: 13px 15px; border-radius: 14px; background: none; border-color: var(--line-soft); } .launch button:hover { background: var(--panel); border-color: var(--line); }
 .launch svg.i { width: 18px; height: 18px; color: var(--accent); grid-row: 1 / 3; } .launch span { color: var(--ink-3); font-size: 12.5px; }
@@ -40,7 +41,7 @@
 .talk-box .thinker { display: flex; align-items: center; padding: 0 !important; border: 1px solid transparent; } .thinker > button { border: 0; background: none; color: inherit; border-radius: 99px 0 0 99px; padding: 4px 6px 4px 12px; } .thinker > button:only-child { border-radius: 99px; padding-right: 12px; } .thinker .menu .pick { border: 0; border-radius: 0 99px 99px 0; padding: 5px 10px 5px 5px; color: inherit; min-height: 0; }
 .talk-box .think { border-radius: 99px; padding: 4px 12px; } .talk-box .think.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
 .added:not(:empty) { display: flex; align-items: flex-start; gap: 4px; padding: 10px 12px 0; } .added img { height: 72px; border-radius: 9px; }
-@media (max-width: 760px) { .launch { grid-template-columns: 1fr; } .hello h1 { font-size: 34px; } }
+@media (max-width: 760px) { .talk-main.fresh .under { --under: 220px; } .launch { grid-template-columns: 1fr; } .hello h1 { font-size: 34px; } }
 .side-foot { justify-content: space-between; } .side-foot button { padding: 5px 7px; gap: 5px; }
 .talk .name { flex-direction: column; align-items: flex-start; gap: 0; } .talk .name .clip { max-width: 100%; }
 .mine { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; } .mine .bubble { align-self: flex-end; } .mine .tools, .answer .tools { opacity: 0; transition: opacity .15s; }

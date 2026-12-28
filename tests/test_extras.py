@@ -39,6 +39,14 @@ class Tools(unittest.TestCase):
         room.models.chat = lambda messages, **_: asked.append(messages[0]["content"]) or room._from_model("stream", {"part": "reply", "text": "ok"})
         return room, asked
 
+    def test_the_examples_of_a_tool_push_down_only_what_is_under_them(self):
+        root = Path(__file__).resolve().parent.parent / "ui"
+        page, style = (root / "js/talk.js").read_text("utf-8"), (root / "css/talk.css").read_text("utf-8")
+        self.assertIn('h("div", { class: "under" }, starters, launch)', page)
+        self.assertRegex(style, r"\.talk-main\.fresh \.air \{ flex: 1 1 0; \}")
+        self.assertRegex(style, r"\.talk-main\.fresh \.under \{ --under: \d+px; flex: 1 1 calc")      # a fixed share, whatever is in it
+        self.assertNotRegex(style, r"\.talk-main\.fresh[^{]*\{[^}]*margin-(top|bottom): auto")
+
     def test_only_what_is_on_is_told(self):
         room, asked = self.room(TalkRoom)
         for tools in ((), ("recipes",), ("sums", "pages", "nonsense"), "pages"):

@@ -425,14 +425,29 @@ export function talkRoom() {
   const launch = h("div", { class: "launch" }), move = (to) => { const text = input.value.trim(); if (text) { draft = ""; } tell("go", { to, text: to === "toys" ? "" : text }); };
   const tile = (sign, name, about, to) => h("button", { onclick: () => move(to) }, icon(sign), h("b", { class: "clip" }, name), h("span", { class: "clip" }, about));
   let launchKey = "", startKey = "";
-  const starters = h("div", { class: "starters", hidden: true });
+  const starters = h("div", { class: "starters", hidden: true }); let growing = null;
   /** What the tools that are on can do, for an empty chat. */
   function drawStarters(blank) {
     const on = using(), key = `${blank}${on}`;
     if (key === startKey) return;
-    startKey = key; starters.hidden = !blank || !on.length;
+    const live = blank && startKey.startsWith("true") && !matchMedia("(prefers-reduced-motion: reduce)").matches, from = starters.hidden ? 0 : starters.offsetHeight;      // live: a tool was switched while you look at it
+    startKey = key;
     const each = on.length > 3 ? 1 : on.length > 1 ? 2 : 3;
-    starters.replaceChildren(...on.flatMap((k) => (EXAMPLES[k] || []).slice(0, each)).slice(0, 6).map((text) => h("button", { class: "chip", onclick: () => { input.value = draft = text; grow(); input.focus(); } }, text)));
+    const there = new Map([...starters.children].map((c) => [c.textContent, c])), fresh = [];
+    const chips = on.flatMap((k) => (EXAMPLES[k] || []).slice(0, each)).slice(0, 6).map((text) => {
+      if (there.has(text)) return there.get(text);
+      const chip = h("button", { class: "chip", onclick: () => { input.value = draft = text; grow(); input.focus(); } }, text);
+      fresh.push(chip);
+      return chip;
+    });
+    const done = () => { starters.replaceChildren(...chips); starters.hidden = !blank || !on.length; };
+    growing?.cancel(); growing = null;
+    if (on.length || !live) done();                              // with the last tool off they stay until the space has closed
+    if (!live) return;
+    const to = on.length ? starters.offsetHeight : 0, ease = "cubic-bezier(.2, .8, .2, 1)";
+    const run = growing = starters.animate([{ height: `${from}px`, paddingTop: from ? "12px" : "0px", opacity: from ? 1 : 0, overflow: "hidden" }, { height: `${to}px`, paddingTop: to ? "12px" : "0px", opacity: to ? 1 : 0, overflow: "hidden" }], { duration: 380, easing: ease });
+    fresh.forEach((chip, i) => chip.animate([{ opacity: 0, transform: "scale(.8)" }, { opacity: 1, transform: "none" }], { duration: 320, delay: 60 + i * 45, easing: ease, fill: "backwards" }));
+    run.onfinish = () => { if (growing === run) { growing = null; done(); } };
   }
   function drawLaunch(shown) {
     launch.hidden = !shown;
@@ -526,7 +541,7 @@ export function talkRoom() {
         blind && h("div", { class: "row small muted blind" }, icon("eyeoff"), h("span", {}, "This model cannot see, so"), seers.length > 1 ? picker({ label: "Describes pictures", value: eye.key, options: seers, pick: async (key) => { if (await post("settings", { eyes: key })) open(); } }) : h("b", {}, eye.name), h("span", {}, "describes the picture first. That takes longer: both are loaded in turn."))].filter(Boolean));
     }
   };
-  room = h("section", { class: "talk-main", ondragover: drop, ondrop: drop }, bar, list, h("div", { class: "talk-box" }, toEnd, full, h("div", { class: "composer" }, added, input, controls), file), starters, launch, theatre.node);
+  room = h("section", { class: "talk-main", ondragover: drop, ondrop: drop }, bar, h("div", { class: "air" }), list, h("div", { class: "talk-box" }, toEnd, full, h("div", { class: "composer" }, added, input, controls), file), h("div", { class: "under" }, starters, launch), theatre.node);
   const keys = (event) => { if (state.private) return; if (event.key === "Escape" && chosen) choose(null); if (event.ctrlKey && event.key === "k") { event.preventDefault(); search.focus(); } if (event.ctrlKey && event.shiftKey && event.key === "O") { event.preventDefault(); fresh(); } };
   for (const part of [room, side]) part.addEventListener("keydown", keys);
   draw();
