@@ -5,6 +5,7 @@ connects to the same place. Everything between them is locked with a key that is
 cannot read it. A phone can do exactly what stands in ACTIONS below, and nothing else: never Computer, Code, files, tools, settings or
 models. Chats of private mode, and those that are marked "only on this PC", are not shown there."""
 import base64
+import ctypes
 import json
 import os
 import secrets
@@ -12,16 +13,21 @@ import threading
 import time
 
 import config
-from harness import lock, shrink, wire
+from harness import lock, monitor, shrink, wire
 from harness.files import CommandError
 from harness.room import pictures_of
 
 FILE = config.DATA_DIR / "phone.json"
-NAME, LOOK, PING = "curlicue.v1", 0.2, 45
+NAME, LOOK, PING, POWER = "curlicue.v1", 0.2, 45, 5      # seconds: how often changes go out, when a silent line is asked, and how often the power is looked at
 LONGEST = 700_000                       # letters of one message. Longer chats go without their beginning
 WAITS = (2, 4, 8, 15, 30, 60)
 MOST_TEXT = 40_000
 MOST_PICTURE = 900_000                  # letters of all pictures of one message: the server passes on a million bytes at most. The phone makes them smaller first
+
+
+def _stay_awake(on):
+    """Tells Windows whether this PC may go to sleep by itself. It counts for the thread that says it, and ends with that. The screen may go dark all the same."""
+    ctypes.windll.kernel32.SetThreadExecutionState(ctypes.c_uint32(0x80000001 if on else 0x80000000))
 
 
 def _sent(data, side):
@@ -53,7 +59,7 @@ class Phone:
     def _read(self):
         try:
             found = json.loads(self.file.read_text("utf-8"))
-            return {"on": bool(found["on"]), "key": found["key"]} if len(lock.from_letters(found["key"])) == 32 else {"on": False, "key": ""}
+            return {"on": bool(found["on"]), "key": found["key"], "awake": bool(found.get("awake"))} if len(lock.from_letters(found["key"])) == 32 else {"on": False, "key": ""}
         except (OSError, ValueError, KeyError, TypeError):
             return {"on": False, "key": ""}
 
@@ -65,7 +71,7 @@ class Phone:
 
     def view(self):
         """For the window on this PC only: the link opens the chats."""
-        return {"possible": bool(self.server), "on": self.saved["on"], "state": self.state, "phones": self.phones, "link": f"{self.server}/#k={self.saved['key']}" if self.saved["on"] else ""}
+        return {"possible": bool(self.server), "on": self.saved["on"], "state": self.state, "phones": self.phones, "awake": bool(self.saved.get("awake")), "link": f"{self.server}/#k={self.saved['key']}" if self.saved["on"] else ""}
 
     def switch(self, on):
         if on and not self.server:
@@ -74,6 +80,11 @@ class Phone:
             self._keep(on=bool(on), key=self.saved["key"] or lock.letters(os.urandom(32)))
         self._hang_up()
         self.watch()
+
+    def keep_awake(self, on):
+        """Whether this PC stays awake while the phone may come. Never on its battery."""
+        with self.lock:
+            self._keep(awake=bool(on))
 
     def fresh_link(self):
         """A new key and a new room. Every phone that had the old link is out."""
@@ -316,8 +327,14 @@ class Phone:
             self.dirty.add("pictures" if message.get("changed") else "painting")
 
     def _pump(self, line):
-        looked = 0
+        looked = felt = 0
+        held = False
         while self.wire is line and not self.closing.wait(LOOK):
+            if time.monotonic() - felt > POWER:
+                felt, want = time.monotonic(), bool(self.saved.get("awake")) and monitor.reading()["plugged_in"]
+                if want != held:
+                    _stay_awake(want)
+                    held = want
             if self.phones and time.monotonic() - looked > 2:
                 looked = time.monotonic()
                 try:

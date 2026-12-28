@@ -413,6 +413,10 @@ class Handler(LocalHandler):
         self.server.phone.switch(d["on"] is True)
         return self.server.phone.view()
 
+    def post_phone_awake(self, d):
+        self.server.phone.keep_awake(d["on"] is True)
+        return self.server.phone.view()
+
     def post_phone_fresh(self, _):
         self.server.phone.fresh_link()
         return self.server.phone.view()

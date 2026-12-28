@@ -337,6 +337,18 @@ class WhatAPhoneMayDo(Base):
         p.say("send", text="", model="good", pictures=[big])
         self.assertIn("too big", p.hear("sent", "problem")["text"])
 
+    def test_the_pc_stays_awake_only_when_asked_and_plugged_in(self):
+        said, power = [], {"plugged_in": True}
+        with mock.patch.object(phones, "_stay_awake", said.append), mock.patch.object(phones.monitor, "reading", lambda: dict(power)), mock.patch.object(phones, "POWER", 0.05):
+            self.ready()
+            time.sleep(0.6)
+            self.assertEqual((said, self.phone.view()["awake"]), ([], False))
+            self.phone.keep_awake(True)
+            self.assertTrue(self.until(lambda: said == [True]), said)
+            self.assertTrue(Phone(self.talk, server=self.server, file=self.box / "phone.json").view()["awake"])
+            power["plugged_in"] = False
+            self.assertTrue(self.until(lambda: said == [True, False]), said)
+
     def test_what_the_pc_is_busy_with(self):
         p, row = self.pocket(self.ready()), lambda title, to, **more: {"key": title, "to": to, "title": title, "status": "Working", "part": 0.5, "state": "running", **more}
         self.assertEqual(self.first["work"], [])
