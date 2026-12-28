@@ -161,6 +161,29 @@ class OnAScreen(unittest.TestCase):
         say("Again")
         wait("document.querySelector('#opened').textContent === 'Again' && !document.querySelector('.hit')")
         self.assertEqual((len(self.house.asked), [str(e) for e in self.result.errors]), (asked, []))
+        # text from any program, with real keys: one copy is nothing, two bring it
+        js("document.querySelector('.desk').scrollIntoView({ block: 'center' })")
+        self.tab.pump(0.8)
+        key = lambda kind, name, code, held: self.tab.call("Input.dispatchKeyEvent", type=kind, key=name, windowsVirtualKeyCode=code, modifiers=held)
+        there = lambda: js("[...document.querySelectorAll('#answer .word')].map((w) => w.textContent).join('')")
+        key("rawKeyDown", "Control", 17, 2)
+        key("rawKeyDown", "c", 67, 2)
+        key("keyUp", "c", 67, 2)
+        self.tab.pump(0.9)
+        self.assertEqual(there(), "")
+        for _ in range(2):
+            key("rawKeyDown", "c", 67, 2)
+            key("keyUp", "c", 67, 2)
+        key("keyUp", "Control", 17, 0)
+        self.assertEqual(there(), js("document.querySelector('#letter').textContent"))
+        shipped = (config.PROJECT_DIR / "ui/js/talk.js").read_text("utf-8")
+        for number, name in enumerate(js("[...document.querySelectorAll('#wishes button')].map((b) => b.textContent)")):
+            self.assertIn(f'["{name}", "', shipped, "the app has it as well")
+            js(f"document.querySelectorAll('#wishes button')[{number}].click()")
+            self.tab.pump(0.3)                                   # the next one is pressed while the letters still fly
+            self.assertTrue(there().startswith("Hi Sarah,"), name)
+        self.tab.pump(1.2)
+        self.assertEqual((number, js("[...document.querySelectorAll('.letter .ghost, .keys .down')].map((n) => n.className + n.textContent)"), [str(e) for e in self.result.errors]), (2, [], []))
         # the film: nothing of it is loaded before somebody wants it, then it plays, and it stops with its window
         self.assertFalse([path for path in self.house.asked if "film.mp4" in path])
         js("document.querySelector('#watch').click()")

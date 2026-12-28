@@ -173,6 +173,52 @@ if (crypto.subtle) {
   field.addEventListener("input", seal); near($("#sealed"), seal);
 }
 
+// ---------------------------------------------------------------- copy twice, here with the keys of whoever looks
+{
+  const letter = $("#letter"), answer = $("#answer"), wishes = $("#wishes"), card = $("#asked"), keys = $("#twice"), caps = all("kbd", keys), mail = letter.textContent;
+  // What a 4B model answered to the same words that the app sends
+  const SAID = {
+    "Fix the writing": "Hi Sarah, sorry for the late reply, I was really busy this week. The meeting on Thursday doesn't work for me because I'm at the dentist. Could we do Friday instead? Also, can you send me the numbers from last month again? I can't find them anymore.",
+    "Make it shorter": "Hi Sarah, sorry for the late reply. Thursday doesn't work as I'm at the dentist; can we meet Friday instead? Also, please resend last month's numbers. Thanks!",
+    "Make it friendlier": "Hi Sarah,\n\nSo sorry for the late reply; I've been really swamped this week.\n\nThursday just won't work for me since I'm at the dentist, but would Friday be okay instead?\n\nAlso, could you please send me last month's numbers again? I can't seem to find them anywhere.\n\nThanks so much!",
+  };
+  /** Each letter in a box of its own, but a word stays together at the end of a line. */
+  const letters = (node, text) => { node.replaceChildren(...text.split(/(?<=\s)(?!\s)/).map((word) => { if (/\n/.test(word)) { const b = document.createDocumentFragment(); b.append(box(word.trimEnd()), document.createElement("br"), Object.assign(document.createElement("i"), { className: "gap" })); return b; } return box(word); })); return all(".word > span", node); };
+  const box = (word) => { const w = Object.assign(document.createElement("span"), { className: "word" }); w.append(...[...word].map((c) => Object.assign(document.createElement("span"), { textContent: c }))); return w; };
+  /** Which letters of the old text go on in the new one: the longest row that both have. */
+  function pairs(a, b) {
+    const wide = b.length + 1, best = new Uint16Array((a.length + 1) * wide), found = [];
+    for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) best[i * wide + j] = a[i].toLowerCase() === b[j].toLowerCase() ? best[(i + 1) * wide + j + 1] + 1 : Math.max(best[(i + 1) * wide + j], best[i * wide + j + 1]);
+    for (let i = 0, j = 0; i < a.length && j < b.length;) { if (a[i].toLowerCase() === b[j].toLowerCase()) found.push([i++, j++]); else if (best[(i + 1) * wide + j] >= best[i * wide + j + 1]) i++; else j++; }
+    return found;
+  }
+  const spot = (span) => span.getBoundingClientRect(), ease = "cubic-bezier(.3, .9, .25, 1)";
+  /** The letters fly from one text into the next. New ones appear, and those that are not needed fall away. */
+  function fly(from, to, text, stay) {
+    const old = from.map((s) => [s.textContent, spot(s)]), next = letters(to, text); $("#answersaid").textContent = text; if (still) return;
+    const home = to.getBoundingClientRect(), both = pairs(old.map(([c]) => c), next.map((s) => s.textContent)), went = new Set(both.map(([i]) => i)), came = new Map(both.map(([i, j]) => [j, i]));
+    next.forEach((s, j) => {
+      if (!came.has(j)) return s.animate([{ opacity: 0, transform: "scale(.2)", color: "#fff" }, { opacity: 1, transform: "none" }], { duration: 420, delay: 520 + j * 1.6, easing: ease, fill: "backwards" });
+      const [, was] = old[came.get(j)], now = spot(s), x = was.left - now.left, y = was.top - now.top; if (Math.abs(x) + Math.abs(y) < 1) return;
+      s.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: `translate(${x * 0.5}px, ${y * 0.5 - Math.min(90, Math.abs(x) * 0.16)}px) rotate(${(j % 7 - 3) * 9}deg)`, offset: 0.5 }, { transform: "none" }], { duration: 760, delay: stay ? j * 2.2 : j * 1.2, easing: "cubic-bezier(.45, 0, .2, 1)", fill: "backwards" });
+    });
+    if (!stay) old.forEach(([c, was], i) => { if (went.has(i) || !c.trim()) return; const g = Object.assign(document.createElement("span"), { className: "ghost", textContent: c }); g.style.left = `${was.left - home.left}px`; g.style.top = `${was.top - home.top}px`; to.append(g); g.animate([{ opacity: 1, color: "#d9876c" }, { opacity: 0, transform: `translate(${(i % 5 - 2) * 9}px, 70px) rotate(${(i % 9 - 4) * 14}deg)`, color: "#d9876c" }], { duration: 640, easing: "ease-in", fill: "forwards" }).onfinish = () => g.remove(); });
+  }
+  let there = false;
+  const press = (cap, down) => cap.classList.toggle("down", down), wait = (ms) => new Promise((ok) => setTimeout(ok, still ? 0 : ms));
+  function bring() {
+    letter.classList.add("marked"); card.classList.add("on"); fly(letters(letter, mail), answer, mail, true); there = true;
+    wishes.replaceChildren(...Object.entries(SAID).map(([name, text]) => { const b = Object.assign(document.createElement("button"), { type: "button", textContent: name }); b.setAttribute("aria-pressed", "false"); b.addEventListener("click", () => { for (const o of wishes.children) o.setAttribute("aria-pressed", String(o === b)); fly(all(".word > span", answer), answer, text, false); }); return b; }));
+    wishes.hidden = false; if (!still) [...wishes.children].forEach((b, i) => b.animate([{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "none" }], { duration: 420, delay: 900 + i * 90, easing: ease, fill: "backwards" }));
+  }
+  let busy = false;
+  keys.addEventListener("click", async () => { if (busy) return; busy = true; letter.classList.remove("marked"); press(caps[0], true); await wait(170); press(caps[1], true); await wait(110); press(caps[1], false); await wait(90); press(caps[2], true); await wait(110); press(caps[2], false); press(caps[0], false); bring(); busy = false; });
+  // the real keys, while the desk is in sight
+  let seen = false, last = 0; new IntersectionObserver((e) => { seen = e.at(-1).isIntersecting; }, { threshold: 0.4 }).observe($(".desk"));
+  addEventListener("keydown", (event) => { if (!seen || event.repeat) return; if (event.key === "Control") press(caps[0], true); if (!event.ctrlKey || event.key.toLowerCase() !== "c") return; const again = event.timeStamp - last < 600; press(caps[again ? 2 : 1], true); last = again ? 0 : event.timeStamp; if (again) bring(); });
+  addEventListener("keyup", (event) => { if (event.key === "Control") caps.forEach((c) => press(c, false)); else if (event.key.toLowerCase() === "c") { press(caps[1], false); press(caps[2], false); } }); addEventListener("blur", () => caps.forEach((c) => press(c, false)));
+}
+
 // ---------------------------------------------------------------- the film
 {
   const film = $("#film"), video = $("video", film);
