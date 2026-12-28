@@ -4,7 +4,7 @@ import { h, icon } from "./util.js";
 import { sound, soundChoice } from "./sound.js";
 import { post, state } from "./state.js";
 import { squirrel } from "./squirrel.js";
-import { hurry, listen, pace, power, SPEEDS } from "./toybox.js";
+import { hurry, listen, pace, power, seat, SPEEDS } from "./toybox.js";
 import { lucky, pick, TOYS } from "./toys.js";
 
 const WORDS = {
@@ -83,9 +83,10 @@ export function waiting({ small = false } = {}) {
     swap.replaceChildren(icon(toys ? "cross" : "ball"), toys ? "Hide" : "Something to watch");
     if (toys) mark.rest(); else mark.play();
   }
-  let fine = pace(), toy = null, name = "", shape = 0, running = false, mouse = null, spoken = -1e9, last = 0, now = { phase: "", part: 0 }, begun = 0, stepAt = 0, stepTime = 0, seen = -1, wide = 0, pieceAt = 0, pieceTime = 0, most = 0;
+  let fine = pace(), toy = null, name = "", shape = 0, running = false, mouse = null, spoken = -1e9, last = 0, now = { phase: "", part: 0 }, begun = 0, stepAt = 0, stepTime = 0, seen = -1, pieceAt = 0, pieceTime = 0, most = 0;
 
-  function choose(next) { name = lastToy = next; toy = null; fine = pace(); }   // it is built at the next frame, when the size is known
+  const chair = seat();
+  function choose(next) { name = lastToy = next; toy = null; chair.fresh(); fine = pace(); }   // it is built at the next frame, when the size is known
   /** How far the work is, moving on between two steps at the speed of the steps so far. Never says more than is true by a full step. */
   function part(time) {
     if (!now.steps) return now.part || 0;
@@ -102,13 +103,12 @@ export function waiting({ small = false } = {}) {
     last = time;
     if (!w || !tall) return;
     if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(tall * ratio)) { canvas.width = Math.round(w * ratio); canvas.height = Math.round(tall * ratio); }
-    if (!toy || Math.abs(wide - w) > 60) { toy = TOYS[name].make(w, tall); wide = w; }
+    if (chair.stale(w, tall) || !toy) toy = TOYS[name].make(w, tall);
     const goal = part(time);
     shape += ((now.steps || now.part ? goal : 0.35 + 0.35 * Math.sin((time - begun) / 5000 - 1.5)) - shape) * Math.min(1, dt * 2);
-    pen.setTransform(ratio, 0, 0, ratio, w / 2 * ratio, tall / 2 * ratio);
-    pen.clearRect(-w / 2, -tall / 2, w, tall);
+    chair.ready(pen, ratio, w, tall);
     hurry(toy, times, dt, { time, shape, mouse });
-    toy.frame(pen, dt, { time, shape, mouse });
+    toy.frame(pen, dt, { time, shape, mouse }); pen.restore();
     tellTime(time, goal);
   }
   function tellTime(time, goal) {
@@ -127,8 +127,8 @@ export function waiting({ small = false } = {}) {
     if (allWords.textContent !== words) allWords.textContent = words;
     if (allLeft.textContent !== text) allLeft.textContent = text;
   }
-  const place = (event) => { const box = canvas.getBoundingClientRect(); return { x: event.clientX - box.left - box.width / 2, y: event.clientY - box.top - box.height / 2 }; };
-  listen(canvas, place, (m) => { mouse = m; }, () => toy);
+  const place = (event) => { const box = canvas.getBoundingClientRect(); return { x: (event.clientX - box.left - box.width / 2) / chair.size, y: (event.clientY - box.top - box.height / 2) / chair.size }; };
+  listen(canvas, place, (m) => { mouse = m; }, () => toy, () => chair.touch());
 
   function start() {
     if (running || still.matches) return;

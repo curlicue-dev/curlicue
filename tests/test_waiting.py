@@ -692,6 +692,33 @@ class Waiting(unittest.TestCase):
         self.tab.pump(0.6)
         self.assertTrue(self.toy("const { power } = await import('/js/toybox.js'); return power.free && power.best;"))      # nothing else runs: full quality, also with the button off
 
+    def test_a_game_goes_on_when_the_window_changes_its_size(self):
+        """A toy that nobody touched fills the new size. One that somebody plays with is only drawn bigger or smaller, and the mouse still hits."""
+        self.js("""import('/js/toys.js').then(({ TOYS }) => { const real = TOYS.dice.make; window.made = []; TOYS.dice.make = (w, tall) => { made.push([w, tall]); const t = real(w, tall), poke = t.poke; t.poke = (x, y) => { window.hit = [x, y]; poke.call(t, x, y); }; return t; }; })""")
+        self.js("[...document.querySelectorAll('.link')].find((l) => l.textContent === 'Toys').click()")
+        self.tab.pump(0.5)
+        self.js("(() => { const s = document.querySelector('.toy-search'); s.value = 'dice'; s.dispatchEvent(new Event('input')); document.querySelector('.slot-row').click(); })()")
+        size = lambda w, tall: (self.js(f"(() => {{ const c = document.querySelector('.toy-canvas'); c.style.flex = 'none'; c.style.border = '0'; c.style.width = '{w}px'; c.style.height = '{tall}px'; }})()"), self.tab.pump(0.4))
+        press = lambda x, y: self.js(f"(() => {{ const c = document.querySelector('.toy-canvas'), b = c.getBoundingClientRect(); c.dispatchEvent(new MouseEvent('mousedown', {{ button: 0, buttons: 1, clientX: b.left + b.width * {x}, clientY: b.top + b.height * {y} }})); c.dispatchEvent(new MouseEvent('mouseup', {{ button: 0, clientX: 0, clientY: 0 }})); }})()")
+        self.tab.pump(0.4)
+        size(800, 400)
+        size(600, 300)
+        self.assertEqual(self.js("made.slice(-2)"), [[800, 400], [600, 300]])
+        many = self.js("made.length")
+        press(0.75, 0.5)
+        self.assertEqual([round(v) for v in self.js("window.hit")], [150, 0])
+        size(900, 450)
+        press(0.75, 0.5)
+        self.assertEqual((self.js("made.length"), [round(v) for v in self.js("window.hit")]), (many, [150, 0]))
+        if os.environ.get("SHOT"):
+            self.tab.screenshot(Path(os.environ["SHOT"]))
+        size(900, 300)                                           # another shape: all of it stays in sight, in the middle
+        press(0.5, 1)
+        self.assertEqual((self.js("made.length"), [round(v) for v in self.js("window.hit")]), (many, [0, 150]))
+        self.js("[...document.querySelectorAll('.toy-bar button')].find((b) => b.getAttribute('aria-label') === 'Start this toy again').click()")
+        self.tab.pump(0.4)
+        self.assertEqual(self.js("made.at(-1)"), [900, 300])
+
     # ------------------------------------------------------------ what runs, in every section
     def test_running_work_is_shown_beside_the_toys_and_told_when_ready(self):
         c = self.centre
@@ -706,6 +733,7 @@ class Waiting(unittest.TestCase):
         self.assertEqual(json.loads(self.js(rows)), [["A lighthouse in a storm", True], ["What is the tallest tree?", False]])
         self.assertEqual(self.js("document.querySelector('.running .slot-title').textContent"), "Running · 1 waiting")
         self.assertFalse(self.toy("const { power } = await import('/js/toybox.js'); return power.free;"))
+        self.assertGreater(self.js("[...document.querySelectorAll('.toy-row > *')].filter((b) => b.getBoundingClientRect().bottom <= document.querySelector('.toy-row').getBoundingClientRect().bottom + 1).length"), 2, "there is room for the toys beside it")
         self.assertEqual(self.js("document.querySelector('.running-row .bar').style.getPropertyValue('--part')"), "0.375")      # one and a half of four
         if os.environ.get("SHOT"):
             self.tab.screenshot(Path(os.environ["SHOT"]))

@@ -4,7 +4,7 @@ import { fullButton } from "./full.js";
 import { sound, soundChoice } from "./sound.js";
 import { running } from "./running.js";
 import { state } from "./state.js";
-import { bestOf, hurry, listen, pace, power, SPEEDS } from "./toybox.js";
+import { bestOf, hurry, listen, pace, power, seat, SPEEDS } from "./toybox.js";
 import { find, groups, inGroup, isLoved, isNew, keepGroup, lastGroup, love } from "./toy_shelf.js";
 import { lucky, TOYS } from "./toys.js";
 
@@ -19,15 +19,16 @@ export function toyRoom() {
   /** The groups, and the toys of the chosen one. */
   function shelf() {
     const looking = search.value.trim(), list = listed(), mine = isLoved(chosen);
-    kinds.replaceChildren(...groups().map((g) => h("button", { class: "small", "aria-pressed": String(!looking && g === group), onclick: () => { group = g; keepGroup(g); search.value = ""; shelf(); } }, g, h("span", { class: "toy-count" }, String(inGroup(g).length)))));
+    kinds.replaceChildren(...groups().map((g) => h("button", { class: "small", "aria-pressed": String(!looking && g === group), onclick: () => { group = g; keepGroup(g); search.value = ""; const at = kinds.scrollLeft; shelf(); kinds.scrollLeft = at; } }, g, h("span", { class: "toy-count" }, String(inGroup(g).length)))));
     row.replaceChildren(...list.map((n) => h("button", { class: "slot-row", "aria-pressed": String(n === chosen), title: TOYS[n].hint, onclick: () => show(n) }, isLoved(n) ? "★ " : "", TOYS[n].name, isNew(n) && h("span", { class: "pill good toy-new" }, "New"))),
       ...(list.length ? [] : [h("span", { class: "faint" }, looking ? "No toy fits that." : "Press the star beside a toy's name to keep it here.")]));
     star.textContent = mine ? "★" : "☆"; star.classList.toggle("loved", mine); star.title = mine ? "One of your favourites" : "Add to favourites"; star.setAttribute("aria-label", star.title); star.setAttribute("aria-pressed", String(mine));
   }
   const told = () => { const all = bestOf(chosen); record.title = all && `${all}. Only games that you played yourself count`; record.textContent = all && `Best ${all.match(/[\d,]+%?/)[0]}`; };
-  let fine = pace(), toy = null, mouse = null, last = 0, wide = 0, high = 0, begun = performance.now();
+  let fine = pace(), toy = null, mouse = null, last = 0, begun = performance.now();
+  const chair = seat();
   function show(name) {
-    chosen = name; toy = null; fine = pace(); begun = performance.now();
+    chosen = name; toy = null; chair.fresh(); fine = pace(); begun = performance.now();
     title.textContent = TOYS[name].name; told(); hint.textContent = TOYS[name].hint; hint.title = TOYS[name].hint;
     shelf();
   }
@@ -53,18 +54,17 @@ export function toyRoom() {
     if (time - counted > 1000) { rate.textContent = `${Math.round(shown * 1000 / (time - counted))} fps`; told(); counted = time; shown = 0; }
     if (w < 50 || tall < 50) return;
     if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(tall * ratio)) { canvas.width = Math.round(w * ratio); canvas.height = Math.round(tall * ratio); }
-    if (!toy || Math.abs(wide - w) > 60 || Math.abs(high - tall) > 60) { toy = TOYS[chosen].make(w, tall); [wide, high] = [w, tall]; }
-    pen.setTransform(ratio, 0, 0, ratio, w / 2 * ratio, tall / 2 * ratio);
-    pen.clearRect(-w / 2, -tall / 2, w, tall);
+    if (chair.stale(w, tall) || !toy) toy = TOYS[chosen].make(w, tall);
+    chair.ready(pen, ratio, w, tall);
     const seen = { time, shape: 0.5 - 0.5 * Math.cos(Math.min((time - begun) / 5000, 3.14159 + Math.max(0, (time - begun) / 5000 - 4.5))), mouse };
     hurry(toy, times, dt, seen);
-    toy.frame(pen, dt, seen);
+    toy.frame(pen, dt, seen); pen.restore();
   }
-  const place = (event) => { const box = canvas.getBoundingClientRect(); return { x: event.clientX - box.left - box.width / 2, y: event.clientY - box.top - box.height / 2 }; };
-  listen(canvas, place, (m) => { mouse = m; }, () => toy, () => room.focus({ preventScroll: true }));
+  const place = (event) => { const box = canvas.getBoundingClientRect(); return { x: (event.clientX - box.left - box.width / 2) / chair.size, y: (event.clientY - box.top - box.height / 2) / chair.size }; };
+  listen(canvas, place, (m) => { mouse = m; }, () => toy, () => { chair.touch(); room.focus({ preventScroll: true }); });
   /** Some toys also take W, A, S, D and the space bar, but only here, where nothing is typed. */
-  const letter = (event) => { const key = event.key; if (!toy?.typing || event.ctrlKey || event.altKey || event.metaKey || event.target.closest?.("button, input") || !(/^[a-z]$/i.test(key) || key === "Backspace" || key === "Enter" || (key === " " && toy.spaces))) return false; toy.type(key.toLowerCase()); event.preventDefault(); return true; };      // a toy with a word field gets letters once somebody clicked on that field
-  const held = new Set(), give = (event, down) => { const name = event.key.toLowerCase(); if (!["w", "a", "s", "d", " "].includes(name) || event.ctrlKey || event.altKey || event.metaKey || event.target.closest?.("button, input") || !toy?.key?.(name, down, event.repeat)) return false; if (down) held.add(name); else held.delete(name); event.preventDefault(); return true; };
+  const letter = (event) => { const key = event.key; if (!toy?.typing || event.ctrlKey || event.altKey || event.metaKey || event.target.closest?.("button, input") || !(/^[a-z]$/i.test(key) || key === "Backspace" || key === "Enter" || (key === " " && toy.spaces))) return false; chair.touch(); toy.type(key.toLowerCase()); event.preventDefault(); return true; };      // a toy with a word field gets letters once somebody clicked on that field
+  const held = new Set(), give = (event, down) => { const name = event.key.toLowerCase(); if (!["w", "a", "s", "d", " "].includes(name) || event.ctrlKey || event.altKey || event.metaKey || event.target.closest?.("button, input") || !toy?.key?.(name, down, event.repeat)) return false; chair.touch(); if (down) held.add(name); else held.delete(name); event.preventDefault(); return true; };
   const keys = (event) => { if (event.target === search) { if (event.key === "Enter" && listed()[0]) { show(listed()[0]); room.focus(); } if (event.key === "Escape") { search.value = ""; shelf(); room.focus(); } return; } if (letter(event) || give(event, true)) return; if (event.key === "/") { event.preventDefault(); search.focus(); } if (event.key === "ArrowRight") step(1); if (event.key === "ArrowLeft") step(-1); if (event.key === "f") fast.click(); if (event.key === "r" && !event.ctrlKey) show(lucky(chosen)); };
   const side = h("div", { class: "toy-shelf", onkeydown: keys }, search, kinds, row);
   const room = h("section", { class: "toy-room", tabindex: "-1", onkeydown: keys, onkeyup: (event) => give(event, false), onfocusout: () => { for (const name of held) toy?.key?.(name, false); held.clear(); } },

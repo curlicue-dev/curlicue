@@ -122,6 +122,24 @@ const nothing = () => {}, shine = { addColorStop: nothing }, blank = new Proxy({
 export function hurry(toy, times, dt, seen) { const until = performance.now() + 9; for (let k = 1; k < times && performance.now() < until; k++) toy.frame(blank, dt, seen); }
 export const SPEEDS = [1, 2, 4, 8];
 
+/** The size a toy was made for. When the window gets another size, a toy that nobody has touched is made anew, to fill it.
+ * One that somebody plays with goes on where it was, only bigger or smaller: nobody loses a game by making the window bigger. */
+export function seat() {
+  let wide = 0, high = 0, touched = false;
+  return {
+    size: 1,
+    fresh() { wide = high = 0; touched = false; this.size = 1; },
+    touch() { touched = true; },
+    /** Does the toy have to be made anew? */
+    stale(w, tall) {
+      if (wide && (touched || Math.abs(wide - w) <= 60 && Math.abs(high - tall) <= 60)) { this.size = Math.min(w / wide, tall / high); return false; }
+      wide = w; high = tall; this.size = 1; return true;
+    },
+    /** Puts the pen in the middle, and lets nothing be painted beside the toy. */
+    ready(pen, ratio, w, tall) { const s = ratio * this.size; pen.setTransform(ratio, 0, 0, ratio, w / 2 * ratio, tall / 2 * ratio); pen.clearRect(-w / 2, -tall / 2, w, tall); pen.setTransform(s, 0, 0, s, w / 2 * ratio, tall / 2 * ratio); pen.save(); if (this.size !== 1) { pen.beginPath(); pen.rect(-wide / 2, -high / 2, wide, high); pen.clip(); } },
+  };
+}
+
 /** Tells a toy about the mouse. The left button pokes and holds, the right one calls the toy's own second(), if it has one, also while the left one is held.
  * set gets { x, y, down, right }, or null when the mouse has left. */
 export function listen(canvas, place, set, toy, first = () => {}) {
