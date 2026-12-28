@@ -13,28 +13,44 @@ const TUNE = "76 .5 74 .5 72 .5 74 .5 72 .5 67 .5 64 .5 65 .5 67 .5 69 .5 67 .5 
 
 /** An old film in black and white. A click spins the wheel, the way that you click it; pulling the cord blows the whistle. */
 function boatToy(w, tall) {
-  const u = tall / 100, half = w / 2 / u, wheel = { x: 13, y: 12, r: 19, turn: 0, speed: 0 }, puffs = [], dust = [], cord = { x: -Math.min(44, half - 8), y: -30 };
+  const u = tall / 100, half = w / 2 / u, wheel = { x: 30, y: 12, r: 19, turn: 0, speed: 0, way: 1 }, puffs = [], dust = [], cord = { x: 1, y: -31 };
   let clock = 0, beat = 0, at = 0, wait = 1.2, whistle = 0, hop = 0, notch = 0, way = 0, steam = 0, sings = 0, blink = 2, wave = 0, heard = [];
   const grey = (v, a = 1) => `rgba(${v},${v},${Math.round(v * 0.965)},${a})`;
   const grain = document.createElement("canvas"); grain.width = grain.height = 160; { const g = grain.getContext("2d"), d = g.createImageData(160, 160); for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 26; } g.putImageData(d, 0, 0); }
-  const limb = (pen, x0, y0, x1, y1, bend, thick) => { pen.lineWidth = thick * u; pen.beginPath(); pen.moveTo(x0 * u, y0 * u); pen.quadraticCurveTo((x0 + x1) / 2 * u + bend * u, ((y0 + y1) / 2 + Math.abs(bend) * 0.5) * u, x1 * u, y1 * u); pen.stroke(); };
-  function captain(pen) {
-    const swing = Math.sin(beat * PI), bob = Math.abs(swing) * 1.5 + hop * 2, lean = clamp(wheel.speed * 0.5, -4, 4), x = -15 + lean * 0.5 + swing * 0.8, y = 14 - bob, floor = 43;
-    pen.lineCap = pen.lineJoin = "round"; const black = "#141412", white = "#efeee8";
-    pen.strokeStyle = black; pen.lineWidth = u * 7.6; pen.beginPath(); pen.moveTo((x - 4) * u, (y + 13) * u); pen.bezierCurveTo((x - 21) * u, (y + 17) * u, (x - 26) * u, (y - 12 + swing) * u, (x - 17) * u, (y - 19 + swing) * u); for (let k = 0; k <= 26; k++) { const a = -PI * 0.35 + k / 26 * PI * 1.75, r = 7.4 - k * 0.2; pen.lineTo((x - 21 + Math.cos(a) * r) * u, (y - 13 + swing + Math.sin(a) * r) * u); } pen.stroke();      // the tail ends in its curl
-    pen.strokeStyle = grey(120); pen.lineWidth = u * 1.1; pen.beginPath(); pen.moveTo((x - 8) * u, (y + 13) * u); pen.bezierCurveTo((x - 20) * u, (y + 14) * u, (x - 24) * u, (y - 8 + swing) * u, (x - 18) * u, (y - 17 + swing) * u); pen.stroke();
-    pen.strokeStyle = black; const tap = Math.max(0, Math.sin(beat * PI * 2)) * 2.2; limb(pen, x - 3, y + 15, x - 5, floor - 2, -2, 2.4); limb(pen, x + 3, y + 15, x + 6, floor - 2 - tap, 2.6, 2.4);
-    pen.fillStyle = grey(205); pen.strokeStyle = black; pen.lineWidth = u * 0.8; oval(pen, (x - 3) * u, (floor - 0.5) * u, u * 5.6, u * 2.7); pen.fill(); pen.stroke(); pen.save(); pen.translate((x + 4) * u, (floor - 0.5) * u); pen.rotate(-tap * 0.09); oval(pen, u * 4, 0, u * 5.6, u * 2.7); pen.fill(); pen.stroke(); pen.restore();
-    pen.save(); oval(pen, x * u, (y + 8) * u, u * 7.4, u * 10.4); pen.fillStyle = white; pen.fill(); pen.clip(); pen.fillStyle = grey(45); for (let k = 0; k < 5; k++) pen.fillRect((x - 9) * u, (y - 1 + k * 4.4) * u, 18 * u, 2.1 * u); pen.restore(); pen.strokeStyle = black; pen.lineWidth = u * 0.9; oval(pen, x * u, (y + 8) * u, u * 7.4, u * 10.4); pen.stroke();
-    const grip = (a) => [wheel.x + Math.cos(a) * wheel.r * 0.98, wheel.y + Math.sin(a) * wheel.r * 0.98], near = ((wheel.turn % (PI / 4)) + PI / 4) % (PI / 4), one = grip(PI + near - 0.42), two = grip(PI * 1.25 + near - 0.42);
-    pen.strokeStyle = black; limb(pen, x + 4, y + 3, one[0], one[1], 1, 2.2); if (whistle > 0.4) limb(pen, x - 4, y + 3, cord.x + 1, cord.y + 7, -3, 2.2); else limb(pen, x + 3, y + 1, two[0], two[1], 2, 2.2);
-    for (const [hx, hy] of [one, whistle > 0.4 ? [cord.x + 1, cord.y + 7] : two]) { pen.fillStyle = white; pen.strokeStyle = black; pen.lineWidth = u * 0.7; disc(pen, hx * u, hy * u, u * 2.5); pen.stroke(); }
-    pen.save(); pen.translate((x + 2) * u, (y - 11) * u); pen.rotate(swing * 0.06 + lean * 0.02);
-    pen.fillStyle = black; for (const s of [-1, 1]) { pen.beginPath(); pen.moveTo(s * 2 * u, -7 * u); pen.quadraticCurveTo(s * 5 * u, -17 * u, s * 9 * u, -18 * u); pen.quadraticCurveTo(s * 10.5 * u, -10 * u, s * 7.5 * u, -4 * u); pen.fill(); }      // pointed ears
-    oval(pen, 0, 0, u * 9, u * 8.4); pen.fill(); pen.fillStyle = white; oval(pen, 3.6 * u, 3 * u, u * 6.6, u * 4.9); pen.fill(); oval(pen, 1.4 * u, -2.4 * u, u * 2.6, u * 3.9); pen.fill(); oval(pen, 6 * u, -2.2 * u, u * 2.2, u * 3.6); pen.fill();
-    pen.fillStyle = black; if (blink < 0.12) { pen.fillRect(0, -2.6 * u, 2.8 * u, u * 0.7); pen.fillRect(4.8 * u, -2.4 * u, 2.6 * u, u * 0.7); } else for (const [ex, ey] of [[2.2, -1.6], [6.6, -1.4]]) oval(pen, ex * u, ey * u, u * 1.05, u * 1.9), pen.fill();
-    oval(pen, 9.6 * u, 1.2 * u, u * 1.7, u * 1.3); pen.fill(); if (sings > 0) { pen.lineWidth = u * 0.8; pen.strokeStyle = black; oval(pen, 7.6 * u, 4.8 * u, u * 1.1, u * 1.1); pen.stroke(); } else { pen.strokeStyle = black; pen.lineWidth = u * 0.8; pen.beginPath(); pen.arc(4.6 * u, 2.4 * u, u * 3.6, 0.25, 2.3); pen.stroke(); pen.fillStyle = white; pen.fillRect(5.2 * u, 5.6 * u, u * 1.8, u * 2); pen.strokeRect(5.2 * u, 5.6 * u, u * 1.8, u * 2); }
-    pen.fillStyle = white; pen.strokeStyle = black; pen.lineWidth = u * 0.7; plate(pen, -6.6 * u, -11.6 * u, 12.6 * u, 4.6 * u, u); pen.fill(); pen.stroke(); oval(pen, -0.6 * u, -13.2 * u, 8 * u, 3.6 * u, -0.08); pen.fill(); pen.stroke(); pen.fillStyle = black; pen.fillRect(-6.6 * u, -8.9 * u, 13.4 * u, 1.9 * u); disc(pen, 3 * u, -11.2 * u, u * 1.1); pen.restore();
+  // The captain is the squirrel of the logo, with the same curves. Its drawing is 100 high: this puts it on the deck, before the wheel.
+  const K = 0.8, HOME = wheel.x - 95, DECK = 43 - 89 * K, ink = "#141412", fur = grey(196), pale = grey(238);
+  const tailLine = (pen, sway) => { pen.beginPath(); for (let k = 0; k <= 60; k++) { const v = k / 60, a = PI + (1 - v) * 1.45 * 2 * PI, r = 4 + 17 * v; const x = 27 + Math.cos(a) * r + sway * (1 - v * 0.55), y = 34 + Math.sin(a) * r; if (k) pen.lineTo(x, y); else pen.moveTo(x, y); } pen.bezierCurveTo(8, 60, 14, 84, 44, 84); };
+  const bodyLine = (pen) => { pen.beginPath(); pen.moveTo(38, 70); pen.bezierCurveTo(39, 55, 48, 45, 60, 41); pen.bezierCurveTo(59, 35, 59, 30, 61, 23); pen.bezierCurveTo(65, 27, 68, 31, 70, 35); pen.bezierCurveTo(78, 37, 86, 43, 89, 49); pen.bezierCurveTo(88, 55, 81, 57, 73, 56); pen.bezierCurveTo(71, 64, 74, 78, 66, 88); pen.bezierCurveTo(56, 90, 46, 90, 40, 86); pen.bezierCurveTo(37, 81, 37, 76, 38, 70); pen.closePath(); };
+  /** An arm like a rubber hose: from the shoulder to the hand, with an elbow that hangs when there is arm to spare. */
+  function arm(pen, x0, y0, x1, y1, sag) {
+    const far = Math.hypot(x1 - x0, y1 - y0), spare = Math.sqrt(Math.max(9, 27 * 27 - far * far)) * 0.55, ex = (x0 + x1) / 2 - (y1 - y0) / (far || 1) * spare * sag, ey = (y0 + y1) / 2 + (x1 - x0) / (far || 1) * spare * sag;
+    for (const [colour, thick] of [[ink, 6], [fur, 3.7]]) { pen.strokeStyle = colour; pen.lineWidth = thick * u; pen.beginPath(); pen.moveTo(x0 * u, y0 * u); pen.quadraticCurveTo(ex * u, ey * u, x1 * u, y1 * u); pen.stroke(); }
+    const a = Math.atan2(y1 - ey, x1 - ex); pen.save(); pen.translate(x1 * u, y1 * u); pen.rotate(a); pen.fillStyle = "#fff"; pen.strokeStyle = ink; pen.lineWidth = u * 0.8; plate(pen, -3.6 * u, -2.7 * u, 2.6 * u, 5.4 * u, u); pen.fill(); pen.stroke(); oval(pen, 1.2 * u, 0, 3.5 * u, 3.1 * u); pen.fill(); pen.stroke(); pen.lineWidth = u * 0.6; for (const k of [-1, 0.6]) { pen.beginPath(); pen.moveTo(1.4 * u, k * u); pen.lineTo(4.2 * u, k * 1.1 * u); pen.stroke(); } pen.restore();
+  }
+  /** The fingers of the far hand, closed over the rim. */
+  const grasp = (pen, x, y) => { pen.fillStyle = "#fff"; pen.strokeStyle = ink; pen.lineWidth = u * 0.7; for (const k of [-1.6, 0, 1.6]) { oval(pen, (x + 0.8) * u, (y + k) * u, 2.1 * u, 0.95 * u); pen.fill(); pen.stroke(); } };
+  /** Where a hand is: it holds a spoke for a quarter turn, lets go, and reaches back for the next one. The hands take turns, whichever way the wheel goes. */
+  function hand(k) {
+    const v = (((wheel.turn / (PI / 2) + k) % 2) + 2) % 2, hold = v < 1, back = v - 1, a = hold ? PI * 0.75 + v * PI / 2 : PI * 1.25 - (back * back * (3 - 2 * back)) * PI / 2, r = hold ? wheel.r * 0.97 : wheel.r * 0.97 + Math.sin(back * PI) * 7;
+    return [wheel.x + Math.cos(a) * r, wheel.y + Math.sin(a) * r];
+  }
+  /** part 0 is the far arm, 1 the body, 2 the near arm, 3 the head once more, so that no arm hides the face. */
+  function captain(pen, part) {
+    const swing = Math.sin(beat * PI), dip = Math.abs(swing) * 0.035 + hop * 0.05, lean = swing * 0.025 + clamp(wheel.speed * 0.006, -0.06, 0.06), pulls = whistle > 0.35, up = [cord.x, cord.y + 9], turnOf = (x, y) => { const px = (x - 55) * K, py = (y - 89) * K * (1 - dip), c = Math.cos(lean), s = Math.sin(lean); return [HOME + 55 * K + px * c - py * s, 43 + px * s + py * c]; }, shoulder = turnOf(66, 62);
+    pen.lineCap = pen.lineJoin = "round";
+    if (part === 0) { if (pulls) arm(pen, shoulder[0] + 1, shoulder[1] - 1, ...up, -0.6); else arm(pen, shoulder[0] + 2, shoulder[1], ...hand(1), 1); return; }      // the arm behind him
+    if (part === 2) { arm(pen, shoulder[0] - 3, shoulder[1] + 2, ...hand(0), 1); return; }
+    pen.save(); pen.translate((HOME + 55 * K) * u, 43 * u); pen.rotate(lean); pen.scale(K * u, K * u * (1 - dip)); pen.translate(-55, -89); if (part === 3) { pen.beginPath(); pen.moveTo(54, 10); pen.lineTo(100, 10); pen.lineTo(100, 60); pen.lineTo(74, 57.4); pen.lineTo(54, 52); pen.clip(); }
+    const sway = Math.sin(beat * PI - 0.7) * 1.8; pen.strokeStyle = ink; pen.lineWidth = 11.5; tailLine(pen, sway); pen.stroke(); pen.strokeStyle = fur; pen.lineWidth = 8.2; pen.stroke(); pen.strokeStyle = grey(226); pen.lineWidth = 2; pen.stroke();
+    bodyLine(pen); pen.fillStyle = fur; pen.fill(); pen.save(); pen.clip(); pen.fillStyle = pale; oval(pen, 71, 74, 9, 18, 0.12); pen.fill(); oval(pen, 82, 53, 9, 5.4, 0.2); pen.fill(); pen.fillStyle = grey(40); pen.beginPath(); pen.moveTo(52, 53); pen.lineTo(75, 57); pen.lineTo(76, 62); pen.lineTo(50, 59); pen.fill(); pen.restore(); pen.strokeStyle = ink; pen.lineWidth = 2.4; bodyLine(pen); pen.stroke();
+    pen.fillStyle = grey(40); pen.beginPath(); pen.moveTo(71, 58); pen.lineTo(79, 62 + sway * 0.4); pen.lineTo(75, 69 + sway * 0.4); pen.closePath(); pen.fill(); pen.stroke();      // the ends of the scarf
+    pen.strokeStyle = ink; pen.lineWidth = 2; pen.beginPath(); pen.arc(52, 78, 10, PI * 1.05, PI * 1.85); pen.stroke();                    // the haunch
+    const tap = Math.max(0, Math.sin(beat * PI * 2)) * 0.3; for (const [x, a] of [[52, 0], [69, -tap]]) { pen.save(); pen.translate(x - 6, 88); pen.rotate(a); pen.fillStyle = grey(228); pen.lineWidth = 2; oval(pen, 7, 0, 8.6, 3.8); pen.fill(); pen.stroke(); pen.restore(); }
+    pen.fillStyle = ink; if (blink < 0.12) { pen.lineWidth = 1.8; pen.beginPath(); pen.moveTo(70, 45); pen.lineTo(76, 45.6); pen.stroke(); } else { oval(pen, 73, 44.6, 3.3, 4.2); pen.fill(); pen.fillStyle = "#fff"; disc(pen, 74.2, 43, 1.25); }
+    pen.fillStyle = ink; oval(pen, 88.6, 48.6, 2.9, 2.3); pen.fill(); if (sings > 0 || pulls) { oval(pen, 83, 55, 2.5, pulls ? 3.4 : 2.6); pen.fill(); } else { pen.lineWidth = 1.7; pen.beginPath(); pen.arc(80, 50.5, 5, 0.35, 1.9); pen.stroke(); pen.fillStyle = "#fff"; pen.lineWidth = 1; plate(pen, 82.4, 55, 2.8, 3.6, 0.7); pen.fill(); pen.stroke(); }
+    // the captain's cap, before the ear
+    pen.save(); pen.translate(74.5, 34); pen.rotate(0.3 + (pulls ? -0.12 : 0)); pen.translate(0, -hop * 3); pen.strokeStyle = ink; pen.lineWidth = 1.9; pen.fillStyle = "#fff"; pen.beginPath(); pen.moveTo(-8.5, 0); pen.bezierCurveTo(-13, -9, -6, -12.5, 1, -12); pen.bezierCurveTo(9, -11.5, 13, -8, 8.5, 0); pen.closePath(); pen.fill(); pen.stroke(); pen.fillStyle = ink; plate(pen, -9, -3, 18, 4.6, 1.2); pen.fill(); pen.beginPath(); pen.moveTo(5, 1); pen.quadraticCurveTo(15, 0.6, 16, 4.4); pen.quadraticCurveTo(10, 4.6, 5, 1.4); pen.fill(); pen.stroke(); pen.fillStyle = "#fff"; disc(pen, 4, -5.4, 1.7); pen.restore();
+    pen.restore();
   }
   return {
     slow: true,                                                  // an old film has 24 pictures a second anyway
@@ -42,25 +58,26 @@ function boatToy(w, tall) {
       clock += dt; blink -= dt; if (blink < 0) blink = between(1.6, 4.5); hop *= Math.exp(-dt * 5); whistle = Math.max(0, whistle - dt); sings = Math.max(0, sings - dt); wave = Math.max(0, wave - dt);
       const quick = 1 + Math.min(1.2, Math.abs(wheel.speed) * 0.12), tempo = 2.05 * quick; beat += dt * tempo; way += dt * (6 + Math.abs(wheel.speed) * 2.2);
       wait -= dt * tempo; if (wait <= 0 && whistle <= 0) { const note = TUNE[at], long = TUNE[at + 1]; sfx.note(note + 12, 0.13); if (at % 8 === 0) sfx.note(note - 24, 0.1); sings = long / tempo * 0.75; wait += long; heard.push({ x: -4, y: -4, t: 0, k: at }); at = (at + 2) % TUNE.length; if (!at) wait += 2; }
-      if (mouse?.down && Math.hypot(mouse.x / u - wheel.x, mouse.y / u - wheel.y) < wheel.r * 1.5) wheel.speed += Math.sign(wheel.speed || 1) * dt * 5;
-      wheel.speed = clamp(wheel.speed, -22, 22) * Math.exp(-dt * 0.42); if (Math.abs(wheel.speed) < 0.25) wheel.speed += (Math.sin(clock * 0.7) * 0.9 - wheel.speed) * dt * 2; wheel.turn += wheel.speed * dt; const now = Math.floor(wheel.turn / (PI / 4)); if (now !== notch) { notch = now; sfx.tock(1, Math.min(0.26, 0.05 + Math.abs(wheel.speed) * 0.015)); }
+      if (mouse?.down && whistle <= 0) wheel.speed += wheel.way * dt * 9;
+      wheel.speed = clamp(wheel.speed, -13, 13); wheel.speed += ((whistle > 0.35 ? 0.6 : 2.3 + Math.sin(beat * PI * 2) * 0.7) * wheel.way - wheel.speed) * Math.min(1, dt * 0.75);      // he always steers; a click makes him spin it
+      wheel.turn += wheel.speed * dt; const now = Math.floor(wheel.turn / (PI / 4)); if (now !== notch) { notch = now; sfx.tock(1, Math.min(0.26, 0.05 + Math.abs(wheel.speed) * 0.015)); }
       const jump = Math.random() < 0.02 ? between(-0.5, 0.5) * u : 0; pen.save(); pen.translate(0, jump + Math.sin(clock * 1.3) * u * 0.5); pen.lineJoin = pen.lineCap = "round";
       pen.fillStyle = grey(214); pen.fillRect(-w / 2 - 9, -tall / 2 - 9, w + 18, tall + 18); pen.fillStyle = grey(236); disc(pen, half * 0.55 * u, -26 * u, u * 9);
       const hills = (speed, high, base, tone, step) => { pen.fillStyle = grey(tone); pen.beginPath(); pen.moveTo(-w / 2, 40 * u); for (let x = -half - 2; x <= half + 2; x += 2) { const p = (x + way * speed) / step; pen.lineTo(x * u, (base - (Math.sin(p) * 0.6 + Math.sin(p * 2.3 + 1) * 0.4) * high) * u); } pen.lineTo(w / 2, 40 * u); pen.fill(); };
       hills(0.25, 9, 0, 186, 17); hills(0.7, 6, 9, 158, 11);
       for (let k = -1; k < half / 9 + 2; k++) { const x = -half + ((k * 18 - way * 1.1) % (half * 2 + 36) + half * 2 + 36) % (half * 2 + 36) - 18, h = 9 + (k * 7919 % 5); pen.fillStyle = grey(96); pen.fillRect((x - 0.7) * u, (19 - h) * u, 1.4 * u, h * u); pen.fillStyle = grey(118); disc(pen, x * u, (18 - h) * u, u * 4.6); disc(pen, (x + 3) * u, (21 - h) * u, u * 3.4); }
       pen.fillStyle = grey(140); pen.fillRect(-w / 2 - 9, 19 * u, w + 18, 40 * u); pen.strokeStyle = grey(205); pen.lineWidth = u * 0.6; for (let r = 0; r < 5; r++) for (let k = 0; k < half / 6; k++) { const x = ((k * 12 + r * 5 - way * (1.4 + r * 0.5)) % (half * 2 + 12) + half * 2 + 12) % (half * 2 + 12) - half - 6, y = 22 + r * 5; pen.beginPath(); pen.arc(x * u, y * u, u * 2.4, PI * 1.15, PI * 1.85); pen.stroke(); }
-      steam -= dt * quick; if (steam < 0) { steam = 0.34; for (const x of [30, 41]) if (x < half - 4) puffs.push({ x, y: -38, r: 2.4, t: 0 }); }
-      if (whistle > 0 && Math.random() < dt * 40) puffs.push({ x: cord.x + 4 + between(-1, 1), y: -44, r: 1.4, t: 0.2, quick: 1 });
+      steam -= dt * quick; if (steam < 0) { steam = 0.34; for (const x of [44, 55]) if (x < half - 4) puffs.push({ x, y: -38, r: 2.4, t: 0 }); }
+      if (whistle > 0.3 && Math.random() < dt * 40) puffs.push({ x: cord.x + 4 + between(-1, 1), y: -44, r: 1.4, t: 0.2, quick: 1 });
       for (let k = puffs.length - 1; k >= 0; k--) { const p = puffs[k]; p.t += dt * 0.55; p.y -= dt * (p.quick ? 22 : 11); p.x -= dt * (5 + p.t * 9); p.r += dt * 4; if (p.t > 1) { puffs.splice(k, 1); continue; } pen.globalAlpha = 1 - p.t; pen.fillStyle = grey(p.quick ? 245 : 78); disc(pen, p.x * u, p.y * u, p.r * u); pen.fillStyle = grey(p.quick ? 255 : 104); disc(pen, (p.x - p.r * 0.25) * u, (p.y - p.r * 0.3) * u, p.r * 0.6 * u); } pen.globalAlpha = 1;
-      const press = Math.abs(Math.sin(beat * PI)) * 1.6; for (const x of [30, 41]) { if (x > half - 4) continue; pen.fillStyle = "#1c1c1a"; pen.fillRect((x - 2.6 - press * 0.3) * u, (-34 + press) * u, (5.2 + press * 0.6) * u, 80 * u); plate(pen, (x - 4.2) * u, (-37 + press) * u, 8.4 * u, 4 * u, u); pen.fill(); pen.fillStyle = grey(190); pen.fillRect((x - 2.8) * u, (-24 + press) * u, 5.6 * u, 3 * u); }
+      const press = Math.abs(Math.sin(beat * PI)) * 1.6; for (const x of [44, 55]) { if (x > half - 4) continue; pen.fillStyle = "#1c1c1a"; pen.fillRect((x - 2.6 - press * 0.3) * u, (-34 + press) * u, (5.2 + press * 0.6) * u, 80 * u); plate(pen, (x - 4.2) * u, (-37 + press) * u, 8.4 * u, 4 * u, u); pen.fill(); pen.fillStyle = grey(190); pen.fillRect((x - 2.8) * u, (-24 + press) * u, 5.6 * u, 3 * u); }
       pen.fillStyle = grey(232); pen.fillRect(-w / 2 - 9, 43 * u, w + 18, 12 * u); pen.strokeStyle = "#1c1c1a"; pen.lineWidth = u; pen.beginPath(); pen.moveTo(-w / 2 - 9, 43 * u); pen.lineTo(w / 2 + 9, 43 * u); pen.stroke(); pen.lineWidth = u * 0.5; for (let x = -Math.ceil(half / 9) * 9; x < half + 9; x += 9) { pen.beginPath(); pen.moveTo(x * u, 43 * u); pen.lineTo((x - 3) * u, 55 * u); pen.stroke(); }
       for (const x of [-half + 5, half - 5]) { pen.fillStyle = grey(240); pen.fillRect((x - 1.7) * u, -60 * u, 3.4 * u, 103 * u); pen.strokeStyle = "#1c1c1a"; pen.lineWidth = u * 0.7; pen.strokeRect((x - 1.7) * u, -60 * u, 3.4 * u, 103 * u); } pen.fillStyle = grey(240); pen.fillRect(-w / 2 - 9, -56 * u, w + 18, 9 * u); pen.beginPath(); for (let x = -half - 6; x < half + 6; x += 6) pen.arc((x + 3) * u, -47 * u, 3 * u, PI, 0, true); pen.fill(); pen.stroke();
-      const pulled = whistle > 0 ? 4 : 0; pen.strokeStyle = "#1c1c1a"; pen.lineWidth = u * 0.7; pen.beginPath(); pen.moveTo(cord.x * u, -47 * u); pen.lineTo(cord.x * u, (cord.y + pulled) * u); pen.stroke(); pen.lineWidth = u * 1.3; pen.beginPath(); pen.arc(cord.x * u, (cord.y + 3 + pulled) * u, 2.6 * u, 0, 7); pen.stroke();
-      pen.save(); pen.translate(wheel.x * u, wheel.y * u); pen.fillStyle = "#1c1c1a"; pen.beginPath(); pen.moveTo(-4 * u, 31 * u); pen.lineTo(-2.4 * u, 0); pen.lineTo(2.4 * u, 0); pen.lineTo(4 * u, 31 * u); pen.fill(); pen.rotate(wheel.turn);
+      const pulled = whistle > 0.35 ? 4 : 0; pen.strokeStyle = "#1c1c1a"; pen.lineWidth = u * 0.7; pen.beginPath(); pen.moveTo(cord.x * u, -47 * u); pen.lineTo(cord.x * u, (cord.y + pulled) * u); pen.stroke(); pen.lineWidth = u * 1.3; pen.beginPath(); pen.arc(cord.x * u, (cord.y + 3 + pulled) * u, 2.6 * u, 0, 7); pen.stroke();
+      captain(pen, 1); captain(pen, 0); captain(pen, 3); pen.save(); pen.translate(wheel.x * u, wheel.y * u); pen.fillStyle = "#1c1c1a"; pen.beginPath(); pen.moveTo(-4 * u, 31 * u); pen.lineTo(-2.4 * u, 0); pen.lineTo(2.4 * u, 0); pen.lineTo(4 * u, 31 * u); pen.fill(); pen.rotate(wheel.turn);
       const blur = clamp((Math.abs(wheel.speed) - 7) / 10, 0, 0.75); for (let k = 0; k < 8; k++) { pen.save(); pen.rotate(k * PI / 4); pen.fillStyle = grey(210); pen.strokeStyle = "#1c1c1a"; pen.lineWidth = u * 0.7; pen.globalAlpha = 1 - blur; plate(pen, 2 * u, -1.05 * u, (wheel.r + 1) * u, 2.1 * u, u * 0.6); pen.fill(); pen.stroke(); oval(pen, (wheel.r + 3.6) * u, 0, 3.4 * u, 1.7 * u); pen.fill(); pen.stroke(); pen.restore(); } if (blur) { pen.globalAlpha = blur * 0.5; pen.fillStyle = grey(200); disc(pen, 0, 0, (wheel.r + 6) * u); pen.globalAlpha = 1; }
       pen.strokeStyle = "#1c1c1a"; pen.lineWidth = u * 4.6; pen.beginPath(); pen.arc(0, 0, wheel.r * 0.78 * u, 0, 7); pen.stroke(); pen.strokeStyle = grey(222); pen.lineWidth = u * 3; pen.beginPath(); pen.arc(0, 0, wheel.r * 0.78 * u, 0, 7); pen.stroke(); pen.fillStyle = "#1c1c1a"; disc(pen, 0, 0, 4 * u); pen.fillStyle = grey(205); disc(pen, 0, 0, 2.5 * u); pen.restore();
-      captain(pen); heard = heard.filter((n) => (n.t += dt * 0.7) < 1); pen.fillStyle = "#1c1c1a"; pen.textAlign = "center"; for (const n of heard) { pen.globalAlpha = 1 - n.t; pen.font = `${7 * u}px "Segoe UI Symbol", sans-serif`; pen.fillText(n.k % 4 ? "♪" : "♫", (n.x + n.t * 14 + Math.sin(n.t * 9) * 2) * u, (n.y - 6 - n.t * 26) * u); } pen.globalAlpha = 1; pen.restore();
+      captain(pen, 2); if (whistle <= 0.35) { const [hx, hy] = hand(1); grasp(pen, hx, hy); } captain(pen, 3); heard = heard.filter((n) => (n.t += dt * 0.7) < 1); pen.fillStyle = "#1c1c1a"; pen.textAlign = "center"; for (const n of heard) { pen.globalAlpha = 1 - n.t; pen.font = `${7 * u}px "Segoe UI Symbol", sans-serif`; pen.fillText(n.k % 4 ? "♪" : "♫", (n.x + n.t * 14 + Math.sin(n.t * 9) * 2) * u, (n.y - 6 - n.t * 26) * u); } pen.globalAlpha = 1; pen.restore();
       // the film itself: grain, flicker, dust, scratches, and dark corners
       const gx = Math.random() * 160, gy = Math.random() * 160, size = Math.max(1, u * 0.26); pen.save(); pen.scale(size, size); const pat = pen.createPattern(grain, "repeat"); if (pat) { pen.translate(-gx, -gy); pen.fillStyle = pat; pen.fillRect(-w / 2 / size, -tall / 2 / size, w / size + 170, tall / size + 170); } pen.restore();
       pen.fillStyle = `rgba(0,0,0,${0.02 + Math.random() * 0.045})`; pen.fillRect(-w / 2, -tall / 2, w, tall); if (Math.random() < dt * 4) dust.push({ x: between(-w / 2, w / 2), y: between(-tall / 2, tall / 2), n: 3, r: between(0.3, 1) * u }); for (let k = dust.length - 1; k >= 0; k--) { const d = dust[k]; pen.fillStyle = "#1a1a18aa"; oval(pen, d.x, d.y, d.r, d.r * 0.6, d.x); pen.fill(); if (--d.n < 1) dust.splice(k, 1); } if (Math.sin(clock * 0.9) > 0.8) { pen.fillStyle = "#ffffff55"; pen.fillRect(Math.sin(Math.floor(clock * 11)) * u * 0.4 + w * 0.21, -tall / 2, Math.max(1, u * 0.2), tall); }
@@ -68,8 +85,8 @@ function boatToy(w, tall) {
     },
     poke(x, y) {
       const px = x / u, py = y / u; hop = 1;
-      if (Math.abs(px - cord.x) < 9 && py < cord.y + 16) { whistle = 1.1; sfx.whistle(0.09); return; }
-      const side = px < wheel.x ? -1 : 1; wheel.speed += side * between(9, 13); sfx.whoosh(0.35);
+      if (Math.abs(px - cord.x) < 9 && py < cord.y + 16) { if (whistle <= 0) { whistle = 1.9; sfx.steam(); } return; }
+      wheel.way = px < wheel.x ? -1 : 1; wheel.speed = wheel.way * between(10, 13); sfx.whoosh(0.3);
     },
   };
 }
@@ -79,7 +96,7 @@ const WOODS = [{ sky: ["#8fd0ec", "#e4f4ec"], far: "#a9cfc0", near: "#7fb591", s
 /** Run, jump, collect acorns, and land on beetles. The way ends at a hollow tree. */
 function runToy(w, tall) {
   const T = tall / 12.5, view = w / T, bits = sparks(), WAY = 150, RUN = 8.2, G = 52, JUMP = 18.6;
-  let solid, acorns, foes, springs, me, eye = 0, level = 0, got = 0, best = read("acornrun", 0), hearts = 3, clock = 0, mine = false, keysDown = {}, notes = [], done = 0, lost = 0, jumpAsked = -9, robot = 0;
+  let solid, acorns, foes, springs, me, eye = 0, level = 0, got = 0, best = read("acornrun", 0), hearts = 3, clock = 0, mine = false, typed = {}, notes = [], done = 0, lost = 0, jumpAsked = -9, robot = 0;
   const block = (x, y) => solid.get(x * 64 + y), put = (x, y, kind) => solid.set(x * 64 + y, { x, y, kind, hit: 0 });
   function build() {
     solid = new Map(); acorns = []; foes = []; springs = []; done = lost = 0; let x = 0, g = 3; const column = (n, high) => { for (let k = 0; k < n; k++, x++) for (let y = 0; y < high; y++) put(x, y, y === high - 1 ? "top" : "soil"); }, nut = (ax, ay) => acorns.push({ x: ax, y: ay, t: Math.random() * 6 }), foe = (ax, ay) => foes.push({ x: ax, y: ay, v: -1.6, dead: 0 });
@@ -110,10 +127,10 @@ function runToy(w, tall) {
     if (me.vy <= 0) { for (const x of [me.x - R * 0.8, me.x + R * 0.8]) { const b = block(Math.floor(x), Math.floor(me.y)); if (b && was >= b.y + 1 - 0.02) { if (me.vy < -13) for (const s of [-1, 1]) bits.add(sx(me.x + s * 0.3), sy(b.y + 1), "#d8c8a8", 2, T * 2.5, T * 0.05); me.y = b.y + 1; me.vy = 0; me.on = true; } } } else for (const x of [me.x - R * 0.7, me.x + R * 0.7]) { const b = full(x, me.y + H); if (b) { me.y = b.y - H; me.vy = -1; if (b.kind === "gold") { b.kind = "used"; b.hit = 1; take(3); say(b.x + 0.5, b.y + 1.4, "+3"); for (let k = 0; k < 3; k++) bits.add(sx(b.x + 0.5), sy(b.y + 1.2), "#c98a3c", 3, T * 5, T * 0.09); } else if (b.kind === "crate") { solid.delete(b.x * 64 + b.y); sfx.smash(0.3); bits.add(sx(b.x + 0.5), sy(b.y + 0.5), "#b07a4c", 14, T * 7, T * 0.1); } else sfx.tock(0, 0.2); break; } }
   }
   return {
-    now: () => ({ x: me.x, end: me.end, level, hearts, got, lost }),
+    now: () => ({ x: me.x, y: me.y, end: me.end, level, hearts, got, lost }),
     frame(pen, dt, { mouse }) {
       clock += dt; const wood = WOODS[level % WOODS.length]; let go = 0, hold = false;
-      if (mine) { if (keysDown.right) go++; if (keysDown.left) go--; hold = Boolean(keysDown.jump); if (mouse?.down && !go) { const far = mouse.x - sx(me.x); go = Math.abs(far) > T * 0.5 ? Math.sign(far) : 0; hold = true; } }
+      if (mine) { go = (mouse?.down || typed.d ? 1 : 0) - (typed.a ? 1 : 0); hold = Boolean(mouse?.right || typed.jump); }
       else { go = 1; hold = true; robot -= dt; const f = Math.floor(me.x), ground = (x) => { for (let y = Math.floor(me.y + 0.1) - 1; y >= 0; y--) if (block(x, y)) return y + 1; return -9; }, wall = full(me.x + 1.1, me.y + 0.3) || full(me.x + 0.6, me.y + 0.3), hole = ground(f + 1) < me.y - 2.5, foe = foes.some((e) => !e.dead && e.x - me.x > 0.5 && e.x - me.x < 2.3 && Math.abs(e.y - me.y) < 1); if (me.on && robot <= 0 && (wall || hole || foe)) { jumpAsked = clock; robot = 0.1; } me.still = Math.abs(me.vx) < 0.5 && !done ? me.still + dt : 0; if (me.still > 1.2) { me.still = 0; me.x += 1.2; me.y += 3; } }
       if (done) { go = me.x < me.end + 1.6 ? 1 : 0; hold = false; done += dt; if (done > 3) { level++; build(); return; } }
       if (lost) { lost += dt; me.vy -= G * dt; me.y += me.vy * dt; if (lost > 2.2 && !mine) { hearts = 3; got = 0; level = 0; build(); return; } }
@@ -149,8 +166,11 @@ function runToy(w, tall) {
       pen.fillStyle = "#0004"; plate(pen, -w / 2 + T * 0.3, -tall / 2 + T * 0.3, T * 6.4, T * 0.9, T * 0.45); pen.fill(); for (let k = 0; k < Math.max(3, hearts); k++) { pen.globalAlpha = k < hearts ? 1 : 0.25; pen.fillStyle = "#e8584a"; const x = -w / 2 + T * (0.85 + k * 0.55), y = -tall / 2 + T * 0.72; pen.beginPath(); pen.moveTo(x, y + T * 0.2); pen.bezierCurveTo(x - T * 0.4, y - T * 0.08, x - T * 0.17, y - T * 0.32, x, y - T * 0.1); pen.bezierCurveTo(x + T * 0.17, y - T * 0.32, x + T * 0.4, y - T * 0.08, x, y + T * 0.2); pen.fill(); } pen.globalAlpha = 1; nutAt(pen, -w / 2 + T * 4, -tall / 2 + T * 0.75, T * 0.22, "#c98a3c"); pen.textAlign = "left"; pen.fillStyle = "#fff"; pen.font = `700 ${T * 0.46}px "Segoe UI", sans-serif`; pen.fillText(String(got), -w / 2 + T * 4.4, -tall / 2 + T * 0.78); pen.textAlign = "right"; pen.font = `600 ${T * 0.38}px "Segoe UI", sans-serif`; pen.fillText(`${mine ? `Wood ${level + 1}` : "Click to play"} · best ${best}`, w / 2 - T * 0.4, -tall / 2 + T * 0.75);
       if (lost > 0.8 && mine) { pen.fillStyle = "#0b0c14bb"; plate(pen, -T * 4.4, -T * 1.4, T * 8.8, T * 2.8, T * 0.4); pen.fill(); pen.textAlign = "center"; pen.fillStyle = "#f3c969"; pen.font = `700 ${T * 0.75}px "Segoe UI", sans-serif`; pen.fillText(`${got} acorns`, 0, -T * 0.35); pen.fillStyle = "#e3e8f0"; pen.font = `600 ${T * 0.4}px "Segoe UI", sans-serif`; pen.fillText("Click to run again", 0, T * 0.6); } pen.restore();
     },
-    poke() { if (!mine || (lost > 0.8 && mine)) { mine = true; hearts = 3; got = 0; level = 0; build(); return; } jumpAsked = clock; },
-    key(name, down) { const what = { ArrowRight: "right", d: "right", D: "right", ArrowLeft: "left", a: "left", A: "left", ArrowUp: "jump", w: "jump", W: "jump", " ": "jump" }[name]; if (!what) return false; if (down && (!mine || lost > 0.8)) this.poke(); if (down && what === "jump" && !keysDown.jump) jumpAsked = clock; keysDown[what] = down; return true; },
+    poke() { if (!mine || (lost > 0.8 && mine)) { mine = true; hearts = 3; got = 0; level = 0; build(); } },
+    /** In the Toys section: A and D run, W or the space bar jumps. */
+    key(name, down, again) { if (name === "s") return false; const what = name === "a" || name === "d" ? name : "jump"; typed[what] = down; if (down && what === "jump" && !again) this.second(); else if (down && !mine) this.poke(); return true; },
+    /** The right button jumps, higher when it is held. */
+    second() { if (!mine || lost > 0.8) return this.poke(); jumpAsked = clock; },
   };
   /** Round shapes as one, so that a see-through colour has no seams. */
   function heap(pen, x, y, list) { pen.beginPath(); for (const [a, b, r] of list) { pen.moveTo(x + (a + r) * T, y + b * T); pen.arc(x + a * T, y + b * T, r * T, 0, 7); } pen.fill(); }
@@ -167,5 +187,5 @@ function runToy(w, tall) {
 
 export const SQUIRRELS = {
   boat: { name: "Steamboat", hint: "An old film. Click beside the wheel to spin it, hold to keep it going, and pull the cord for the whistle.", make: boatToy },
-  run: { name: "Acorn run", hint: "Arrow keys and space, or hold the mouse where you want to go and click to jump. Land on the beetles.", make: runToy },
+  run: { name: "Acorn run", hint: "Hold the left button to run, right click to jump: hold it for a higher jump.", make: runToy },
 };

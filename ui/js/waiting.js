@@ -4,7 +4,7 @@ import { h, icon } from "./util.js";
 import { sound, soundChoice } from "./sound.js";
 import { post, state } from "./state.js";
 import { squirrel } from "./squirrel.js";
-import { hurry, pace, power, SPEEDS } from "./toybox.js";
+import { hurry, listen, pace, power, SPEEDS } from "./toybox.js";
 import { lucky, pick, TOYS } from "./toys.js";
 
 const WORDS = {
@@ -120,10 +120,7 @@ export function waiting({ small = false } = {}) {
     if (allLeft.textContent !== text) allLeft.textContent = text;
   }
   const place = (event) => { const box = canvas.getBoundingClientRect(); return { x: event.clientX - box.left - box.width / 2, y: event.clientY - box.top - box.height / 2 }; };
-  canvas.addEventListener("pointermove", (event) => { mouse = { ...place(event), down: event.buttons > 0 }; });
-  canvas.addEventListener("pointerleave", () => { mouse = null; });
-  canvas.addEventListener("pointerdown", (event) => { const at = place(event); mouse = { ...at, down: true }; toy?.poke?.(at.x, at.y); });
-  canvas.addEventListener("pointerup", () => { if (mouse) mouse.down = false; });
+  listen(canvas, place, (m) => { mouse = m; }, () => toy);
 
   function start() {
     if (running || still.matches) return;

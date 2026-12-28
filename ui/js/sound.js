@@ -73,6 +73,16 @@ const ONES = {
   drop: [0.16, () => bubble(some(620, 900), 0.75, 0.13)],
   spark: [0.03, () => struck(some(1200, 3800), [[1, 0.25, 0.006]], 0.00003, 0.9)],
 };
+/** A steamboat's whistle: three pipes tuned to a chord, blown by the same steam. They come up to pitch as the valve opens and sag as it shuts, and the steam itself can be heard. */
+function pipes(data, rate) {
+  const long = data.length / rate, ways = [[233.1, 0.9], [293.7, 0.8], [349.2, 0.75], [466.2, 0.3]].map(([f, a]) => [f, a, Math.random() * 6.28, 0.6 + Math.random() * 0.5]), phase = ways.map(() => 0); let low = 0, breath = 0;
+  for (let i = 0; i < data.length; i++) {
+    const t = i / rate, open = Math.min(1, t / 0.11), shut = Math.min(1, Math.max(0, (long - 0.08 - t) / 0.34)), air = open * open * (3 - 2 * open) * shut ** 1.6, pull = 1 - 0.1 * (1 - open) ** 2 - 0.07 * (1 - shut) ** 2;
+    const n = Math.random() * 2 - 1; low += (n - low) * 0.22; breath += (low - breath) * 0.02; let sum = 0;
+    ways.forEach(([f, a, begin, slow], k) => { phase[k] += 6.28318 * f * pull * (1 + 0.0022 * Math.sin(t * 30 * slow + begin) + breath * 0.02) / rate; const p = phase[k]; sum += a * (Math.sin(p) + 0.34 * Math.sin(2 * p + begin) + 0.2 * Math.sin(3 * p) + 0.07 * Math.sin(5 * p)); });
+    data[i] = air * (sum * 0.24 * (1 + low * 0.35) + (low - breath) * 0.3 * (0.35 + 0.9 * (1 - open)));
+  }
+}
 /** Plays one of a few versions of a thing. rate makes it higher or lower, which also makes it smaller or bigger. */
 function hit(name, loud, rate = 1, wait = 0, bright = 1) {
   const key = `${name}${Math.floor(Math.random() * 4)}`; let own = made.get(key);
@@ -146,6 +156,7 @@ export const sfx = {
   whoosh: (loud = 0.55) => { if (ready("whoosh", 0.12)) hiss(260, 1300, 0.45, loud * 1.1, "bandpass", 0.7, 0, 0.17); },
   whistle: (loud = 0.07) => { if (ready("whistle", 0.15)) { hiss(900, 2300, 0.8, loud * 34, "bandpass", 14, 0, 0.1); hiss(500, 900, 0.6, loud * 6, "bandpass", 0.8, 0, 0.05); } },
   splash: (loud = 0.5) => { if (ready("splash", 0.08)) { hiss(2600, 420, 0.42, loud * 3, "bandpass", 0.5, 0, 0.015); for (let k = 0; k < 7; k++) hit("drop", loud * some(0.12, 0.4), some(0.6, 2.2), 0.04 + Math.random() * 0.35); } },
+  steam: (loud = 0.3) => { if (ready("steam", 1.5)) { if (!made.has("steam")) made.set("steam", buffer(1.75, pipes)); play(made.get("steam"), loud, 1, 0, 0.5); } },
   drip: (loud = 0.2) => { if (ready("drip", 0.09)) hit("drop", loud * 1.4, some(0.9, 1.9)); },
   quack: () => { if (ready("quack", 0.15)) for (const [wait, loud] of [[0, 0.8], [0.18, 0.55]]) for (const [through, part] of [[980, 1], [1750, 0.7], [2700, 0.35]]) tone(some(218, 236), some(150, 165), 0.15, loud * part, "sawtooth", wait, through); },
   party: () => { if (ready("party", 0.8)) { [45, 52, 57, 61, 64, 69].forEach((n, k) => pluck(n, 0.3 - k * 0.015, k * 0.022 + some(0, 0.008))); for (let k = 0; k < 4; k++) hiss(5200, 4600, 0.07, 0.9, "bandpass", 1.2, 0.25 + k * 0.125, 0.012); } },

@@ -335,12 +335,57 @@ class Waiting(unittest.TestCase):
         self.assertEqual((said[0]["moves"], said[0]["side"], said[0]["mine"]), (["e4"], -1, True))
         self.assertEqual((len(said[1]["moves"]), said[1]["side"], said[2]), (2, 1, 2))      # it answered, and a pawn does not jump over the board
 
-    def test_pinball_and_the_run_can_be_played_with_keys(self):
-        said = self.toy("""const p = TOYS.pinball.make(900, 600), r = TOYS.run.make(900, 600); p.key(' ', true); for (let k = 0; k < 70; k++) frame(p); p.key(' ', false); let most = 0; for (let k = 0; k < 900; k++) { frame(p); most = Math.max(most, p.now().score); }
-            r.key('ArrowRight', true); for (let k = 0; k < 40; k++) frame(r); return [most, r.now().x, p.key('x', true)];""")
+    def test_pinball_and_the_run_need_only_the_mouse(self):
+        said = self.toy("""const p = TOYS.pinball.make(900, 600), r = TOYS.run.make(900, 600), go = (t, n, mouse) => { let high = 0; for (let k = 0; k < n; k++) { t.frame(document.createElement('canvas').getContext('2d'), 1 / 60, { time: k * 16, shape: 0, mouse }); high = Math.max(high, t.now().y || 0); } return high; };
+            p.poke(0, 0); go(p, 70, { x: 0, y: 0, down: true }); go(p, 400, null); const score = p.now().score;
+            r.poke(0, 0); go(r, 40, { x: -200, y: 0, down: true }); const ran = r.now().x; const flat = go(r, 5, null); r.second(0, 0); const high = go(r, 14, { x: 0, y: 0, down: false, right: true });
+            return [score, ran, high - flat, 'key' in p];""")
         self.assertGreater(said[0], 0)
-        self.assertGreater(said[1], 4)
-        self.assertFalse(said[2])
+        self.assertGreater(said[1], 5)
+        self.assertGreater(said[2], 2)
+        self.assertFalse(said[3])
+
+    def test_the_red_car_drives_out_and_never_jumps(self):
+        said = self.toy("""const t = TOYS.parking.make(900, 600); let far = 0, before = t.peek().cars[0].x, level = t.peek().level, was = null, out = 0;
+            for (let k = 0; k < 60 * 120 && t.peek().level === level; k++) { frame(t); const now = t.peek(); if (now.level !== level) break; far = Math.max(far, Math.abs(now.cars[0].x - before)); before = now.cars[0].x; if (now.out) out++; }
+            return [far, out, t.peek().level - level, before];""")
+        self.assertLess(said[0], 0.4)               # parts of a field in one picture
+        self.assertGreater(said[1], 40)
+        self.assertEqual((said[2], said[3]), (1, 6))
+
+    def test_tetris_turns_with_a_click_and_drops_with_the_right_button(self):
+        for name in ("tetris", "sandtetris"):
+            said = self.toy("""const t = TOYS['%s'].make(300, 600), at = (x) => ({ x, y: 0, down: false }); const wait = () => { let k = 0; while ((!t.now()[0] || t.now()[0].fast || t.now()[0].y < 0) && k++ < 900) frame(t, at(0)); };
+                let turned = 0; for (let n = 0; n < 6 && !turned; n++) { wait(); const a = t.now()[0].at; t.poke(0, 0); turned = t.now()[0].at - a; if (!turned) { t.second(0, 0); frame(t, at(0)); } }
+                wait(); frame(t, at(-130)); const left = t.now()[0].x; frame(t, at(130)); const right = t.now()[0].x, before = t.now()[0].fast; t.second(0, 0); const drops = t.now()[0].fast; frame(t, at(0)); wait(); frame(t, at(0)); const x = t.now()[0].x; t.key('a', true); t.key('a', false); frame(t, at(0)); return [turned, left, right, before, drops, x - t.now()[0].x, t.key('ArrowLeft', true)];""" % name)
+            self.assertNotEqual(said[0], 0, name)
+            self.assertLess(said[1], 2, name)
+            self.assertGreater(said[2], 5, name)
+            self.assertEqual(said[3:], [False, True, 1, False], name)
+
+    def test_dice_lie_flat_and_a_kept_one_stays(self):
+        said = self.toy("""const t = TOYS.dice.make(900, 600), all = []; const settle = () => { for (let k = 0; k < 1500 && (t.now().state === 'roll' || !k); k++) frame(t); return t.now(); }; t.poke(0, 0);
+            for (let n = 0; n < 12; n++) { all.push(settle()); t.poke(0, 280); } const a = settle(), d = a.dice[0]; t.poke(...d.at); t.poke(0, 280); const b = settle(); return [all, d, b.dice[0]];""")
+        values = set()
+        for one in said[0]:
+            self.assertEqual((one["state"], len(one["dice"])), ("rest", 5))
+            self.assertEqual(one["total"], sum(d["value"] for d in one["dice"]))
+            for d in one["dice"]:
+                values.add(d["value"])
+                self.assertGreater(d["flat"], 0.99)
+                self.assertLess(abs(d["p"][2] - 1), 0.1)          # on the cloth, not on another die
+        self.assertEqual(values, {1, 2, 3, 4, 5, 6})
+        self.assertEqual((said[1]["value"], said[1]["p"]), (said[2]["value"], said[2]["p"]))
+
+    def test_solitaire_wins_and_the_cards_fly(self):
+        said = self.toy("""const t = TOYS.patience.make(900, 600), seen = []; let up = 0; for (let k = 0; k < 60 * 400; k++) { frame(t); const n = t.now(); if (seen[seen.length - 1] !== n.state) seen.push(n.state); up = Math.max(up, n.up); if (seen.length > 3) break; } return [seen, up];""")
+        self.assertEqual(said, [["deal", "play", "fly", "deal"], 52])
+
+    def test_the_buttons_of_the_mouse(self):
+        said = self.js("""(async () => { const { listen } = await import('/js/toybox.js'), c = document.createElement('canvas'), log = []; document.body.append(c); c.setPointerCapture = () => {}; let mouse = null;
+            listen(c, () => ({ x: 1, y: 2 }), (m) => { mouse = m; }, () => ({ poke: () => log.push('poke'), second: () => log.push('second') })); const say = (kind, button, buttons) => { const e = kind.startsWith('pointer') ? new PointerEvent(kind, { button, buttons, pointerId: 1, pointerType: 'mouse' }) : new MouseEvent(kind, { button, buttons }); c.dispatchEvent(e); log.push(mouse && `${mouse.down ? 'L' : '-'}${mouse.right ? 'R' : '-'}`); };
+            say('pointerdown', 0, 1); say('mousedown', 0, 1); say('mousedown', 2, 3); say('mouseup', 2, 1); say('mouseup', 0, 0); say('mousedown', 2, 2); c.remove(); return log; })()""")
+        self.assertEqual(said, [None, "poke", "L-", "second", "LR", "L-", "--", "second", "-R"])
 
     def test_performance_mode(self):
         self.js("[...document.querySelectorAll('.link')].find((l) => l.textContent === 'Toys').click()")

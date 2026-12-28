@@ -2,6 +2,24 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.11.0
+
+Two new toys, a new look for pinball and the peg game, and all games by mouse alone.
+
+### New
+- Solitaire that plays itself, always wins, and ends with the bouncing cards
+- Dice that really tumble, one to eight of them. Click a die to keep it for the next throw
+
+### Better
+- Pinball is an old wooden machine now, with printed art and drums that count. A click moves both flippers
+- The peg game has five landscapes cut from paper, enamelled pegs and a basket
+- The captain of the steamboat is our squirrel. He turns the wheel hand over hand, and the whistle sounds like steam
+- No game needs the keyboard. In both Tetris toys a click turns the piece and the right button drops it. In Acorn run you hold the left button to run and jump with the right one. In the Toys section, W, A, S and D work for these too
+- Laser room: only mirrors turn the beam, so a small move of the hand stays small
+
+### Fixed
+- The red car drives out of the car park. It used to jump to the exit
+
 ## 1.10.0
 
 A coding agent for your own projects, built into Curlicue.

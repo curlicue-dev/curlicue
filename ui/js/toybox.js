@@ -102,3 +102,16 @@ const nothing = () => {}, shine = { addColorStop: nothing }, blank = new Proxy({
 /** Lets a toy live a few extra steps without drawing them, for fast forward. Stops after 9 ms, so that it never gets slow instead. */
 export function hurry(toy, times, dt, seen) { const until = performance.now() + 9; for (let k = 1; k < times && performance.now() < until; k++) toy.frame(blank, dt, seen); }
 export const SPEEDS = [1, 2, 4, 8];
+
+/** Tells a toy about the mouse. The left button pokes and holds, the right one calls the toy's own second(), if it has one, also while the left one is held.
+ * set gets { x, y, down, right }, or null when the mouse has left. */
+export function listen(canvas, place, set, toy, first = () => {}) {
+  const at = (event) => ({ ...place(event), down: Boolean(event.buttons & 1), right: Boolean(event.buttons & 2) });
+  const press = (event) => { const m = { ...at(event), down: true }; set(m); first(); toy()?.poke?.(m.x, m.y); };
+  canvas.addEventListener("pointermove", (event) => set(at(event)));
+  canvas.addEventListener("pointerleave", () => set(null));
+  canvas.addEventListener("pointerdown", (event) => { canvas.setPointerCapture(event.pointerId); if (event.pointerType !== "mouse") press(event); });
+  canvas.addEventListener("pointerup", (event) => { if (event.pointerType !== "mouse") set(at(event)); });
+  canvas.addEventListener("mousedown", (event) => { if (event.button === 0) press(event); else if (event.button === 2) { const m = at(event); set(m); first(); toy()?.second?.(m.x, m.y); } });      // a pointer event only comes for the first button, a mouse event for each
+  canvas.addEventListener("mouseup", (event) => set(at(event)));
+}

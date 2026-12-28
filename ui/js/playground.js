@@ -3,7 +3,7 @@ import { h, icon } from "./util.js";
 import { fullButton } from "./full.js";
 import { sound, soundChoice } from "./sound.js";
 import { state } from "./state.js";
-import { hurry, pace, power, SPEEDS } from "./toybox.js";
+import { hurry, listen, pace, power, SPEEDS } from "./toybox.js";
 import { find, groups, inGroup, isLoved, keepGroup, lastGroup, love } from "./toy_shelf.js";
 import { lucky, TOYS } from "./toys.js";
 
@@ -57,14 +57,13 @@ export function toyRoom() {
     hurry(toy, times, dt, seen);
     toy.frame(pen, dt, seen);
   }
-  const place = (event, down) => { const box = canvas.getBoundingClientRect(); return { x: event.clientX - box.left - box.width / 2, y: event.clientY - box.top - box.height / 2, down }; };
-  canvas.addEventListener("pointermove", (event) => { mouse = place(event, event.buttons > 0); });
-  canvas.addEventListener("pointerdown", (event) => { canvas.setPointerCapture(event.pointerId); room.focus({ preventScroll: true }); mouse = place(event, true); toy?.poke?.(mouse.x, mouse.y); });
-  canvas.addEventListener("pointerup", () => { if (mouse) mouse.down = false; });
-  canvas.addEventListener("pointerleave", () => { mouse = null; });
-  const keys = (event) => { if (event.target === search) { if (event.key === "Enter" && listed()[0]) { show(listed()[0]); room.focus(); } if (event.key === "Escape") { search.value = ""; shelf(); room.focus(); } return; } if (!event.ctrlKey && !event.altKey && !event.metaKey && !event.target.closest?.("button") && toy?.key?.(event.key, true)) return event.preventDefault(); if (event.key === "/") { event.preventDefault(); search.focus(); } if (event.key === "ArrowRight") step(1); if (event.key === "ArrowLeft") step(-1); if (event.key === "f") fast.click(); if (event.key === "r" && !event.ctrlKey) show(lucky(chosen)); };
+  const place = (event) => { const box = canvas.getBoundingClientRect(); return { x: event.clientX - box.left - box.width / 2, y: event.clientY - box.top - box.height / 2 }; };
+  listen(canvas, place, (m) => { mouse = m; }, () => toy, () => room.focus({ preventScroll: true }));
+  /** Some toys also take W, A, S, D and the space bar, but only here, where nothing is typed. */
+  const held = new Set(), give = (event, down) => { const name = event.key.toLowerCase(); if (!["w", "a", "s", "d", " "].includes(name) || event.ctrlKey || event.altKey || event.metaKey || event.target.closest?.("button, input") || !toy?.key?.(name, down, event.repeat)) return false; if (down) held.add(name); else held.delete(name); event.preventDefault(); return true; };
+  const keys = (event) => { if (event.target === search) { if (event.key === "Enter" && listed()[0]) { show(listed()[0]); room.focus(); } if (event.key === "Escape") { search.value = ""; shelf(); room.focus(); } return; } if (give(event, true)) return; if (event.key === "/") { event.preventDefault(); search.focus(); } if (event.key === "ArrowRight") step(1); if (event.key === "ArrowLeft") step(-1); if (event.key === "f") fast.click(); if (event.key === "r" && !event.ctrlKey) show(lucky(chosen)); };
   const side = h("div", { class: "toy-shelf", onkeydown: keys }, search, kinds, row);
-  const room = h("section", { class: "toy-room", tabindex: "-1", onkeydown: keys, onkeyup: (event) => toy?.key?.(event.key, false) },
+  const room = h("section", { class: "toy-room", tabindex: "-1", onkeydown: keys, onkeyup: (event) => give(event, false), onfocusout: () => { for (const name of held) toy?.key?.(name, false); held.clear(); } },
     h("div", { class: "row toy-bar" }, h("button", { class: "icon", title: "The one before (left arrow)", "aria-label": "The toy before", onclick: () => step(-1) }, icon("prev")), title, star, h("button", { class: "icon", title: "The next one (right arrow)", "aria-label": "The next toy", onclick: () => step(1) }, icon("next")), hint, fullButton(), h("button", { title: "Show a random toy (R)", onclick: () => show(lucky(chosen)) }, icon("dice"), "Random"), strong, fast, voice, h("button", { class: "icon quiet", title: "Start this toy again", "aria-label": "Start this toy again", onclick: () => show(chosen) }, icon("again"))),
     canvas);
   show(chosen);

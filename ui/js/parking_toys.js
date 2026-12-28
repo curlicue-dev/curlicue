@@ -64,13 +64,13 @@ function parkingToy(w, tall) {
     q.strokeStyle = "rgba(255,255,255,.2)"; q.lineWidth = Math.max(1, U * 0.022); const arm = U * 0.13; for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) { const x = left + i * U, y = top + j * U; q.beginPath(); q.moveTo(Math.max(left, x - arm), y); q.lineTo(Math.min(left + size, x + arm), y); q.moveTo(x, Math.max(top, y - arm)); q.lineTo(x, Math.min(top + size, y + arm)); q.stroke(); }
     q.fillStyle = "rgba(255,226,122,.32)"; for (let k = 0; k < 3; k++) { const x = left + (N - 2.3 + k * 0.75) * U, y = top + (ROW + 0.5) * U; q.beginPath(); q.moveTo(x, y - U * 0.16); q.lineTo(x + U * 0.2, y); q.lineTo(x, y + U * 0.16); q.lineTo(x + U * 0.1, y); q.fill(); }
     for (const side of [left - edge - U * 0.42, w > U * (N + 5) ? road + U * 2.85 : 1e9]) for (let y = -tall / 2 + U * 0.3; y < tall / 2; y += U * between(0.75, 1.05)) for (const [d, c] of [[0.34, "rgba(0,0,0,.18)"], [0.32, "#3f7a3f"], [0.24, "#4f9350"], [0.13, "#68ad63"]]) { q.fillStyle = c; const x = side + (d === 0.34 ? 4 : 0) - (0.32 - d) * U * 0.2; for (let k = 0; k < 5; k++) disc(q, x + Math.cos(k * 1.257 + y) * U * d * 0.4, y + (d === 0.34 ? 5 : 0) + Math.sin(k * 1.257 + y) * U * d * 0.4, U * d * 0.72); } }
-  let cars, level = 0, moves = 0, best = 0, next = null, made = null, tries = 0, held = null, path = null, quiet = 1e9, wait = 1.2, gate = 0, out = 0, tip = null, clock = 0, record = "", smoke = 0;
+  let cars, level = 0, moves = 0, best = 0, next = null, made = null, tries = 0, held = null, path = null, quiet = 1e9, wait = 1.2, gate = 0, out = 0, away = 0, tip = null, clock = 0, record = "", smoke = 0;
   const goal = () => Math.min(5 + level * 1.4, 17), at = () => cars.map((c) => c.at);
   function look() { const one = attempt(9 + Math.floor(Math.random() * 5)); tries++; if (one && (!made || Math.abs(one.best - goal()) < Math.abs(made.best - goal()))) made = one; if (made && (Math.abs(made.best - goal()) < 1 || tries > 70)) { next = made; made = null; tries = 0; } }
   function open() {
     const lot2 = next; next = null; level++; const paints = [...PAINT].sort(() => Math.random() - 0.5);
     cars = lot2.cars.map((c, i) => ({ ...c, at: lot2.at[i], x: lot2.at[i], v: 0, paint: i ? paints[i % paints.length] : "#dc3b32", kind: i ? (c.long === 3 ? any(["lorry", "bus"]) : any(["car", "car", "van"])) : "star", way: i ? any([-1, 1]) : 1, born: -0.06 * i, hit: 0, turn: 0 }));
-    moves = 0; best = lot2.best; path = null; wait = 1.3; gate = out = 0; held = tip = null; record = "";
+    moves = 0; best = lot2.best; path = null; wait = 1.3; gate = out = away = 0; held = tip = null; record = "";
   }
   while (!next) look(); open();
   const spot = (c, x = c.x) => (c.wide ? [left + (x + c.long / 2) * U, top + (c.line + 0.5) * U] : [left + (c.line + 0.5) * U, top + (x + c.long / 2) * U]);
@@ -89,16 +89,16 @@ function parkingToy(w, tall) {
       clock += dt; quiet += dt; if (!next && (out || tries < 1e4)) look();
       if (held) {
         const c = cars[held.i];
-        if (!mouse?.down) { put(held.i, clamp(Math.round(c.x), ...held.room)); held = null; }
-        else { const want = (c.wide ? mouse.x : mouse.y) / U - held.from, to = clamp(want, held.room[0] - 0.045, held.room[1] + 0.045), before = c.x; c.x = to; c.v = 0; const stuck = want !== to; if (stuck && !held.stuck) { sfx.thud(0.28); c.hit = 1; for (const o of cars) if (o !== c) { const [ox, oy] = spot(o), [cx, cy] = spot(c); if (Math.hypot(ox - cx, oy - cy) < U * 2.2) o.hit = 0.5; } } held.stuck = stuck; sfx.hold("tyres", Math.min(0.35, Math.abs(c.x - before) * 3), 420, 0.7); quiet = 0; if (held.i === 0 && to >= N - c.long - 0.12) put(0, N - c.long); }
+        if (!mouse?.down) { put(held.i, clamp(Math.round(held.to ?? c.x), ...held.room)); held = null; }
+        else { const want = (c.wide ? mouse.x : mouse.y) / U - held.from, to = clamp(want, held.room[0] - 0.045, held.room[1] + 0.045), before = c.x; c.x += clamp(to - c.x, -dt * 34, dt * 34); held.to = to; c.v = 0; const stuck = want !== to; if (stuck && !held.stuck) { sfx.thud(0.28); c.hit = 1; for (const o of cars) if (o !== c) { const [ox, oy] = spot(o), [cx, cy] = spot(c); if (Math.hypot(ox - cx, oy - cy) < U * 2.2) o.hit = 0.5; } } held.stuck = stuck; sfx.hold("tyres", Math.min(0.35, Math.abs(c.x - before) * 3), 420, 0.7); quiet = 0; if (held.i === 0 && to >= N - c.long - 0.12) put(0, N - c.long); }
       } else if (!out && quiet > 45) {                             // nobody plays: it solves itself
         if ((wait -= dt) < 0) { path ??= solve(cars, at(), 60000) || []; const step = path.shift(); wait = 0.62; if (step) put(...step); else path = null; }
       }
       cars.forEach((c, i) => { c.born += dt; c.hit = Math.max(0, c.hit - dt * 4); if (held?.i === i || (out && i === 0)) return; c.v += ((c.at - c.x) * 190 - c.v * 21) * Math.min(dt, 0.03); c.x += c.v * Math.min(dt, 0.03); });
       gate += ((out ? 1 : 0) - gate) * Math.min(1, dt * 9);
-      if (out) { out += dt; const c = cars[0], t = Math.max(0, out - 0.25); c.x = Math.max(c.x, N - 2 + (t < 1.02 ? t * t * 1.92 : 2)); if (t > 0 && Math.random() < dt * 22 && t < 1) { const [x, y] = spot(c); bits.add(x - U * 0.95, y + U * 0.2, "rgba(255,255,255,.5)", 1, 40, U * 0.05); } if (t > 0.95) { const u = t - 0.95; c.turn = Math.min(1, u * 2.6); c.down = u > 0.2 ? (u - 0.2) ** 2 * U * 13 : 0; if (!smoke) { smoke = 1; sfx.whoosh(0.35); } } if (out > 2.9 && next) { smoke = 0; open(); } }
+      if (out) { out += dt; const c = cars[0]; c.v = Math.min(4.6, Math.max(c.v, 0.4) + dt * 6); if (c.x > N - 2.2 && gate < 0.6) c.v = Math.min(c.v, 1.2); c.x = Math.min(N, c.x + c.v * dt); if (c.x >= N - 0.3) away += dt; if (Math.random() < dt * 22 && c.x < N - 0.2) { const [x, y] = spot(c); bits.add(x - U * 0.95, y + U * 0.2, "rgba(255,255,255,.5)", 1, 40, U * 0.05); } if (away) { const u = away; c.turn = Math.min(1, u * 2.6); c.down = u > 0.2 ? (u - 0.2) ** 2 * U * 13 : 0; if (!smoke) { smoke = 1; sfx.whoosh(0.35); } } if (away > 1.7 && next) { smoke = 0; open(); } }
       pen.drawImage(lot, -w / 2, -tall / 2, w, tall);
-      const fade = out > 2.35 ? clamp((2.9 - out) / 0.5, 0, 1) : 1;
+      const fade = away > 1.15 ? clamp((1.7 - away) / 0.5, 0, 1) : 1;
       cars.forEach((c, i) => {
         let [x, y] = spot(c); const u = clamp(c.born * 3.4, 0, 1), pop = u * (1 + 0.35 * Math.sin(u * 3.1416)) * (i ? fade : 1); if (pop <= 0.01) return; const p = picture(c); let a = c.wide ? 0 : Math.PI / 2; if (c.way < 0) a += Math.PI; if (c.turn) { a += c.turn * Math.PI * 0.5; x += c.turn * U * 0.18; y += c.down; }
         const lift = held?.i === i ? 1.045 : 1, shake = c.hit * Math.sin(clock * 70) * U * 0.018, dance = out && i ? Math.sin(clock * 11 + i) * 0.035 * fade : 0; pen.save(); pen.translate(x + (c.wide ? shake : 0), y + (c.wide ? 0 : shake)); pen.rotate(a + dance); pen.scale(pop * lift, pop * lift); pen.drawImage(p, (-c.long * U) / 2, -U / 2, c.long * U, U);
