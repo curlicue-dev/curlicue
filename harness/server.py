@@ -651,7 +651,7 @@ class Handler(LocalHandler):
         self.server.engine.undo(d["id"])
 
     def post_settings(self, d):
-        choices = {"news": (config.VERSION,), "persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "thinking": (True, False), "web": (True, False), "notes": (True, False), "toys": (True, False), "updates": (True, False), "background": (True, False), "eyes": ("", *config.MODELS)}
+        choices = {"news": (config.VERSION,), "persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "simple": (True, False), "thinking": (True, False), "web": (True, False), "notes": (True, False), "toys": (True, False), "updates": (True, False), "background": (True, False), "eyes": ("", *config.MODELS)}
         for name, value in d.items():
             if name not in config.DEFAULT_SETTINGS or (name in choices and value not in choices[name]):
                 raise CommandError("Unknown setting.")

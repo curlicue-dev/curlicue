@@ -21,6 +21,7 @@ from main import Harness
 from harness.pages import PageResult, _Browser, _Tab
 box = Path(sys.argv[1])
 harness = Harness(box / "h.db", port=0)
+harness.first_view()
 harness.start()
 class Site:
     origin = f"http://{harness.centre.address}"
@@ -83,6 +84,22 @@ try:
     finder._changed()
     tab.pump(0.6)
     said["result"] = [card(), js("document.querySelector('.find-gain').textContent")]
+    # somebody new has the simple view, and the switch in the corner brings the rest
+    names = lambda: js("[...document.querySelectorAll('#nav .link')].map((b) => b.getAttribute('aria-label'))")
+    look = lambda: [names(), js("document.querySelectorAll('#nav .memory').length"), js("Boolean(document.querySelector('.shop-search'))"), harness.store.settings()["simple"]]
+    copied = "[...document.querySelectorAll('.finder button')].find((b) => b.textContent.trim() === 'Copy result')"
+    js("navigator.clipboard.writeText = async (text) => { window.copied = text; }; " + copied + ".click()")
+    tab.pump(0.2)
+    said["copied"] = js("window.copied")
+    said["simple"] = look()
+    js("document.querySelector('.view-switch input').click()")
+    tab.pump(1.2)
+    said["full"] = look()
+    js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Agent').click()")
+    tab.pump(0.5)
+    js("document.querySelector('.view-switch input').click()")
+    tab.pump(0.8)
+    said["left"] = js("document.querySelector('#nav .link[aria-current]').getAttribute('aria-label')")
     said.update(again=again, toured=harness.store.settings()["toured"], errors=[str(e) for e in result.errors])
 finally:
     browser.close()
@@ -113,6 +130,21 @@ class FirstModels(unittest.TestCase):
         self.assertEqual((len(found), found[0]["fits_here"]), (1, "big"))
 
 
+class FirstView(unittest.TestCase):
+    def test_only_somebody_new_starts_simple(self):
+        from harness.store import Store
+        from main import Harness
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            for number, (saved, no_models, simple) in enumerate([({}, True, True), ({"toured": True}, True, False), ({}, False, False), ({"simple": True, "toured": True}, False, True)]):
+                store = Store(Path(folder) / f"{number}.db")
+                store.set_settings(saved)
+                with mock.patch.object(config, "NO_MODELS", no_models), mock.patch.object(config, "TALKS_DIR", Path(folder) / "none"):
+                    Harness.first_view(mock.Mock(store=store))
+                    Harness.first_view(mock.Mock(store=store))   # decided once
+                self.assertEqual(store.settings()["simple"], simple, saved)
+                store.close()
+
+
 class FirstStart(unittest.TestCase):
     def test_from_nothing_to_the_first_chat(self):
         if not config.EDGE.exists():
@@ -131,6 +163,11 @@ class FirstStart(unittest.TestCase):
         self.assertEqual(len(said["asked"]), 1)
         self.assertIn(len(said["asked"][0][1]), (2, 3))          # the model, its eyes, and its predictor if there is room
         self.assertEqual(said["page"], "Just ask")
+        self.assertEqual(said["simple"], [["Chat", "Image", "Toys", "Models"], 0, False, True])
+        self.assertEqual((said["full"][0], said["full"][2:]), (["Chat", "Image", "Agent", "Toys", "Models"], [True, False]))
+        self.assertGreater(said["full"][1], 0)                   # how full the memory is
+        self.assertEqual(said["left"], "Chat")                   # Agent is gone, so it cannot stay open
+        self.assertIn("A: 27 tokens a second, 2.6x as fast as when it arrived, 8 of 8 right", said["copied"])
         self.assertEqual((said["waits"], said["again"], said["toured"], said["errors"]), (True, [1], True, []))
 
 

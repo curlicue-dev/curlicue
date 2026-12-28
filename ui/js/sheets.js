@@ -1,6 +1,6 @@
 // Settings, Python environments and other full-size boxes.
 import { h, icon, size, toast } from "./util.js";
-import { get, on, post, state } from "./state.js";
+import { get, on, post, state, simple } from "./state.js";
 import { persistencePicker } from "./home.js";
 import { welcome } from "./welcome.js";
 
@@ -41,23 +41,25 @@ export function settingsSheet() {
   const syncState = h("div", { class: "muted small" }), tellSync = () => { syncState.textContent = syncWords(); };
   tellSync();
   watching = tellSync;
+  const all = !simple();
   showSheet("Settings", [
+    row("Simple view", "Only what most people need. Without it you also get Agent, tests and all settings", h("input", { type: "checkbox", role: "switch", class: "switch", checked: !all, "aria-label": "Simple view", onchange: async (e) => { const on = e.target.checked; if (await post("settings", { simple: on })) { state.settings.simple = on; settingsSheet(); } } })),
     row("Sync", syncState, h("button", { onclick: syncSheet }, state.sync?.address ? "Change" : "Set up")),
-    row("Connectors", "Tools of other services and programs, for Chat (MCP)", h("button", { onclick: async () => (await import("./connectors.js")).connectorSheet() }, "Open")),
+    all && row("Connectors", "Tools of other services and programs, for Chat (MCP)", h("button", { onclick: async () => (await import("./connectors.js")).connectorSheet() }, "Open")),
     row("New versions", version, look),
     row("What is new", "What the last versions brought", h("button", { onclick: async () => (await import("./news.js")).newsSheet() }, "Read")),
     row("Tour", "What is where, in a minute", h("button", { onclick: () => welcome() }, "Show me")),
     toggle("updates", "Look for new versions by itself", "Now and then, online. A new version is tried out first and installed when you open the app."),
-    row("Persistence", "How many times a step is tried before it is given up", persistence),
+    all && row("Persistence", "How many times a step is tried before it is given up", persistence),
     toggle("toys", "Toys while you wait", "A chat shows a toy while the model works. Off, the squirrel draws itself."),
     toggle("thinking", "Let models think", "Better plans and fixes, but slower"),
-    toggle("web", "Web access", "Models may search and read web pages. Scripts they write never get internet access."),
-    toggle("notes", "Leave notes in projects", "Short descriptions in the scripts, and a map and a change log in the agent-notes folder. They help the next change."),
-    number("step_seconds", "Time limit for a script", "Longer runs are stopped", [[30, "30 seconds"], [60, "1 minute"], [120, "2 minutes"], [300, "5 minutes"]]),
-    number("memory_mb", "Memory limit for a script", "Bigger ones are stopped", [[1024, "1 GB"], [2048, "2 GB"], [3072, "3 GB"]]),
-    h("div", { class: "setting", vars: { display: "grid" } }, h("div", {}, h("b", {}, "Other folders"), h("div", { class: "muted small" }, "The project folder is always allowed. Add others here. Everything else on your computer is off limits. Changes apply to the next job.")), folders,
+    all && toggle("web", "Web access", "Models may search and read web pages. Scripts they write never get internet access."),
+    all && toggle("notes", "Leave notes in projects", "Short descriptions in the scripts, and a map and a change log in the agent-notes folder. They help the next change."),
+    all && number("step_seconds", "Time limit for a script", "Longer runs are stopped", [[30, "30 seconds"], [60, "1 minute"], [120, "2 minutes"], [300, "5 minutes"]]),
+    all && number("memory_mb", "Memory limit for a script", "Bigger ones are stopped", [[1024, "1 GB"], [2048, "2 GB"], [3072, "3 GB"]]),
+    all && h("div", { class: "setting", vars: { display: "grid" } }, h("div", {}, h("b", {}, "Other folders"), h("div", { class: "muted small" }, "The project folder is always allowed. Add others here. Everything else on your computer is off limits. Changes apply to the next job.")), folders,
       h("div", { class: "row" }, path, mode, h("button", { onclick: async () => { if (path.value.trim() && (await save([...state.settings.projects, { path: path.value.trim(), mode: mode.value }]))) path.value = ""; } }, "Add"))),
-  ]);
+  ].filter(Boolean));
 }
 
 let watching = null;

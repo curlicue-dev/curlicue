@@ -185,9 +185,12 @@ class Store:
             self.broadcast({"type": "step-deleted", "id": step_id, "job": step["job"]})
 
     # ------------------------------------------------------------ settings
+    def saved_settings(self):
+        """Only what was ever set here, without the defaults."""
+        return {r["key"]: json.loads(r["value"]) for r in self._run("SELECT * FROM settings") or []}
+
     def settings(self):
-        saved = {r["key"]: json.loads(r["value"]) for r in self._run("SELECT * FROM settings") or []}
-        return {**config.DEFAULT_SETTINGS, **saved}
+        return {**config.DEFAULT_SETTINGS, **self.saved_settings()}
 
     def set_settings(self, changes):
         for key, value in changes.items():

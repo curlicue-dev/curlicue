@@ -74,6 +74,13 @@ class Harness:
         self.again = threading.Event()                   # set when the app must close and open again, for a new version or new models
         self.centre = ControlCentre(self.store, self.engine, self.show_window, port, self.again.set)
 
+    def first_view(self):
+        """Somebody new starts with the simple view. Who has used Curlicue already keeps everything. Decided once."""
+        saved = self.store.saved_settings()
+        if "simple" not in saved:
+            used = saved or not config.NO_MODELS or any(config.TALKS_DIR.glob("*.json"))
+            self.store.set_settings({"simple": not used})
+
     def _live(self, kind, data):
         if self.centre:
             self.centre.live(kind, data)
@@ -187,6 +194,7 @@ def main():
             taskbar.say(problem, "Curlicue cannot start")
         sys.exit(problem)
     RUNNING_FILE.write_text(json.dumps({"address": harness.centre.address, "cookie": harness.centre.cookie, "token": harness.centre.token}), "utf-8")
+    harness.first_view()
     harness.start()
     harness.centre.updater.watch(lambda: harness.store.settings()["updates"])
     harness.centre.sync.watch()

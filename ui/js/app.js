@@ -1,7 +1,7 @@
 // Puts the page together: the sidebar, the five sections, and the studio of the agent.
 import "./keys.js";
 import { gigabytes, h, icon, onFrame, toast } from "./util.js";
-import { connect, load, on, post, state, tell } from "./state.js";
+import { connect, load, on, post, state, tell, simple } from "./state.js";
 import { BUSY, JOB, OPEN } from "./words.js";
 import { home, jobsSide } from "./home.js";
 import { chat } from "./chat.js";
@@ -27,6 +27,7 @@ import { addStepSheet, environmentSheet, settingsSheet } from "./sheets.js";
 
 const TABS = { chat: ["Chat", (view) => { view.replaceChildren(chat()); }], details: ["Details", (view) => { view.replaceChildren(side()); }], map: ["Map", map], activity: ["Activity", activity], files: ["Files", files], gallery: ["Gallery", gallery], timeline: ["Timeline", timeline] };
 const SECTIONS = { chat: ["Chat", "chat"], image: ["Image", "image"], agent: ["Agent", "hammer"], toys: ["Toys", "ball"], models: ["Models", "box"] };
+const sections = () => Object.entries(SECTIONS).filter(([key]) => key !== "agent" || !simple());
 const root = document.documentElement, nav = document.getElementById("nav"), top = document.getElementById("top"), main = document.getElementById("main");
 let pausing = false, section = "chat", renewing = false;
 /** Puts the new version in. An even newer one is fetched first, which takes some seconds. */
@@ -40,6 +41,7 @@ async function renew() {
 function go(there, text = "") {
   if (there === "image") describe(text);
   if (there === "agent" && text) home.text = text;
+  if (there === "agent" && simple()) { state.settings.simple = false; viewed = false; post("settings", { simple: false }); toast("Agent belongs to the full view, so that is on now."); }
   section = there;
   drawAll();
 }
@@ -53,8 +55,10 @@ const slim = () => (recall(studio() ? "slim-studio" : "slim") ?? (studio() ? "1"
 const fold = () => { remember(studio() ? "slim-studio" : "slim", slim() ? "0" : "1"); drawNav(); };
 
 const mark = squirrel(30, "logo"), slot = h("div", { class: "slot" }), links = h("div", { class: "links" }), about = h("div", { class: "nav-about" }), tools = h("div", { class: "nav-tools" });
+const viewSwitch = h("input", { type: "checkbox", role: "switch", class: "switch", "aria-label": "Simple view", onchange: () => post("settings", { simple: viewSwitch.checked }) });
+let viewed;
 const folder = h("button", { class: "icon quiet fold", onclick: fold }, icon("panel"));
-nav.append(h("div", { class: "nav-top" }, h("button", { class: "brand", title: "Curlicue: start a new chat", onclick: () => { greet(); go("chat"); } }, mark, h("span", {}, "Curlicue")), folder), links, running, slot, h("div", { class: "nav-foot" }, about, tools));
+nav.append(h("div", { class: "nav-top" }, h("button", { class: "brand", title: "Curlicue: start a new chat", onclick: () => { greet(); go("chat"); } }, mark, h("span", {}, "Curlicue")), folder), links, running, slot, h("div", { class: "nav-foot" }, about, h("label", { class: "view-switch small", title: "Simple shows what most people need. Without it you also get Agent, tests and all settings" }, h("span", { class: "grow" }, "Simple view"), viewSwitch), tools));
 
 function drawNav() {
   const job = state.job, busy = Boolean(job && BUSY.includes(job.state) && state.online), light = root.dataset.theme === "light", narrow = slim();
@@ -63,10 +67,11 @@ function drawNav() {
   folder.setAttribute("aria-label", folder.title);
   if (busy) mark.play(7); else mark.rest();      // a job takes hours: it moves now and then, and leaves the chip to the model
   const [words, tone] = JOB[job?.state] || [];
-  links.replaceChildren(...Object.entries(SECTIONS).map(([key, [name, sign]]) => h("button", { class: "link", title: narrow ? name : null, "aria-label": name, "aria-current": section === key ? "page" : null, onclick: () => go(key) }, icon(sign), h("span", { class: "grow" }, name),
+  links.replaceChildren(...sections().map(([key, [name, sign]]) => h("button", { class: "link", title: narrow ? name : null, "aria-label": name, "aria-current": section === key ? "page" : null, onclick: () => go(key) }, icon(sign), h("span", { class: "grow" }, name),
     key === "agent" && job && OPEN.includes(job.state) && h("i", { class: `live-dot ${tone}`, title: words }))));
   tools.replaceChildren(...(narrow && state.update?.state === "ready" ? [h("button", { class: "icon quiet update", title: "Update ready: restart", "aria-label": "Update ready: restart", onclick: renew }, icon("again"))] : []), h("button", { class: "icon quiet", title: light ? "Dark theme" : "Light theme", "aria-label": "Change theme", onclick: () => post("settings", { theme: light ? "dark" : "light" }) }, icon(light ? "moon" : "sun")),
     fullButton(), h("button", { class: "icon quiet", title: "Settings", "aria-label": "Settings", onclick: settingsSheet }, icon("gear")));
+  viewSwitch.checked = simple();
   drawAbout();
 }
 
@@ -101,8 +106,8 @@ function drawAbout() {
       h("span", { class: "split" }, rows.map((r) => h("i", { vars: { "--share": `${100 * r.mb / (total || 1)}%`, "--tone": r.tone } }))),
       !closed && rows.map((r) => h("span", { class: "row faint num who" }, h("i", { class: "dot", vars: { "--tone": r.tone } }), h("span", { class: "grow clip" }, r.name), h("span", {}, gigabytes(r.mb)))));
   };
-  about.replaceChildren(...[(renewing || state.update?.state === "ready") && h("button", { class: "small update", disabled: renewing, title: state.update.news.join("\n") || null, onclick: renew }, icon("again"), h("span", {}, renewing ? "Getting the newest version" : "Update ready: restart")), loaded && !opened(card ? "VRAM" : "RAM") && h("div", { class: "small clip" }, loaded),
-    card && full("VRAM", g.gpu_used, g.gpu_total, g.users?.gpu), full("RAM", g.ram_total - g.ram_free, g.ram_total, g.users?.ram)].filter(Boolean));
+  about.replaceChildren(...[(renewing || state.update?.state === "ready") && h("button", { class: "small update", disabled: renewing, title: state.update.news.join("\n") || null, onclick: renew }, icon("again"), h("span", {}, renewing ? "Getting the newest version" : "Update ready: restart")), !simple() && loaded && !opened(card ? "VRAM" : "RAM") && h("div", { class: "small clip" }, loaded),
+    !simple() && card && full("VRAM", g.gpu_used, g.gpu_total, g.users?.gpu), !simple() && full("RAM", g.ram_total - g.ram_free, g.ram_total, g.users?.ram)].filter(Boolean));
 }
 
 // ---------------------------------------------------------------- the top of a job
@@ -204,6 +209,8 @@ function drawMain() {
 }
 const drawAll = () => { drawNav(); drawTop(); drawMain(); };
 
+/** The other view: the page is drawn again, and somebody in Agent goes to Chat when it is no longer there. */
+on("settings reload", () => { const now = simple(); if (viewed === undefined || viewed === now) { viewed = now; return; } viewed = now; if (now && section === "agent") section = "chat"; drawAll(); });
 const refreshToy = onFrame(() => drawToy()), refreshTop = onFrame(() => { drawNav(); drawTop(); }), refreshTab = onFrame(() => current?.()), refreshAbout = onFrame(() => { if (!about.querySelector(":active")) drawAbout(); });      // not between pressing a bar and letting go: the press would be lost
 /** To a piece of work that the sidebar shows. */
 function visit({ to, chat, private: hidden }) {
@@ -234,7 +241,7 @@ document.addEventListener("keydown", (event) => {
   const key = event.key.toLowerCase();
   if (key === "b" && !event.shiftKey) { event.preventDefault(); fold(); }
   if (key === "p" && event.shiftKey && !state.private && ["chat", "image"].includes(section)) { event.preventDefault(); enter(); }
-  if ("12345".includes(event.key) && !event.shiftKey) { event.preventDefault(); go(Object.keys(SECTIONS)[Number(event.key) - 1]); }
+  if ("12345".includes(event.key) && !event.shiftKey) { event.preventDefault(); const [there] = sections()[Number(event.key) - 1] || []; if (there) go(there); }
 });
 
 load().then(connect).then(greetNew).then(tellNews).catch(() => { document.body.textContent = "The app's engine is not answering. Start Curlicue again."; });

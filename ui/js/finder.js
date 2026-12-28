@@ -2,6 +2,7 @@
 import { h, icon, onFrame, size, toast } from "./util.js";
 import { get, on, post, state } from "./state.js";
 import { chatWith } from "./talk.js";
+import { copy } from "./markdown.js";
 
 const GOALS = [["all", "chat", "A bit of everything", "Questions, writing, ideas"], ["code", "code", "Writing code", "Programs and web pages"], ["small", "fast", "Quick answers", "Small, and light on this computer"], ["pictures", "image", "Making pictures", "It draws what you describe"]];
 const WAITS = { busy: "It goes on when nothing else runs.", away: "It goes on by itself when you are away from the computer for two minutes.", power: "It goes on when the computer is plugged in.", online: "No connection just now. It tries again by itself." };
@@ -21,6 +22,13 @@ on("shop", (message) => { if (message.load) { load = message.load; redraw(); } }
 export const pace = (speed) => speed >= 25 ? "Answers faster than you can read" : speed >= 10 ? "Answers about as fast as you read" : speed >= 5 ? "Answers a little slower than you read" : "Answers slowly";
 const faster = (r) => r?.gain > 1.05 ? `${r.gain.toFixed(1).replace(/\.0$/, "")} times as fast as when it arrived` : "It was already as fast as it gets here";
 const named = (key) => now.models.find((m) => m.key === key)?.name || "";
+
+/** The result as text, to send to somebody. It leaves this computer only when you paste it somewhere. */
+function resultText() {
+  const g = state.gauges, own = g?.gpu_own ? `, ${size(g.gpu_total * 2 ** 20)} on the graphics card` : "", jobs = { chat: "chatting", code: "writing code", quick: "quick answers" };
+  return [`Curlicue ${state.settings.news || ""}: the best model here`.replace(" :", ":"), g && `Memory: ${size(g.ram_total * 2 ** 20)}${own}`, `Asked for: ${GOALS.find(([key]) => key === now.goal)?.[2] || now.goal}`, ...Object.entries(jobs).map(([key, what]) => now.chosen[key] && `Best for ${what}: ${named(now.chosen[key])}`), "",
+    ...now.models.map((m) => { const r = now.found[m.key]; return m.failed ? `${m.name}: did not run well` : `${m.name}: ${[r?.speed && `${Math.round(r.speed)} tokens a second`, r?.gain && `${r.gain}x as fast as when it arrived`, r?.of && `${r.right} of ${r.of} right`, r?.knows != null && `knowledge ${Math.round(r.knows * 100)}%`, r?.solved != null && `coding ${Math.round(r.solved * 100)}%`].filter(Boolean).join(", ")}`; })].filter((line) => line || line === "").join("\n");
+}
 
 /** others: draws the full list, for "Show others". chat(key): opens the chat. begun(): something is on its way. */
 export function finderPanel({ others, pictures, chat = (key) => state.unlinked ? post("open-again") : chatWith(key), begun = () => {}, closed = () => false }) {
@@ -76,7 +84,7 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
       h("div", { class: "firsts" }, jobs.map(([key, what]) => { const r = now.found[key]; return h("article", { class: "first-card" }, h("span", { class: "small muted" }, what), h("h3", {}, named(key)), h("p", { class: "small" }, `${pace(r?.speed || 0)}.`),
         r?.tuned && h("p", { class: "small find-gain" }, r.gain > 1.05 && icon("fast"), `${faster(r)}.`), h("div", { class: "row card-foot" }, h("button", { class: key === talk ? "main" : "", onclick: () => chat(key) }, icon("chat"), "Chat"))); })),
       !one && h("p", { class: "small faint" }, "Found with short tests on this computer. Small differences are partly chance."),
-      h("div", { class: "row wrap" }, !one && h("button", { onclick: async () => { if (await act("use")()) { localStorage.setItem("talk-model", talk); localStorage.setItem("coder-model", code); toast("Chat and Code use these now."); } } }, icon("check"), "Use these everywhere"), h("button", { class: "quiet", onclick: act("forget") }, "Look for another"))];
+      h("div", { class: "row wrap" }, !one && h("button", { onclick: async () => { if (await act("use")()) { localStorage.setItem("talk-model", talk); localStorage.setItem("coder-model", code); toast("Chat and Code use these now."); } } }, icon("check"), "Use these everywhere"), h("button", { class: "quiet", onclick: () => copy(resultText()) }, icon("copy"), "Copy result"), h("button", { class: "quiet", onclick: act("forget") }, "Look for another"))];
   }
   function draw(forced) {
     if (!box.isConnected && there) return false;                 // the page was left

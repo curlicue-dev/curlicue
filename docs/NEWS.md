@@ -2,6 +2,14 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.13.1
+
+A simple view for new people, and a result that you can copy.
+
+### New
+- **Simple view**: only Chat, Image, Toys and a short Models page. New people start with it. The switch in the corner brings Agent, tests and all settings. If you had Curlicue already, nothing changes until you switch
+- "Copy result" under **Find my best model**: what it chose and how fast it got, as text
+
 ## 1.13.0
 
 Curlicue finds the best model for your computer by itself.

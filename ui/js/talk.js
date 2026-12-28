@@ -1,6 +1,6 @@
 // The Chat section, and the first thing you see. Conversations are saved on this computer, except in private mode: then they only live in memory.
 import { h, icon, onFrame, toast } from "./util.js";
-import { get, on, post, state, tell } from "./state.js";
+import { get, on, post, state, tell, simple } from "./state.js";
 import { copy, markdown } from "./markdown.js";
 import { picker } from "./menu.js";
 import { leave, swap } from "./motion.js";
@@ -490,11 +490,11 @@ export function talkRoom() {
   }
   function drawLaunch(shown) {
     launch.hidden = !shown;
-    const job = state.job, open = job && OPEN.includes(job.state), key = JSON.stringify([open && job.title, open && job.state]);
+    const job = state.job, open = job && OPEN.includes(job.state), key = JSON.stringify([open && job.title, open && job.state, simple()]);
     if (!shown || key === launchKey) return;
     launchKey = key;
     launch.replaceChildren(tile("image", "Draw a picture", "Describe it and watch it appear", "image"),
-      open ? tile("hammer", job.title, BUSY.includes(job.state) ? `The agent: ${JOB[job.state][0].toLowerCase()}` : JOB[job.state][0], "agent") : tile("hammer", "Build something", "The agent plans and codes it", "agent"),
+      simple() ? tile("box", "Your models", "Get one, or find the best one", "models") : open ? tile("hammer", job.title, BUSY.includes(job.state) ? `The agent: ${JOB[job.state][0].toLowerCase()}` : JOB[job.state][0], "agent") : tile("hammer", "Build something", "The agent plans and codes it", "agent"),
       tile("ball", "Take a break", "Marbles, chimes, tiny worlds", "toys"));
   }
   onSpeaking(redraw);                                            // later, never in the middle of drawing
@@ -551,15 +551,15 @@ export function talkRoom() {
         else foot.replaceChildren(h("button", { class: "quiet small", onclick: instruct }, icon("pencil"), "Instructions"), h("button", { class: "quiet small", onclick: recall }, icon("note"), "Memory"), h("button", { class: "quiet small", disabled: !current, title: "Save this chat as a file", "aria-label": "Save this chat as a file", onclick: save }, icon("save")));
       }
     }
-    const model = view.models.find((m) => m.key === picked), newControls = JSON.stringify([view.models, picked, view.busy, thinking, efforts[picked], notes, view.hears, view.voices?.length, speaking(), searching, navigator.onLine, tools, view.tools]);
+    const model = view.models.find((m) => m.key === picked), newControls = JSON.stringify([view.models, picked, view.busy, thinking, efforts[picked], notes, view.hears, view.voices?.length, speaking(), searching, navigator.onLine, tools, view.tools, simple()]);
     if (newControls !== controlsKey) {
       controlsKey = newControls;
       const left = [
         h("button", { class: "icon quiet", title: "Add files: pictures, PDF, Office, text, code or sound", "aria-label": "Add files: pictures, PDF, Office, text, code or sound", onclick: () => file.click() }, icon("clip")),
         picker({ label: "Model", value: picked, pick: (key) => { picked = key; keep("model", key); draw(); }, options: view.models.map((m) => ({ ...m, off: !m.ready && "Not downloaded yet", group: m.only ? "Only in private mode" : "" })) }),
-        !state.private && model?.contexts?.length > 1 && picker({ label: "How much it remembers", value: model.context, text: kilo(model.context), options: model.contexts.map((c) => ({ key: c.size, name: `${kilo(c.size)} tokens`, about: c.about })), pick: async (size) => { await post("talk-context", { model: model.key, size }); toast(`${model.name} remembers ${kilo(size)} tokens from your next message on.`); open(); } }),
+        !simple() && !state.private && model?.contexts?.length > 1 && picker({ label: "How much it remembers", value: model.context, text: kilo(model.context), options: model.contexts.map((c) => ({ key: c.size, name: `${kilo(c.size)} tokens`, about: c.about })), pick: async (size) => { await post("talk-context", { model: model.key, size }); toast(`${model.name} remembers ${kilo(size)} tokens from your next message on.`); open(); } }),
         model?.thinks && h("div", { class: `think thinker ${thinking ? "on" : ""}` }, h("button", { class: "quiet", "aria-pressed": String(thinking), title: thinking ? "Thinks before it answers. Press to turn it off" : "Slower, but better at hard questions", onclick: () => setThinking(!thinking) }, icon("brain"), "Think"), model.effort && effortMenu(model)),
-        !state.private && h("button", { class: `think brief ${online() ? "on" : "quiet"}`, disabled: !navigator.onLine, "aria-label": "Search", "aria-pressed": String(online()), title: navigator.onLine ? "Looks things up on the internet first. The search words leave this laptop" : "You are offline", onclick: () => { searching = !searching; draw(); } }, icon("globe"), "Search"),
+        !state.private && h("button", { class: `think brief ${online() ? "on" : "quiet"}`, disabled: !navigator.onLine, "aria-label": "Search", "aria-pressed": String(online()), title: navigator.onLine ? "Looks things up on the internet first. The search words leave this computer" : "You are offline", onclick: () => { searching = !searching; draw(); } }, icon("globe"), "Search"),
         !state.private && h("button", { class: `think brief ${notes ? "on" : "quiet"}`, "aria-label": "Memory", "aria-pressed": String(notes), title: "On: it adds lasting facts about you to its memory by itself. Remember and forget always work", onclick: () => { notes = !notes; keep("notes", notes ? "1" : "0"); draw(); } }, icon("note"), "Memory"),
         view.tools?.length > 0 && toolbox.update(view.tools, tools, (next) => { tools = next; keep("tools", JSON.stringify(next)); draw(); }),
       ], right = [

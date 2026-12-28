@@ -6,6 +6,8 @@ export const state = {
   stream: { thinking: "", reply: "" }, tab: "map", picked: null, scrub: null, online: true, environments: [], projectsFolder: "",
   private: false, holds: false,                                  // private mode, and whether something is in it
 };
+/** The short view: no Agent, and nothing technical. */
+export const simple = () => Boolean(state.settings.simple);
 const listeners = {};
 export const on = (kinds, run) => kinds.split(" ").forEach((kind) => (listeners[kind] ||= []).push(run));
 export const tell = (kind, data) => (listeners[kind] || []).forEach((run) => run(data));

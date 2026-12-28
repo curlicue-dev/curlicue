@@ -1,6 +1,6 @@
 // The quick start (a first model that fits, and its download) and the short tour, which can be taken while it loads.
 import { h, icon, onFrame, size } from "./util.js";
-import { get, on, post, state, tell } from "./state.js";
+import { get, on, post, state, tell, simple } from "./state.js";
 import { squirrel } from "./squirrel.js";
 import { finderPanel } from "./finder.js";
 
@@ -90,7 +90,7 @@ const PAGES = [
   ["eyeoff", "Private mode", "The switch in the corner of Chat and Image. Curlicue saves nothing in it, and leaving wipes it.",
     ["Everything else is kept on this computer until you delete it."]],
   ["hammer", "More rooms", "They are in the sidebar.",
-    ["Image draws pictures. It needs a model of its own: get one under Models > For pictures.", "Agent plans, writes and tests a small program for you. That can take an hour.", "Toys are for while you wait."]],
+    ["Image draws pictures. It needs a model of its own: get one under Models > For pictures.", "Agent plans, writes and tests a small program for you. It is in the full view: switch off Simple view in the corner.", "Toys are for while you wait."]],
 ];
 
 /** first: the very first start, so it begins with the choice of a model. */
