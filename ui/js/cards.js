@@ -91,19 +91,29 @@ function recipe(source, busy) {
 }
 
 // ---------------------------------------------------------------- study
-function quiz(source, busy) {
-  const all = pairs(source), title = plain(all.find(([k]) => k === "title")?.[1] || "") || "Quiz", asks = [];
+/** The questions of a quiz: [{ask, answers: [{text, right}], why, doubtful}] */
+function questions(all, busy) {
+  const asks = [];
   for (const [key, value] of all) {
     if (key === "q" || key === "question") asks.push({ ask: value, answers: [], why: "" });
     else if (/^a ?\*?$|^answer ?\*?$/.test(key) && asks.length) asks.at(-1).answers.push({ text: value.replace(/\s*\*$/, ""), right: key.endsWith("*") || /[^*]\*$/.test(value) });
+    else if (/^(right|correct|wrong)$/.test(key) && asks.length) { asks.at(-1).answers.push({ text: value, right: key !== "wrong" }); asks.at(-1).mix = true; }
     else if (key === "why" && asks.length) asks.at(-1).why = value;
   }
-  const good = asks.filter((q) => q.answers.length > 1 && q.answers.some((a) => a.right));
+  if (busy && asks.at(-1)?.mix && !asks.at(-1).why) asks.pop();  // the right one is written first: a question is shown when it is whole
+  for (const q of asks) if (q.mix) q.answers = q.answers.map((a) => [mark(`${q.ask}|${a.text}`), a]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, a]) => a);      // always the same order for the same question
+  // Models sometimes mark one answer and explain another
+  const names = (q, a) => { const text = plain(a.text).toLowerCase(); return text.length > 2 && plain(q.why).toLowerCase().includes(text); };
+  for (const q of asks) q.doubtful = q.answers.some((a) => !a.right && names(q, a)) && !q.answers.some((a) => a.right && names(q, a));
+  return asks.filter((q) => q.answers.length > 1 && q.answers.some((a) => a.right));
+}
+function quiz(source, busy) {
+  const all = pairs(source), title = plain(all.find(([k]) => k === "title")?.[1] || "") || "Quiz", good = questions(all, busy);
   if (!good.length) return null;
   const m = memory(source, () => ({ picks: {} })), s = m.all, body = h("div", { class: "quiz" });
   function draw() {
     const tried = Object.keys(s.picks).length, won = good.filter((q, i) => q.answers[s.picks[i]]?.right).length;
-    body.replaceChildren(...good.map((q, i) => { const pick = s.picks[i], open = pick === undefined; return h("fieldset", {}, h("legend", {}, `${i + 1}. `, inline(q.ask)), h("div", { class: "answers" }, q.answers.map((a, k) => h("button", { class: open ? "" : a.right ? "right" : k === pick ? "wrong" : "rest", disabled: !open || busy, onclick: () => { s.picks[i] = k; m.save(); draw(); } }, h("span", {}, inline(a.text)), !open && a.right ? icon("check") : !open && k === pick ? icon("cross") : null))), !open && q.why && h("p", { class: "small muted" }, inline(q.why))); }),
+    body.replaceChildren(...good.map((q, i) => { const pick = s.picks[i], open = pick === undefined; return h("fieldset", {}, h("legend", {}, `${i + 1}. `, inline(q.ask)), h("div", { class: "answers" }, q.answers.map((a, k) => h("button", { class: open ? "" : a.right ? "right" : k === pick ? "wrong" : "rest", disabled: !open || busy, onclick: () => { s.picks[i] = k; m.save(); draw(); } }, h("span", {}, inline(a.text)), !open && a.right ? icon("check") : !open && k === pick ? icon("cross") : null))), !open && q.why && h("p", { class: "small muted" }, inline(q.why)), !open && q.doubtful && h("p", { class: "small warn" }, "The explanation names another answer than the one marked as right, so the model may have made a mistake here.")); }),
       h("div", { class: "row small" }, h("span", { class: "grow muted num" }, busy ? "Writing more questions" : tried === good.length ? `${won} of ${good.length} right` : `${tried} of ${good.length} answered`), tried > 0 && !busy && h("button", { class: "small", onclick: () => { s.picks = {}; m.save(); draw(); } }, icon("again"), "Start again")));
   }
   draw();

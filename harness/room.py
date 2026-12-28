@@ -96,7 +96,7 @@ class Room:
         except Stopped:
             note = "Stopped."
         except LowMemory as error:
-            note, full = str(error), error
+            note, full = str(error).replace("then press Resume", "then try again"), error      # only the agent has a Resume button
         except (ModelError, OSError) as error:
             note = str(error)
         finally:

@@ -111,9 +111,13 @@ class Tools(unittest.TestCase):
                  same("functions", 'value("a = max(1, 5, 3)\\nb = round(2.678, 1)\\nc = sqrt(81) + min(2, 1)")', [5, 2.7, 10]),
                  same("mistakes are said and stop nothing", 'value("a = b\\nb = a\\nc = 1 / 0\\nd = window.close()\\ne = 4 + 1")', ["wrong", "wrong", "wrong", "wrong", 5]),
                  same("a changed number", 'value("a = 2\\nb = a * 10", { a: 5 })', [5, 50]),
-                 same("charts", '(({ type, series, labels }) => [type, labels.length, series.map((s) => s.values)])(plot("type: pie\\nlabels: A, B, C\\nX: 1,200, 90, -3.5\\nnote: hello"))', ["share", 3, [[1200, 90, -3.5]]])]
+                 same("charts", '(({ type, series, labels }) => [type, labels.length, series.map((s) => s.values)])(plot("type: pie\\nlabels: A, B, C\\nX: 1,200, 90, -3.5\\nnote: hello"))', ["share", 3, [[1200, 90, -3.5]]]),
+                 same("the right answer of a quiz is the one that was written as right", 'questions(pairs("q: Largest?\\nright: Jupiter\\nwrong: Mars\\nwrong: Saturn\\nwhy: Jupiter wins.\\nq: Half")).map((q) => [q.answers.length, q.answers.filter((a) => a.right).map((a) => a.text), q.doubtful])', [[3, ["Jupiter"], False]]),
+                 same("the right answers are not all in the same place", 'new Set(questions(pairs([..."abcdefghijkl"].map((x) => `q: ${x}?\\nright: yes ${x}\\nwrong: no ${x}\\nwrong: never ${x}`).join("\\n"))).map((q) => q.answers.findIndex((a) => a.right))).size', 3),
+                 same("a mark that the explanation contradicts is told", 'questions(pairs("q: Deepest?\\na: Pacific\\na*: Indian\\nwhy: The Pacific goes down 11 km.")).map((q) => [q.answers[1].right, q.doubtful])', [[True, True]]),
+                 same("a question that is being written is not shown yet", 'questions(pairs("q: Largest?\\nright: Jupiter\\nwrong: Mars"), true).length', 0)]
         rows = run_page_tests(Workspace(self.home), {"test_cards.js": "\n".join(tests)}, 30).tests
-        self.assertEqual(([(r["name"], r["error"]) for r in rows if not r["ok"]], len(rows)), ([], 8))
+        self.assertEqual(([(r["name"], r["error"]) for r in rows if not r["ok"]], len(rows)), ([], 12))
 
 
 if __name__ == "__main__":

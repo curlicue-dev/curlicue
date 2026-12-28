@@ -18,8 +18,9 @@ TOOLS = {
                 "RECIPES. Write a recipe as a block like this, one thing on each line, amounts first, and the minutes of a step first (or - when it has none):\n"
                 "```recipe\ntitle: Lemon pasta\nserves: 2\ntime: 15 min\ningredient: 200 g | spaghetti\ningredient: 1 | lemon\nstep: 9 | Boil the spaghetti in salted water.\nstep: - | Stir in the lemon juice.\ntip: Keep some of the water.\n```"),
     "study": ("Study cards", "Quizzes and flash cards you can answer",
-              "STUDY. Write a quiz or flash cards as a block. In a quiz each question has 2 to 4 answers, a* marks the right one, in a different place each time:\n"
-              "```quiz\ntitle: Planets\nq: Which planet is the largest?\na: Mars\na*: Jupiter\nwhy: It is bigger than all the others together.\n```\nor\n```cards\ntitle: French\nle chat | the cat\n```"),
+              # MEASURED: when the model had to mark the right one in a list, in a different place each time, it put the mark on a wrong answer in 2 of 5 questions. The app mixes them
+              "STUDY. Write a quiz or flash cards as a block. In a quiz each question has one right answer, first, and 1 to 3 wrong ones. The app mixes them:\n"
+              "```quiz\ntitle: Planets\nq: Which planet is the largest?\nright: Jupiter\nwrong: Mars\nwrong: Saturn\nwhy: Jupiter is bigger than all the others together.\n```\nor\n```cards\ntitle: French\nle chat | the cat\n```"),
     "charts": ("Charts", "Bars, lines and shares drawn from numbers",
                "CHARTS. When numbers are easier to see than to read, draw them. type is bar, line (over time) or share (parts of a whole). Each further line is a series with as many numbers as there are labels. Only use numbers that the user gave or that you are sure of:\n"
                "```chart\ntitle: Rain in 2025\ntype: bar\nunit: mm\nlabels: Jan, Feb, Mar\nSydney: 90, 131, 120\nPerth: 17, 14, 16\n```"),

@@ -60,13 +60,13 @@ class Talking(unittest.TestCase):
         told, full = [], [True]
         def load(*_, **__):
             if full[0]:
-                raise LowMemory("Too little memory.", "Big one", 9000)
+                raise LowMemory("Too little memory. Close other apps, then press Resume.", "Big one", 9000)
         for room in (self.room, PrivateRoom()):
             told.clear(); self.asked.clear(); full[0] = True
             self.room, room.tell, room.models.load, room.models.chat = room, told.append, load, self.reply
             name = self.say("Hello there")
             self.assertEqual([m for m in told if m["type"] == "low-memory"], [{"type": "low-memory", "model": "Big one", "needs": 9000, "kind": "RAM", "room": room.kind}])
-            self.assertEqual(room.entries[-1]["note"], "Too little memory.")
+            self.assertEqual(room.entries[-1]["note"], "Too little memory. Close other apps, then try again.")
             full[0] = False
             room.try_again()
             room.thread.join(10)
