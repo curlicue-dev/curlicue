@@ -391,7 +391,7 @@ class Waiting(unittest.TestCase):
             const m = TOYS.merge.make(500, 500); m.poke(0, 0); for (let k = 0; k < 40; k++) { go(m, 25, { x: 0, y: 0 }); m.poke(0, 0); }
             const c = TOYS.chain.make(500, 500); c.poke(0, 0); go(c, 1200);
             const v = TOYS.space.make(500, 500); v.poke(0, 0); go(v, 400, { x: 0, y: 200, down: true }); const own = v.now();
-            const h = TOYS.hole.make(500, 500); h.poke(); for (let k = 0; k < 8; k++) go(h, 60, { x: k % 2 ? 200 : -200, y: k % 3 ? 100 : -100 });
+            const h = TOYS.hole.make(500, 500); h.poke(); for (let k = 0; k < 90 && (k < 8 || !localStorage.getItem('toy-hole')); k++) go(h, 60, { x: k % 2 ? 200 : -200, y: k % 3 ? 100 : -100 });      // the city is another one each time: until it swallowed something
             const mine = kept(), floors = [s.now().floors, Number(localStorage.getItem('toy-stack'))]; go(s, 60 * 20); const later = Number(localStorage.getItem('toy-stack'));
             const { scores, bestOf } = await import('/js/toybox.js'), { state } = await import('/js/state.js'); state.private = true; scores('stack').offer(999); state.private = false; const hidden = Number(localStorage.getItem('toy-stack')), text = bestOf('stack');
             const g = TOYS.tetris.make(300, 600); go(g, 60, { x: 0, y: 0 }); g.poke(0, 0); const begun = g.now()[0].y; go(g, 5, { x: 0, y: 0 });
