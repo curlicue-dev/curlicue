@@ -2,6 +2,15 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.19.0
+
+The same chats on all your PCs, without an account.
+
+### New
+- **Sync without GitHub**: press Switch on under Settings, Sync, then type a code on your other PC. Your chats are locked before they leave your PC, up to 10 MB of text, and our server cannot read them. A repository of your own still works as before, and is the way to sync pictures
+- **Delete it from the server** removes everything there at once. Your PCs keep their chats
+- **Check the download**: after each release, GitHub builds it again from the public source and compares every file. The results are on the project's page, under Actions
+
 ## 1.18.0
 
 Official tests for your models, and pictures from your phone.
