@@ -608,6 +608,29 @@ class WithTheRealRoom(unittest.TestCase):
 
 @unittest.skipUnless(config.EDGE.exists(), "needs Edge")
 class ThePage(Base):
+    def test_long_words_do_not_make_the_page_wider(self):
+        """A phone lays the page out as wide as its widest part, so one long title would push everything out of sight."""
+        long = "Somebody asked me something with a very long title that never ends and goes on and on"
+        self.talk.all[self.talk.add(long, [("you", long + "x" * 90), ("model", f"`{'y' * 120}`\n\n| a | b |\n|---|---|\n| {'z' * 80} | {'q' * 80} |\n\n```\n{'code ' * 60}\n```")])]["updated"] += 9
+        link = self.ready()
+
+        class Site:
+            origin = self.server
+        browser = _Browser(self.server, (390, 780))
+        tab = _Tab(browser, PageResult(), Site)
+        try:
+            tab.call("Emulation.setDeviceMetricsOverride", width=390, height=780, deviceScaleFactor=2, mobile=True)
+            tab.open(link)
+            far = "Math.round(Math.max(innerWidth, ...[...document.querySelectorAll('header, header *, main, footer, .mine, .prose, .talks button')].map((e) => e.getBoundingClientRect().right)))"
+            for see in (".talks button", ".prose code"):
+                end = time.monotonic() + 8
+                while time.monotonic() < end and not tab.evaluate(f"Boolean(document.querySelector('{see}'))", 20):
+                    tab.pump(0.1)
+                self.assertEqual(tab.evaluate(f"[Boolean(document.querySelector('{see}')), {far}]", 20), [True, 390], see)
+                tab.evaluate("[...document.querySelectorAll('.talks button')].at(-1)?.click()", 20)
+        finally:
+            browser.close()
+
     def test_a_chat_from_the_phone(self):
         link, result = self.ready(), PageResult()
 
