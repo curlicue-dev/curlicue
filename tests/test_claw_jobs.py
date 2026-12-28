@@ -1,4 +1,4 @@
-"""The jobs that models are tried with for OpenClaw: each can be done, and what comes close does not count."""
+"""The jobs that models are tried with for the Computer side: each can be done, and what comes close does not count."""
 import json
 import unittest
 from types import SimpleNamespace

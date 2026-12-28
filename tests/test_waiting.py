@@ -12,7 +12,7 @@ from unittest import mock
 import tests.helpers                                        # noqa: F401  (sets the import path)
 import config
 import main
-from harness import claw as claw_module, claw_test, monitor, news
+from harness import claw_test, computer as computer_module, monitor, news
 from harness.files import CommandError
 from harness.pages import PageResult, _Browser, _Tab
 
@@ -208,25 +208,28 @@ class Waiting(unittest.TestCase):
             self.tab.pump(0.2)
         self.assertEqual(json.loads(self.js(look)), [False, 0])
 
-    def test_the_best_model_for_openclaw_stands_first(self):
+    def test_the_best_model_for_the_computer_stands_first(self):
         test = lambda score, each: {"version": claw_test.VERSION, "score": score, "right": 9, "of": 16, "jobs": [{"name": "Finds a free time", "points": 3, "ok": score > 50}], "speed": 20, "first": 30, "each": each, "sees": None, "think": False, "time": 1}
         old = {**test(99, 1), "version": 1}
         models = {k: config.Model(k, k.title(), Path(__file__), 32768, chat_about="x") for k in ("weak", "strong", "fresh", "older")}
-        claw = self.centre.claw
+        computer = self.centre.computer
         box = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(box.cleanup)
-        claw.data = Path(box.name) / "openclaw"                  # never the results of this computer
+        self.addCleanup(setattr, computer, "results", computer.results)
+        computer.results = Path(box.name) / "claw-tests.json"    # never the results of this computer
         (Path(box.name) / "claw-tests.json").write_text(json.dumps({"weak": test(31, 9), "strong": test(82, 20), "older": old}), "utf-8")
-        with mock.patch.object(config, "MODELS", models), mock.patch.object(claw_module, "fits", lambda key: ""), mock.patch.object(claw, "installed", lambda: "1"):
+        with mock.patch.object(config, "MODELS", models), mock.patch.object(computer_module, "fits", lambda key: ""):
             self.js("document.querySelectorAll('.link')[2].click()")
-            self.js("[...document.querySelectorAll('.sides button')].find((b) => b.textContent === 'OpenClaw').click()")
+            self.js("[...document.querySelectorAll('.sides button')].find((b) => b.textContent === 'Computer').click()")
             self.tab.pump(0.8)
+            self.js("document.querySelector('.computer .controls button').click()")
+            self.tab.pump(0.2)
             rows = json.loads(self.js("JSON.stringify([...document.querySelectorAll('.claw-models button')].map((b) => b.innerText.replace(/\\s+/g, ' ')))"))
             chosen = self.js("document.querySelector('.claw-models [aria-pressed=true] b').textContent")
             tasks = self.js("fetch('/api/tasks').then((r) => r.json()).then((v) => JSON.stringify(v.models.map((m) => [m.key, m.score])))")
         self.assertEqual([r.split(" ")[0] for r in rows], ["Strong", "Weak", "Fresh", "Older"])
         self.assertEqual(chosen, "Strong")
-        self.assertTrue("Best here" in rows[0] and rows[0].endswith("82"), rows)
+        self.assertTrue("Best at this" in rows[0] and rows[0].endswith("82"), rows)
         self.assertTrue(rows[1].endswith("31") and "Not tested yet" in rows[3], rows)      # the older test was easier: it does not count
         self.assertEqual(dict(json.loads(tasks)), {"weak": 31, "strong": 82, "fresh": None, "older": None})
 
@@ -271,11 +274,49 @@ class Waiting(unittest.TestCase):
 
     def test_the_other_agent_pages_scroll(self):
         self.js("document.querySelectorAll('.link')[2].click()")
-        for name in ("Tasks", "OpenClaw"):
+        for name in ("Tasks",):
             with self.subTest(name):
                 self.js(f"[...document.querySelectorAll('.sides button')].find((b) => b.textContent === '{name}').click()")
                 self.tab.pump(0.6)
                 self.assertGreater(self.js("(() => { const page = document.querySelector('.claw'), more = document.createElement('div'); more.style.height = '3000px'; page.append(more); page.scrollTop = 9999; return page.scrollTop; })()"), 1500)
+
+    def test_a_job_on_the_computer_asks_and_can_be_taken_back(self):
+        from harness import hands
+        from tests.test_tasks import Model, say
+        box = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(box.cleanup)
+        docs = Path(box.name) / "Documents"
+        docs.mkdir()
+        (docs / "list.txt").write_text("milk\nbread\n")
+        models = {"m": config.Model("m", "Model", Path(__file__), 32768, chat_about="x")}
+        room = self.centre.computer
+        for name, new in (("files", Path(box.name) / "own"), ("folder", Path(box.name) / "chats"), ("models", Model(models, say("I look first.", ("read_file", {"path": "Documents/list.txt"})), say("", ("change_file", {"path": "Documents/list.txt", "old": "bread", "new": "bread\neggs"})), say("Added **eggs**.")))):
+            self.addCleanup(setattr, room, name, getattr(room, name))
+            setattr(room, name, new)
+        press = "[...document.querySelectorAll('.computer button')].find((b) => b.innerText.trim() === '%s').click()"
+        with mock.patch.object(config, "MODELS", models), mock.patch.object(computer_module, "_uses_tools", lambda *_: True), mock.patch.object(hands, "folders", lambda: {"Documents": docs}), mock.patch.object(hands, "closed", lambda *_: ""):
+            self.js("document.querySelectorAll('.link')[2].click()")
+            self.js("[...document.querySelectorAll('.sides button')].find((b) => b.textContent === 'Computer').click()")
+            self.tab.pump(0.6)
+            self.js("(() => { const i = document.querySelector('.computer textarea'); i.value = 'Add eggs'; i.dispatchEvent(new Event('input')); document.querySelector('.computer [aria-label=Send]').click(); })()")
+            self.tab.pump(1.5)
+            self.assertIn("+eggs", self.js("document.querySelector('.computer-ask').innerText"))
+            self.assertEqual((docs / "list.txt").read_text(), "milk\nbread\n")      # nothing happens before the answer
+            self.assertIn("Waits for your answer", self.js("document.querySelector('.running').innerText"))
+            self.js(press % "Allow")
+            self.tab.pump(1.5)
+            self.assertEqual((docs / "list.txt").read_text().split(), ["milk", "bread", "eggs"])
+            self.assertEqual(self.js("document.querySelector('.computer .answer > .prose strong').textContent"), "eggs")
+            self.js(press % "Undo")
+            self.tab.pump(1)
+            self.assertEqual((docs / "list.txt").read_text().split(), ["milk", "bread"])
+            self.assertIn("taken back", self.js("document.querySelector('.computer .did-list').innerText"))
+            delete = "document.querySelector('.slot-list [aria-label^=Delete]').click()"
+            self.js(delete)
+            self.assertEqual(len(room.chats()), 1)               # one press is not enough
+            self.js(delete)
+            self.tab.pump(0.8)
+            self.assertEqual((room.chats(), self.js("document.querySelectorAll('.slot-list .talk').length")), ([], 0))
 
     # ------------------------------------------------------------ what runs, in every section
     def test_running_work_is_shown_beside_the_toys_and_told_when_ready(self):

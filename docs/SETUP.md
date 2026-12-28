@@ -91,14 +91,15 @@ What usually helps: a newer llama.cpp, guessing ahead with a predictor, a small 
 
 Then switch it on under **Tools** in a chat. Every tool takes some room in the conversation: switch off those you do not need. Small models handle a few tools better than many. The model must know how to call tools; most recent ones do.
 
-## 6. OpenClaw
+## 6. The Computer side
 
-**Agent > OpenClaw** installs it, lets you choose a model, and starts it. It is a program of its own with its own window; Curlicue lends it a model.
+**Agent > Computer** lets a model work on this computer. There is nothing to install.
 
-- **Models**: it needs one that can use tools, with a context of at least 16,384 tokens. The list says what is missing. Tune the model under **Models** for more context.
-- **Taking turns**: one model is in memory at a time. While Chat, Image or a job works, OpenClaw waits up to 10 minutes.
-- **Where things are**: the program is in `apps/openclaw` of your home folder, its settings and memory in `openclaw` of the data folder, and the files it works on in `openclaw` of your home folder. Remove takes away only the program.
-- **Safety**: it is not in the sandbox. Curlicue starts it with commands set to ask, files only in its own folder, and nobody but this computer able to reach it. You can change the first two in its own settings, and then they stay as you set them.
+- **Models**: it needs one that can use tools, with a context of at least 12,288 tokens. Press the name of the model under the text box to choose, and to test which one is best at it. Tune the model under **Models** for more context.
+- **What it asks**: reading and looking go by themselves. Changing files outside of its own folder, running commands and opening things wait for your yes. You can allow the same for the rest of a chat, or say no and what it should do instead.
+- **Where things are**: its own folder is `computer` in your home folder, and the chats are in `computer` of the data folder. They stay on this computer and are never synced.
+- **Undo**: every change to a file has an Undo button. Commands cannot be undone.
+- **OpenClaw**, which earlier versions installed here, is not needed any more. The list of models has a button that removes its program.
 
 ## 7. A shortcut *
 

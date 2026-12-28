@@ -17,7 +17,7 @@ from pathlib import Path
 
 import config
 from harness import connectors, effort, web_search
-from harness.claw import _uses_tools
+from harness.computer import _uses_tools
 from harness.files import CommandError, inside, real
 from harness.models import ModelError, Stopped
 from harness.room import Room
@@ -383,18 +383,6 @@ class Tasks(Room):
             letters = max(1200, min(connectors.ANSWER_LETTERS, options.context * 3 // 4) // len(calls))
             for call in calls:
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": self._use(plan, run, call, known, surfer, letters)})
-
-    def _fit(self, messages, limit, thinking, listed):
-        """Leaves out the oldest answers of tools when the memory of the model gets full."""
-        while (used := self.models.count_tokens(messages, thinking, tools=listed or None)) > limit:
-            old = next((m for m in messages if m["role"] == "tool" and len(m["content"]) > 400), None)
-            if not old or old is messages[-1]:
-                if old:
-                    old["content"] = old["content"][:max(300, len(old["content"]) // 2)] + "\n(The rest was cut off.)"
-                    continue
-                raise ModelError("The task does not fit in the memory of this model.")
-            old["content"] = old["content"][:200] + "\n(The rest was left out to save room.)"
-        return used
 
     def _use(self, plan, run, call, known, surfer, letters):
         name = call["function"]["name"]

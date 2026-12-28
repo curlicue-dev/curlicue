@@ -8,6 +8,3 @@ with its own licence files beside it.
 
 The folder ui/maplibre holds MapLibre GL JS by the MapLibre contributors, under the 3-Clause BSD License.
 Its licence text is in that folder.
-
-OpenClaw by the OpenClaw Foundation (MIT License) and Node.js are not part of Curlicue. They are downloaded
-from their makers, with their licences, when a user asks for them.

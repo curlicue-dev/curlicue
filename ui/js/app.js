@@ -5,7 +5,7 @@ import { connect, load, on, post, state, tell } from "./state.js";
 import { BUSY, JOB, OPEN } from "./words.js";
 import { home, jobsSide } from "./home.js";
 import { chat } from "./chat.js";
-import { claw } from "./claw.js";
+import { computer, openComputer } from "./computer.js";
 import { tasks } from "./tasks.js";
 import { leaves, map } from "./map.js";
 import { side } from "./side.js";
@@ -99,9 +99,9 @@ function drawAbout() {
 }
 
 // ---------------------------------------------------------------- the top of a job
-/** The Agent section has three sides: projects of our own agent, planned tasks, and OpenClaw. */
-const OTHER = { tasks, claw }, otherSide = () => (section === "agent" && recall("agent-side") in OTHER ? recall("agent-side") : "");
-const sides = () => h("div", { class: "segments sides", role: "group", "aria-label": "Which agent" }, [["", "Projects"], ["tasks", "Tasks"], ["claw", "OpenClaw"]].map(([key, name]) => h("button", { "aria-pressed": String(key === otherSide()), onclick: () => { remember("agent-side", key); drawAll(); } }, name)));
+/** The Agent section has three sides: projects, things to do on this computer, and planned tasks. */
+const OTHER = { tasks, computer }, otherSide = () => (section === "agent" && recall("agent-side") in OTHER ? recall("agent-side") : "");
+const sides = () => h("div", { class: "segments sides", role: "group", "aria-label": "Which agent" }, [["", "Projects"], ["computer", "Computer"], ["tasks", "Tasks"]].map(([key, name]) => h("button", { "aria-pressed": String(key === otherSide()), onclick: () => { remember("agent-side", key); drawAll(); } }, name)));
 function drawTop() {
   const job = state.job;
   top.hidden = section !== "agent";
@@ -180,8 +180,12 @@ function drawMain() {
     slot.replaceChildren(room.side);
     return main.replaceChildren(room);
   }
-  slot.replaceChildren(...(otherSide() ? [] : [jobsSide(closeJob)]));
-  if (otherSide()) return main.replaceChildren(OTHER[otherSide()]());
+  if (otherSide()) {
+    const page = OTHER[otherSide()]();
+    slot.replaceChildren(...(page.side ? [page.side] : []));
+    return main.replaceChildren(page);
+  }
+  slot.replaceChildren(jobsSide(closeJob));
   if (!state.job) return main.replaceChildren(home());
   tabBar = h("div", { class: "tabs", role: "tablist" }, shownTabs().map((name) => [name, TABS[name]]).map(([name, [label]]) => h("button", { role: "tab", "data-tab": name, onclick: () => showTab(name) }, label)));
   view = h("div", { class: "view" });
@@ -198,6 +202,7 @@ const refreshToy = onFrame(() => drawToy()), refreshTop = onFrame(() => { drawNa
 function visit({ to, chat, private: hidden }) {
   if (to in OTHER || to === "agent") remember("agent-side", to === "agent" ? "" : to);
   if (to === "chat" && chat && !hidden) return section === "chat" ? tell("chat-open", chat) : (go("chat"), tell("chat-open", chat));
+  if (to === "computer" && chat) openComputer(chat);
   go(to in OTHER ? "agent" : to);
 }
 follow(() => otherSide() || section, visit);

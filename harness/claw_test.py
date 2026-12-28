@@ -1,7 +1,7 @@
-"""How well can a model work as an assistant that uses tools, as OpenClaw needs it? Jobs with a made-up computer, from easy to hard, and its speed.
+"""How well can a model work as an assistant that uses tools, as the Computer side needs it? Jobs with a made-up computer, from easy to hard, and its speed.
 
 Nothing here is real: files, calendar, contacts and messages only exist in a World, so a model can break nothing. What counts is how that
-world looks in the end, not how the model got there. The instructions are as long as those of OpenClaw, because small models lose the
+world looks in the end, not how the model got there. The instructions are as long as those of a big assistant, because small models lose the
 thread there, and because reading them is most of the waiting.
 """
 import ast

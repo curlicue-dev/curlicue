@@ -2,6 +2,18 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.8.0
+
+A model that works on this computer for you, built into Curlicue.
+
+### New
+- Agent > Computer: say what should happen, and a model does it step by step: finding, reading, sorting and changing files, running commands, opening programs and pages, and searching the web. There is nothing to install, and no other window
+- It asks before each command, and before it changes anything outside of its own folder, and shows what it wants to do first. Allow it once or for the whole chat, or say what it should do instead. Changes to files have an Undo button
+- The test with 16 jobs is there too, and earlier scores still count. Press the name of the model under the text box
+
+### Better
+- This takes the place of OpenClaw, which was a program of its own with its own window. If it is still installed, the list of models has a button that removes it. Its files stay
+
 ## 1.7.0
 
 Find picture and video models without leaving Curlicue, and play while you wait.

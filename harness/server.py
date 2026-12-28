@@ -15,7 +15,7 @@ from pathlib import Path
 
 import config
 from harness import contexts, documents, environments, extras, ideas, make_room, maps, monitor, news, notes, scheduler, speech, survey, taskbar, timers, voice
-from harness.claw import Claw
+from harness.computer import Computer
 from harness.connectors import Connectors
 from harness.easel import KINDS, ImageRoom
 from harness.files import CommandError, Workspace, check_project_folder, inside, real
@@ -79,9 +79,9 @@ class ControlCentre(LocalSite):
         self.workshop, self.shop = Workshop(store.broadcast, engine), Shop(store.broadcast)
         contexts.tested = lambda key: self.workshop.results.get(key, {}).get("limit")
         self.workshop.keep, self.shop.ready = self.shop.keep, self._set_up
-        self.claw = Claw(store.broadcast, engine)
+        self.computer = Computer(store.broadcast, engine)
         self.tasks = Tasks(store.broadcast, engine, self.connectors, taskbar.notify, store.folder)
-        self.rooms = [self.private, self.talk, self.easel, self.workshop, self.claw, self.tasks]
+        self.rooms = [self.private, self.talk, self.easel, self.workshop, self.computer, self.tasks]
         for room in self.rooms:
             room.wanted_eye = lambda: store.settings().get("eyes", "")
             room.others = [r for r in self.rooms if r is not room]
@@ -227,7 +227,7 @@ class Handler(LocalHandler):
 
     # ------------------------------------------------------------ planned tasks
     def get_tasks(self, _):
-        view, tests = self.server.tasks.view(), self.server.claw.tests()
+        view, tests = self.server.tasks.view(), self.server.computer.tests()
         return {**view, "models": [{**m, "score": tests.get(m["key"], {}).get("score")} for m in view["models"]]}
 
     def post_task_save(self, d):
@@ -250,31 +250,34 @@ class Handler(LocalHandler):
         folder.mkdir(parents=True, exist_ok=True)
         os.startfile(folder)
 
-    # ------------------------------------------------------------ OpenClaw
-    def get_claw(self, _):
-        return self.server.claw.view()
+    # ------------------------------------------------------------ things on this computer
+    def get_computer(self, query):
+        return self.server.computer.view(query.get("id", ""))
 
-    def post_claw_install(self, _):
-        self.server.claw.install()
+    def post_computer_send(self, d):
+        return self.server.computer.send(d["text"], d["model"], d.get("think"), d.get("id") or "")
 
-    def post_claw_remove(self, _):
-        self.server.claw.remove()
+    def post_computer_answer(self, d):
+        self.server.computer.answer(d["question"], d["yes"], d.get("always"), d.get("note") or "")
 
-    def post_claw_start(self, d):
-        self.server.claw.start(d["model"], d.get("think"))
+    def post_computer_stop(self, _):
+        self.server.computer.halt()
 
-    def post_claw_test(self, d):
-        self.server.claw.test(d["keys"])
+    def post_computer_delete(self, d):
+        self.server.computer.delete(d["id"])
 
-    def post_claw_open(self, _):
-        self.server.claw.show()
+    def post_computer_undo(self, d):
+        self.server.computer.undo(d["id"], d["step"])
 
-    def post_claw_stop(self, _):
-        self.server.claw.shut()
+    def post_computer_test(self, d):
+        self.server.computer.test(d["keys"])
 
-    def post_claw_files(self, _):
-        self.server.claw.files.mkdir(parents=True, exist_ok=True)
-        os.startfile(self.server.claw.files)
+    def post_computer_old(self, _):
+        self.server.computer.remove_old()
+
+    def post_computer_files(self, _):
+        self.server.computer.files.mkdir(parents=True, exist_ok=True)
+        os.startfile(self.server.computer.files)
 
     # ------------------------------------------------------------ connectors
     def get_connectors(self, _):

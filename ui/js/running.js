@@ -3,7 +3,7 @@ import { h, icon, toast } from "./util.js";
 import { get, on, state } from "./state.js";
 import { swap } from "./motion.js";
 
-const PLACE = { chat: "Chat", image: "Image", models: "Models", agent: "Agent", tasks: "Tasks", claw: "OpenClaw" };
+const PLACE = { chat: "Chat", image: "Image", models: "Models", agent: "Agent", tasks: "Tasks", computer: "Computer" };
 const nodes = new Map(), list = h("div", { class: "running-list" }), title = h("div", { class: "slot-title" });
 export const running = h("div", { class: "running", role: "group", "aria-label": "Running now", hidden: true }, title, list);
 let count = -1, asked = 0, timer = 0, here = () => "", visit = () => {};
@@ -57,4 +57,4 @@ async function look() {
 /** Soon, but not for every word that a model writes. */
 const soon = () => { timer ||= setTimeout(look, Math.max(120, 900 - (Date.now() - asked))); };
 for (const kind of ["talk", "private"]) on(kind, (message) => { if (!message.text) soon(); });
-on("easel shop tasks claw job steps online reload", soon);
+on("easel shop tasks computer job steps online reload", soon);

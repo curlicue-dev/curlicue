@@ -238,6 +238,18 @@ class Room:
             messages.append({"role": role, "content": [{"type": "image_url", "image_url": {"url": i}} for i in images] + [{"type": "text", "text": text or "What is in this picture?"}] if images else text})
         return messages
 
+    def _fit(self, messages, limit, thinking, listed):
+        """Leaves out the oldest answers of tools when the memory of the model gets full."""
+        while (used := self.models.count_tokens(messages, thinking, tools=listed or None)) > limit:
+            old = next((m for m in messages if m["role"] == "tool" and len(m["content"]) > 400), None)
+            if not old or old is messages[-1]:
+                if old:
+                    old["content"] = old["content"][:max(300, len(old["content"]) // 2)] + "\n(The rest was cut off.)"
+                    continue
+                raise ModelError("This does not fit in the memory of the model any more. Start a new one, or take a model with a longer context.")
+            old["content"] = old["content"][:200] + "\n(The rest was left out to save room.)"
+        return used
+
     # ------------------------------------------------------------ deleting messages
     def _cut(self, name, entries, index, after):
         """Takes one message out, or with after also everything that follows it. Call this with the lock held."""

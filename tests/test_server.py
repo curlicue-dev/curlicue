@@ -201,13 +201,13 @@ class Folders(ServerCase, unittest.TestCase):
     def test_the_folder_buttons_open_the_folder(self):
         import os
         from harness import tasks
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(os, "startfile", create=True) as opened, mock.patch.object(self.centre.claw, "files", Path(folder) / "claw"), \
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(os, "startfile", create=True) as opened, mock.patch.object(self.centre.computer, "files", Path(folder) / "computer"), \
                 mock.patch.object(self.centre.tasks, "files", Path(folder) / "tasks"), mock.patch.object(self.centre.tasks, "file", Path(folder) / "tasks.json"), mock.patch.object(tasks, "_uses_tools", lambda *_: True):
             key = self.centre.tasks.save({"prompt": "Water the plants", "when": {"kind": "every", "minutes": 60}})["id"]
-            self.ask("POST", "/api/claw-files", {})
+            self.ask("POST", "/api/computer-files", {})
             self.ask("POST", "/api/task-files", {"id": key})
             self.centre.tasks.tasks.clear()
-            self.assertEqual([Path(c.args[0]).parent.name if "tasks" in str(c.args[0]) else Path(c.args[0]).name for c in opened.call_args_list], ["claw", "tasks"])
+            self.assertEqual([Path(c.args[0]).parent.name if "tasks" in str(c.args[0]) else Path(c.args[0]).name for c in opened.call_args_list], ["computer", "tasks"])
 
 
 class Memory(unittest.TestCase):
