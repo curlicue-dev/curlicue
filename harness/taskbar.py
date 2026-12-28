@@ -1,6 +1,7 @@
 """Makes the window and its shortcut one thing on the Windows taskbar, with our own icon instead of Edge's."""
 import ctypes
 import os
+import subprocess
 import threading
 import time
 from ctypes import wintypes
@@ -139,6 +140,26 @@ def mark_soon(title, process=0, seconds=20):
                 return
             time.sleep(0.008 if not seen or time.monotonic() - seen < 1.5 else 0.1)
     threading.Thread(target=wait, daemon=True).start()
+
+
+# The words come in as variables and go in as text, so nothing in a recipe can be read as a command
+_NOTIFY = """$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+$xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
+$lines = $xml.GetElementsByTagName('text')
+$null = $lines.Item(0).AppendChild($xml.CreateTextNode($env:CURLICUE_TITLE))
+$null = $lines.Item(1).AppendChild($xml.CreateTextNode($env:CURLICUE_TEXT))
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($env:CURLICUE_ID).Show([Windows.UI.Notifications.ToastNotification]::new($xml))"""
+
+
+def notify(title, text):
+    """A notification of Windows, with our name and icon: those come from the shortcut in the Start menu. True if Windows took it."""
+    shell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    try:
+        done = subprocess.run([str(shell), "-NoProfile", "-NonInteractive", "-Command", _NOTIFY], stdin=subprocess.DEVNULL, capture_output=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW,
+                              env={**os.environ, "CURLICUE_ID": APP_ID, "CURLICUE_TITLE": title, "CURLICUE_TEXT": text})
+    except subprocess.TimeoutExpired:
+        return False
+    return done.returncode == 0 and not done.stderr.strip()
 
 
 def say(text, title):

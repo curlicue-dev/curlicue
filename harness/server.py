@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 import config
-from harness import documents, environments, extras, ideas, make_room, monitor, notes, scheduler, speech, survey, taskbar, voice
+from harness import documents, environments, extras, ideas, make_room, monitor, notes, scheduler, speech, survey, taskbar, timers, voice
 from harness.easel import KINDS, ImageRoom
 from harness.files import CommandError, Workspace, check_project_folder, inside, real
 from harness.local_site import LocalHandler, LocalSite
@@ -59,6 +59,7 @@ class ControlCentre(LocalSite):
         self.browsing = threading.Lock()
         self.sheets = {}                                         # pages from chats that are being shown: {id: html}. Only in memory
         self.private = PrivateRoom(store.broadcast, engine)
+        self.timers = timers.Timers(self.live, lambda title, text: taskbar.notify(title, text))
         self.talk = TalkRoom(store.broadcast, engine)
         self.speaker = speech.Speaker()
         self.easel = ImageRoom(store.broadcast, engine)
@@ -186,6 +187,12 @@ class Handler(LocalHandler):
 
     def post_sheet_keep(self, d):
         return {"folder": str(extras.keep_page(d["html"], d.get("title", "")))}
+
+    def post_timer_set(self, d):
+        self.server.timers.set(d["key"], d["end"], d.get("title", ""), d.get("text", ""))
+
+    def post_timer_drop(self, d):
+        self.server.timers.drop(d["key"])
 
     def post_run_code(self, d):
         return extras.run_python(d["code"])

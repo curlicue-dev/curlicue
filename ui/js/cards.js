@@ -3,6 +3,7 @@
 import { h, icon, svg, toast } from "./util.js";
 import { post, state } from "./state.js";
 import { copy, inline } from "./markdown.js";
+import { forgetTimers, timer } from "./timers.js";
 
 // ---------------------------------------------------------------- what somebody did with a card, so that drawing it again does not lose it
 const kept = new Map();
@@ -15,7 +16,7 @@ function memory(source, start) {
 }
 function saved(key) { try { return JSON.parse(localStorage.getItem(`card-${key}`)) || {}; } catch { return {}; } }
 /** Nothing of private mode stays behind, and of the others only the last 200. */
-export function forget() { for (const key of [...live.keys()]) if (key.startsWith("p")) live.delete(key); for (const key of [...kept.keys()]) if (key.startsWith("p")) kept.delete(key); for (const [name, clock] of clocks) if (name.startsWith("p")) { clearInterval(clock.tick); clocks.delete(name); } }
+export function forget() { for (const key of [...live.keys()]) if (key.startsWith("p")) live.delete(key); for (const key of [...kept.keys()]) if (key.startsWith("p")) kept.delete(key); for (const key of [...redraw.keys()]) if (key.startsWith("p")) redraw.delete(key); forgetTimers(); }
 try {
   const mine = Object.keys(localStorage).filter((k) => k.startsWith("card-")).map((k) => [k, saved(k.slice(5)).when || 0]).sort((a, b) => b[1] - a[1]);
   for (const [k] of mine.slice(200)) localStorage.removeItem(k);
@@ -49,43 +50,39 @@ export function scaled(amount, times) {
     return nice(value * times);
   });
 }
-const clocks = new Map();
-const ticking = (left) => `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")}`;
-function ring() {
-  try {
-    const sound = new AudioContext(), now = sound.currentTime;
-    for (const [i, pitch] of [[0, 660], [1, 880], [2, 660], [3, 880]]) { const tone = sound.createOscillator(), loud = sound.createGain(); tone.type = "triangle"; tone.frequency.value = pitch; loud.gain.setValueAtTime(0.0001, now + i * 0.28); loud.gain.exponentialRampToValueAtTime(0.25, now + i * 0.28 + 0.02); loud.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.28 + 0.26); tone.connect(loud).connect(sound.destination); tone.start(now + i * 0.28); tone.stop(now + i * 0.28 + 0.3); }
-    setTimeout(() => sound.close(), 1600);
-  } catch { /* the message is still shown */ }
+const COMMON = /^(large|small|medium|fresh|ground|chopped|sliced|diced|minced|grated|dried|whole|extra|virgin|cooked|unsalted|salted|plain|optional|taste|with|into|from)$/;
+/** Which ingredients a step uses, by their names: the last word of each ("garlic" of "cloves of garlic"), or a word that no other ingredient has. */
+export function usedIn(step, names) {
+  const words = names.map((name) => (name.toLowerCase().replace(/\(.*?\)|,.*/g, "").match(/\p{L}+/gu) || []).filter((w) => !COMMON.test(w))), said = (w) => new RegExp(`(?<!\\p{L})${w.replace(/(?<=o|sh|ch|x|ss)es$|(?<!s)s$/, "")}(es|s)?(?!\\p{L})`, "iu").test(step);
+  return names.map((_, i) => i).filter((i) => words[i].some((w, n) => (n === words[i].length - 1 ? w.length > 2 : w.length > 3 && !words.some((other, k) => k !== i && other.includes(w))) && said(w)));
 }
-/** A button that counts down. It goes on when the card is drawn again. */
-function timer(name, minutes, what) {
-  const key = `${state.private ? "p" : "c"}${name}`, button = h("button", { class: "small timer num", title: `Start a timer: ${what}` });
-  const show = () => { const c = clocks.get(key); button.replaceChildren(icon(c ? "stop" : "play"), c ? ticking(Math.max(0, (c.end - Date.now()) / 1000)) : `${minutes} min`); button.classList.toggle("on", Boolean(c)); };
-  button.onclick = () => {
-    if (clocks.has(key)) { clearInterval(clocks.get(key).tick); clocks.delete(key); return show(); }
-    const clock = { end: Date.now() + minutes * 60000, show };
-    clock.tick = setInterval(() => { if (Date.now() >= clock.end) { clearInterval(clock.tick); clocks.delete(key); ring(); toast(`Time is up: ${what}`); } clock.show(); }, 500);
-    clocks.set(key, clock); show();
-  };
-  if (clocks.has(key)) clocks.get(key).show = show;
-  show();
-  return button;
-}
-function recipe(source, busy) {
+export function swapWords(good, title, people) { return `I don't have ${good} for “${title}”. What can I use instead? Say in a line which swap is best and what it changes, then write the whole recipe again with it, for ${people}.`; }
+const redraw = new Map();                                        // the card of each recipe that was drawn last, for what is done in the cooking view
+let asking = false;
+function recipe(source, busy, { say, cook } = {}) {
   const all = pairs(source), one = (name) => plain(all.find(([k]) => k === name)?.[1] || ""), many = (...names) => all.filter(([k]) => names.includes(k)).map(([, v]) => split(plain(v)));
   const goods = many("ingredient", "ingredients"), steps = many("step", "steps"), tips = all.filter(([k]) => k === "tip" || k === "tips").map(([, v]) => v), title = one("title") || "Recipe";
   if (!goods.length && !steps.length) return null;
   const base = Math.max(1, parseInt(one("serves") || one("servings"), 10) || 2), m = memory(source, () => ({ serves: base, have: [], done: [] })), s = m.all, body = h("div", { class: "recipe" });
+  const id = `${state.private ? "p" : "c"}${mark(source)}`, amount = (i) => scaled(goods[i][0], s.serves / base);
+  const good = (i) => h("span", {}, goods[i][0] && h("b", { class: "num" }, `${amount(i)} `), goods[i][1]);
+  const clock = (i, words) => { const long = parseFloat(steps[i][0]); return long > 0 && long < 1000 && timer(`${id}${i}`, long, steps[i][1].slice(0, 60), title, words?.(long)); };
+  /** Asks the model what to use in place of an ingredient. */
+  const swap = (i) => !busy && say && h("button", { class: "small quiet swap", title: `I don't have ${goods[i][1]}: ask what to use instead`, onclick: async () => {
+    if (asking) return;
+    asking = true;
+    try { if (await say(swapWords([amount(i), goods[i][1]].filter(Boolean).join(" "), title, s.serves))) cook?.(null); } finally { asking = false; }
+  } }, "Substitute");
+  const begin = () => cook({ title, goods, steps, tips, s, good, swap, flip: (list, i) => (redraw.get(id) || (() => {}))(list, i), used: (i) => usedIn(steps[i][1], goods.map(([, n]) => n)), plain: (i) => steps[i][1], timer: (i) => clock(i, (long) => `Start ${long} min timer`) });
   const flip = (list, i) => { s[list] = s[list].includes(i) ? s[list].filter((x) => x !== i) : [...s[list], i]; m.save(); draw(); };
   const people = (by) => { s.serves = Math.min(99, Math.max(1, s.serves + by)); m.save(); draw(); };
   function draw() {
-    const times = s.serves / base;
-    body.replaceChildren(h("div", { class: "row small muted" }, h("span", { class: "row stepper" }, h("button", { class: "icon small", "aria-label": "Fewer people", disabled: s.serves < 2, onclick: () => people(-1) }, "−"), h("b", { class: "num" }, `Serves ${s.serves}`), h("button", { class: "icon small", "aria-label": "More people", onclick: () => people(1) }, "+")), one("time") && h("span", {}, one("time")), s.serves !== base && h("button", { class: "quiet small", onclick: () => { s.serves = base; m.save(); draw(); } }, "Back to the original")),
-      h("div", { class: "recipe-parts" }, goods.length > 0 && h("ul", { class: "goods" }, goods.map(([amount, name], i) => h("li", {}, h("label", { class: s.have.includes(i) ? "done" : "" }, h("input", { type: "checkbox", checked: s.have.includes(i), onchange: () => flip("have", i) }), h("span", {}, amount && h("b", { class: "num" }, `${scaled(amount, times)} `), name))))),
-        steps.length > 0 && h("ol", { class: "steps" }, steps.map(([minutes, text], i) => { const long = parseFloat(minutes); return h("li", { class: s.done.includes(i) ? "done" : "" }, h("button", { class: "step-mark num", "aria-pressed": String(s.done.includes(i)), "aria-label": `Step ${i + 1} is done`, onclick: () => flip("done", i) }, s.done.includes(i) ? icon("check") : i + 1), h("div", {}, inline(text)), long > 0 && long < 1000 && timer(`${mark(source)}${i}`, long, text.slice(0, 60))); }))),
+    body.replaceChildren(h("div", { class: "row small muted" }, h("span", { class: "row stepper" }, h("button", { class: "icon small", "aria-label": "Fewer people", disabled: s.serves < 2, onclick: () => people(-1) }, "−"), h("b", { class: "num" }, `Serves ${s.serves}`), h("button", { class: "icon small", "aria-label": "More people", onclick: () => people(1) }, "+")), one("time") && h("span", {}, one("time")), s.serves !== base && h("button", { class: "quiet small", onclick: () => { s.serves = base; m.save(); draw(); } }, "Back to the original"), !busy && cook && steps.length > 0 && h("button", { class: "small main cook-start", onclick: begin }, icon("pot"), s.done.length > 0 && s.done.length < steps.length ? "Carry on cooking" : "Start cooking")),
+      h("div", { class: "recipe-parts" }, goods.length > 0 && h("ul", { class: "goods" }, goods.map((_, i) => h("li", {}, h("label", { class: s.have.includes(i) ? "done" : "" }, h("input", { type: "checkbox", checked: s.have.includes(i), onchange: () => flip("have", i) }), good(i)), swap(i)))),
+        steps.length > 0 && h("ol", { class: "steps" }, steps.map(([, text], i) => h("li", { class: s.done.includes(i) ? "done" : "" }, h("button", { class: "step-mark num", "aria-pressed": String(s.done.includes(i)), "aria-label": `Step ${i + 1} is done`, onclick: () => flip("done", i) }, s.done.includes(i) ? icon("check") : i + 1), h("div", {}, inline(text)), clock(i))))),
       ...tips.map((t) => h("p", { class: "small muted" }, inline(`Tip: ${t}`))), busy ? h("div", { class: "faint small typing" }, "Writing it down") : "");
   }
+  redraw.set(id, flip);
   draw();
   return frame("recipe", "pot", title, body, busy ? [] : [small("copy", "Copy the shopping list", () => copy(goods.filter((_, i) => !s.have.includes(i)).map(([a, n]) => `- ${[scaled(a, s.serves / base), n].filter(Boolean).join(" ")}`).join("\n")))]);
 }
@@ -255,21 +252,31 @@ function patch(old, fresh) {
   let at = old.firstChild;
   for (const [n, c] of plan) { if (!c) old.insertBefore(n, at); else { if (n.held !== c) patch(c, n); at = c.nextSibling; } }
 }
-function flash(source, busy) {
+function flash(source, busy, { say } = {}) {
   const title = plain(pairs(source).find(([k]) => k === "title")?.[1] || "") || "Flash cards", cards = source.split("\n").filter((l) => l.includes("|") && !/^\s*title\s*:/i.test(l) && !/^[\s|:-]+$/.test(l)).map((l) => split(l.replace(/^\s*[-•|]\s*/, "").replace(/\|\s*$/, ""))).filter(([a, b]) => a && b);
   if (!cards.length) return null;
-  const m = memory(source, () => ({ at: 0, turned: false, line: null, known: 0 })), s = m.all, body = h("div", { class: "flash" });
+  const m = memory(source, () => ({ turned: false, line: null, known: 0, swapped: false })), s = m.all;
   const line = () => (s.line && s.line.every((i) => i < cards.length) && !busy ? s.line : cards.map((_, i) => i));
+  const face = h("span"), side = h("span", { class: "faint small" }), card = h("button", { class: "flash-card", title: "Turn it over", onclick: () => turn() }, face, side), count = h("span", { class: "grow muted num" });
+  const later = h("button", { class: "small", title: "It comes again (left arrow)", onclick: () => answer(false) }, "Again later"), knew = h("button", { class: "small main", title: "Right arrow", onclick: () => answer(true) }, "I knew it");
+  const over = h("div", { class: "flash-over" }, h("p", {}, `You know all ${cards.length}.`), h("div", { class: "row" }, h("button", { class: "small", onclick: () => go({ line: null, known: 0, turned: false }) }, icon("again"), "Start again"),
+    say && h("button", { class: "small main", onclick: () => say(`Make a quiz from the flash cards “${title}”, with a question about each of these:\n${cards.map(([a, b]) => `${a} = ${b}`).join("\n")}`) }, icon("brain"), "Quiz me on these")));
+  const bar = h("div", { class: "bar slim" }, h("i")), row = h("div", { class: "row small" }, count, later, knew), body = h("div", { class: "flash" }, card, over, bar, row);
   const go = (change) => { Object.assign(s, change); m.save(); draw(); };
-  const answer = (knew) => { const now = line(), rest = now.slice(1); go({ line: knew ? rest : [...rest, now[0]], known: s.known + (knew ? 1 : 0), turned: false }); };      // what you did not know comes again
+  const move = (from) => { if (!matchMedia("(prefers-reduced-motion: reduce)").matches) card.animate?.([{ transform: from, opacity: 0.3 }, { transform: "none", opacity: 1 }], { duration: 230, easing: "cubic-bezier(.2, .8, .2, 1)" }); };
+  function turn() { go({ turned: !s.turned }); move("perspective(700px) rotateX(-75deg)"); }
+  function answer(yes) { const now = line(), rest = now.slice(1); go({ line: yes ? rest : [...rest, now[0]], known: s.known + (yes ? 1 : 0), turned: false }); move(`translateX(${yes ? -30 : 30}px)`); if (!card.hidden) card.focus({ preventScroll: true }); }      // what you did not know comes again
+  body.addEventListener("keydown", (event) => { const yes = { ArrowRight: true, ArrowLeft: false }[event.key]; if (yes === undefined || busy || card.hidden) return; event.preventDefault(); if (s.turned) answer(yes); else turn(); });
+  function shuffle() { const all = [...line()]; for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; } go({ line: all, turned: false }); move("scale(.94)"); }
   function draw() {
-    const now = line(), card = cards[now[0]];
-    if (!card) return body.replaceChildren(h("p", {}, `You know all ${cards.length}.`), h("div", {}, h("button", { class: "small", onclick: () => go({ line: null, known: 0, turned: false }) }, icon("again"), "Start again")));
-    body.replaceChildren(h("button", { class: `flash-card ${s.turned ? "turned" : ""}`, onclick: () => go({ turned: !s.turned }), title: "Turn it over" }, h("span", {}, inline(card[s.turned ? 1 : 0])), h("span", { class: "faint small" }, s.turned ? "Back" : "Front: press to turn")),
-      h("div", { class: "row small" }, h("span", { class: "grow muted num" }, busy ? `${cards.length} so far` : `${now.length} left`), s.turned && !busy && h("button", { class: "small", onclick: () => answer(false) }, "Again later"), s.turned && !busy && h("button", { class: "small main", onclick: () => answer(true) }, "I knew it")));
+    const now = line(), it = cards[now[0]], back = s.turned !== Boolean(s.swapped);
+    card.hidden = row.hidden = !it; over.hidden = Boolean(it);
+    if (it) { face.replaceChildren(...[inline(it[back ? 1 : 0])].flat()); side.textContent = s.turned ? "Did you know it?" : "Press to turn"; card.classList.toggle("turned", s.turned); }
+    later.hidden = knew.hidden = !s.turned || busy;
+    count.textContent = busy ? `${cards.length} so far` : `${now.length} left`; bar.style.setProperty("--part", (cards.length - now.length) / cards.length);
   }
   draw();
-  return frame("flash", "brain", title, body);
+  return frame("flash", "brain", title, body, busy ? [] : [small("dice", "Shuffle", shuffle), small("again", "Show the other side first", () => { go({ swapped: !s.swapped, turned: false }); move("scale(.94)"); })]);
 }
 
 // ---------------------------------------------------------------- checklists
@@ -280,15 +287,35 @@ function checklist(source, busy) {
     if (group) rows.push({ group: plain(group[1]) });
     else if (item) { const at = item[2].indexOf("|"); rows.push({ text: at < 0 ? item[2] : item[2].slice(0, at).trim(), more: at < 0 ? "" : item[2].slice(at + 1).trim(), start: /x/i.test(item[1]) }); }
   }
-  const items = rows.filter((r) => r.text);
-  if (!items.length) return null;
-  const m = memory(source, () => ({ done: rows.flatMap((r, i) => (r.start ? [i] : [])) })), s = m.all, body = h("div", { class: "todo" });
+  if (!rows.some((r) => r.text)) return null;
+  // mine: what you added yourself. Its numbers go on after those of the list
+  const m = memory(source, () => ({ done: rows.flatMap((r, i) => (r.start ? [i] : [])), mine: [], less: false })), s = m.all, body = h("div", { class: "todo" }), bar = h("div", { class: "bar slim" }, h("i")), count = h("span", { class: "faint small num grow" });
+  const less = h("button", { class: "small quiet", onclick: () => { s.less = !s.less; m.save(); refresh(); } }), none = h("button", { class: "small quiet", onclick: () => { s.done = []; m.save(); draw(); } }, "Untick all");
+  const box = h("input", { type: "text", placeholder: "Add something", "aria-label": "Add something to this list", maxlength: 200, onkeydown: (event) => { if (event.key !== "Enter" || event.isComposing || !box.value.trim()) return; s.mine = [...s.mine, box.value.trim()]; box.value = ""; m.save(); draw(); box.focus(); } });
+  const every = () => [...rows, ...s.mine.map((text) => ({ text, more: "", own: true }))];
+  const lines = new Map();
+  function flip(i) { s.done = s.done.includes(i) ? s.done.filter((x) => x !== i) : [...s.done, i]; m.save(); refresh(); }
+  function drop(i) { const at = i - rows.length; s.mine = s.mine.filter((_, k) => k !== at); s.done = s.done.filter((x) => x !== i).map((x) => (x > i ? x - 1 : x)); m.save(); draw(); }
+  /** What a tick changes, without building the list again. */
+  function refresh() {
+    const all = lines.size, done = [...lines.keys()].filter((i) => s.done.includes(i)).length;
+    for (const [i, node] of lines) { const on = s.done.includes(i); node.classList.toggle("done", on); node.querySelector("input").checked = on; node.hidden = s.less && on; }
+    bar.style.setProperty("--part", done / all); count.textContent = busy ? "Writing more" : done === all ? "All done" : `${done} of ${all} done`;
+    less.hidden = none.hidden = busy || !done; less.textContent = s.less ? "Show what is done" : "Hide what is done";
+  }
   function draw() {
-    body.replaceChildren(...rows.map((r, i) => (r.group ? h("h4", {}, r.group) : h("label", { class: s.done.includes(i) ? "done" : "" }, h("input", { type: "checkbox", checked: s.done.includes(i), onchange: () => { s.done = s.done.includes(i) ? s.done.filter((x) => x !== i) : [...s.done, i]; m.save(); draw(); } }), h("span", {}, inline(r.text), r.more && h("span", { class: "faint small" }, " ", inline(r.more)))))),
-      h("div", { class: "bar slim", vars: { "--part": s.done.length / items.length } }, h("i")), h("div", { class: "faint small num" }, busy ? "Writing more" : `${s.done.length} of ${items.length} done`));
+    lines.clear();
+    const nodes = every().map((r, i) => {
+      if (r.group) return h("h4", {}, r.group);
+      const node = h("label", {}, h("input", { type: "checkbox", onchange: () => flip(i) }), h("span", { class: "grow" }, inline(r.text), r.more && h("span", { class: "faint small" }, " ", inline(r.more))), r.own && h("button", { class: "icon quiet", title: "Remove", "aria-label": `Remove ${r.text}`, onclick: (event) => { event.preventDefault(); drop(i); } }, icon("cross")));
+      lines.set(i, node);
+      return node;
+    });
+    body.replaceChildren(...nodes, ...(busy ? [] : [h("div", { class: "todo-add" }, icon("plus"), box)]), bar, h("div", { class: "row" }, count, less, none));
+    refresh();
   }
   draw();
-  return frame("list", "choose", title, body, [small("copy", "Copy", () => copy(rows.map((r, i) => (r.group ? `\n## ${r.group}` : `- [${s.done.includes(i) ? "x" : " "}] ${r.text}${r.more ? ` (${r.more})` : ""}`)).join("\n").trim()))]);
+  return frame("list", "choose", title, body, [small("copy", "Copy", () => copy(every().map((r, i) => (r.group ? `\n## ${r.group}` : `- [${s.done.includes(i) ? "x" : " "}] ${r.text}${r.more ? ` (${r.more})` : ""}`)).join("\n").trim()))]);
 }
 
 // ---------------------------------------------------------------- live sums. A small calculator of its own: nothing that a model writes is run as code
@@ -336,20 +363,23 @@ export function worth(rows, given = {}) {
   for (const name of by.keys()) try { value(name); } catch { /* it is told beside the line */ }
   return out;
 }
-function sums(source, busy) {
+function sums(source, busy, { say } = {}) {
   const rows = lines(source), title = plain(pairs(source).find(([k]) => k === "title")?.[1] || "") || "Sums";
   if (!rows.length) return null;
   const m = memory(source, () => ({ given: {} })), s = m.all, outs = new Map(), back = h("button", { class: "quiet small", onclick: () => { s.given = {}; m.save(); for (const [name, box] of boxes) box.value = rows.find((r) => r.name.toLowerCase() === name).number; show(); } }, "Back to the original"), boxes = new Map();
-  const show = () => { const now = worth(rows, s.given); for (const [name, [node, r]] of outs) { const v = now.get(name); node.textContent = v instanceof Error ? (busy ? "…" : v.message) : said(v, r.unit); node.classList.toggle("faint", v instanceof Error); } back.hidden = !Object.keys(s.given).length; };
+  const show = () => { const now = worth(rows, s.given); for (const [name, [node, r]] of outs) { const v = now.get(name); node.textContent = v instanceof Error ? (busy ? "…" : v.message) : said(v, r.unit); node.classList.toggle("faint", v instanceof Error); } const other = Object.keys(s.given).length; back.hidden = ask.hidden = !other; for (const [name, box] of boxes) { const r = rows.find((x) => x.name.toLowerCase() === name), is = s.given[name] !== undefined; box.classList.toggle("changed", is); was.get(name).textContent = is ? `was ${said(r.number, r.hundred ? "" : r.unit)}` : ""; } };
+  const was = new Map(), results = () => { const now = worth(rows, s.given); return rows.map((r) => { const v = now.get(r.name.toLowerCase()); return `${r.name}: ${v instanceof Error ? "?" : said(r.hundred ? v * 100 : v, r.unit)}`; }).join("\n"); };
+  const ask = h("button", { class: "small", onclick: () => say(`I changed the numbers in “${title}”:\n${Object.keys(s.given).map((name) => { const r = rows.find((x) => x.name.toLowerCase() === name); return `- ${r.name}: from ${r.number} to ${s.given[name]}${r.hundred ? "%" : r.unit ? ` ${r.unit}` : ""}`; }).join("\n")}\n\nThe app now works out:\n${results()}\n\nWhat does that change, in short?`) }, "Ask about my numbers");
   const body = h("div", { class: "sums" }, rows.map((r) => {
     const name = r.name.toLowerCase();
     if (r.number === null) { const node = h("b", { class: "num" }); outs.set(name, [node, r]); return h("div", { class: "sum out", title: `= ${r.rule}` }, h("span", {}, r.name), node); }
     const box = h("input", { type: "number", step: "any", value: s.given[name] ?? r.number, "aria-label": r.name, oninput: () => { if (box.value === "" || !Number.isFinite(box.valueAsNumber)) return; if (box.valueAsNumber === r.number) delete s.given[name]; else s.given[name] = box.valueAsNumber; m.save(); show(); } });
     boxes.set(name, box);
-    return h("label", { class: "sum" }, h("span", {}, r.name), h("span", { class: "row" }, money.test(r.unit) && h("span", { class: "muted" }, r.unit[0]), box, h("span", { class: "muted small unit" }, r.hundred ? "%" : money.test(r.unit) ? r.unit.slice(1) : r.unit)));
+    was.set(name, h("span", { class: "faint small num" }));
+    return h("label", { class: "sum" }, h("span", {}, r.name), h("span", { class: "row" }, was.get(name), money.test(r.unit) && h("span", { class: "muted" }, r.unit[0]), box, h("span", { class: "muted small unit" }, r.hundred ? "%" : money.test(r.unit) ? r.unit.slice(1) : r.unit)));
   }));
   show();
-  return frame("sums", "sums", title, h("div", { class: "sums-box" }, body, back), [small("copy", "Copy the results", () => { const now = worth(rows, s.given); copy(rows.map((r) => { const v = now.get(r.name.toLowerCase()); return `${r.name}: ${v instanceof Error ? "?" : said(r.hundred ? v * 100 : v, r.unit)}`; }).join("\n")); })]);
+  return frame("sums", "sums", title, h("div", { class: "sums-box" }, body, h("div", { class: "row" }, say && !busy && ask, back)), [small("copy", "Copy the results", () => copy(results()))]);
 }
 
 // ---------------------------------------------------------------- charts. Colours: a fixed order that people with colour blindness can tell apart, see --plot in cards.css
@@ -362,15 +392,18 @@ export function plot(source) {
   return { title: one("title"), type: /share|pie|donut|doughnut/i.test(one("type")) ? "share" : /line|area/i.test(one("type")) ? "line" : "bar", unit: one("unit"), labels, series };
 }
 function chart(source, busy) {
-  const p = plot(source);
+  const p = plot(source), m = memory(source, () => ({ type: "" }));
+  if (m.all.type && p.type !== "share") p.type = m.all.type;
   if (!p.labels.length || !p.series.length) return null;
   if (busy) return frame("chart", "chart", p.title, h("div", { class: "faint small typing" }, "Collecting the numbers"));
   const more = p.series.length - 8, series = p.series.slice(0, 8), count = Math.min(p.labels.length, Math.max(...series.map((s) => s.values.length))), labels = p.labels.slice(0, count), full = (n) => (n === null || n === undefined ? "–" : said(n, p.unit));
   const table = h("details", { class: "small" }, h("summary", {}, "Numbers"), h("div", { class: "table" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, ""), p.series.map((s) => h("th", { class: "right" }, s.name)))), h("tbody", {}, labels.map((l, i) => h("tr", {}, h("td", {}, l), p.series.map((s) => h("td", { class: "right num" }, full(s.values[i]))))))))), tone = (i) => `var(--plot${i + 1})`;
   const legend = series.length > 1 && h("div", { class: "legend small" }, series.map((s, i) => h("span", {}, h("i", { vars: { background: tone(i) } }), s.name)));
+  const cells = [["", ...p.series.map((s) => s.name)], ...labels.map((l, i) => [l, ...p.series.map((s) => s.values[i] ?? "")])], tools = [small("copy", "Copy the numbers, for a spreadsheet", () => copy(cells.map((r) => r.join("\t")).join("\n")))];
+  if (p.type !== "share" && count > 1) tools.unshift(small(p.type === "line" ? "chart" : "line", p.type === "line" ? "Show it as bars" : "Show it as a line", (event) => { m.all.type = p.type === "line" ? "bar" : "line"; m.save(); event.currentTarget.closest(".tool-card").replaceWith(chart(source, busy)); }));
   if (p.type === "share") {
     const values = labels.map((_, i) => Math.max(0, series[0].values[i] || 0)), total = values.reduce((a, b) => a + b, 0) || 1, top = Math.max(...values), rows = labels.map((l, i) => [l, values[i]]).sort((a, b) => b[1] - a[1]);
-    return frame("chart", "chart", p.title, h("div", { class: "plot" }, h("div", { class: "shares" }, rows.map(([l, v]) => h("div", { class: "share", title: full(v) }, h("span", { class: "clip" }, l), h("span", { class: "share-bar" }, h("i", { vars: { width: `${v / top * 100}%` } })), h("span", { class: "num" }, `${(v / total * 100).toFixed(v / total < 0.1 ? 1 : 0)}%`)))), table));
+    return frame("chart", "chart", p.title, h("div", { class: "plot" }, h("div", { class: "shares" }, rows.map(([l, v]) => h("div", { class: "share", title: full(v) }, h("span", { class: "clip" }, l), h("span", { class: "share-bar" }, h("i", { vars: { width: `${v / top * 100}%` } })), h("span", { class: "num" }, `${(v / total * 100).toFixed(v / total < 0.1 ? 1 : 0)}%`)))), table), tools);
   }
   const W = 660, H = 270, left = 52, right = 14, topY = 12, low = H - 28, flat = series.flatMap((s) => s.values.slice(0, count).filter((v) => v !== null)), line = p.type === "line";
   const least = Math.min(...flat), most = Math.max(...flat), near = line && least > 0 && (most - least) < most * 0.35, marks = steps(near ? least : Math.min(0, least), Math.max(near ? most : 0, most)), a = marks[0], b = marks.at(-1), y = (v) => low - (v - a) / (b - a || 1) * (low - topY), band = (W - left - right) / count, x = (i) => left + band * (i + 0.5);
@@ -390,7 +423,7 @@ function chart(source, busy) {
   node.append(guide);
   node.addEventListener("pointermove", (event) => { const r = node.getBoundingClientRect(), i = Math.floor(((event.clientX - r.left) / r.width * W - left) / band); if (i < 0 || i >= count) return node.dispatchEvent(new Event("pointerleave")); guide.setAttribute("x1", x(i)); guide.setAttribute("x2", x(i)); guide.setAttribute("visibility", line ? "visible" : "hidden"); hint.hidden = false; hint.replaceChildren(h("b", {}, labels[i]), ...series.map((s, k) => h("div", { class: "row" }, h("i", { vars: { background: tone(k) } }), h("span", { class: "grow" }, s.name), h("b", { class: "num" }, full(s.values[i]))))); const at = x(i) / W * r.width; hint.style.left = `${at > r.width / 2 ? at - hint.offsetWidth - 12 : at + 12}px`; });
   node.addEventListener("pointerleave", () => { hint.hidden = true; guide.setAttribute("visibility", "hidden"); });
-  return frame("chart", "chart", p.title, h("div", { class: "plot" }, p.unit && h("div", { class: "faint small" }, p.unit), box, legend, near && h("div", { class: "faint small" }, "The scale does not start at zero."), more > 0 && h("div", { class: "faint small" }, `${more} more in the table.`), table));
+  return frame("chart", "chart", p.title, h("div", { class: "plot" }, p.unit && h("div", { class: "faint small" }, p.unit), box, legend, near && h("div", { class: "faint small" }, "The scale does not start at zero."), more > 0 && h("div", { class: "faint small" }, `${more} more in the table.`), table), tools);
 }
 
 // ---------------------------------------------------------------- code that can run

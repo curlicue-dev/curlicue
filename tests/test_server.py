@@ -2,6 +2,7 @@
 import http.client
 import json
 import tempfile
+import time
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -71,6 +72,15 @@ class ServerTests(ServerCase, unittest.TestCase):
         with mock.patch.object(self.centre.private, "fire"):
             self.ask("POST", "/api/private-fire", {})
         self.assertEqual(self.ask("GET", path).status, 404)
+
+    def test_a_kitchen_timer(self):
+        shown = []
+        with mock.patch.object(self.centre.timers, "show", lambda title, text: shown.append(text)):
+            self.ask("POST", "/api/timer-set", {"key": "c1", "end": time.time() + 0.2, "title": "Time is up", "text": "Boil the eggs"})
+            self.ask("POST", "/api/timer-set", {"key": "c2", "end": time.time() + 0.2, "title": "Time is up", "text": "never"})
+            self.ask("POST", "/api/timer-drop", {"key": "c2"})
+            time.sleep(0.8)
+        self.assertEqual(shown, ["Boil the eggs"])
 
     def test_parts_of_a_video(self):
         with mock.patch.object(self.centre.easel, "data", lambda name: b"0123456789"):

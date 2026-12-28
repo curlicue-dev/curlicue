@@ -10,6 +10,7 @@ import { stream, waiting } from "./waiting.js";
 import { recorder } from "./voice.js";
 import { attach, PICTURES } from "./attach.js";
 import { card, forget, inPlace, placing, readReport, resultCard, runner, typeOut } from "./cards.js";
+import { kitchen } from "./cook.js";
 import { pagesOf, showable, stage, titleOf } from "./stage.js";
 import { EXAMPLES, toolMenu } from "./tools.js";
 import { choice, follower, hush, onSpeaking, readAloud, speaking, voiceSheet, warm } from "./speech.js";
@@ -28,7 +29,7 @@ let view = nothing, current = "", picked = kept("model") || "", thinking = kept(
 const think = () => thinking && (efforts[picked] || true);
 /** The tools that are on. The model is only told about these, and they are remembered. */
 const savedTools = () => { try { const all = JSON.parse(kept("tools") || "[]"); return Array.isArray(all) ? all : []; } catch { return []; } };
-let tools = savedTools(), aimed = null, act = { say() {}, page() {}, put() {}, retake() {}, toEnd() {} };
+let tools = savedTools(), aimed = null, act = { say() {}, page() {}, put() {}, retake() {}, toEnd() {}, cook() {} };
 const using = () => (view.tools || []).map((t) => t.key).filter((k) => tools.includes(k));
 /** Blocks in an answer that are more than code. A page can always be opened, also when the tool is off: that takes nothing from the conversation. */
 let writing = false;
@@ -36,7 +37,7 @@ let writing = false;
 const results = () => [...(view.talk?.entries || []).filter((e) => e.who === "you"), ...(view.queued || [])].map((e) => readReport(e.text)?.fixed).filter(Boolean);
 function block(kind, code, busy) {
   if (showable(kind, code) && (code.length > 400 || tools.includes("pages"))) return h("button", { class: "sheet-card", disabled: busy, onclick: () => act.page(code) }, icon("page"), h("span", {}, h("b", { class: "clip" }, titleOf(code)), h("span", { class: `faint small num ${busy ? "typing" : ""}` }, busy ? `Writing it: ${code.split("\n").length} lines` : `${code.split("\n").length} lines. Press to open`)));
-  return card(kind, code, busy && writing, { say: (text, slowly) => act.say(text, slowly), free: !state.private || !view.working, sent: (fixed) => results().includes(fixed) });      // an answer that was stopped is not being written any more
+  return card(kind, code, busy && writing, { say: (text, slowly) => act.say(text, slowly), cook: (recipe) => act.cook(recipe), free: !state.private || !view.working, sent: (fixed) => results().includes(fixed) });      // an answer that was stopped is not being written any more
 }
 const below = (kind, code, busy) => (busy || state.private || !/^(python|py|python3)$/.test(kind) || !view.tools?.some((t) => t.key === "code") ? null : runner(code, (text, now) => (now ? act.say(text) : act.put(text))));
 /** Saved chats and private mode have the same orders, with another name in front. */
@@ -176,12 +177,17 @@ export function talkRoom() {
       return () => { if (words && input.value === now) { input.value = draft = now === words ? "" : now.slice(words.length + 2); [images, files] = held; grow(); draw(); } };
     },
     toEnd() { goal = "end"; draw(); },
+    /** Opens a recipe over the panel, or with null closes it. */
+    cook(recipe) { if (recipe) { cookChat = current; stove.start(recipe); } else stove.close(); },
     page(code) { theatre.show(code); room.classList.add("staged"); },
   };
   const theatre = stage({ say: (text) => act.say(text), aim: (what) => { aimed = what; draw(); input.focus(); }, closed: () => room?.classList.remove("staged") });
+  const stove = kitchen({ closed: () => input.focus({ preventScroll: true }) });
+  let cookChat = "";
   let pageKey = "", pagesNow = [], pageChat = null;
   /** Finds the pages in this chat, and opens a new one by itself while the tool is on. */
   function drawPages() {
+    if (stove.open && (cookChat !== current || !view.talk?.entries?.length)) stove.close();
     const all = view.talk?.entries || [], key = `${current} ${all.length} ${view.working} ${all.at(-1)?.text?.length}`;
     if (key === pageKey || (view.working && all.at(-1)?.text)) return;      // only when an answer is complete
     pageKey = key;
@@ -546,7 +552,7 @@ export function talkRoom() {
         blind && h("div", { class: "row small muted blind" }, icon("eyeoff"), h("span", {}, "This model cannot see, so"), seers.length > 1 ? picker({ label: "Describes pictures", value: eye.key, options: seers, pick: async (key) => { if (await post("settings", { eyes: key })) open(); } }) : h("b", {}, eye.name), h("span", {}, "describes the picture first. That takes longer: both are loaded in turn."))].filter(Boolean));
     }
   };
-  room = h("section", { class: "talk-main", ondragover: drop, ondrop: drop }, bar, h("div", { class: "air" }), list, h("div", { class: "talk-box" }, toEnd, full, h("div", { class: "composer" }, added, input, controls), file), h("div", { class: "under" }, starters, launch), theatre.node);
+  room = h("section", { class: "talk-main", ondragover: drop, ondrop: drop }, bar, h("div", { class: "air" }), list, h("div", { class: "talk-box" }, toEnd, full, h("div", { class: "composer" }, added, input, controls), file), h("div", { class: "under" }, starters, launch), theatre.node, stove.node);
   const keys = (event) => { if (state.private) return; if (event.key === "Escape" && chosen) choose(null); if (event.ctrlKey && event.key === "k") { event.preventDefault(); search.focus(); } if (event.ctrlKey && event.shiftKey && event.key === "O") { event.preventDefault(); fresh(); } };
   for (const part of [room, side]) part.addEventListener("keydown", keys);
   draw();

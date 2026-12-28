@@ -40,7 +40,7 @@ const PATHS = {
   file: "M6 3h8l4 4v14H6zM14 3v4h4", play2: "M4 5h16v14H4zM10 9v6l5-3z", flask: "M9 3h6M10 3v6L5 19a1.5 1.5 0 001.4 2h11.2A1.5 1.5 0 0019 19l-5-10V3",
   alert: "M12 4l9 16H3zM12 10v4M12 17v.5", chat: "M4 5h16v11H9l-5 4z", brain: "M12 4a4 4 0 00-7 3 4 4 0 00-1 6 4 4 0 005 6 3 3 0 003 1zM12 4a4 4 0 017 3 4 4 0 011 6 4 4 0 01-5 6 3 3 0 01-3 1z",
   shield: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z", flag: "M5 21V4h13l-3 4.5L18 13H5", back: "M9 6L4 11l5 5M4 11h10a6 6 0 010 12", pencil: "M4 20l1-4L16 5l3 3L8 19z", plus: "M12 5v14M5 12h14",
-  bin: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13", up: "M12 19V6M6 12l6-6 6 6", down: "M12 5v13M6 12l6 6 6-6", home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9v.01", globe: "M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18", dot: "M12 11v2",
+  bin: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13", up: "M12 19V6M6 12l6-6 6 6", down: "M12 5v13M6 12l6 6 6-6", home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9v.01", globe: "M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18", dot: "M12 11v2", line: "M4 4v16h16M7 15l4-5 3 3 5-7", clock: "M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2",
 };
 export const icon = (name) => svg("svg", { viewBox: "0 0 24 24", class: "i", "aria-hidden": "true" }, svg("path", { d: PATHS[name] || PATHS.dot }));
 

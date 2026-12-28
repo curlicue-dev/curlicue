@@ -9,7 +9,7 @@ It brings no models with it. You link your own, and your chats and pictures neve
 | Section | What it does |
 |---|---|
 | **Chat** | Conversations saved on your computer. Edit any message, switch models halfway, attach pictures, PDF, Office files, code or sound, talk and be answered aloud, branch, search, export |
-| **Tools in Chat** | Switches for what the model may make: pages and small apps beside the chat, recipes that scale, quizzes and flash cards, charts, live sums, checklists, Python that runs in the sandbox. All off at first, so they take no space in a conversation |
+| **Tools in Chat** | Switches for what the model may make: pages and small apps beside the chat, recipes that scale, with a view for cooking step by step and timers that Windows tells you about, quizzes and flash cards, charts, live sums, checklists, Python that runs in the sandbox. All off at first, so they take no space in a conversation |
 | **Image** | Make pictures in three shapes and sizes, change one (all of it, or only the part you paint over), and make short videos from words or from a picture |
 | **Agent** | You describe a program or web page. It asks what it needs to know, shows you a plan, writes tests, writes the code and fixes it until the tests pass. It can also change a project you already have, and undo everything |
 | **Toys** | 78 little things to play with, also while you wait |

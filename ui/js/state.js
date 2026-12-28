@@ -71,6 +71,7 @@ function receive(message) {
     tell("steps");
     refreshQueue();
   } else if (kind === "queue") { state.queue = message.queue; tell("queue");
+  } else if (kind === "timer") { tell("timer", message);
   } else if (kind === "gauges") { state.gauges = message; tell("gauges");
   } else if (kind === "stream") { state.stream[message.part] = (state.stream[message.part] + message.text).slice(-20000); tell("stream");
   } else if (kind === "speed") {
