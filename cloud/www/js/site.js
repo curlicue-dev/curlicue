@@ -61,6 +61,7 @@ if (matchMedia("(pointer: coarse)").matches && !/Windows/.test(navigator.userAge
     const r = races[race], parts = pieces(r.text), mine = ++asked, rates = [r.before, r.after]; begun = 0; running = true;
     const show = (l, n) => { const text = parts.slice(0, n).join(""); if (l.shown !== n) { l.shown = n; l.pre.textContent = text; l.pre.scrollTop = l.pre.scrollHeight; l.now.textContent = String((text.match(/\S+/g) || []).length); const over = n >= parts.length; if (over && !l.node.classList.contains("done") && !still) $("header p", l.node).lastChild.textContent = ` words, done in ${((performance.now() - begun) / 1000).toFixed(0)} seconds`; else if (!over) $("header p", l.node).lastChild.textContent = " words so far"; if (over && !l.node.classList.contains("done") && l === lanes[1] && !still) light?.burst(0.22); l.node.classList.toggle("done", over); } };
     if (still) { lanes.forEach((l) => show(l, parts.length)); return; }
+    lanes.forEach((l) => show(l, 0));
     requestAnimationFrame(function step(time) { if (mine !== asked) return; begun ||= time; const at = (time - begun) / 1000; lanes.forEach((l, i) => show(l, Math.min(parts.length, Math.floor(at * rates[i])))); if (lanes.some((l) => l.shown < parts.length)) requestAnimationFrame(step); else running = false; });
   }
   for (const b of all("[data-race]")) b.addEventListener("click", () => set(b.dataset.race)); $("#again").addEventListener("click", start);
@@ -132,4 +133,42 @@ near($("#toys"), async () => {
     if (found && /Windows/.test(navigator.userAgent)) { gb.value = /Laptop/.test(raw) && found[1] > 2 ? found[1] - 1 : found[1]; set(); guess.textContent = found[1] ? `This looks like a ${name}. Yes, that will do nicely.` : `This looks like ${name}, which shares your computer's memory. It works, with smaller models.`; }
     else if (!/Windows/.test(navigator.userAgent)) guess.textContent = "Curlicue needs a Windows PC. Move the slider to see what yours could run.";
   } catch { /* then the slider alone */ }
+}
+
+// ---------------------------------------------------------------- what the server sees: really locked, here in the browser
+if (crypto.subtle) {
+  const field = $("#secret"), middle = $("#sealedtext"), opened = $("#opened"), note = $("#sealednote"), first = note.textContent, LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const key = crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]); let round = 0, sealed = "", drawing = 0;
+  const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  /** Every letter turns over a few times before it stands, from left to right. */
+  function show(text, hit = -1) {
+    while (middle.children.length > text.length) middle.lastChild.remove();
+    while (middle.children.length < text.length) { const at = middle.children.length, b = document.createElement("button"); b.type = "button"; b.tabIndex = at ? -1 : 0; b.addEventListener("click", () => change(at)); middle.append(b); }
+    const start = performance.now(); cancelAnimationFrame(drawing);
+    const step = (now) => {
+      let busy = false;
+      [...middle.children].forEach((b, i) => { const done = still || hit >= 0 || now - start > 120 + i * 5; busy ||= !done; const c = done ? text[i] : LETTERS[Math.floor(Math.random() * 64)]; if (b.textContent !== c) b.textContent = c; b.classList.toggle("hit", i === hit); });
+      if (busy) drawing = requestAnimationFrame(step);
+    };
+    step(start);
+  }
+  async function open(text) {
+    const mine = round, data = bytes(text); let words = null;
+    try { words = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: data.subarray(0, 12) }, await key, data.subarray(12))); } catch { /* it was changed on the way */ }
+    if (mine !== round) return;
+    opened.classList.toggle("bad", words === null); opened.textContent = words === null ? "Somebody changed this on the way. Thrown away." : words.trimEnd() || "\u2026";
+    note.textContent = words === null ? "One letter was enough. Your PC notices, and does not even show it. Type on to send a new one." : first;
+  }
+  /** Filled up to 60 letters, so that every message here is about as long as the others. */
+  async function seal() {
+    const mine = ++round, iv = crypto.getRandomValues(new Uint8Array(12)), locked = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await key, new TextEncoder().encode(field.value.padEnd(60))));
+    if (mine !== round) return;
+    sealed = btoa(String.fromCharCode(...iv, ...locked)); show(sealed); open(sealed);
+  }
+  function change(at) {
+    if (sealed[at] === "=" || !sealed) return;
+    round++; const other = LETTERS[(LETTERS.indexOf(sealed[at]) + 32) % 64], text = sealed.slice(0, at) + other + sealed.slice(at + 1); show(text, at); open(text);
+  }
+  middle.addEventListener("keydown", (event) => { const go = { ArrowRight: 1, ArrowLeft: -1 }[event.key], next = go && middle.children[[...middle.children].indexOf(event.target) + go]; if (next) { event.preventDefault(); next.focus(); } });
+  field.addEventListener("input", seal); near($("#sealed"), seal);
 }

@@ -124,9 +124,20 @@
 </section>
 
 <section class="phone" data-line="phone" data-at="-0.45 0 1.3 1" data-narrow="0 0.38 0.56 0.9">
-  <div class="wrap"><div class="words right"><h2>Next: your PC's AI, in your pocket.</h2>
+  <div class="wrap"><div class="words right"><h2>Your PC's AI, in your pocket.</h2>
     <p class="lead">Chat from your phone, wherever you are. Your PC at home does the thinking.</p>
     <p>What passes between them is locked with a key that only your two devices have. Our server hands it on, and cannot read it. It is a trial: it is in the app, and stays off until you switch it on under Settings.</p></div></div>
+</section>
+
+<section class="sealed" id="sealed" data-line="padlock" data-at="0 0 1 1" data-narrow="0 0.1 0.8 0.28">
+  <div class="wrap"><h2>Be our server for a minute.</h2>
+    <p class="lead">Type something on the phone. In the middle is all that we would get.</p>
+    <div class="way">
+      <div class="end"><label for="secret">On the phone</label><input id="secret" type="text" maxlength="60" value="It was me who ate the last biscuit." autocomplete="off" spellcheck="false" enterkeyhint="done"></div>
+      <div class="middle"><p id="sealedname">What our server sees</p><div id="sealedtext" role="group" aria-labelledby="sealedname"></div></div>
+      <div class="end"><p>On your PC</p><p class="opened" id="opened" role="status">It was me who ate the last biscuit.</p></div>
+    </div>
+    <p class="small" id="sealednote">This is real: your browser locks the words with AES-256, the way the app does, and nothing leaves this page. Now press one of the letters in the middle, to change it on the way.</p></div>
 </section>
 
 <section class="free" id="free">
@@ -145,6 +156,8 @@
     <details><summary>Does it make things up?</summary><div><p>Yes, sometimes, like every AI of this kind. Check what matters.</p></div></details>
     <details><summary>Will it slow my computer down?</summary><div><p>While it answers, it uses your graphics card and memory. The corner of the app shows how much, and which other programs take the rest.</p></div></details>
     <details><summary>Are you faster than other apps?</summary><div><p>We have not measured that, so we don't say it. What we measured is the same model before and after Curlicue tuned it, on the same laptop.</p></div></details>
+    <details><summary>I have two PCs. Can both have my chats?</summary><div><p>Yes. Switch on sync in the settings, and type a code on the other PC. There is no account to make. Your chats are locked before they leave your PC, up to 10 MB of text, and we cannot read them. Pictures stay where they are, unless you use a repository of your own.</p></div></details>
+    <details><summary>How do I know what is in the download?</summary><div><p>All of the code is public. After each release, GitHub builds the download again from that code, and checks that ours holds the same files, one by one. <a href="https://github.com/curlicue-dev/curlicue/actions/workflows/same.yml">See the results</a>.</p></div></details>
     <details><summary>Does it work on a Mac, or on Linux?</summary><div><p>No, only on Windows 10 and 11.</p></div></details>
     <details><summary>Why a squirrel?</summary><div><p>It keeps its own nuts. Also, it can be drawn in one line, and that line starts as a curlicue.</p></div></details>
   </div></div>

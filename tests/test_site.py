@@ -85,7 +85,7 @@ class OnAScreen(unittest.TestCase):
                 tab.pump(0.1)
             if not js(code):                                     # say whether the browser was drawing at all
                 frames = js("new Promise((ok) => { let n = 0; const count = () => { n++; requestAnimationFrame(count); }; requestAnimationFrame(count); setTimeout(() => ok([n, document.visibilityState, scrollY]), 1000); })")
-                self.fail(f"{code}: not so after {seconds} s; frames in a second, visible, scrolled: {frames}")
+                self.fail(f"{code}: not so after {seconds} s; frames in a second, visible, scrolled: {frames}; the race: {js('[...document.querySelectorAll(".lane header p")].map((n) => n.textContent)')}; {[str(e) for e in result.errors]}")
         if size[0] < 500:                                        # a window cannot be so narrow, so the browser plays a phone
             tab.call("Emulation.setDeviceMetricsOverride", width=size[0], height=size[1], deviceScaleFactor=1, mobile=True)
             tab.call("Emulation.setTouchEmulationEnabled", enabled=True)
@@ -110,7 +110,7 @@ class OnAScreen(unittest.TestCase):
         # the race: the tuned one is ahead, at the speeds that were measured
         js("document.querySelector('.race').scrollIntoView()")
         js("document.querySelector('[data-race=hard]').click()")
-        wait("+document.querySelector('.after [data-now]').textContent > 40")
+        wait("+document.querySelector('.after [data-now]').textContent > 40 && +document.querySelector('[data-now]').textContent > 9", 25)
         before, after = js("[...document.querySelectorAll('[data-now]')].map((n) => +n.textContent)")
         self.assertTrue(2 < after / before < 3.6, (before, after))
         self.assertEqual(js("[...document.querySelectorAll('[data-speed]')].map((n) => n.textContent)"), ["8.3", "22.5"])
@@ -142,6 +142,23 @@ class OnAScreen(unittest.TestCase):
         self.tab.pump(1.2)
         js("document.querySelector('#write form').requestSubmit()")
         self.assertEqual((len(self.house.asked), js("location.search"), [str(e) for e in self.result.errors]), (asked, "", []))
+        # what the server sees: locked for real, and one changed letter is noticed
+        js("document.querySelector('#sealed').scrollIntoView()")
+        say = lambda words: js(f"(() => {{ const w = document.querySelector('#secret'); w.value = {json.dumps(words)}; w.dispatchEvent(new Event('input')); }})()")
+        sees = lambda: js("document.querySelector('#sealedtext').textContent")
+        wait("document.querySelector('#sealedtext').children.length > 100")
+        seen = set()
+        for words in ("Where is the acorn?", "Where is the acorn?", ""):
+            say(words)
+            wait(f"document.querySelector('#opened').textContent === {json.dumps(words or chr(0x2026))}")
+            self.tab.pump(1.2)
+            seen.add(sees())
+        self.assertEqual((len(seen), {len(s) for s in seen}), (3, {120}))
+        js("document.querySelectorAll('#sealedtext button')[40].click()")
+        wait("document.querySelector('#opened').classList.contains('bad')")
+        say("Again")
+        wait("document.querySelector('#opened').textContent === 'Again' && !document.querySelector('.hit')")
+        self.assertEqual((len(self.house.asked), [str(e) for e in self.result.errors]), (asked, []))
         # the slider
         js("(() => { const g = document.querySelector('#gb'); g.value = 3; g.dispatchEvent(new Event('input')); })()")
         self.assertEqual(js("[document.querySelector('#gbout').textContent, document.querySelector('#fits').textContent]"), ["16 GB", "A bigger one that is still quick, or a strong one for code."])
