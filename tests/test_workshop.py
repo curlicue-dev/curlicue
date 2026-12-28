@@ -30,7 +30,7 @@ class Tuning(unittest.TestCase):
         model = workshop.replace(config.MODELS[self.key], path=file, mmproj=None, flags=("-ngl", "all"), context=8192)
         for target, name, new in ((config, "MODELS", {**config.MODELS, self.key: model}), (config, "LLAMA_SERVER", file), (config, "DATA_DIR", Path(holder.name)), (workshop, "RESULTS", Path(holder.name) / "r.json"),
                                   (workshop, "helpers", lambda m: [("its own built-in helper", "draft-mtp", None)]), (workshop, "guessers", lambda p: ("draft-mtp", "ngram-mod") if p != holder.name + "/old" else ()), (workshop, "builds", lambda: self.builds),
-                                  (workshop.gguf, "facts", lambda p: {"context": 16384})):
+                                  (workshop.gguf, "facts", lambda p: {"context": 16384}), (workshop.monitor, "free_mb", lambda: 5000)):      # not what is free on this computer just now
             patch = mock.patch.object(target, name, new)
             patch.start()
             self.addCleanup(patch.stop)
