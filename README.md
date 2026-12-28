@@ -91,6 +91,7 @@ These are tokens a second. A token is about three quarters of a word. Your compu
 | | |
 |---|---|
 | **Chat** | Attach pictures, PDFs, Office files, code or sound. Talk, and be answered aloud. Edit any message, switch models halfway, search everything |
+| **From any program** | Mark text anywhere, hold Ctrl and press C twice. It opens in Curlicue: explain it, fix the writing, make it shorter, write a reply. Off until you switch it on, and a single copy is never read |
 | **Tools in Chat** | Recipes you cook from, with timers. Quizzes, charts, maps, checklists, small apps, and Python that runs in a sandbox. Each one is a switch |
 | **Image** | Make pictures, change a picture or only a part of it, and make short videos |
 | **Agent** | Describe a program. It asks what it needs to know, shows a plan, writes tests, and codes until they pass. Everything can be undone |

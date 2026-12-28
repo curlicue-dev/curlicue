@@ -15,6 +15,7 @@ from pathlib import Path
 
 import config
 from harness import contexts, devices, documents, environments, extras, ideas, make_room, maps, monitor, news, notes, scheduler, speech, survey, taskbar, timers, trust, voice
+from harness.anywhere import Anywhere
 from harness.coder import Coder
 from harness.computer import Computer
 from harness.connectors import Connectors
@@ -96,6 +97,7 @@ class ControlCentre(LocalSite):
         self.sync = Sync(self.talk, store.broadcast, store.folder / "sync")
         self.sync.report = lambda: devices.report(self.sync.name, self.workshop.results, self.shop.size_of, store.folder / "device.json")
         self.phone = Phone(self.talk, store.broadcast, file=store.folder / "phone.json", easel=self.easel, work=self.running._rows)
+        self.anywhere = Anywhere(self._came, lambda: taskbar.in_front("Curlicue"))
         store.on_broadcast = self._remember
         threading.Thread(target=self._gauges, daemon=True).start()
 
@@ -103,6 +105,12 @@ class ControlCentre(LocalSite):
         """Does anything use a model just now?"""
         job = self.engine.current()
         return bool(job and job["state"] in AGENT_BUSY) or any(room.working for room in self.rooms)
+
+    def _came(self):
+        """Text was copied twice in another program: the window comes to the front, and fetches it."""
+        self.live("anywhere", {})
+        if not taskbar.front("Curlicue"):
+            self.open_window()
 
     def _set_up(self, key):
         """A model has everything that it was waiting for."""
@@ -683,8 +691,12 @@ class Handler(LocalHandler):
     def post_undo(self, d):
         self.server.engine.undo(d["id"])
 
+    def post_anywhere(self, d):
+        """The text that was copied twice in another program. It can be fetched once."""
+        return {"text": self.server.anywhere.take()}
+
     def post_settings(self, d):
-        choices = {"news": (config.VERSION,), "persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "simple": (True, False), "thinking": (True, False), "web": (True, False), "notes": (True, False), "toys": (True, False), "updates": (True, False), "background": (True, False), "eyes": ("", *config.MODELS)}
+        choices = {"news": (config.VERSION,), "persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "simple": (True, False), "thinking": (True, False), "web": (True, False), "notes": (True, False), "toys": (True, False), "updates": (True, False), "background": (True, False), "anywhere": (True, False), "eyes": ("", *config.MODELS)}
         for name, value in d.items():
             if name not in config.DEFAULT_SETTINGS or (name in choices and value not in choices[name]):
                 raise CommandError("Unknown setting.")
@@ -698,6 +710,8 @@ class Handler(LocalHandler):
                 if not Path(p["path"]).is_dir():
                     raise CommandError(f"There is no folder {p['path']}.")
         self.server.store.set_settings(d)
+        if "anywhere" in d:
+            self.server.anywhere.switch(d["anywhere"])
 
     # ------------------------------------------------------------ models
     def get_shop(self, query):

@@ -51,6 +51,7 @@ export function settingsSheet() {
     row("What is new", "What the last versions brought", h("button", { onclick: async () => (await import("./news.js")).newsSheet() }, "Read")),
     row("Tour", "What is where, in a minute", h("button", { onclick: () => welcome() }, "Show me")),
     toggle("updates", "Look for new versions by itself", "Now and then, online. A new version is tried out first and installed when you open the app."),
+    toggle("anywhere", "Ask from any program", "Mark text anywhere, hold Ctrl and press C twice, quickly. It opens here, and you say what to do with it. Nothing is read on a single copy."),
     all && row("Persistence", "How many times a step is tried before it is given up", persistence),
     toggle("toys", "Toys while you wait", "A chat shows a toy while the model works. Off, the squirrel draws itself."),
     toggle("thinking", "Let models think", "Better plans and fixes, but slower"),

@@ -102,6 +102,32 @@ def full_screen(title):
     return True
 
 
+def in_front(title):
+    user = ctypes.WinDLL("user32")
+    user.GetForegroundWindow.restype = wintypes.HWND
+    return user.GetForegroundWindow() in _windows(title)
+
+
+def front(title):
+    """Brings the window with this title before all others. False if there is none."""
+    user, windows = ctypes.WinDLL("user32"), _windows(title)
+    if not windows:
+        return False
+    user.GetForegroundWindow.restype = wintypes.HWND
+    window, other = wintypes.HWND(windows[0]), user.GetForegroundWindow()
+    if user.IsIconic(window):
+        user.ShowWindow(window, 9)                               # as big as it was before
+    theirs, mine = user.GetWindowThreadProcessId(wintypes.HWND(other), None), ctypes.WinDLL("kernel32").GetCurrentThreadId()
+    joined = theirs and theirs != mine and user.AttachThreadInput(mine, theirs, True)      # Windows only lets the program in front hand this over
+    try:
+        user.BringWindowToTop(window)
+        user.SetForegroundWindow(window)
+    finally:
+        if joined:
+            user.AttachThreadInput(mine, theirs, False)
+    return True
+
+
 def close(title):
     """Presses the cross of the windows with this title."""
     for window in _windows(title):

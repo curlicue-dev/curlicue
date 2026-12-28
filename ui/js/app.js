@@ -11,7 +11,7 @@ import { leaves, map } from "./map.js";
 import { side } from "./side.js";
 import { activity, files, gallery, timeline } from "./tabs.js";
 import { enter } from "./private.js";
-import { greet, talkRoom } from "./talk.js";
+import { bring, greet, talkRoom } from "./talk.js";
 import { describe, easelRoom } from "./easel.js";
 import { toyRoom } from "./playground.js";
 import { modelRoom } from "./models.js";
@@ -46,6 +46,9 @@ function go(there, text = "") {
   drawAll();
 }
 on("go", ({ to, text }) => go(to, text));
+/** Copied twice in another program: a new chat with it. It can be fetched once, so a window that opens later asks as well. */
+async function came() { const got = await post("anywhere", {}, true); if (got?.text) { bring(got.text); go("chat"); } }
+on("anywhere", came);
 
 // ---------------------------------------------------------------- the sidebar
 const studio = () => section === "agent" && Boolean(state.job) && !otherSide();
@@ -223,7 +226,7 @@ function visit({ to, chat, private: hidden }) {
 follow(() => otherSide() || section, visit);
 let opened = false;
 // A change of the job must not tear down a chat that is being written, so the other sections stay as they are
-on("reload", () => { pausing = false; drawNav(); drawTop(); if (section === "agent" || !opened) drawMain(); opened = true; });
+on("reload", () => { if (state.latest.anywhere) came(); pausing = false; drawNav(); drawTop(); if (section === "agent" || !opened) drawMain(); opened = true; });
 on("job", (before) => { if (before !== state.job.state) { pausing = false; drawBanner(); } refreshTop(); refreshTab(); refreshToy(); });
 on("model online settings jobs update", refreshTop);
 on("gauges", refreshAbout);

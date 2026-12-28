@@ -342,6 +342,7 @@ DEFAULT_SETTINGS = {
     "step_seconds": LIMITS.seconds,
     "memory_mb": LIMITS.memory_mb,
     "notes": True,                   # leave a map, a log and short descriptions in the project
+    "anywhere": False,               # Ctrl+C twice in any program brings the text here (harness/anywhere.py)
     "updates": True,                 # look for new versions of the app
     "toured": False,                 # the tour was seen, so it does not open by itself any more
     "projects": [],                  # extra folders: {"path": ..., "mode": "edit" | "read"}

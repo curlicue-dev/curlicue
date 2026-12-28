@@ -97,6 +97,12 @@ on("private-mode", () => {                                       // nothing of o
   if (!state.private) { picked = kept("model") || ""; thinking = kept("think") === "1"; efforts = savedEfforts(); tools = savedTools(); }
 });
 /** The next time Chat opens it is a new one. */
+/** Text from another program (harness/anywhere.py): it lies ready in a new chat, with what one mostly wants. */
+export function bring(text) { if (!state.private) current = ""; files = [{ name: "Copied text", text, note: `${text.split(/\s+/).length} words`, brought: true }]; images = []; aimed = null; }
+const HOME_TONGUE = (() => { try { return new Intl.DisplayNames(["en"], { type: "language" }).of(navigator.language.split("-")[0]); } catch { return "English"; } })();
+const WISHES = [["Explain it", "Explain this in simple words."], ["Fix the writing", "Correct the spelling and the grammar. Keep my words and my tone. Answer with the corrected text only."], ["Make it shorter", "Make this shorter, and keep what matters. Answer with the text only."], ["Make it friendlier", "Make this friendlier, but not longer. Answer with the text only."], ["Write a reply", "Write a short, friendly reply to this. Answer with the reply only."], [`Into ${HOME_TONGUE}`, `Translate this into ${HOME_TONGUE}. Answer with the translation only.`]];
+/** Somebody who reads English needs no translation of an English text. */
+const athome = (text) => HOME_TONGUE === "English" && (text.match(/\b(the|and|is|are|to|of|you|for|it)\b/gi) || []).length > text.split(/\s+/).length / 12;
 export const greet = () => { if (!state.private) current = ""; };
 
 const online = () => searching && navigator.onLine;
@@ -468,8 +474,9 @@ export function talkRoom() {
   const starters = h("div", { class: "starters", hidden: true }); let growing = null;
   /** What the tools that are on can do, for an empty chat. */
   function drawStarters(blank) {
-    const on = using(), key = `${blank}${on}`;
+    const brought = blank && files.some((f) => f.brought), on = using(), key = `${blank}${on}${brought}`;
     if (key === startKey) return;
+    if (brought) { startKey = key; growing?.cancel(); growing = null; const words = files.find((f) => f.brought).text; starters.replaceChildren(...WISHES.filter(([name]) => !name.startsWith("Into ") || !athome(words)).map(([name, words]) => h("button", { class: "chip", onclick: () => { input.value = draft = words; send(); } }, name))); starters.hidden = false; return; }
     const live = blank && startKey.startsWith("true") && !matchMedia("(prefers-reduced-motion: reduce)").matches, from = starters.hidden ? 0 : starters.offsetHeight;      // live: a tool was switched while you look at it
     startKey = key;
     const each = on.length > 3 ? 1 : on.length > 1 ? 2 : 3;
