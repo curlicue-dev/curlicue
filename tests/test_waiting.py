@@ -84,6 +84,13 @@ class Waiting(unittest.TestCase):
         apart = one(1) + "\nNow something quite different, with a long explanation of why it matters so much here.\n\nAnd one more paragraph.\n\n" + one(2)
         self.assertEqual(json.loads(self.js(show % json.dumps(apart)))[0], 2)
 
+    def test_a_recipe_for_more_people_is_worked_out_once(self):
+        block = lambda *amounts: "title: Pancakes\nserves: 4\nwanted: 10\n" + "\n".join(f"ingredient: {a} | {n}" for a, n in zip(amounts, ("flour", "eggs", "milk")))
+        said = json.loads(self.js("""(async () => { const { card, placing } = await import('/js/cards.js'); placing('t' + Math.random());
+          const text = (source) => card('recipe', source, false, { before: () => 'For 4: 250 g flour, 3 eggs, 500 ml milk. I need it for 10.' }).textContent;
+          return JSON.stringify([%s, %s].map((s) => { const t = text(s); return [t.includes('Serves 10'), t.includes('625 g'), t.includes('1562')]; })); })()""" % (json.dumps(block("250 g", "3", "500 ml")), json.dumps(block("625 g", "7.5", "1250 ml")))))
+        self.assertEqual(said, [[True, True, False]] * 2)
+
     @unittest.skipUnless(config.SANDBOX_PYTHON.exists(), "needs the sandbox's Python")
     def test_typing_into_a_program(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as box, mock.patch.object(config, "PROJECTS_DIR", Path(box)):

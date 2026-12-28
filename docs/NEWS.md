@@ -2,6 +2,22 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.23.0
+
+Small models answer in the right way more often, and money sums come out right.
+
+### New
+- **Interest, loans and savings**: ask what a loan costs each month, what your savings come to or what a car is worth in six years. The app now works these out itself, and you can change every number. Before, the model wrote the formula, and small ones often got it wrong
+- **A recipe for more or fewer people**: give the amounts you have and say for how many you want it. The app does the sums, not the model
+
+### Better
+- **The right kind of answer**: with all tools on, a poem or a letter is text and a trip is a map. Before, small models often made a web page of them. In our test with a 4B model 54 of 54 questions got the right kind, before it was 45
+- A chat that you start from another program is called after the text you brought, not after the button you pressed
+- A place that a model names twice is on the map once
+
+### Fixed
+- **Phone**: a chat with a long title was wider than the screen, so that text was cut off on the right
+
 ## 1.22.1
 
 Your PCs hear from each other at once.
