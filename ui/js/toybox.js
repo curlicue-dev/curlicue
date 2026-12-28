@@ -68,7 +68,7 @@ function saving() {
 }
 
 /** The games that count something, and what. */
-const COUNTS = { pinball: "points", pegshooter: "points", run: "acorns", stack: "floors", tetris: "lines", sandtetris: "grains", chain: "%", merge: "points", hole: "points", bricks: "bricks in a row", swing: "levels in a row", space: "points", match: "points", hands: "wins in a row" };
+const COUNTS = { pinball: "points", pegshooter: "points", run: "acorns", stack: "floors", tetris: "lines", sandtetris: "grains", chain: "%", merge: "points", hole: "points", bricks: "bricks in a row", swing: "levels in a row", space: "points", match: "points", hands: "wins in a row", blackjack: "chips", poker: "chips", lastleaf: "wins in a row" };
 /** The best that the person has reached in a game. A toy only offers what was played by hand from the start: what it reaches by itself is never kept. In private mode nothing is kept either. */
 export function scores(name) {
   const key = `toy-${name === "run" ? "acornrun" : name}`; let best = 0;

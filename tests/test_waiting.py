@@ -511,6 +511,46 @@ class Waiting(unittest.TestCase):
             self.assertGreater(said[2], 5, name)
             self.assertEqual(said[3:], [False, True, 1, False], name)
 
+    def test_the_rules_of_the_card_games(self):
+        """Every hand of five cards there is gives the numbers that everybody knows, and no chip and no card gets lost in thousands of games."""
+        said = self.toy("""const R = await import('/js/card_rules.js'), all = Array.from({ length: 52 }, (_, i) => ({ suit: i % 4, rank: 1 + Math.floor(i / 4) })), kinds = Array(9).fill(0);
+            for (let a = 0; a < 48; a++) for (let b = a + 1; b < 49; b++) for (let c = b + 1; c < 50; c++) for (let d = c + 1; d < 51; d++) for (let e = d + 1; e < 52; e++) kinds[Math.floor(R.worth([all[a], all[b], all[c], all[d], all[e]]) / 759375)]++;
+            return kinds;""")
+        self.assertEqual(said, [1302540, 1098240, 123552, 54912, 10200, 5108, 3744, 624, 40])
+        said = self.toy("""const R = await import('/js/card_rules.js'), C = (text) => text.split(' ').map((t) => ({ suit: 'shcd'.indexOf(t.at(-1)), rank: { A: 1, J: 11, Q: 12, K: 13 }[t.slice(0, -1)] || Number(t.slice(0, -1)) })), more = (a, b) => R.worth(C(a)) > R.worth(C(b));
+            const seven = [more('As Ah 2c 3d 9s Jh Kd', 'Ks Kh 2c 3d 9s Jh Ad'), more('As 2h 3c 4d 5s Jh Kd', 'As Ah Ac 4d 9s Jh Kd'), more('2s 2h 2c 3d 3s Kh Kd', '2s 2h 2c 3d 3s Qh Qd'), R.worth(C('As Kh Qc Jd 10s 2h 3d')) === R.worth(C('Ah Kc Qd Js 10h 2h 3d')), more('2s 4s 6s 8s 10s Ah Ad', 'As Kh Qc Jd 10s Ah Ad')];
+            const sums = ['As Kh', 'As As 9h', 'As 6h Kd', 'Ks Qs 2h', 'As As As As'].map((t) => { const v = R.total(C(t)); return [v.n, v.soft]; }), back = [['As Kh', '10s 9h'], ['As Kh', 'Ah Qd'], ['10s 9h 2d', 'Ah Qd'], ['Ks Qs 2h', '10s 6h 8d'], ['Ks 9s', '10s 9h'], ['Ks 8s', '10s 6h 8d']].map(([a, b]) => R.paid(C(a), C(b)));
+            // three with different chips: the one with few chips can only win that much from each
+            const side = new R.Poker([100, 300, 500]); side.start(); Object.assign(side.players[0], { cards: C('As Ah'), chips: 0, put: 100, bet: 0, out: false }); Object.assign(side.players[1], { cards: C('Ks Kh'), chips: 0, put: 300, bet: 0, out: false }); Object.assign(side.players[2], { cards: C('2s 7h'), chips: 0, put: 500, bet: 0, out: false }); side.board = C('3c 4d 9s Jh Qd'); side.end();
+            let bad = 0, longest = 0, showdowns = 0; for (let g = 0; g < 1500; g++) { const n = 2 + g % 4, t = new R.Poker(Array.from({ length: n }, () => 20 + Math.floor(Math.random() * 60) * 10)), sum = () => t.players.reduce((s, p) => s + p.chips + p.put, 0), was = sum();
+                for (let h = 0; h < 6 && t.players.filter((p) => p.chips > 0).length > 1; h++) { t.start(); let k = 0; while (!t.over && k++ < 400) { const p = t.players[t.turn], m = t.may(), r = Math.random(); if (p.out || p.chips <= 0) bad++; t.act(r < 0.15 ? 'fold' : r < 0.45 && m.to ? 'raise' : 'call', m.from + Math.random() * (m.to - m.from)); if (sum() !== was || t.players.some((q) => q.chips < 0)) bad++; } longest = Math.max(longest, k); if (t.shown) { showdowns++; if (t.board.length !== 5) bad++; } } }
+            const wins = [0, 0, 0, 0]; let lost = 0, stuck = 0; for (let g = 0; g < 400; g++) { const t = new R.LastLeaf(4), start = t.turn; t.turn = g % 4; let k = 0; while (t.winner < 0 && k++ < 3000) { const p = t.choose(); if (p) { if (!t.lay(...p)) stuck++; } else if (t.drawn) t.pass(); else t.draw(); if (new Set([...t.stock, ...t.pile, ...t.hands.flat()]).size !== 108 || t.stock.length + t.pile.length + t.hands.flat().length !== 108) lost++; } if (t.winner < 0) stuck++; else wins[(t.winner - g % 4 + 4) % 4]++; }
+            return { seven, sums, back, side: side.won, bad, longest, showdowns, lost, stuck, wins, aces: R.chance(C('As Ah'), [], 1, 4000), poor: R.chance(C('2s 7h'), [], 1, 4000) };""")
+        self.assertEqual(said["seven"], [True] * 5)
+        self.assertEqual(said["sums"], [[21, True], [21, True], [17, False], [22, False], [14, True]])
+        self.assertEqual(said["back"], [2.5, 1, 0, 0, 1, 2])
+        self.assertEqual(said["side"], [300, 400, 200])
+        self.assertEqual([said["bad"], said["lost"], said["stuck"]], [0, 0, 0])
+        self.assertTrue(said["showdowns"] > 300 and said["longest"] < 100, said)
+        self.assertTrue(min(said["wins"]) > 50, said["wins"])
+        self.assertTrue(0.82 < said["aces"] < 0.88 and 0.31 < said["poor"] < 0.39, said)             # known: 0.85 and 0.35
+
+    def test_the_card_tables_with_the_mouse(self):
+        said = self.toy("""for (const n of ['blackjack', 'poker', 'lastleaf']) localStorage.removeItem('toy-' + n); const out = {}, go = (t, n, mouse = null) => { for (let k = 0; k < n; k++) frame(t, mouse); }, key = (t, id) => { const b = t.now().buttons.find((x) => x[0] === id && x[3]); if (b) t.poke(b[1], b[2]); return Boolean(b); };
+            let t = TOYS.blackjack.make(900, 560); go(t, 4000); out.alone = localStorage.getItem('toy-blackjack'); t.poke(0, 0); frame(t); out.sat = [t.now().chips, t.now().state]; let rounds = 0, wrong = 0, most = 500;
+            for (let k = 0; k < 9000 && rounds < 40; k++) { frame(t); const n = t.now(); if (n.state === 'bet') { if (n.chips + n.on !== n.chips) wrong++; most = Math.max(most, n.chips); if (n.chips < 10) break; if (key(t, 'deal')) rounds++; } else if (n.state === 'play' && n.still) key(t, n.mine_n < 16 ? 'hit' : 'stand'); }
+            out.jack = [rounds > 9, wrong]; frame(t); out.kept = [Number(localStorage.getItem('toy-blackjack')), most];
+            t = TOYS.poker.make(900, 560); go(t, 5000); out.alone2 = localStorage.getItem('toy-poker'); t.poke(0, 0); let mine = 0, peeked = 0, sums = new Set(); for (let k = 0; k < 30000 && mine < 30; k++) { frame(t); const n = t.now(); if (!n.words && !n.over && n.up.some(([who, up]) => who && up)) peeked++; if (n.over && n.words) sums.add(n.chips.reduce((a, b) => a + b, 0) % 1000); if (n.yours) { frame(t); if (key(t, 'call')) mine++; } else if (n.words) key(t, n.lost ? 'fresh' : 'next'); }
+            out.poker = [mine, peeked, [...sums]];
+            t = TOYS.lastleaf.make(900, 560); go(t, 3000); t.poke(0, 0); let laid = 0, games = 0, refused = 0; for (let k = 0; k < 60000 && games < 3; k++) { frame(t); const n = t.now(); if (n.ended) { games++; go(t, 60); t.poke(0, 0); continue; } if (!n.yours) continue; if (n.asks) { t.poke(...n.petals[2]); frame(t); if (t.now().leaf !== 2) refused++; continue; } const c = n.hand.find((x) => x.fits), no = n.hand.find((x) => !x.fits); if (no) { t.poke(no.x - 20, no.y); if (t.now().counts[0] !== n.counts[0]) refused += 10; } if (c) { t.poke(c.x - 24, c.y); laid++; } else t.poke(...n.stock); }
+            out.leaf = [games, laid > 5, refused]; return out;""")
+        self.assertEqual([said["alone"], said["alone2"]], [None, None])
+        self.assertEqual(said["sat"], [500, "bet"])
+        self.assertEqual(said["jack"], [True, 0])
+        self.assertEqual(said["kept"][0], said["kept"][1] if said["kept"][1] > 500 else 0)
+        self.assertEqual(said["poker"], [30, 0, [0]])
+        self.assertEqual(said["leaf"], [3, True, 0])
+
     def test_forest_match(self):
         """Every swap that counts makes a row of three, what falls down fills the board, and only a round played by hand counts."""
         said = self.toy("""localStorage.removeItem('toy-match'); const t = TOYS.match.make(700, 600), settle = () => { let k = 0; do frame(t); while (t.now().state !== 'idle' && k++ < 4000); return k; }; settle();
@@ -553,7 +593,7 @@ class Waiting(unittest.TestCase):
 
     def test_new_toys_wear_a_tag_until_the_next_series(self):
         said = self.toy("""const { state } = await import('/js/state.js'), { isNew, groups, inGroup } = await import('/js/toy_shelf.js'), real = state.version, look = (v) => { state.version = v; const had = [Object.keys(TOYS).filter(isNew).sort(), groups().includes('New'), inGroup('New').length]; state.version = real; return had; };
-            return { real, first: look('1.16.0'), later: look('1.16.7'), next: look('1.17.0'), ten: look('1.1.0'), since: Object.values(TOYS).map((t) => t.since).filter(Boolean), without: Object.keys(TOYS).filter((n) => !TOYS[n].since).length };""")
+            return { real, first: look('1.16.0'), later: look('1.16.7'), next: look('99.0.0'), ten: look('1.1.0'), since: Object.values(TOYS).map((t) => t.since).filter(Boolean), without: Object.keys(TOYS).filter((n) => !TOYS[n].since).length };""")
         self.assertEqual(said["real"], config.VERSION)
         self.assertEqual(said["first"], [["fractal", "hands", "match"], True, 3])
         self.assertEqual(said["later"], said["first"])

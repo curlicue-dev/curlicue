@@ -3,14 +3,36 @@ import { any, between, disc } from "./toybox.js";
 import { sfx } from "./sound.js";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), PI = Math.PI, SERIF = 'Cambria, "Times New Roman", serif';
-const plate = (pen, x, y, w, h, r) => { pen.beginPath(); pen.roundRect(x, y, w, h, r); };
-const sheet = (w, h, sharp, paint) => { const c = document.createElement("canvas"); c.width = Math.max(1, Math.ceil(w * sharp)); c.height = Math.max(1, Math.ceil(h * sharp)); const p = c.getContext("2d"); p.scale(sharp, sharp); paint(p); return c; };
+export const plate = (pen, x, y, w, h, r) => { pen.beginPath(); pen.roundRect(x, y, w, h, r); };
+export const sheet = (w, h, sharp, paint) => { const c = document.createElement("canvas"); c.width = Math.max(1, Math.ceil(w * sharp)); c.height = Math.max(1, Math.ceil(h * sharp)); const p = c.getContext("2d"); p.scale(sharp, sharp); paint(p); return c; };
 
 // ---------------------------------------------------------------- patience
 const SIGNS = ["♠", "♥", "♣", "♦"], RANKS = ["", "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"], RED = "#b5342b", INK = "#24221f";
 const red = (c) => c.suit % 2 === 1;
 // Where the signs stand on a card, from the left and from the top, in parts of the inner field
 const PIPS = { 1: [[1, 2]], 2: [[1, 0], [1, 4]], 3: [[1, 0], [1, 2], [1, 4]], 4: [[0, 0], [2, 0], [0, 4], [2, 4]], 5: [[0, 0], [2, 0], [1, 2], [0, 4], [2, 4]], 6: [[0, 0], [2, 0], [0, 2], [2, 2], [0, 4], [2, 4]], 7: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2], [0, 4], [2, 4]], 8: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2], [1, 3], [0, 4], [2, 4]], 9: [[0, 0], [2, 0], [0, 1.33], [2, 1.33], [1, 2], [0, 2.67], [2, 2.67], [0, 4], [2, 4]], 10: [[0, 0], [2, 0], [1, 0.67], [0, 1.33], [2, 1.33], [0, 2.67], [2, 2.67], [1, 3.33], [0, 4], [2, 4]] };
+
+/** Paints playing cards of one size, each only once. The answer takes { suit, rank }, or nothing for the back. */
+export function cardLooks(cw, ch, sharp) {
+  const looks = new Map();
+  return function look(c) {
+    const key = c ? `${c.suit}-${c.rank}` : "back"; let made = looks.get(key); if (made) return made;
+    made = sheet(cw + 2, ch + 2, sharp, (p) => {
+      p.translate(1, 1); const R = cw * 0.075; p.fillStyle = "#fbf8f0"; plate(p, 0, 0, cw, ch, R); p.fill(); p.strokeStyle = "#0000004d"; p.lineWidth = Math.max(0.6, cw * 0.009); p.stroke(); p.textAlign = "center"; p.textBaseline = "middle";
+      if (!c) { const m = cw * 0.065; plate(p, m, m, cw - m * 2, ch - m * 2, R * 0.6); p.fillStyle = "#8f3a2e"; p.fill(); p.save(); p.clip(); p.strokeStyle = "#e8c9a4"; p.lineWidth = cw * 0.022; for (let y = 0; y < 7; y++) for (let x = 0; x < 5; x++) { const cx = m + (x + 0.5 + (y % 2 ? 0.5 : 0)) * cw * 0.2, cy = m + (y + 0.5) * ch * 0.137; p.beginPath(); for (let k = 0; k <= 26; k++) { const v = k / 26, a = v * 9.4 + PI, r = v * cw * 0.078; p.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); } p.stroke(); } p.restore(); plate(p, m * 1.6, m * 1.6, cw - m * 3.2, ch - m * 3.2, R * 0.4); p.stroke(); return; }
+      const colour = red(c) ? RED : INK, sign = SIGNS[c.suit] + "\uFE0E", put = (size, x, y, text = sign) => { p.font = `${text === sign ? "" : "700 "}${size}px ${text === sign ? '"Segoe UI Symbol"' : SERIF}`; p.fillText(text, x, y); }; p.fillStyle = colour;
+      const corner = () => { put(cw * 0.235, cw * 0.14, ch * 0.09, RANKS[c.rank]); put(cw * 0.2, cw * 0.14, ch * 0.225); }; const both = (paint) => { paint(); p.save(); p.translate(cw, ch); p.rotate(PI); paint(); p.restore(); }; both(corner);
+      if (c.rank < 11) { const size = c.rank === 1 ? cw * 0.62 : cw * 0.25; for (const [x, y] of PIPS[c.rank]) { const px = cw * (0.32 + x * 0.18), py = ch * (0.17 + y * 0.165); if (y > 2) { p.save(); p.translate(px, py); p.rotate(PI); put(size, 0, 0); p.restore(); } else put(size, px, py); } return; }
+      // the court: two halves, one upside down, with a crown, a coronet or a feather
+      const x = cw * 0.27, y = ch * 0.1, W = cw * 0.46, H = ch * 0.8, dye = red(c) ? ["#b5342b", "#e3b04b"] : ["#33506b", "#d3a13f"]; plate(p, x, y, W, H, cw * 0.02); p.fillStyle = "#f3ead3"; p.fill();
+      both(() => { p.save(); p.beginPath(); p.moveTo(x, y); p.lineTo(x + W, y); p.lineTo(x + W, y + H * 0.42); p.lineTo(x, y + H * 0.58); p.clip(); const m = x + W / 2, f = y + H * 0.27; p.fillStyle = dye[0]; p.beginPath(); p.moveTo(x, y + H * 0.62); p.quadraticCurveTo(x, y + H * 0.4, m, y + H * 0.38); p.quadraticCurveTo(x + W, y + H * 0.4, x + W, y + H * 0.62); p.fill(); p.fillStyle = dye[1]; p.beginPath(); p.moveTo(m - W * 0.13, y + H * 0.385); p.lineTo(m, y + H * 0.52); p.lineTo(m + W * 0.13, y + H * 0.385); p.fill();
+        p.fillStyle = c.rank === 11 ? "#7a4a2a" : c.rank === 12 ? "#c98b3c" : "#6d6258"; p.beginPath(); p.ellipse(m, f, W * 0.27, H * 0.125, 0, 0, 7); p.fill(); p.fillRect(m - W * 0.27, f, W * 0.54, H * (c.rank === 12 ? 0.12 : 0.06)); p.fillStyle = "#f5d9bb"; p.beginPath(); p.ellipse(m, f + H * 0.015, W * 0.185, H * 0.1, 0, 0, 7); p.fill(); if (c.rank === 13) { p.fillStyle = "#6d6258"; p.beginPath(); p.ellipse(m, f + H * 0.075, W * 0.17, H * 0.065, 0, 0, PI); p.fill(); }
+        p.fillStyle = INK; for (const s of [-1, 1]) disc(p, m + s * W * 0.075, f + H * 0.005, cw * 0.011); p.strokeStyle = "#a8543c"; p.lineWidth = cw * 0.011; p.beginPath(); p.arc(m, f + H * 0.04, W * 0.05, 0.3, 2.8); p.stroke();
+        p.fillStyle = dye[1]; const b = f - H * 0.085; if (c.rank === 11) { p.fillStyle = dye[0]; p.beginPath(); p.ellipse(m, b, W * 0.31, H * 0.042, -0.1, 0, 7); p.fill(); p.fillStyle = dye[1]; p.beginPath(); p.ellipse(m + W * 0.24, b - H * 0.045, W * 0.055, H * 0.085, 0.6, 0, 7); p.fill(); } else { const n = c.rank === 13 ? 3 : 5, high = c.rank === 13 ? 0.105 : 0.07; p.beginPath(); p.moveTo(m - W * 0.28, b + H * 0.02); for (let k = 0; k <= n * 2; k++) p.lineTo(m + W * (-0.3 + k / (n * 2) * 0.6), b - H * (k % 2 ? 0.01 : high)); p.lineTo(m + W * 0.28, b + H * 0.02); p.fill(); p.fillStyle = dye[0]; for (let k = 0; k <= n; k++) disc(p, m + W * (-0.3 + k / n * 0.6), b - H * high, cw * 0.017); } p.restore(); });
+      p.strokeStyle = colour; p.lineWidth = Math.max(0.7, cw * 0.011); plate(p, x, y, W, H, cw * 0.02); p.stroke(); p.fillStyle = colour; both(() => put(cw * 0.15, x + W * 0.19, y + H * 0.085));
+    }); looks.set(key, made); return made;
+  };
+}
 
 /** Deals cards and looks for a way to win by simple rules. Answers the deal and all the moves, or null. */
 function attempt() {
@@ -38,25 +60,9 @@ export function winnable() { for (;;) { const game = attempt(); if (game) return
 
 /** Patience with a deal that can be won. At the end the cards jump off their piles and leave their tracks, like in the old days. */
 function patienceToy(w, tall) {
-  const cw = Math.min(w / 9.2, tall / 5.6), ch = cw * 1.42, gap = Math.min(cw * 0.26, (w - cw * 7) / 8), left = -(cw * 7 + gap * 6) / 2, top = -tall / 2 + Math.max(tall * 0.035, 8), sharp = Math.min(2, Math.max(1, 1000 / tall)), looks = new Map();
+  const cw = Math.min(w / 9.2, tall / 5.6), ch = cw * 1.42, gap = Math.min(cw * 0.26, (w - cw * 7) / 8), left = -(cw * 7 + gap * 6) / 2, top = -tall / 2 + Math.max(tall * 0.035, 8), sharp = Math.min(2, Math.max(1, 1000 / tall));
   const spotX = (i) => left + i * (cw + gap), second = top + ch + Math.max(tall * 0.045, 9);
-  function look(c) {
-    const key = c ? `${c.suit}-${c.rank}` : "back"; let made = looks.get(key); if (made) return made;
-    made = sheet(cw + 2, ch + 2, sharp, (p) => {
-      p.translate(1, 1); const R = cw * 0.075; p.fillStyle = "#fbf8f0"; plate(p, 0, 0, cw, ch, R); p.fill(); p.strokeStyle = "#0000004d"; p.lineWidth = Math.max(0.6, cw * 0.009); p.stroke(); p.textAlign = "center"; p.textBaseline = "middle";
-      if (!c) { const m = cw * 0.065; plate(p, m, m, cw - m * 2, ch - m * 2, R * 0.6); p.fillStyle = "#8f3a2e"; p.fill(); p.save(); p.clip(); p.strokeStyle = "#e8c9a4"; p.lineWidth = cw * 0.022; for (let y = 0; y < 7; y++) for (let x = 0; x < 5; x++) { const cx = m + (x + 0.5 + (y % 2 ? 0.5 : 0)) * cw * 0.2, cy = m + (y + 0.5) * ch * 0.137; p.beginPath(); for (let k = 0; k <= 26; k++) { const v = k / 26, a = v * 9.4 + PI, r = v * cw * 0.078; p.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); } p.stroke(); } p.restore(); plate(p, m * 1.6, m * 1.6, cw - m * 3.2, ch - m * 3.2, R * 0.4); p.stroke(); return; }
-      const colour = red(c) ? RED : INK, sign = SIGNS[c.suit] + "\uFE0E", put = (size, x, y, text = sign) => { p.font = `${text === sign ? "" : "700 "}${size}px ${text === sign ? '"Segoe UI Symbol"' : SERIF}`; p.fillText(text, x, y); }; p.fillStyle = colour;
-      const corner = () => { put(cw * 0.235, cw * 0.14, ch * 0.09, RANKS[c.rank]); put(cw * 0.2, cw * 0.14, ch * 0.225); }; const both = (paint) => { paint(); p.save(); p.translate(cw, ch); p.rotate(PI); paint(); p.restore(); }; both(corner);
-      if (c.rank < 11) { const size = c.rank === 1 ? cw * 0.62 : cw * 0.25; for (const [x, y] of PIPS[c.rank]) { const px = cw * (0.32 + x * 0.18), py = ch * (0.17 + y * 0.165); if (y > 2) { p.save(); p.translate(px, py); p.rotate(PI); put(size, 0, 0); p.restore(); } else put(size, px, py); } return; }
-      // the court: two halves, one upside down, with a crown, a coronet or a feather
-      const x = cw * 0.27, y = ch * 0.1, W = cw * 0.46, H = ch * 0.8, dye = red(c) ? ["#b5342b", "#e3b04b"] : ["#33506b", "#d3a13f"]; plate(p, x, y, W, H, cw * 0.02); p.fillStyle = "#f3ead3"; p.fill();
-      both(() => { p.save(); p.beginPath(); p.moveTo(x, y); p.lineTo(x + W, y); p.lineTo(x + W, y + H * 0.42); p.lineTo(x, y + H * 0.58); p.clip(); const m = x + W / 2, f = y + H * 0.27; p.fillStyle = dye[0]; p.beginPath(); p.moveTo(x, y + H * 0.62); p.quadraticCurveTo(x, y + H * 0.4, m, y + H * 0.38); p.quadraticCurveTo(x + W, y + H * 0.4, x + W, y + H * 0.62); p.fill(); p.fillStyle = dye[1]; p.beginPath(); p.moveTo(m - W * 0.13, y + H * 0.385); p.lineTo(m, y + H * 0.52); p.lineTo(m + W * 0.13, y + H * 0.385); p.fill();
-        p.fillStyle = c.rank === 11 ? "#7a4a2a" : c.rank === 12 ? "#c98b3c" : "#6d6258"; p.beginPath(); p.ellipse(m, f, W * 0.27, H * 0.125, 0, 0, 7); p.fill(); p.fillRect(m - W * 0.27, f, W * 0.54, H * (c.rank === 12 ? 0.12 : 0.06)); p.fillStyle = "#f5d9bb"; p.beginPath(); p.ellipse(m, f + H * 0.015, W * 0.185, H * 0.1, 0, 0, 7); p.fill(); if (c.rank === 13) { p.fillStyle = "#6d6258"; p.beginPath(); p.ellipse(m, f + H * 0.075, W * 0.17, H * 0.065, 0, 0, PI); p.fill(); }
-        p.fillStyle = INK; for (const s of [-1, 1]) disc(p, m + s * W * 0.075, f + H * 0.005, cw * 0.011); p.strokeStyle = "#a8543c"; p.lineWidth = cw * 0.011; p.beginPath(); p.arc(m, f + H * 0.04, W * 0.05, 0.3, 2.8); p.stroke();
-        p.fillStyle = dye[1]; const b = f - H * 0.085; if (c.rank === 11) { p.fillStyle = dye[0]; p.beginPath(); p.ellipse(m, b, W * 0.31, H * 0.042, -0.1, 0, 7); p.fill(); p.fillStyle = dye[1]; p.beginPath(); p.ellipse(m + W * 0.24, b - H * 0.045, W * 0.055, H * 0.085, 0.6, 0, 7); p.fill(); } else { const n = c.rank === 13 ? 3 : 5, high = c.rank === 13 ? 0.105 : 0.07; p.beginPath(); p.moveTo(m - W * 0.28, b + H * 0.02); for (let k = 0; k <= n * 2; k++) p.lineTo(m + W * (-0.3 + k / (n * 2) * 0.6), b - H * (k % 2 ? 0.01 : high)); p.lineTo(m + W * 0.28, b + H * 0.02); p.fill(); p.fillStyle = dye[0]; for (let k = 0; k <= n; k++) disc(p, m + W * (-0.3 + k / n * 0.6), b - H * high, cw * 0.017); } p.restore(); });
-      p.strokeStyle = colour; p.lineWidth = Math.max(0.7, cw * 0.011); plate(p, x, y, W, H, cw * 0.02); p.stroke(); p.fillStyle = colour; both(() => put(cw * 0.15, x + W * 0.19, y + H * 0.085));
-    }); looks.set(key, made); return made;
-  }
+  const look = cardLooks(cw, ch, sharp);
   const cloth = sheet(w, tall, Math.min(1.5, sharp), (p) => { p.fillStyle = "#2f5a49"; p.fillRect(0, 0, w, tall); for (let k = 0; k < w * tall / 26; k++) { p.fillStyle = k % 2 ? "#ffffff0a" : "#0000000d"; p.fillRect(Math.random() * w, Math.random() * tall, 1.3, 1.3); } const g = p.createRadialGradient(w / 2, tall * 0.42, tall * 0.25, w / 2, tall / 2, Math.hypot(w, tall) * 0.58); g.addColorStop(0, "#ffffff12"); g.addColorStop(1, "#00000059"); p.fillStyle = g; p.fillRect(0, 0, w, tall); });
   const tracks = sheet(w, tall, Math.min(1.5, sharp), () => {}), brush = tracks.getContext("2d"), TS = tracks.width / w;
   let game, cards, step, wait, state, fly = [], order = [], due = 0, ended = 0, time = 0, count = 0, height = 0;

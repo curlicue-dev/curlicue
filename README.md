@@ -27,7 +27,7 @@
   <tr>
     <td width="33%"><img src="docs/art/cooking.png" alt="The cooking view of a recipe, with a timer"><br><b>Recipes you cook from</b>, step by step, with timers</td>
     <td width="33%"><img src="docs/art/agent.png" alt="The agent working on a Snake game"><br><b>An agent</b> that plans, writes tests, and codes until they pass</td>
-    <td width="33%"><img src="docs/art/toys.png" alt="A toy with balls and rings"><br><b>90 toys</b> for while you wait</td>
+    <td width="33%"><img src="docs/art/toys.png" alt="A toy with balls and rings"><br><b>93 toys</b> for while you wait</td>
   </tr>
 </table>
 
@@ -45,7 +45,7 @@ Your chats and pictures never leave your computer, unless you set up sync betwee
 | **Code** | A side of the Agent section for code that you have already: choose a folder, say what to change, mend or build, and a model does it step by step with [opencode](https://opencode.ai) as its engine. Each change to a file can be undone, and commands are asked about first. **Test** gives your models 12 small projects and scores them. |
 | **Tasks** | A side of the Agent section: a model does something at a set time and tells you what came of it, such as the morning news, a page to watch, or a price to write down each day. You choose per task whether it may search the web, read pages in a hidden browser, press and fill in there, keep files, or use your connectors. Tasks run while Curlicue is open, or in the background if you switch that on, and the computer must be awake. |
 | **Computer** | A side of the Agent section: say what should happen on this computer, and a model does it step by step: finding, reading, sorting and changing files, running commands, opening programs and pages, searching the web, and looking at the screen if it can see. It asks before it changes anything outside of its own folder, shows what it wants to do first, and changes to files can be undone. **Test** gives your models 16 jobs from easy to hard and scores them, so you can see which one suits it. |
-| **Toys** | 90 little things to play with, also while you wait |
+| **Toys** | 93 little things to play with, also while you wait |
 | **Models** | **Find my best model** gets one that suits your computer, makes it as fast as it can be while you are away, and with several of them finds out which is best for what. Or choose yourself: Curlicue suggests models that fit, or finds others on Hugging Face, and downloads them one after another. Picture and video models too: one press fetches everything that they need. **Set it up** does the rest in one press: it fetches a predictor (a tiny model that guesses the next words) if there is one, finds the fastest settings by measuring them, and tests the result. For who wants to know more: tests of knowledge and coding, a comparison, a report, and longer tuning |
 
 **Private mode** is a switch in the corner of Chat and Image. It works with every model. Nothing is saved or logged, your memory and instructions stay out of it, and leaving wipes it. Windows' own swap file is out of its reach.
