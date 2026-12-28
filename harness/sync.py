@@ -219,8 +219,8 @@ class Sync:
                 entry.update(with_pictures(out))
         return json.dumps(talk, sort_keys=True, ensure_ascii=False, indent=0).encode(), blobs
 
-    def unpack(self, name, data):
-        """A chat from the cloud, checked before it goes into the app: it came from outside."""
+    def unpack(self, name, data, own=()):
+        """A chat from the cloud, checked before it goes into the app: it came from outside. own: {name: contents} of the pictures that the chat has here already."""
         talk = json.loads(data)
         if not isinstance(talk, dict) or talk.get("id") != name or not isinstance(talk.get("entries"), list) or not isinstance(talk.get("title"), str) or not isinstance(talk.get("updated"), (int, float)):
             raise ValueError("no chat")
@@ -231,7 +231,8 @@ class Sync:
             for at, image in enumerate(pictures_of(entry)):
                 kind = BLOB.fullmatch(str(image).removeprefix("blob:"))
                 file = self.mirror / "blobs" / kind[0] if kind else None
-                if file and file.is_file() and digest(picture := file.read_bytes()) == kind[1]:
+                picture = own[kind[0]] if kind and kind[0] in own else file.read_bytes() if file and file.is_file() else None      # its own first: the folder may never have had them
+                if picture is not None and digest(picture) == kind[1]:
                     out.append(f"data:image/{kind[2]};base64,{base64.b64encode(picture).decode()}")
                 elif kind:
                     away[str(at)] = f"blob:{kind[0]}"
@@ -292,7 +293,7 @@ class Sync:
                 if data is None:
                     self.talk.throw(file)                        # it can be brought back in the Chat section
                 else:
-                    talk = self.unpack(key, data)
+                    talk = self.unpack(key, data, now[1] if now else ())
                     file.parent.mkdir(parents=True, exist_ok=True)
                     self.talk._save(talk)
                 if self.talk.open and self.talk.open["id"] == key:      # the copy in memory is old now

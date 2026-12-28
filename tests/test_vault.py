@@ -137,6 +137,32 @@ class OnTheServer(Base):
         self.assertEqual((entry[0]["image"], entry[0]["images"], entry[-1]["text"], "away" in entry[0]), (image(1), [image(2), image(3)], "Better", False))
         self.assertEqual(self.a.drawn(), ["x.png"])
 
+    def test_both_had_the_chat_already(self):
+        """After a move from a repository, or after connecting anew: nothing is sent for this chat, so its pictures were never put aside."""
+        image = "data:image/png;base64," + base64.b64encode(test_sync.PNG).decode()
+        for pc in (self.a, self.b):
+            pc.chat("a", "Look", "Nice", image=image, updated=1000)
+        self.a.go(), self.b.go(), self.a.go()
+        self.b.chat("a", "Look", "Nice", "And now?", image=image, updated=2000)
+        self.b.go(), self.a.go()
+        self.assertEqual(self.a.texts("a"), ["Look", "Nice", "And now?"])
+        self.assertEqual(self.a.chats()["a"]["entries"][0].get("image"), image, "this PC had the picture, and still has it")
+
+    def test_connected_anew(self):
+        image = "data:image/png;base64," + base64.b64encode(test_sync.PNG).decode()
+        self.a.chat("a", "Look", "Nice", image=image, updated=1000)
+        self.a.go(), self.b.go()
+        with self.a:
+            self.a.sync.disconnect()
+        self.a.go()
+        with self.b:
+            talk = self.b.room._load("a" * 16)
+            talk["title"] = "Another name"
+            self.b.room._save(talk)
+        self.b.go(), self.a.go()
+        there = self.a.chats()["a"]
+        self.assertEqual((there["title"], there["entries"][0].get("image")), ("Another name", image))
+
     def test_a_second_computer_with_a_code(self):
         self.a.chat("a", "One")
         with self.a:
