@@ -123,6 +123,18 @@ class ThroughTheCloud(Pair):
         self.b.go(), self.a.go()                                 # it is not gone after all
         self.assertEqual(len(self.names(self.a)), 1)
 
+    def test_the_full_answers_go_only_when_asked(self):
+        sent = lambda: list((self.b.sync.mirror / "answers").glob("*")) if (self.b.sync.mirror / "answers").exists() else []
+        self.a.go(), self.b.go()
+        self.assertEqual(sent(), [])
+        key, m = next(iter(config.MODELS.items()))
+        self.a.sync.answers = devices.answers({key: {"quiz": {"rows": [{"question": "Why?", "answer": "Därum"}]}, "limit": {"most": 1}}, "private one": {"quiz": {}}}, self.a.home / "device.json")
+        self.a.go(), self.b.go()
+        self.assertEqual([f.stem for f in sent()], [self.a.said["id"]])
+        self.assertEqual(json.loads(sent()[0].read_text("utf-8"))["models"], [{"name": m.name, "file": m.path.name, "quiz": {"rows": [{"question": "Why?", "answer": "Därum"}]}}])
+        self.assertIsNone(self.a.sync.answers)                   # once
+        self.assertEqual(len(self.names(self.b)), 1)             # and it is no computer
+
     def test_no_result_is_no_reason_to_stop(self):
         def broken():
             raise OSError

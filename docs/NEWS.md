@@ -12,7 +12,9 @@ A fairer and harder comparison of your models, and you choose who does what for 
 - The installer shows where the app and the models go, and both can be changed
 
 ### Better
-- **Find my best model** is much harder: 54 questions and 8 real programming tasks for each model, instead of 18 and 4. For chatting it takes the one that knows and solves the most, and speed only decides when two are nearly equal. Compare your models once more: earlier results are not used
+- **Find my best model** is much harder: 54 questions and 8 real programming tasks for each model, instead of 18 and 4. For chatting it takes the one that knows and solves the most, and speed only decides when two are nearly equal. For speed it takes the fastest one whose answers are still good, so a tiny model that answers nonsense at once does not win. Compare your models once more: earlier results are not used
+- The result has a table with all models: knowledge, programming and speed
+- "Send full answers to my sync" puts everything that the models answered in the test into your own private repository, so you can read it on another computer. It happens only when you press it
 - Several questions become one quiz, and not a quiz for each question
 - A connector's address works without `https://` in front, and a problem is said in the form, where what you typed stays
 
@@ -21,7 +23,7 @@ A fairer and harder comparison of your models, and you choose who does what for 
 - The thoughts of a model no longer jump about while they are written
 - Models mix up the tools less often with what they are asked to make
 - The calculator shows names without underscores
-- After an update the old copy could go on in the background and send old results
+- After an update the old copy could go on in the background and send old results. Now only the copy that started last sends anything to sync
 
 ## 1.13.2
 

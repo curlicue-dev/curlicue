@@ -309,6 +309,10 @@ class Finder:
             pass
         self.tell({"type": "finder", **self.view()})
 
+    def _chosen(self, rows):
+        saved = self.saved.get("chosen", {})
+        return choose(rows) if len(rows) > 1 and saved and all(r["knows"] is not None for r in rows) else saved
+
     def view(self):
         saved = self.saved
         if saved["state"] == "off":
@@ -321,9 +325,10 @@ class Finder:
             rows.append({"key": item["key"], "name": item["name"], "failed": item.get("failed", ""), "usable": "check" in item["done"],
                          "steps": [{"id": s, "name": STEPS[s][0], "state": "done" if s in item["done"] else "now" if self.doing == (item["key"], s) or s == "get" and saved["state"] == "on" else "later"} for s in steps]})
         _, step = self._next()
+        rated = [self._row(i) for i in saved["models"] if not i.get("failed")] if saved["state"] == "done" else []      # chosen anew each time: a newer version may weigh them better
         found = {r["key"]: r for r in (self._row(i) for i in saved["models"] if i["key"] and "check" in i["done"])}
         return {"state": saved["state"], "goal": saved["goal"], "problem": saved.get("problem", ""), "waits": self.waits if saved["state"] == "on" else "", "now": saved["now"], "models": rows, "step": step,
-                "weight": STEPS[step][1] / whole if step else 0, "part": over / whole, "chosen": saved.get("chosen", {}), "found": found, "ready": any(r["usable"] for r in rows)}
+                "weight": STEPS[step][1] / whole if step else 0, "part": over / whole, "chosen": self._chosen(rated), "found": found, "ready": any(r["usable"] for r in rows)}
 
 
 def sense(row):
@@ -333,10 +338,13 @@ def sense(row):
 
 
 def choose(rows):
-    """The best key for each job: {chat, code, quick}. A small lead in a short test is chance, so then the quicker one wins."""
+    """The best key for each job: {chat, code, quick}. A small lead in a short test is chance, so then the quicker one wins.
+    quick is not simply the fastest: a tiny model that answers nonsense at once helps nobody. Only those near the best answers take part, and good answers count twice as much as speed."""
     able = [r for r in rows if r["right"] >= 5] or rows
     pleasant = [r for r in able if r["speed"] >= SLOW] or able
     top = max(map(sense, pleasant))
     chat = max((r for r in pleasant if sense(r) >= top - 0.07), key=lambda r: r["speed"])
     code = max(able, key=lambda r: (r["solved"] or 0, -r["tries"], -r["seconds"]))
-    return {"chat": chat["key"], "code": code["key"], "quick": max(able, key=lambda r: r["speed"])["key"]}
+    best = max(map(sense, able))
+    quick = max((r for r in able if sense(r) >= best - 0.3), key=lambda r: (sense(r) ** 2 * r["speed"], r["speed"]))
+    return {"chat": chat["key"], "code": code["key"], "quick": quick["key"]}

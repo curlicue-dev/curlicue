@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import threading
 import time
+import uuid
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -70,6 +71,8 @@ class Sync:
         self.lock, self.state, self.known = threading.Lock(), {"state": "off", "problem": "", "last": 0}, {}
         self.gone = set()                                        # computers to take off the list in the next round
         self.unsure, self.kept, self.sent = set(), set(), None   # things that could not be read just now, chats that stay on this PC, and how it looked after the last visit
+        self.turn = ""                                           # the mark of this copy of the app, see replaced()
+        self.answers = None                                      # (sign, contents) of the tests, when the user wants to send them along once
         self.report = None                                       # answers what this computer can do, for the others
         self.git_program = str(config.GIT) if config.GIT.exists() else shutil.which("git")
 
@@ -409,8 +412,11 @@ class Sync:
             if self.public(address):
                 raise CommandError("That repository is public: everybody could read your chats. Make it private first. Nothing was sent.")
             self.git("commit", "-q", "-m", f"From {self.name}", seconds=120)
+            if self.replaced():
+                raise CommandError("A newer copy of Curlicue is running. This one sends nothing any more.")
             self.git("push", "-q", address, "main:main", ask=ask, seconds=1800)
         self.gone.clear()
+        self.answers = None
         self._agree(address, new)
         return changed
 
@@ -427,8 +433,13 @@ class Sync:
             file = self.mirror / "devices" / f"{said[0]}.json"
             file.parent.mkdir(exist_ok=True)
             file.write_bytes(said[1])
+        if self.answers:
+            file = self.mirror / "answers" / f"{self.answers[0]}.json"
+            file.parent.mkdir(exist_ok=True)
+            file.write_bytes(self.answers[1])
         for key in self.gone:
-            (self.mirror / "devices" / f"{key}.json").unlink(missing_ok=True)
+            for folder in ("devices", "answers"):
+                (self.mirror / folder / f"{key}.json").unlink(missing_ok=True)
 
     def others(self):
         """The user's other computers, as they were in the last round."""
@@ -493,11 +504,13 @@ class Sync:
     def run(self, address="", ask=False):
         """One whole round. Answers whether it worked."""
         address = address or self.address()
-        if not address:
+        if not address or self.replaced():
             return False
         if not self.git_program:
             raise CommandError("This needs Git for Windows: git-scm.com")
         with self.lock:
+            if self.replaced():                                  # it started while this one waited for its turn
+                return False
             self._show(state="working", problem="")
             try:
                 for turn in range(4):
@@ -570,12 +583,23 @@ class Sync:
                     signs.append((file.name, info.st_mtime_ns, info.st_size))
                 except OSError:
                     pass
-        return hash((tuple(sorted(signs)), self._device()))
+        return hash((tuple(sorted(signs)), self._device(), self.answers))
+
+    def replaced(self):
+        """Whether a newer copy of the app has started on the same data. Then what this one knows is old, and it must not send anything any more."""
+        try:
+            return bool(self.turn) and (self.folder / "turn").read_text("utf-8") != self.turn
+        except OSError:
+            return False
 
     def watch(self):
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.turn = uuid.uuid4().hex
+        (self.folder / "turn").write_text(self.turn, "utf-8")
+
         def look():
             seen, visited = None, 0.0
-            while not self.closing.is_set():                     # after an update the old program waits for the new one: its results are old
+            while not self.closing.is_set() and not self.replaced():                     # after an update the old program waits for the new one: its results are old
                 try:
                     if self.address():
                         signs = self._signs()

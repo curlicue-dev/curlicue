@@ -25,7 +25,7 @@ const named = (key) => now.models.find((m) => m.key === key)?.name || "";
 
 /** The result as text, to send to somebody. It leaves this computer only when you paste it somewhere. */
 function resultText() {
-  const g = state.gauges, own = g?.gpu_own ? `, ${size(g.gpu_total * 2 ** 20)} on the graphics card` : "", jobs = { chat: "chatting", code: "writing code", quick: "quick answers" };
+  const g = state.gauges, own = g?.gpu_own ? `, ${size(g.gpu_total * 2 ** 20)} on the graphics card` : "", jobs = { chat: "chatting", code: "writing code", quick: "speed" };
   return [`Curlicue ${state.settings.news || ""}: the best model here`.replace(" :", ":"), g && `Memory: ${size(g.ram_total * 2 ** 20)}${own}`, `Asked for: ${GOALS.find(([key]) => key === now.goal)?.[2] || now.goal}`, ...Object.entries(jobs).map(([key, what]) => now.chosen[key] && `Best for ${what}: ${named(now.chosen[key])}`), "",
     ...now.models.map((m) => { const r = now.found[m.key]; return m.failed ? `${m.name}: did not run well` : `${m.name}: ${[r?.speed && `${Math.round(r.speed)} tokens a second`, r?.gain && `${r.gain}x as fast as when it arrived`, r?.of && `${r.right} of ${r.of} right`, r?.knows != null && `knowledge ${Math.round(r.knows * 100)}%`, r?.solved != null && `coding ${Math.round(r.solved * 100)}%`].filter(Boolean).join(", ")}`; })].filter((line) => line || line === "").join("\n");
 }
@@ -80,13 +80,19 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
       h("div", { class: "row wrap" }, usable && h("button", { class: "main", onclick: () => chat(usable.key) }, icon("chat"), "Start chatting"), stopped && h("button", { class: usable ? "" : "main", onclick: act("go_on") }, icon("play"), "Go on"),
         !stopped && ["away", "power"].includes(now.waits) && h("button", { onclick: act("hurry") }, icon("fast"), "Do it now"), stopped && h("button", { class: "quiet", onclick: act("forget") }, "Start over"))];
   }
+  function everyone() {
+    const part = (v) => v == null ? "–" : `${Math.round(v * 100)}%`, rows = now.models.map((m) => [m, now.found[m.key]]).filter(([, r]) => r);
+    return h("details", { class: "compare" }, h("summary", {}, "All results"), h("div", { class: "table-box" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Model"), ["Knowledge", "Programming", "Speed"].map((name) => h("th", { class: "num" }, name)))),
+      h("tbody", {}, rows.map(([m, r]) => h("tr", {}, h("td", {}, m.name), h("td", { class: "num" }, part(r.knows)), h("td", { class: "num" }, part(r.solved)), h("td", { class: "num" }, `${Math.round(r.speed)} tokens a second`)))))));
+  }
   function result() {
-    const { chat: talk, code, quick } = now.chosen, one = new Set([talk, code, quick]).size === 1, jobs = one ? [[talk, "For everything"]] : [[talk, "For chatting"], [code, "For writing code"], [quick, "For quick answers"]];
+    const { chat: talk, code, quick } = now.chosen, one = new Set([talk, code, quick]).size === 1, jobs = one ? [[talk, "For everything"]] : [[talk, "For chatting"], [code, "For writing code"], [quick, "For speed"]];
     return [h("h2", {}, "This is best on your computer"),
       h("div", { class: "firsts" }, jobs.map(([key, what]) => { const r = now.found[key]; return h("article", { class: "first-card" }, h("span", { class: "small muted" }, what), h("h3", {}, named(key)), h("p", { class: "small" }, `${pace(r?.speed || 0)}.`),
         r?.tuned && h("p", { class: "small find-gain" }, r.gain > 1.05 && icon("fast"), `${faster(r)}.`), h("div", { class: "row card-foot" }, h("button", { class: key === talk ? "main" : "", onclick: () => chat(key) }, icon("chat"), "Chat"))); })),
-      !one && h("p", { class: "small faint" }, "Found with 54 questions and 8 programming tasks on this computer. When two are nearly equal, the faster one is chosen."),
-      h("div", { class: "row wrap" }, !one && h("button", { onclick: async () => { if (await act("use")()) { localStorage.setItem("talk-model", talk); localStorage.setItem("coder-model", code); toast("Chat and Code use these now."); } } }, icon("check"), "Use these everywhere"), h("button", { class: "quiet", onclick: () => copy(resultText()) }, icon("copy"), "Copy result"), h("button", { class: "quiet", onclick: act("forget") }, "Look for another"))];
+      !one && h("p", { class: "small faint" }, "Found with 54 questions and 8 programming tasks on this computer. When two are nearly equal, the faster one is chosen. For speed, only models with good answers count."),
+      now.models.length > 1 && everyone(),
+      h("div", { class: "row wrap" }, !one && h("button", { onclick: async () => { if (await act("use")()) { localStorage.setItem("talk-model", talk); localStorage.setItem("coder-model", code); toast("Chat and Code use these now."); } } }, icon("check"), "Use these everywhere"), h("button", { class: "quiet", onclick: () => copy(resultText()) }, icon("copy"), "Copy result"), state.sync?.address && h("button", { class: "quiet", title: "Everything the models answered in this test, into your own private repository. Only when you press this", onclick: async (e) => { const b = e.currentTarget; b.disabled = true; const done = await post("send-answers"); b.disabled = false; if (done) toast(done.sent ? "The full answers are in your private repository." : "No connection just now. They go along with the next sync."); } }, icon("send"), "Send full answers to my sync"), h("button", { class: "quiet", onclick: act("forget") }, "Look for another"))];
   }
   function draw(forced) {
     if (!box.isConnected && there) return false;                 // the page was left

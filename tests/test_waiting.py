@@ -61,17 +61,17 @@ class Waiting(unittest.TestCase):
           box.style.cssText = 'position:fixed;inset:0;z-index:99;width:640px;background:#222'; box.append(flow.node); document.body.append(box);
           const words = 'so the user wants something that works and I should think about which of these many ways is good enough here before writing'.split(' ');
           let text = '', n = 0, jumps = 0, most = 0; const was = new Map();
-          const until = performance.now() + 9000;
-          while (performance.now() < until) {
+          let frames = 0; const end = performance.now() + 28000;
+          while (performance.now() < end && (frames++ < 300 || n - flow.node.querySelectorAll('span').length < 100)) {      // by what was written, not by the clock: a busy computer draws less often
             for (let k = 0; k < 3; k++) text += words[(n * 7 + (n++ >> 3)) % words.length] + ' ';
             flow.set(text); await new Promise(requestAnimationFrame);
             const all = [...flow.node.querySelectorAll('span')]; most = Math.max(most, all.length);
             for (const s of all.slice(-60, -1)) { const x = Math.round(s.getClientRects()[0]?.left ?? -1); if (was.has(s) && was.get(s) !== x) jumps++; was.set(s, x); }
           }
-          const gone = was.size - flow.node.querySelectorAll('span').length; box.remove(); return JSON.stringify({ jumps, most, gone }); })()""", 30))
+          const gone = n - flow.node.querySelectorAll('span').length; box.remove(); return JSON.stringify({ jumps, most, gone, frames }); })()""", 40))
         self.assertEqual(said["jumps"], 0, said)
         self.assertLess(said["most"], 900)                       # and it does not grow for ever
-        self.assertGreater(said["gone"], 0)
+        self.assertGreater(said["gone"], 50, said)
 
     def test_a_block_for_every_question_is_one_quiz(self):
         one = lambda n: f"```quiz\ntitle: Question {n}\nq: What is {n}?\nright: Number {n}\nwrong: Nothing\nwhy: It is number {n}.\n```\n"

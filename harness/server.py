@@ -716,7 +716,7 @@ class Handler(LocalHandler):
             getattr(finder, d["do"])()
         elif d["do"] == "use":                                   # the agent plans with the one and writes with the other
             for role, job in (("planner", "chat"), ("coder", "code")):
-                if key := finder.saved.get("chosen", {}).get(job):
+                if key := finder.view().get("chosen", {}).get(job):
                     self.server.shop.give_role(role, key)
         else:
             raise CommandError("That is not known.")
@@ -808,6 +808,14 @@ class Handler(LocalHandler):
         sync = self.server.sync
         others = sync.others()
         return devices.compare(sync.report(), others, verdict) if others else {"computers": [], "rows": []}
+
+    def post_send_answers(self, _):
+        """Everything that the models answered in the tests, once, into the user's own private repository."""
+        sync = self.server.sync
+        if not sync.address():
+            raise CommandError("Sync is off. Switch it on in Settings first.")
+        sync.answers = devices.answers(self.server.workshop.results, self.server.store.folder / "device.json")
+        return {"sent": sync.run()}
 
     def post_device_forget(self, d):
         self.server.sync.forget_device(d["id"])

@@ -188,7 +188,7 @@ class Tuning(unittest.TestCase):
         self.assertFalse((config.PROJECTS_DIR / "_model-test").exists())
 
     def test_a_coding_test_goes_on_where_it_stopped(self):
-        self.room.results = {self.key: {"code_part": {"length": "short", "rows": [{"language": workshop.exercises.NAMES["python"][0], "task": "versions", "passed_on": 1, "seconds": 3, "speed": 9}]}}}
+        self.room.results = {self.key: {"code_part": {"length": "short", "exam": workshop.EXAM, "rows": [{"language": workshop.exercises.NAMES["python"][0], "task": "versions", "passed_on": 1, "seconds": 3, "speed": 9}]}}}
         asked = []
         self.room.models.chat = lambda messages, **options: asked.append(options["budget"]) or Reply("```python\nprint(1)\n```", finish="stop", speed=20, tokens=7)
         with mock.patch.dict(workshop.MIX, {"short": (("python", ("versions", "brackets")),)}):
@@ -196,6 +196,12 @@ class Tuning(unittest.TestCase):
         self.assertEqual([(r["task"], r["passed_on"]) for r in rows], [("versions", 1), ("brackets", 0)])
         self.assertEqual((len(asked), rows[1]["tokens"]), (2, 14))
         self.assertEqual((self.room.results[self.key]["code_part"], len(self.room.results[self.key]["code"]["rows"])), (None, 2))
+
+    def test_a_part_of_an_older_test_is_not_mixed_in(self):
+        self.room.results = {self.key: {"code_part": {"length": "short", "rows": [{"language": workshop.exercises.NAMES["python"][0], "task": "versions", "passed_on": 1, "seconds": 3, "speed": 9}]}}}
+        self.room.models.chat = lambda messages, **options: Reply("```python\nprint(1)\n```", finish="stop", speed=20, tokens=7)
+        with mock.patch.dict(workshop.MIX, {"short": (("python", ("versions",)),)}):
+            self.assertEqual([r["passed_on"] for r in self.run_it("code", "short")["rows"]], [0])
 
     def test_what_it_knows(self):
         self.room.models.chat = lambda messages, **options: Reply("It was Canberra." if "Australia?" in messages[1]["content"] else "I am not aware of that.", finish="stop")

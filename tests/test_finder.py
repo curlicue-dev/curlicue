@@ -257,6 +257,15 @@ class Choice(unittest.TestCase):
     def test_who_only_knows_things_is_not_the_best(self):
         self.assertEqual(choose([self.row("quiz champion", 190, 1.0, solved=0.4), self.row("careful", 45, 0.9, solved=0.9)]), {"chat": "careful", "code": "careful", "quick": "quiz champion"})
 
+    def test_speed_without_sense_is_worth_nothing(self):
+        tiny, good, wise = self.row("tiny", 600, 0.6, solved=0.1), self.row("good", 190, 0.9, solved=0.6), self.row("wise", 40, 0.95, solved=0.9)
+        self.assertEqual(choose([tiny, good, wise]), {"chat": "wise", "code": "wise", "quick": "good"})
+        self.assertEqual(choose([tiny, {**good, "speed": 45}, wise])["quick"], "wise")      # hardly faster, and worse
+
+    def test_fast_and_good_enough_wins_the_speed(self):
+        rows = [self.row("tiny", 410, 0.56, solved=0), self.row("swift", 190, 0.87, solved=0.5), self.row("wise", 43, 0.94, solved=0.88), self.row("middle", 140, 0.89, solved=0.63)]
+        self.assertEqual(choose(rows)["quick"], "swift")
+
     def test_no_fun_and_no_sense(self):
         self.assertEqual(choose([self.row("slow", 3, 1.0), self.row("fine", 12, 0.7)])["chat"], "fine")
         self.assertEqual(choose([self.row("silly", 90, right=1), self.row("fine", 12)])["quick"], "fine")

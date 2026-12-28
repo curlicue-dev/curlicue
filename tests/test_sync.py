@@ -287,6 +287,25 @@ class LostAndFound(Pair):
             time.sleep(0.4)
             self.assertEqual(len(ran), many)
 
+    def test_only_the_copy_that_started_last_sends(self):
+        """Two copies on the same data, whatever the reason: the older one can never put its old results over the new ones."""
+        from harness.sync import Sync
+        self.a.sync.report = lambda: {"id": "a" * 16, "name": "Laptop", "models": ["old"]}
+        with mock.patch("harness.sync.LOOK", 60), mock.patch.object(Sync, "_signs", lambda s: 1), mock.patch.object(Sync, "address", lambda s: ""):
+            self.a.sync.watch()                                  # each only marks its start here
+            self.assertFalse(self.a.sync.replaced())
+            newer = Sync(self.a.room, lambda m: None, self.a.sync.folder, "Laptop")
+            newer.report = lambda: {"id": "a" * 16, "name": "Laptop", "models": ["new"]}
+            newer.watch()
+        self.addCleanup(newer.closing.set)
+        self.addCleanup(self.a.sync.closing.set)
+        said = lambda: subprocess.run([str(config.GIT), "show", f"main:devices/{'a' * 16}.json"], cwd=self.cloud, capture_output=True, text=True).stdout
+        with self.a:
+            self.assertTrue(newer.run(str(self.cloud)), newer.state)
+            self.assertFalse(self.a.sync.run(str(self.cloud)))
+            self.assertIn("new", said())
+            self.assertNotIn("old", said())
+
     def test_private_mode_leaves_nothing_to_send(self):
         from harness.private import PrivateRoom
         with self.a:
