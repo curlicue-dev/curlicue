@@ -227,6 +227,13 @@ class Shop:
         return next((f / name for f in folders if (f / name).is_dir()), folders[0] / name)
 
     @classmethod
+    def _place(cls, repo, beside=""):
+        """The same, but what a model needs that is somewhere else goes beside that model."""
+        table = config.linked().get("models", {}).get(beside or "")
+        home = Path(table["path"]).parent if table else None
+        return home if home and home.is_dir() else cls._folder(repo)
+
+    @classmethod
     def _part(cls, part):
         """Where a file of a picture model goes. Two models that need the same file share it."""
         return cls._folder(part["repo"]) / Path(part["file"]).name
@@ -301,12 +308,12 @@ class Shop:
         except OSError:                                          # then it is only not remembered
             pass
 
-    def download(self, repo, files, setup=""):
+    def download(self, repo, files, setup="", beside=""):
         """Fetches files of one repository in the background, then links the model among them. While another one runs it waits for its turn.
-        setup: the key of a model that is set up when they are here."""
+        setup: the key of a model that is set up when they are here. beside: the key of one that only gets them into its folder."""
         if not REPO.fullmatch(str(repo)) or not files or not all(self._safe(f) and str(f).lower().endswith(".gguf") for f in files):
             raise CommandError("Choose a model of this repository first.")
-        self._add({"repo": str(repo), "files": [str(f) for f in files], "setup": str(setup or "")})
+        self._add({"repo": str(repo), "files": [str(f) for f in files], "setup": str(setup or ""), "beside": str(beside or "")})
 
     def _add(self, item):
         with self.lock:
@@ -359,7 +366,7 @@ class Shop:
             raise CommandError("That download is not in the list any more.")
         if item.get("picture"):
             return self.download_picture(item["picture"])
-        self.download(item["repo"], item["files"], item.get("setup", ""))
+        self.download(item["repo"], item["files"], item.get("setup", ""), item.get("beside", ""))
 
     def drop(self, which):
         """Forgets a download that waits or was broken off, with the half files."""
@@ -379,14 +386,14 @@ class Shop:
                 return [cls._part(p) for p in cls._picture(item["picture"])["parts"]]
             except CommandError:
                 return []
-        return [cls._folder(item["repo"]) / Path(f).name for f in item["files"]]
+        return [cls._place(item["repo"], item.get("beside") or item.get("setup")) / Path(f).name for f in item["files"]]
 
     @classmethod
     def _have(cls, item):
         return sum(p.stat().st_size for t in cls._targets(item) for p in (t, t.with_name(t.name + ".part")) if p.exists())
 
     def _download(self, item, stop):
-        problem = self._get_picture(item["picture"], stop) if item.get("picture") else self._get(item["repo"], item["files"], stop, item.get("setup", ""))
+        problem = self._get_picture(item["picture"], stop) if item.get("picture") else self._get(item["repo"], item["files"], stop, item.get("setup", ""), item.get("beside", ""))
         with self.lock:
             if problem:
                 self.unfinished.append({**item, "problem": problem, "lost": self.load.get("lost", False)})
@@ -499,14 +506,14 @@ class Shop:
             self.tell({"type": "shop", "changed": True})
         return said
 
-    def _get(self, repo, files, stop, setup=""):
+    def _get(self, repo, files, stop, setup="", beside=""):
         """Answers what went wrong, or ""."""
         def work():
             known = {f["path"]: f for f in self._ask(f"models/{repo}/tree/main", recursive="true") if f.get("type") == "file"}
             wanted = [known[f] for f in files if f in known]
             if len(wanted) < len(files):
                 raise CommandError("Those files are not in that repository any more.")
-            folder = self._folder(repo)
+            folder = self._place(repo, beside or setup)
             if not folder.exists():
                 self._reach()
             folder.mkdir(parents=True, exist_ok=True)
@@ -657,6 +664,25 @@ class Shop:
         for r in self._ask("models", search=path.parent.name, filter="gguf", limit=10):
             if r["id"].split("/")[1].lower() == path.parent.name.lower() and any(path.name == Path(f["path"]).name for f in self._ask(f"models/{r['id']}/tree/main", recursive="true")):
                 return r["id"]
+        # A file that came some other way: the same name and exactly the same size is the same file
+        one, size = PIECE.sub("", path.name), round(self.size_of(path) * 2**20)
+        words = re.split(re.escape(quant(one)) if quant(one) else r"\.gguf$", Path(one).name, flags=re.I)[0].strip("-_. ")
+        words, seen = re.sub(r"[-_.]UD$", "", words), set()
+        while len(words) >= 3 and len(seen) < 20:                # shorter and shorter: repositories seldom carry the whole name
+            for r in self._ask("models", search=words, filter="gguf", sort="downloads", limit=12):
+                if r["id"] in seen:
+                    continue
+                seen.add(r["id"])
+                try:
+                    tree = self._ask(f"models/{r['id']}/tree/main", recursive="true")
+                except Lost:
+                    raise
+                except CommandError:                             # one that needs an account
+                    continue
+                if sum(f.get("size", 0) for f in tree if PIECE.sub("", Path(f["path"]).name) == one) == size:
+                    self._save(lambda saved: saved.setdefault("sources", {}).update({key: r["id"]}))
+                    return r["id"]
+            words = words.rpartition("-")[0]
         return ""
 
     def find_predictor(self, key):
@@ -665,10 +691,11 @@ class Shop:
         have = self.predictor(path)
         if have:
             return {"have": have}
-        if path.parent.parent.resolve() not in [f.resolve() for f in config.model_folders()]:
-            return {"why": "This model was not downloaded here, so Curlicue does not know where a predictor for it would be."}
+        others = {PIECE.sub("", f.name) for f in path.parent.glob("*.gguf") if self.role_of(f) not in ("eyes", "helper")} - {PIECE.sub("", path.name)}
+        if others:                                               # what lies in a folder counts for every model in it
+            return {"why": f"There are other models in its folder ({path.parent.name}). Move this one into a folder of its own, link it again, and Curlicue can look for a predictor."}
         repo = self._source(key, path)
-        if not repo or repo.split("/")[1].lower() != path.parent.name.lower():
+        if not repo:
             return {"why": "Curlicue does not know where this model came from."}
         found = self.files(repo)["helpers"]
         if not found:

@@ -33,7 +33,7 @@ function resultText() {
 /** others: draws the full list, for "Show others". chat(key): opens the chat. begun(): something is on its way. */
 export function finderPanel({ others, pictures, chat = (key) => state.unlinked ? post("open-again") : chatWith(key), begun = () => {}, closed = () => false }) {
   const box = h("section", { class: "finder", "aria-live": "polite" });
-  let there = false, opened = false, goal = "", offer = null, problem = "", listed = false, seen = "", chosen = new Set();
+  let there = false, opened = false, goal = "", offer = null, problem = "", listed = false, seen = "", helpers = true, chosen = new Set();
   const act = (what, more) => async () => { const made = await post("finder", { do: what, ...more }); if (made) { now = made; redraw(); } return made; };
   async function choose(which) {
     goal = which; offer = null; listed = false; problem = ""; draw(true);
@@ -41,7 +41,7 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
     try { offer = await get("finder-offer", { goal: which }); chosen = new Set(offer.here.filter((m) => m.chosen).map((m) => m.key)); } catch (error) { problem = error.message; }
     draw(true);
   }
-  const begin = (fetch) => async () => { if (await act("start", { goal, get: fetch, keys: [...chosen] })()) { goal = ""; offer = null; begun(); draw(true); } };
+  const begin = (fetch) => async () => { if (await act("start", { goal, get: fetch, keys: [...chosen], helpers })()) { goal = ""; offer = null; begun(); draw(true); } };
 
   function question() {
     if (closed() && !opened) return [h("div", { class: "row wrap" }, h("div", { class: "grow" }, h("h2", {}, "Which model is best here?"), h("p", { class: "muted small" }, "Curlicue can find out by itself, and make it as fast as it gets.")), h("button", { class: "main", onclick: () => { opened = true; draw(true); } }, icon("fast"), "Find my best model"))];
@@ -62,6 +62,7 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
       p && twin && h("div", { class: "line warn small" }, icon("alert"), twin.how === "loose" ? `You seem to have this one already: ${twin.name}. Curlicue does not use it yet. Add it under Yours in the full view instead of downloading it again.` : `You have ${twin.name} already, but that size is too big to run well here. This one is smaller.`),
       all.length > 1 && h("div", {}, h("p", { class: "small muted" }, "Choose which to compare. Each takes 10 to 30 minutes, and the slow part waits until you are away."), h("div", { class: "row wrap", role: "group", "aria-label": "Models to compare" }, all.map((m) => h("button", { class: "chip", "aria-pressed": String(chosen.has(m.key)), onclick: () => { if (!chosen.delete(m.key)) chosen.add(m.key); draw(true); } }, m.name, m.over && h("span", { class: "faint" }, " (big)")))), all.some((m) => m.over) && h("p", { class: "small faint" }, "(big): larger than the graphics memory. Some of these are still quick, others are slow.")),
       all.length < 2 && have.length > 0 && h("p", { class: "muted" }, p ? `It is compared with what you have: ${have.map((m) => m.name).join(", ")}.` : have.length > 1 ? `Curlicue finds out which is best for what: ${have.map((m) => m.name).join(", ")}.` : `Curlicue makes ${have[0].name} as fast as it can be here.`),
+      have.length > 0 && h("label", { class: "row small muted" }, h("input", { type: "checkbox", checked: helpers, onchange: (event) => { helpers = event.target.checked; } }), h("span", {}, "Look on Hugging Face for a helper for each: a small file that guesses ahead. With one, a model can be much faster.")),
       !offer.program && h("div", { class: "line warn" }, icon("alert"), "The program that runs models is missing. Run the installer again while you are online."),
       h("div", { class: "row wrap" }, h("button", { class: "main", disabled: !offer.program || !(p || have.length), onclick: begin(Boolean(p)) }, icon(p ? "save" : "fast"), p ? "Get this one" : have.length > 1 ? "Compare them" : "Make it fast"),
         p && have.length > 0 && h("button", { disabled: !offer.program, onclick: begin(false) }, have.length > 1 ? "Only compare what I have" : "Only use what I have"),

@@ -19,7 +19,7 @@ FILE = config.DATA_DIR / "finder.json"
 GOALS = ("all", "code", "small")
 AWAY, BACK = 120, 5                  # seconds without mouse and keys: then nobody is there, and then somebody is back
 MOST = 4                             # so many models are compared at most. Each takes 10 to 30 minutes
-STEPS = {"get": ("Getting it", 8), "check": ("Trying it out", 1), "tune": ("Making it faster", 8), "know": ("Asking what it knows", 2), "code": ("Letting it write code", 8)}      # words, and its share of the bar
+STEPS = {"get": ("Getting it", 8), "check": ("Trying it out", 1), "guess": ("Looking for a helper", 1), "tune": ("Making it faster", 8), "know": ("Asking what it knows", 2), "code": ("Letting it write code", 8)}      # words, and its share of the bar
 MODES = {"check": ("quick", "short"), "tune": ("setup", "short"), "know": ("quiz", "medium"), "code": ("code", "contest")}
 SLOW = 6                             # tokens a second: below this, waiting for an answer is no fun
 
@@ -95,8 +95,8 @@ class Finder:
                 "here": [{**r, "chosen": r["key"] in few} for r in here], "chip": seen["chip"], "free": seen["free"], "program": seen["program"]}
 
     # ------------------------------------------------------------ the user's buttons
-    def start(self, goal="all", get=True, keys=None):
-        """keys: which of the models here are compared, or None for the usual ones."""
+    def start(self, goal="all", get=True, keys=None, helpers=False):
+        """keys: which of the models here are compared, or None for the usual ones. helpers: fetch a predictor for those that have none, if their makers offer one."""
         with self.lock:
             if self.saved["state"] == "on":
                 raise CommandError("It is looking already.")
@@ -104,6 +104,8 @@ class Finder:
             if not offer["program"]:
                 raise CommandError("The program that runs models is missing. Run the installer again while you are online.")
             models = [{"key": m["key"], "name": m["name"], "done": []} for m in offer["here"] if (m["chosen"] if keys is None else m["key"] in keys)]
+            for item in models if helpers else ():
+                item["guess"] = not self.shop.predictor(self._models()[item["key"]][1])
             pick = offer["pick"] if get else None
             if pick:
                 try:
@@ -178,7 +180,7 @@ class Finder:
         threading.Thread(target=run, daemon=True).start()
 
     def _steps(self, item):
-        steps = (["get"] if "repo" in item else []) + ["check", "tune"]
+        steps = (["get"] if "repo" in item else []) + ["check"] + (["guess"] if item.get("guess") else []) + ["tune"]
         if len(self.saved["models"]) > 1:                        # with only one there is nothing to compare
             steps += ["know", "code"]
         return steps
@@ -202,7 +204,9 @@ class Finder:
             return False
         if step == "get":
             return self._arrived(item)
-        if self._known(item["key"], step):
+        if step == "guess":
+            return self._helper(item)
+        if self._known(item["key"], step) and not (step == "tune" and item.get("anew")):
             return self._tick_off(item, step)
         waits = self._waits_for(step)
         if waits != self.waits:
@@ -248,6 +252,24 @@ class Finder:
         self.waits = "online" if not running and mine and mine[0].get("lost") else ""
         self._changed()
         return False
+
+    def _helper(self, item):
+        """A predictor for a model that has none. If there is none, or it cannot be fetched now, the model is tuned without it."""
+        path = self._models().get(item["key"], ("", Path()))[1]
+        if "fetching" not in item:
+            try:
+                found = self.shop.find_predictor(item["key"])
+                if found.get("repo"):
+                    self.shop.download(found["repo"], found["files"], beside=item["key"])
+                    item["fetching"] = found["repo"]
+                    self._changed()
+                    return False
+            except CommandError as error:
+                item.setdefault("missed", {})["guess"] = str(error)
+        elif self.shop.load["state"] in ("running", "checking") or any(i["repo"] == item["fetching"] for i in self.shop.waiting):
+            return False
+        item["anew"] = "fetching" in item and bool(self.shop.predictor(path))      # what was fastest before may not be so any more
+        return self._tick_off(item, "guess")
 
     def _run(self, item, step):
         mode, length = MODES[step]

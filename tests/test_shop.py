@@ -422,6 +422,34 @@ class Hub(Base):
         with mock.patch.object(shop.Shop, "_open", side_effect=lambda a, h=None, timeout=0: Answer(b'[{"id":"x/Other"},{"id":"maker/Big-GGUF"}]') if "/models?" in a else real(a, h)):
             self.assertEqual(self.shop._source(key, config.MODELS[key].path), "maker/Big-GGUF")
 
+    def test_a_model_that_came_some_other_way(self):
+        """In a folder of the user's own, with any name: the same file name and the same size are enough, and the predictor goes beside it."""
+        self.data["mtp-Big.gguf"] = model_file() + b"p" * 500
+        mine = self.home / "my stuff" / "best one" / "Big-Q4_K_M.gguf"
+        mine.parent.mkdir(parents=True)
+        mine.write_bytes(self.data["Big-Q4_K_M.gguf"] + b"!")    # not the same file
+        key, real, asked = self.shop.link(mine), self.open, []
+
+        def open_(address, headers=None, timeout=0):
+            if "/models?" in address:
+                asked.append(address)
+                return Answer(b'[{"id":"maker/Closed-GGUF"},{"id":"maker/Big-GGUF"}]')
+            if "/Closed-GGUF/" in address:
+                raise CommandError("needs an account")
+            return real(address, headers)
+        with mock.patch.object(shop.Shop, "_open", side_effect=open_):
+            self.assertIn("does not know where", self.shop.find_predictor(key)["why"])
+            mine.write_bytes(self.data["Big-Q4_K_M.gguf"])
+            found = self.shop.find_predictor(key)
+            self.assertEqual((found["repo"], found["files"], config.linked()["sources"][key]), ("maker/Big-GGUF", ["mtp-Big.gguf"], "maker/Big-GGUF"))
+            self.assertIn("search=Big&", asked[-1].replace("search=best+one", ""))
+            self.shop.download(found["repo"], found["files"], key)
+            self.settle()
+            self.assertEqual((sorted(f.name for f in mine.parent.iterdir()), self.shop.find_predictor(key), (config.MODELS_DIR / "big-gguf").exists()), (["Big-Q4_K_M.gguf", "mtp-Big.gguf"], {"have": "beside"}, False))
+            (mine.parent / "mtp-Big.gguf").unlink()
+            (mine.parent / "Other-Q4_K_M.gguf").write_bytes(model_file())
+            self.assertIn("folder of its own", self.shop.find_predictor(key)["why"])
+
     def test_names_of_predictors(self):
         for name, role in (("mtp-Big-Q4_0.gguf", "helper"), ("dflash-Big.gguf", "helper"), ("Big-Q2_0-mtp.gguf", "model"), ("Big-draft-edition.gguf", "model")):
             self.assertEqual(Shop.role_of(self.put(f"r/{name}")), role, name)

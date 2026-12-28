@@ -22,8 +22,8 @@ class Shop:
     def starters(self):
         return {"picks": [self.pick], "chip": "Chip", "free": 10**12, "program": True}
 
-    def download(self, repo, files):
-        self.asked.append((repo, files))
+    def download(self, repo, files, setup="", beside=""):
+        self.asked.append((repo, files, beside) if beside else (repo, files))
         self.load = {"state": "running", "repo": repo}
 
     def carry_on(self, which):
@@ -36,7 +36,15 @@ class Shop:
 
     _id = staticmethod(lambda item: item["repo"])
     size_of = staticmethod(lambda path: 3000)
-    lying = ()
+    lying, helped, offers = (), {"a", "b"}, {}
+
+    def predictor(self, path):
+        return "beside" if path.stem in self.helped else ""
+
+    def find_predictor(self, key):
+        if self.offers.get(key) == "lost":
+            raise CommandError("No connection")
+        return {"repo": "maker/" + key, "files": ["mtp-" + key]} if key in self.offers else {"why": "None"}
 
     def loose(self, rows):
         return [{"name": n} for n in self.lying]
@@ -117,6 +125,22 @@ class FinderTests(unittest.TestCase):
         self.run_all()
         self.assertEqual(self.shop.asked, [])
         self.assertEqual(self.bench.ran, [("b", "quick"), ("b", "setup"), ("a", "quiz"), ("b", "quiz"), ("a", "code"), ("b", "code")])
+        self.assertEqual(self.finder.view()["state"], "done")
+
+    def test_a_helper_is_fetched_for_those_that_have_none(self):
+        for key in "abcd":
+            self.models[key] = (key.upper(), Path(f"{key}/{key}.gguf"))
+            self.bench.results[key] = {"quick": {"right": 8, "of": 8, "writing": 30}, "tuned": {"better": None}}
+        self.shop.helped, self.shop.offers = {"a"}, {"b": "yes", "c": "lost"}
+        self.finder.start("all", get=False, keys=list("abcd"), helpers=True)
+        self.assertEqual([["guess" in [s["id"] for s in m["steps"]]] for m in self.finder.view()["models"]], [[m["key"] != "a"] for m in self.finder.view()["models"]])
+        self.run_all()
+        self.assertEqual((self.shop.asked, self.bench.ran), ([("maker/b", ["mtp-b"], "b")], []))
+        self.assertEqual(self.finder.saved["state"], "on")
+        self.finder = self.fresh()                               # closed and opened again meanwhile
+        self.shop.helped, self.shop.load = {"a", "b"}, {"state": "done", "repo": "maker/b"}
+        self.run_all()
+        self.assertEqual([m for m in self.bench.ran if m[1] == "setup"], [("b", "setup")], "only what has a new helper is tuned again")
         self.assertEqual(self.finder.view()["state"], "done")
 
     def test_answers_to_older_questions_do_not_count(self):
