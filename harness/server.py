@@ -97,7 +97,7 @@ class ControlCentre(LocalSite):
         self.sync = Sync(self.talk, store.broadcast, store.folder / "sync")
         self.sync.report = lambda: devices.report(self.sync.name, self.workshop.results, self.shop.size_of, store.folder / "device.json")
         self.phone = Phone(self.talk, store.broadcast, file=store.folder / "phone.json", easel=self.easel, work=self.running._rows)
-        self.anywhere = Anywhere(self._came, lambda: taskbar.in_front("Curlicue"))
+        self.anywhere = Anywhere(self._came, lambda: taskbar.in_front("Curlicue"), where=taskbar.foremost)
         store.on_broadcast = self._remember
         threading.Thread(target=self._gauges, daemon=True).start()
 
@@ -694,6 +694,11 @@ class Handler(LocalHandler):
     def post_anywhere(self, d):
         """The text that was copied twice in another program. It can be fetched once."""
         return {"text": self.server.anywhere.take()}
+
+    def post_anywhere_back(self, d):
+        """To the window where the text came from. The answer is on the clipboard."""
+        if not taskbar.to_front(self.server.anywhere.home):
+            raise CommandError("The answer is copied, but its window is closed.")
 
     def post_settings(self, d):
         choices = {"news": (config.VERSION,), "persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "simple": (True, False), "thinking": (True, False), "web": (True, False), "notes": (True, False), "toys": (True, False), "updates": (True, False), "background": (True, False), "anywhere": (True, False), "eyes": ("", *config.MODELS)}

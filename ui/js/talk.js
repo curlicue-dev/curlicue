@@ -98,6 +98,7 @@ on("private-mode", () => {                                       // nothing of o
 });
 /** The next time Chat opens it is a new one. */
 /** Text from another program (harness/anywhere.py): it lies ready in a new chat, with what one mostly wants. */
+let goback = "";                                                // the chat whose answer belongs into another program
 export function bring(text) { if (!state.private) current = ""; files = [{ name: "Copied text", text, note: `${text.split(/\s+/).length} words`, brought: true }]; images = []; aimed = null; }
 const HOME_TONGUE = (() => { try { return new Intl.DisplayNames(["en"], { type: "language" }).of(navigator.language.split("-")[0]); } catch { return "English"; } })();
 const WISHES = [["Explain it", "Explain this in simple words."], ["Fix the writing", "Correct the spelling and the grammar. Keep my words and my tone. Answer with the corrected text only."], ["Make it shorter", "Make this shorter, and keep what matters. Answer with the text only."], ["Make it friendlier", "Rewrite this in a warmer, friendlier tone. It stays a message from the same writer to the same person, and says the same things. Answer with the text only."], ["Write a reply", "Somebody sent me this. Write a short, friendly reply from me to them. Do not promise anything that I have not said. Answer with the reply only."], [`Into ${HOME_TONGUE}`, `Translate this into ${HOME_TONGUE}. Answer with the translation only.`]];
@@ -183,6 +184,7 @@ function entry(e, last, i) {
     searched(e.search),
     remembered(e.memory),
     !busy && trouble(e, last ? () => order("again", { id: current, model: picked, thinking: think(), search: online(), tools: using() }) : null),
+    !busy && !view.working && last && e.text && goback && goback === current && h("div", { class: "row" }, h("button", { class: "main", onclick: async () => { if (await copy(e.text)) post("anywhere-back"); } }, icon("copy"), "Copy and go back"), h("span", { class: "faint small" }, "Then press Ctrl+V")),
     !busy && h("div", { class: "row tools" },
       e.text && tool("copy", "Copy", () => copy(e.text)), e.text && edit,
       last && tool("again", "Answer again, with the model picked below", () => order("again", { id: current, model: picked, thinking: think(), search: online(), tools: using() })),
@@ -257,9 +259,11 @@ export function talkRoom() {
     sending = true;
     const aloud = view.voices?.length > 0 && (choice.when === "always" || choice.when === "talk" && spoken);
     if (speaking()) hush();
+    const theirs = own && files.some((f) => f.brought);
     const done = await order("send", { text, images: own ? images : [], files: (own ? files : []).map(({ name, text: words }) => ({ name, text: words })), id: current, model: picked, thinking: think(), notes, search: online(), tools: using() });
     sending = false;
     if (!done) return false;
+    if (theirs) goback = done.id;
     reading = aloud ? { id: done.id, text, follow: null } : null;
     spoken = false;
     if (own) { input.value = draft = ""; images = []; files = []; aimed = null; grow(); }

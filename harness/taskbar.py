@@ -102,19 +102,28 @@ def full_screen(title):
     return True
 
 
-def in_front(title):
+def foremost():
+    """The window that somebody works in just now."""
     user = ctypes.WinDLL("user32")
     user.GetForegroundWindow.restype = wintypes.HWND
-    return user.GetForegroundWindow() in _windows(title)
+    return user.GetForegroundWindow()
+
+
+def in_front(title):
+    return foremost() in _windows(title)
 
 
 def front(title):
     """Brings the window with this title before all others. False if there is none."""
-    user, windows = ctypes.WinDLL("user32"), _windows(title)
-    if not windows:
+    windows = _windows(title)
+    return bool(windows) and to_front(windows[0])
+
+
+def to_front(number):
+    """Brings one window before all others. False if it is gone."""
+    user, window, other = ctypes.WinDLL("user32"), wintypes.HWND(number), foremost()
+    if not number or not user.IsWindow(window):
         return False
-    user.GetForegroundWindow.restype = wintypes.HWND
-    window, other = wintypes.HWND(windows[0]), user.GetForegroundWindow()
     if user.IsIconic(window):
         user.ShowWindow(window, 9)                               # as big as it was before
     theirs, mine = user.GetWindowThreadProcessId(wintypes.HWND(other), None), ctypes.WinDLL("kernel32").GetCurrentThreadId()

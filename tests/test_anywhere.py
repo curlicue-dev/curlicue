@@ -19,13 +19,21 @@ PAGE = r'''
 import json, sys
 from pathlib import Path
 from main import Harness
+from harness import server, taskbar
 from harness.anywhere import Anywhere
 from harness.pages import PageResult, _Browser, _Tab
 box = Path(sys.argv[1])
 harness = Harness(box / "h.db", port=0)
 harness.store.set_settings({"toured": True, "simple": True})
 centre = harness.centre
-centre.anywhere = Anywhere(lambda: centre.live("anywhere", {}), again=lambda: True, read=lambda: "Dear all,\r\nthe meating is on Friday.")
+centre.anywhere = Anywhere(lambda: centre.live("anywhere", {}), again=lambda: True, read=lambda: "Dear all,\r\nthe meating is on Friday.", where=lambda: 77)
+asked, front = [], []
+def answer(self, d):                                             # there is no model here
+    asked.append(d)
+    centre.talk._save({"id": "ab" * 8, "title": "T", "created": 1, "updated": 1, "entries": [{"who": "you", "text": d["text"], "files": d["files"]}, {"who": "model", "model": "M", "text": "Dear all,\nthe meeting is on Friday."}]})
+    return {"id": "ab" * 8}
+server.Handler.post_talk_send = answer
+taskbar.to_front = lambda window: front.append(window) or window == 77
 harness.start()
 class Site:
     origin = f"http://{centre.address}"
@@ -51,14 +59,24 @@ try:
     said["left"] = centre.anywhere.text
     tab.pump(0.5)
     if len(sys.argv) > 2: tab.screenshot(Path(sys.argv[2]))
-    js("(() => { const real = window.fetch; window.fetch = (path, how) => { if (path !== '/api/talk-send') return real(path, how); window.sent = how.body; return Promise.resolve(new Response('{\"error\":\"no\"}', { status: 400 })); }; })()")
-    js("[...document.querySelectorAll('.starters .chip')].find((c) => c.textContent === 'Fix the writing').click()")
-    until("Boolean(window.sent)")
-    sent = json.loads(js("window.sent"))
-    said["sent"] = [sent["text"][:19], sent["files"], sent["id"]]
     js("document.querySelector('.composer .pill button').click()")
     tab.pump(1)
-    said["after"] = js("[...document.querySelectorAll('.starters .chip')].some((c) => c.textContent === 'Fix the writing' && !c.parentNode.hidden)")
+    chip = "[...document.querySelectorAll('.starters .chip')].find((c) => c.textContent === 'Fix the writing' && !c.parentNode.hidden)"
+    said["after"] = js(f"Boolean({chip})")
+    centre.anywhere.last = -9
+    centre.anywhere.changed()
+    until(f"Boolean({chip})")
+    js("navigator.clipboard.writeText = async (text) => { window.copied = text; }")      # never the real one
+    js(f"{chip}.click()")
+    back = "[...document.querySelectorAll('.answer .main')].find((b) => b.textContent === 'Copy and go back')"
+    until(f"Boolean({back})")
+    said["sent"] = [asked[0]["text"][:19], asked[0]["files"], asked[0]["id"], len(asked)]
+    if len(sys.argv) > 2: tab.screenshot(Path(sys.argv[2]))
+    js(f"{back}.click()")
+    until("Boolean(window.copied)"); tab.pump(0.4)
+    said["back"] = [js("window.copied"), front]
+    js("[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'New chat').click()"); tab.pump(0.5)
+    js("document.querySelector('.talk-list button').click()"); tab.pump(0.5)
     said["errors"] = [str(e) for e in result.errors if "400" not in str(e)]
 finally:
     browser.close()
@@ -144,7 +162,8 @@ class InTheWindow(unittest.TestCase):
         self.assertEqual(said["chips"][:3], ["Explain it", "Fix the writing", "Make it shorter"])
         self.assertFalse([c for c in said["chips"] if c == "Into English"], "it is English already")
         self.assertEqual(said["left"], "", "it is not kept once the window has it")
-        self.assertEqual(said["sent"], ["Correct the spellin", [{"name": "Copied text", "text": "Dear all,\nthe meating is on Friday."}], ""])
+        self.assertEqual(said["sent"], ["Correct the spellin", [{"name": "Copied text", "text": "Dear all,\nthe meating is on Friday."}], "", 1])
+        self.assertEqual(said["back"], ["Dear all,\nthe meeting is on Friday.", [77]])
         self.assertEqual((said["after"], said["errors"]), (False, []))
 
 

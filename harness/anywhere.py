@@ -58,9 +58,10 @@ def copied():
 
 
 class Anywhere:
-    def __init__(self, show, ours=lambda: False, again=pressed_again, read=copied):
-        """show(): there is something to fetch. ours(): is our own window in front? Then two copies are just two copies."""
-        self.show, self.ours, self.again, self.read = show, ours, again, read
+    def __init__(self, show, ours=lambda: False, again=pressed_again, read=copied, where=lambda: None):
+        """show(): there is something to fetch. ours(): is our own window in front? Then two copies are just two copies. where(): the window that it came from, to go back to."""
+        self.show, self.ours, self.again, self.read, self.where = show, ours, again, read, where
+        self.home = None
         self.lock, self.text, self.thread, self.number, self.last = threading.Lock(), "", None, 0, -9.0
 
     def take(self):
@@ -79,7 +80,7 @@ class Anywhere:
         if not text:
             return False
         with self.lock:
-            self.text = text[:LETTERS]
+            self.text, self.home = text[:LETTERS], self.where()
         self.show()
         return True
 

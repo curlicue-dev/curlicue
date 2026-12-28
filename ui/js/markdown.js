@@ -41,7 +41,7 @@ export function inline(text) {
 }
 
 export async function copy(text) {
-  try { await navigator.clipboard.writeText(text); toast("Copied."); } catch { toast("Copying did not work. Select the text instead."); }
+  try { await navigator.clipboard.writeText(text); toast("Copied."); return true; } catch { toast("Copying did not work. Select the text instead."); return false; }
 }
 
 const TOKENS = /(\/\*[\s\S]*?\*\/|\/\/[^\n]*|(?<![\w"'&])#(?![0-9a-fA-F]{3,8}\b)[^\n]*|<!--[\s\S]*?-->)|("""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|\b(\d[\w.]*)\b|\b(and|as|assert|async|await|break|case|catch|class|const|continue|def|del|do|elif|else|except|export|extends|false|False|finally|fn|for|from|function|if|import|in|int|is|lambda|let|new|None|not|null|or|pass|print|public|private|raise|return|select|self|static|struct|switch|this|throw|true|True|try|type|undefined|var|void|while|with|yield)\b/g;
