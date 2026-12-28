@@ -22,7 +22,7 @@ if (!light) $("#line").replaceWith(Object.assign(document.createElement("img"), 
   let last = 0; new ResizeObserver(() => { if (storm.clientWidth === last) return; last = storm.clientWidth; for (const s of storm.children) s.hidden = false; scatter(); }).observe(storm);
   let gone = false;
   button.addEventListener("click", () => {
-    gone = !gone; storm.classList.toggle("gone", gone); light?.burst(0.5);
+    gone = !gone; storm.classList.toggle("gone", gone); light?.swap($("#easy"), "curl", innerWidth < 900 ? [0, 0.02, 0.46, 0.95] : [0.08, 0.0, 0.92, 1.05], gone); $("#easy h2").textContent = gone ? "This is what it looks like here." : "This is what running your own AI usually looks like.";
     for (const s of storm.children) s.style.transform = gone && !still ? `translate(${s.dataset.side}px, ${innerHeight * 0.75}px) rotate(${s.dataset.turn}deg)` : "";
     button.textContent = gone ? "Bring the words back" : "Find my best model";
     said.textContent = gone ? "That's it. In the app, Curlicue looks at your computer, downloads a model that fits, and finds its fastest settings by itself. The words are still there for people who like them." : "Press it. In the app it is one button too.";

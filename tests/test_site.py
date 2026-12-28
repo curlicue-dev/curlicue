@@ -76,7 +76,7 @@ class OnAScreen(unittest.TestCase):
         browser = _Browser(Site.origin, size)
         self.addCleanup(browser.close)
         tab = _Tab(browser, result, Site)
-        js = lambda code: tab.evaluate(code, 20)
+        self.tab, js = tab, lambda code: tab.evaluate(code, 20)
 
         def wait(code, seconds=10):
             end = time.monotonic() + seconds
@@ -114,6 +114,17 @@ class OnAScreen(unittest.TestCase):
         wait("document.querySelector('#a').textContent.length > 30")
         js("document.querySelector('#pull').click()")
         self.assertEqual(js("document.querySelector('#net').textContent"), "Internet: on")
+        # and with the mouse: take hold of the plug, and pull it away
+        js("document.querySelector('#plug').scrollIntoView({ block: 'center' })")
+        self.tab.pump(0.6)
+        x, y, high = js("(() => { const b = document.querySelector('#plug').getBoundingClientRect(); return [b.left + b.width * 0.72 + 20, b.top + b.height * 0.4, b.top]; })()")
+        mouse = lambda kind, px, py, held: self.tab.call("Input.dispatchMouseEvent", type=kind, x=px, y=py, button="left", buttons=held, clickCount=1)
+        mouse("mouseMoved", x, y, 0)
+        mouse("mousePressed", x, y, 1)
+        for n in range(8):
+            mouse("mouseMoved", x - 30 * n, y + 8 * n, 1)
+        mouse("mouseReleased", x - 210, y + 56, 0)
+        self.assertEqual(js("document.querySelector('#net').textContent"), "Internet: off. It keeps answering.")
         # the slider
         js("(() => { const g = document.querySelector('#gb'); g.value = 3; g.dispatchEvent(new Event('input')); })()")
         self.assertEqual(js("[document.querySelector('#gbout').textContent, document.querySelector('#fits').textContent]"), ["16 GB", "A bigger one that is still quick, or a strong one for code."])

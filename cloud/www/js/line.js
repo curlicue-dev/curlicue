@@ -14,6 +14,7 @@ const SHAPES = {
   tracks: { lines: Array.from({ length: 15 }, (_, k) => Array.from({ length: 90 }, (_, i) => { const x = -2.6 + 5.2 * i / 89; return [x, (k - 7) * 0.092]; })), fat: 0.0022, flow: 1 },
   house: { lines: [[...spiral(0.36, -0.66, 0.012, 0.085, 1.6, 0, 70), [0.27, -0.55], [0.27, -0.36]], [[-0.62, 0.02], [0, -0.52], [0.62, 0.02]], [[-0.46, -0.1], [-0.46, 0.46], [0.46, 0.46], [0.46, -0.1]], [[-0.11, 0.46], [-0.11, 0.14], ...arc(0, 0.14, 0.11, Math.PI, TAU, 20), [0.11, 0.46]], spiral(0, -0.17, 0.01, 0.085, 2.1)], fat: 0.0075 },
   galaxy: { lines: [spiral(0, 0, 0.03, 0.75, 3.2, 0, 400), spiral(0, 0, 0.03, 0.75, 3.2, Math.PI, 400)], fat: 0.03, turns: () => 3 },
+  curl: { lines: [[...Array.from({ length: 281 }, (_, i) => { const v = i / 280, a = TAU * (0.25 - 2.6 * (1 - v)), r = 0.015 + 0.385 * v ** 0.86; return [-0.34 - Math.cos(a) * r, -0.04 + Math.sin(a) * r]; }), ...Array.from({ length: 80 }, (_, i) => { const v = (i + 1) / 80; return [-0.34 + v * 1.25, 0.36 - 0.2 * v * v * (3 - 2 * v) + 0.05 * Math.sin(v * v * TAU)]; })]], fat: 0.0065 },
   card: { lines: [box(-0.78, -0.32, 1.5, 0.6, 0.05), ...[-0.4, 0.3].flatMap((x) => [arc(x, -0.02, 0.235, 0, TAU), arc(x, -0.02, 0.05, 0, TAU, 24), ...Array.from({ length: 9 }, (_, k) => Array.from({ length: 14 }, (_, i) => { const v = i / 13, a = k / 9 * TAU + v * 0.75, r = 0.055 + v * 0.165; return [x + Math.cos(a) * r, -0.02 + Math.sin(a) * r]; }))]), [[-0.84, -0.42], [-0.84, 0.42]], [[-0.5, 0.28], [-0.5, 0.36], [0.28, 0.36], [0.28, 0.28]], ...Array.from({ length: 16 }, (_, i) => [[-0.47 + i * 0.048, 0.29], [-0.47 + i * 0.048, 0.35]])], fat: 0.0055, turns: (k) => (k > 0 && k < 12 ? 1 : k > 11 && k < 23 ? 2 : 0) },
   phone: { lines: [box(-0.29, -0.6, 0.58, 1.2, 0.085), [[-0.07, -0.55], [0.07, -0.55]], box(-0.02, -0.4, 0.25, 0.12, 0.045), box(-0.23, -0.2, 0.36, 0.3, 0.045), ...[-0.13, -0.05, 0.03].map((y, i) => [[-0.19, y], [i === 2 ? -0.02 : 0.09, y]]), box(-0.23, 0.42, 0.46, 0.1, 0.05), spiral(0.17, 0.47, 0.004, 0.028, 1.5)], fat: 0.005 },
   rings: { lines: [0.17, 0.28, 0.39, 0.5, 0.61].map((r, i) => arc(0, 0, r, i * 1.3 + 0.7, i * 1.3 + 0.7 + TAU * 0.84, 120)), solid: [[0.04, 0.06, 0.045], [-0.07, -0.03, 0.04]], fat: 0.009, turns: () => 3 },
@@ -49,7 +50,7 @@ void main() {
   p += vec3(sin(id * 21. + turn), cos(id * 17. + turn * .8), sin(id * 13. + turn)) * mid * (.1 + r.z * .16);
   p += vec3(sin(turn * 1.3), cos(turn * 1.1 + r.z * 5.), sin(turn)) * .0045;
   float lens = 1. / (1. - p.z * .55); p.xy *= mix(1., lens, .6);
-  vec2 away = p.xy - uMouse; float near = exp(-dot(away, away) * 26.); p.xy += normalize(away + 1e-4) * near * uPush * (.05 + r.w * .16); 
+  vec2 away = p.xy - uMouse; float near = exp(-dot(away, away) * 26.); p.xy += normalize(away + 1e-4) * near * uPush * (.05 + r.w * .16);
   p.xy += (r.yz - .5) * uBurst * (1. + r.w * 3.);
   if (uBang.z < 2.4) { vec2 from = p.xy - uBang.xy; float wave = length(from) - uBang.z * 1.7, hit = exp(-wave * wave * 34.) * exp(-uBang.z * 1.5); p.xy += normalize(from + 1e-4) * hit * (.1 + r.w * .34); }
   float head = exp(-abs(id - uDraw) * 60.) * step(uDraw, .999), seen = 1. - smoothstep(uDraw - .004, uDraw + .001, id);
@@ -79,7 +80,7 @@ export function line(canvas, parts) {
     const sharp = Math.min(devicePixelRatio || 1, 2), w = innerWidth, high = canvas.clientHeight || innerHeight; canvas.width = w * sharp; canvas.height = high * sharp; gl.viewport(0, 0, canvas.width, canvas.height); wide = w / high;
     gl.uniform1f(at.uWide, wide); gl.uniform1f(at.uPx, Math.max(1.5, high / 1000 * 2.5) * sharp * (w < 760 ? 0.95 : 1));
     const narrow = w < 900;
-    stops = parts.map((part) => { const box = part.getBoundingClientRect(), [x, y, size, glow] = ((narrow && part.dataset.narrow) || part.dataset.at).split(" ").map(Number); return { name: part.dataset.line, mid: box.top + scrollY + Math.min(box.height, high * 1.6) / 2, how: [x * wide, y, size, glow], flow: SHAPES[part.dataset.line].flow || (part.dataset.line === "galaxy" ? -1 : 0) }; });
+    stops = parts.map((part) => { const box = part.getBoundingClientRect(), [x, y, size, glow] = ((narrow && part.dataset.narrow) || part.dataset.at).split(" ").map(Number); return { part, name: part.dataset.line, mid: box.top + scrollY + Math.min(box.height, high * 1.6) / 2, how: [x * wide, y, size, glow], flow: SHAPES[part.dataset.line].flow || (part.dataset.line === "galaxy" ? -1 : 0) }; });
   }
   function frame(time) {
     if (document.hidden) { last = 0; return; }
@@ -87,9 +88,12 @@ export function line(canvas, parts) {
     const dt = last ? Math.min(0.05, (time - last) / 1000) : 0.016; if (last && time - last > 26 && time - begun > 4000) { if (++slow > 50 && n > 9000) { n = Math.floor(n * 0.7); slow = 0; } } else slow = Math.max(0, slow - 0.5);
     last = time; begun ||= time; now += dt; draw(Math.min(1, (time - begun) / 2600), dt);
   }
+  const swaps = new Map(), swapped = (stop, s) => ({ ...stop, name: s.name, flow: SHAPES[s.name].flow || 0, how: [s.how[0] * wide, ...s.how.slice(1)] }), other = (stop) => { const s = swaps.get(stop.part); return s && s.at > 0.5 ? swapped(stop, s) : stop; };
   function draw(drawn, dt) {
     const middle = scrollY + innerHeight / 2; let i = 0; while (i < stops.length - 2 && stops[i + 1].mid < middle) i++;
-    const a = stops[i], b = stops[i + 1] || a, v = Math.max(0, Math.min(1, (middle - a.mid) / (b.mid - a.mid || 1))), mix = Math.max(0, Math.min(1, (v - 0.28) / 0.44));
+    let a = other(stops[i]), b = other(stops[i + 1] || stops[i]); const v = Math.max(0, Math.min(1, (middle - a.mid) / (b.mid - a.mid || 1))), swap = swaps.get(stops[i].part); let mix = Math.max(0, Math.min(1, (v - 0.28) / 0.44));
+    for (const s of swaps.values()) s.at = Math.max(0, Math.min(1, s.at + (s.on ? dt : -dt) / 1.5));
+    if (swap && swap.at > 0 && swap.at < 1 && mix < 0.02) { a = stops[i]; b = swapped(stops[i], swap); mix = swap.at; }
     const ease = 1 - Math.exp(-dt * 7); mouse.x += (mouse.tx - mouse.x) * ease; mouse.y += (mouse.ty - mouse.y) * ease; mouse.push += ((mouse.on ? 1 : 0) - mouse.push) * ease; burst *= Math.exp(-dt * 3.2);
     const aim = mouse.on ? [mouse.tx / wide * 0.32, mouse.ty * 0.2] : [Math.sin(now * 0.35) * 0.16, Math.sin(now * 0.27) * 0.06]; tilt[0] += (aim[0] - tilt[0]) * ease * 0.5; tilt[1] += (aim[1] - tilt[1]) * ease * 0.5;
     const ends = drawn * drawn * (3 - 2 * drawn);
@@ -101,12 +105,12 @@ export function line(canvas, parts) {
   }
   const point = (x, y) => { mouse.tx = (x / innerWidth * 2 - 1) * wide; mouse.ty = 1 - y / (canvas.clientHeight || innerHeight) * 2; if (!mouse.on) { mouse.x = mouse.tx; mouse.y = mouse.ty; } mouse.on = true; };
   measure(); addEventListener("resize", () => { measure(); if (still.matches) draw(1, 0); }); new ResizeObserver(measure).observe(document.body);
-  if (still.matches) { const paint = () => draw(1, 0); paint(); addEventListener("scroll", () => requestAnimationFrame(paint), { passive: true }); return { burst() {}, rush() {}, flow() {} }; }
+  if (still.matches) { const paint = () => draw(1, 0); paint(); addEventListener("scroll", () => requestAnimationFrame(paint), { passive: true }); return { burst() {}, swap() {}, rush() {}, flow() {} }; }
   addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") point(e.clientX, e.clientY); }, { passive: true }); document.documentElement.addEventListener("pointerleave", () => { mouse.on = false; });
   addEventListener("touchmove", (e) => { point(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true }); addEventListener("touchend", () => { mouse.on = false; });
   addEventListener("pointerdown", (e) => { if (e.target.closest("a, button, input, summary, canvas, pre")) return; bang = [(e.clientX / innerWidth * 2 - 1) * wide, 1 - e.clientY / (canvas.clientHeight || innerHeight) * 2, 0]; }, { passive: true });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { last = 0; requestAnimationFrame(frame); } });
   canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); canvas.hidden = true; });
   requestAnimationFrame(frame);
-  return { burst(strong = 0.5) { burst = strong; }, rush(v) { rush = v; }, flow(on) { pulling = on ? 1 : 0.015; }, get count() { return n; } };
+  return { burst(strong = 0.5) { burst = strong; }, /** Bends the shape of a part into another one, and back. */ swap(part, name, how, on) { swaps.set(part, { at: 0, ...swaps.get(part), name, how, on }); }, rush(v) { rush = v; }, flow(on) { pulling = on ? 1 : 0.015; }, get count() { return n; } };
 }
