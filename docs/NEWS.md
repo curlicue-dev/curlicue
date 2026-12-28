@@ -2,6 +2,11 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.14.2
+
+### Better
+- **Find my best model** lists all your models. Those larger than the graphics memory were left out, though some of them are quick
+
 ## 1.14.1
 
 ### Fixed

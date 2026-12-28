@@ -212,7 +212,13 @@ class FinderTests(unittest.TestCase):
             self.assertEqual((offer["pick"], offer["twin"], [m["name"] for m in offer["here"]]), (None, None, ["My Alpha"]))
             with mock.patch.object(monitor, "model_room", return_value=(2000, True)):      # it is here, but far too big
                 offer = self.finder.offer()
-                self.assertEqual((offer["pick"]["name"], offer["twin"], offer["here"]), ("Big One", {"how": "big", "name": "My Alpha"}, []))
+                self.assertEqual((offer["pick"]["name"], offer["twin"], [(m["over"], m["chosen"]) for m in offer["here"]]), ("Big One", {"how": "big", "name": "My Alpha"}, [(True, False)]))
+                self.bench.results["mine"] = {"quick": {"right": 8, "of": 8, "writing": 80}}      # bigger than the card, and quick all the same
+                self.assertEqual([(m["over"], m["chosen"]) for m in self.finder.offer()["here"]], [(False, True)])
+                self.bench.results.clear()
+                self.finder.start("all", get=False, keys=["mine"])                         # and nobody is kept from trying it
+                self.assertEqual([m["key"] for m in self.finder.saved["models"]], ["mine"])
+                self.finder.saved = {"state": "off"}
                 with mock.patch.object(self.finder, "_shared", return_value=True):         # but it was set up to share the memory
                     self.assertEqual((self.finder.offer()["pick"], len(self.finder.offer()["here"])), (None, 1))
         self.shop.lying = ["alpha-4-26b-a4b-it-Q4_K_M.gguf"]

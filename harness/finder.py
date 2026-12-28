@@ -64,17 +64,19 @@ class Finder:
         return key in config.MODELS and any("cpu-moe" in str(f) or str(f) in ("-ncmoe", "-ot", "--override-tensor") for f in config.MODELS[key].flags)
 
     def here(self):
-        """All that run here, the biggest first."""
+        """All that are here, the biggest first. over: bigger than the graphics memory, and not known to run well all the same. Some do, because
+        they use only a small part of themselves for each word, so the user may compare those too."""
         room, _ = monitor.model_room()
         rows = [{"key": k, "name": name, "mb": round(self.shop.size_of(path))} for k, (name, path) in self._models().items()]
-        return sorted((r for r in rows if verdict(r["mb"], room) != "big" or self._shared(r["key"])), key=lambda r: -r["mb"])
+        quick = lambda key: ((self.workshop.results.get(key) or {}).get("quick") or {}).get("writing") or 0
+        return sorted(({**r, "over": verdict(r["mb"], room) == "big" and not self._shared(r["key"]) and quick(r["key"]) < SLOW} for r in rows), key=lambda r: -r["mb"])
 
     def _twin(self, pick, here):
         """The suggested model may be here in another size, or under another name: (is it in use, its name), or None."""
         wanted, linked = family(pick["files"][0]), self._models()
         same = [k for k, (_, path) in linked.items() if family(path.name) == wanted]
         if same:
-            usable = next((r["name"] for r in here if r["key"] in same), None)
+            usable = next((r["name"] for r in here if r["key"] in same and not r["over"]), None)
             return (True, usable) if usable else ("big", linked[same[0]][0])
         loose = next((f["name"] for f in self.shop.loose([{"file": path} for _, path in linked.values()]) if family(f["name"]) == wanted), None)
         return ("loose", loose) if loose else None
@@ -87,7 +89,8 @@ class Finder:
         pick = next((p for p in seen["picks"] if p["kind"] == goal), None) or seen["picks"][0]
         here = self.here()
         twin = None if pick["have"] else self._twin(pick, here)
-        few = {r["key"] for r in (here if len(here) <= MOST else [*here[:MOST - 1], here[-1]])}      # with many: the biggest, and the smallest for quick answers
+        well = [r for r in here if not r["over"]]
+        few = {r["key"] for r in (well if len(well) <= MOST else [*well[:MOST - 1], well[-1]])}      # with many: the biggest, and the smallest for quick answers
         return {"goal": goal, "pick": None if pick["have"] or twin and twin[0] is True else pick, "twin": {"how": twin[0], "name": twin[1]} if twin and twin[0] is not True else None,
                 "here": [{**r, "chosen": r["key"] in few} for r in here], "chip": seen["chip"], "free": seen["free"], "program": seen["program"]}
 
