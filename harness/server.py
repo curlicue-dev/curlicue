@@ -726,4 +726,6 @@ class Handler(LocalHandler):
         return {"environments": environments.environments()}
 
     def post_window(self, _):
+        if self.server.stopping:
+            raise CommandError("Curlicue is closing.")            # a window of this copy would be dead in a moment
         self.server.open_window()

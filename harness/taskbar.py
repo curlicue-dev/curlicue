@@ -102,6 +102,12 @@ def full_screen(title):
     return True
 
 
+def close(title):
+    """Presses the cross of the windows with this title."""
+    for window in _windows(title):
+        ctypes.WinDLL("user32").PostMessageW(wintypes.HWND(window), 0x10, wintypes.WPARAM(0), wintypes.LPARAM(0))
+
+
 def _read_id(store):
     key, value = _Key(_guid("{9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}"), 5), _Value()
     _call(store, 5, ctypes.pointer(key), ctypes.pointer(value))

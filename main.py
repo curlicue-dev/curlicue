@@ -21,6 +21,7 @@ from harness.server import ControlCentre
 from harness.store import Store
 from harness.updater import Updater
 
+GRACE = 8                                                # seconds for a new window to get in touch
 RUNNING_FILE = config.DATA_DIR / "running.json"
 EDGE_FLAGS = ["--window-size=1440,900", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync",
               "--disable-background-mode", "--disable-background-networking", "--disable-component-update", "--disable-default-apps",
@@ -57,8 +58,12 @@ class Harness:
             self.centre.live(kind, data)
 
     def show_window(self):
-        self.window = open_edge(self.centre.launch_address())
+        self.window, self.opened = open_edge(self.centre.launch_address()), time.monotonic()
         taskbar.mark_soon("Curlicue", self.window.pid)
+
+    def window_closed(self):
+        """Edge may hand a window over to a process that is there already, and then the one we started ends at once. So a page that listens counts as well."""
+        return self.window.poll() is not None and not self.store.listeners and time.monotonic() - self.opened > GRACE
 
     def start(self):
         threading.Thread(target=self.centre.serve_forever, args=(0.2,), daemon=True).start()
@@ -80,8 +85,8 @@ class Harness:
         self.store.close()
 
 
-def wait_for_port(port, seconds=12):
-    """The copy before this one may still be closing."""
+def wait_for_port(port, seconds=40):
+    """The copy before this one may still be closing: it ends its work and sends the last chats."""
     until = time.monotonic() + seconds
     while time.monotonic() < until:
         with socket.socket() as trial:
@@ -111,6 +116,7 @@ def check():
 
 def close_window(window):
     """Asks the window to close, as if its cross was pressed."""
+    taskbar.close("Curlicue")
     if window.poll() is None:
         subprocess.run(["taskkill", "/PID", str(window.pid)], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
         try:
@@ -125,13 +131,13 @@ def main():
     if already_running():
         print("Curlicue is already open. Its window has been brought up.")
         return
+    wait_for_port(config.GUI_PORT)                           # before anything else: a copy that closes still uses the files
     if Updater().install():                                  # tried out while the app was open before
         return start_again()
     if config.PROBLEM:
         if sys.stdout is None:          # started from the shortcut
             taskbar.say(config.PROBLEM, "Curlicue cannot start")
         sys.exit(config.PROBLEM)
-    wait_for_port(config.GUI_PORT)
     try:
         harness = Harness()
     except OSError as error:
@@ -152,12 +158,12 @@ def main():
             if harness.again.wait(1):
                 close_window(harness.window)
                 break
-            if harness.window.poll() is not None:
+            if harness.window_closed():
                 job = harness.engine.current()
                 if job is None or job["state"] not in ACTIVE:
                     break
                 print("The window is closed but a job is still running. Run main.py again to see it, or press Stop here to end it.")
-                while harness.window.poll() is not None:
+                while harness.window_closed():
                     time.sleep(1)
                     job = harness.engine.current()
                     if job is None or job["state"] not in ACTIVE:
@@ -165,8 +171,9 @@ def main():
     except KeyboardInterrupt:
         pass
     print("Closing...")
+    harness.centre.stopping = True
+    RUNNING_FILE.unlink(missing_ok=True)                     # first this: the next copy writes its own as soon as this one lets go
     harness.stop()
-    RUNNING_FILE.unlink(missing_ok=True)
     if harness.again.is_set():
         start_again()
 
