@@ -116,10 +116,11 @@ class Tools(unittest.TestCase):
                  same("the right answers are not all in the same place", 'new Set(questions(pairs([..."abcdefghijkl"].map((x) => `q: ${x}?\\nright: yes ${x}\\nwrong: no ${x}\\nwrong: never ${x}`).join("\\n"))).map((q) => q.answers.findIndex((a) => a.right))).size', 3),
                  same("a mark that the explanation contradicts is told", 'questions(pairs("q: Deepest?\\na: Pacific\\na*: Indian\\nwhy: The Pacific goes down 11 km.")).map((q) => [q.answers[1].right, q.doubtful])', [[True, True]]),
                  same("a question that is being written is not shown yet", 'questions(pairs("q: Largest?\\nright: Jupiter\\nwrong: Mars"), true).length', 0),
+                 same("but its words are known", '(({ next }) => [next.ask, next.answers.length])(questions(pairs("q: Largest?\\nright: Jupiter\\nwrong: Mars"), true))', ["Largest?", 2]),
                  same("what is sent at the end", 'report("Sky", questions(pairs("q: Largest?\\na*: Jupiter\\na: Mars\\nq: Red?\\na: Venus\\na*: Mars\\nq: Ours?\\na*: Earth\\na: Pluto")), { 0: 0, 1: 0 }).split("\\n\\n").slice(0, 4)',
                       ["I finished the quiz “Sky” with 1 of 3 right.", "1. Largest?\nI said Jupiter: right.", "2. Red?\nI said Venus: wrong, the quiz says Mars.", "3. Ours?\nNot answered. The quiz says Earth."])]
         rows = run_page_tests(Workspace(self.home), {"test_cards.js": "\n".join(tests)}, 30).tests
-        self.assertEqual(([(r["name"], r["error"]) for r in rows if not r["ok"]], len(rows)), ([], 13))
+        self.assertEqual(([(r["name"], r["error"]) for r in rows if not r["ok"]], len(rows)), ([], 14))
 
 
 if __name__ == "__main__":

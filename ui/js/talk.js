@@ -115,7 +115,7 @@ function entry(e, last, i) {
   const edit = tool("pencil", "Edit", () => { editing = i; draw(); });
   if (e.summary) return h("div", { class: "summed" }, h("div", { class: "row" }, icon("shrink"), h("b", { class: "grow" }, "Summary of the earlier chat"), !state.private && h("button", { class: "quiet small", onclick: () => open(e.from) }, "Open it"), !view.working && edit), h("details", { open: view.talk.entries.length < 2 }, h("summary", {}, "What it knows"), h("div", { class: "prose" }, markdown(e.text))));
   if (e.who === "you") return h("div", { class: "mine" }, h("div", { class: "bubble you break" }, [e.image, ...(e.images || [])].filter(Boolean).map((src) => h("img", { src, alt: "Your picture" })), e.seen && h("details", { class: "seen" }, h("summary", {}, `Described by ${e.seen.by}`), h("div", { class: "small" }, e.seen.told.join("\n\n"))), (e.files || []).map((f) => h("div", { class: "file" }, icon("file"), f.name)), e.text),
-    !view.working && h("div", { class: "row tools" }, tool("copy", "Copy", () => copy(e.text)), edit));
+    h("div", { class: `row tools ${view.working ? "later" : ""}` }, tool("copy", "Copy", () => copy(e.text)), edit));      // its place is kept, or everything below it would shift
   const busy = last && view.working;
   writing = busy; placing(`${current}:${i}`);
   if (busy && !e.text) return live;                               // one block that stays, so that nothing flickers
@@ -191,8 +191,9 @@ export function talkRoom() {
     reading = aloud ? { id: done.id, text, follow: null } : null;
     spoken = false;
     if (own) { input.value = draft = ""; images = []; files = []; aimed = null; grow(); }
-    sticky = true;
     await open(done.id);
+    goal = view.queued?.length ? "end" : "mine";
+    draw();
     return true;
   }
   input.addEventListener("input", () => { draft = input.value; grow(); if (!input.value.trim()) spoken = false; });
@@ -203,16 +204,40 @@ export function talkRoom() {
   const several = h("button", { class: "icon quiet", title: "Choose several chats", "aria-label": "Choose several chats", onclick: () => choose(chosen ? null : new Set()) }, icon("choose")), finder = h("div", { class: "row finder" }, search, several);
   let typing;
   search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(async () => { const words = search.value.trim(); try { found = words ? (await get("talk-search", { words })).found : null; } catch { found = null; } draw(); }, 200); });
-  const toEnd = h("button", { class: "icon to-end", title: "To the end", "aria-label": "To the end", hidden: true, onclick: () => { sticky = true; list.scrollTop = list.scrollHeight; } }, icon("down2"));
+  const toEnd = h("button", { class: "icon to-end", title: "To the end", "aria-label": "To the end", hidden: true, onclick: () => { list.scrollTop += past(); } }, icon("down2"));
   const mic = recorder((words) => { input.value = draft = [input.value.trim(), words].filter(Boolean).join(" "); grow(); input.focus(); spoken = true; if (choice.send) send(); }, () => { if (speaking()) hush(); if (choice.when !== "never" && view.voices?.length) warm(); });
-  let sticky = true, shown = "", nodes = [], waits = [];
-  list.addEventListener("scroll", () => { sticky = list.scrollHeight - list.scrollTop - list.clientHeight < 90; toEnd.hidden = sticky; });
+  let goal = "end", shown = "", nodes = [], waits = [];
+  // The chat never scrolls by itself while a model thinks or writes. It moves once when you open a chat (to its end) or send something (your message goes to the top, and the answer has room below it)
+  const past = () => (inner.lastChild ? Math.ceil(inner.lastChild.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom) + 12 : 0);      // how much of the chat is below the window
+  const showEnd = () => { toEnd.hidden = past() < 90; };
+  list.addEventListener("scroll", showEnd);
+  /** What you are looking at: call the answer after the page has changed, and it is in the same place again. */
+  function hold() {
+    const edge = list.getBoundingClientRect().top, i = [...inner.childNodes].findIndex((n) => n.getBoundingClientRect().bottom > edge + 4), before = inner.childNodes[i]?.getBoundingClientRect().top, need = list.scrollTop + list.clientHeight;
+    return () => {
+      if (list.scrollHeight < need) reserve(need);               // something got shorter: without this the browser would jump up
+      const now = inner.childNodes[i]?.getBoundingClientRect().top;
+      if (i >= 0 && now !== undefined && Math.abs(now - before) >= 1) list.scrollTop += now - before;
+    };
+  }
+  const reserve = (height) => { inner.style.minHeight = height ? `${height - (list.scrollHeight - inner.offsetHeight)}px` : ""; };
+  function moveOnce() {
+    if (goal === "end") { reserve(0); list.scrollTop += past(); }
+    const mine = goal === "mine" && [...inner.childNodes].filter((n) => n.classList?.contains("mine")).at(-1);
+    if (mine) {
+      const top = Math.max(0, list.scrollTop + mine.getBoundingClientRect().top - list.getBoundingClientRect().top - 14);
+      reserve(0);
+      if (list.scrollHeight < top + list.clientHeight) reserve(top + list.clientHeight);
+      list.scrollTop = top;
+    }
+    goal = "";
+  }
 
   const queuedMessage = (q) => h("div", { class: "mine" }, h("div", { class: "bubble you break queued" }, q.image && h("div", { class: "file" }, icon("file"), "A picture"), q.files.map((name) => h("div", { class: "file" }, icon("file"), name)), q.text),
     h("div", { class: "row small faint" }, h("span", {}, "Queued"), tool("cross", "Take it back", async () => { if (!await post("talk-unqueue", { key: q.key })) return; if (!input.value.trim()) { input.value = draft = q.text; grow(); } input.focus(); })));
   const fresh = async () => { images = []; files = []; doing = ""; reads++; await open(""); input.focus(); };
   function row(talk) {
-    const name = h("button", { class: "clip name", title: talk.title, onclick: () => { sticky = true; open(talk.id); } }, h("span", { class: "clip" }, talk.title), talk.state && h("span", { class: `state ${talk.state}` }, h("i"), talk.state === "running" ? "Answering" : "Queued"), talk.piece && h("span", { class: "clip faint small" }, talk.piece));
+    const name = h("button", { class: "clip name", title: talk.title, onclick: () => { goal = "end"; open(talk.id); } }, h("span", { class: "clip" }, talk.title), talk.state && h("span", { class: `state ${talk.state}` }, h("i"), talk.state === "running" ? "Answering" : "Queued"), talk.piece && h("span", { class: "clip faint small" }, talk.piece));
     const rename = () => {
       const box = h("input", { type: "text", value: talk.title, "aria-label": "Name of this chat" });
       let over = false;
@@ -311,7 +336,7 @@ export function talkRoom() {
     const u = view.used || { tokens: 0, parts: [] }, model = view.models.find((m) => m.key === picked), room = model?.room || 1;
     return { ...u, room, kept: model?.kept || 0, part: Math.min(1, u.tokens / room), full: u.tokens >= room * 0.99 };
   };
-  const compact = async () => { const made = await post("talk-compact", { id: current, model: picked }); if (made) { sticky = true; open(made.id); } };
+  const compact = async () => { const made = await post("talk-compact", { id: current, model: picked }); if (made) { goal = "end"; open(made.id); } };
   const canCompact = () => !view.busy && (view.talk?.entries || []).filter((e) => e.who === "you").length > 1;
   function explain() {
     const u = used(), sheet = document.getElementById("sheet"), end = () => { sheet.hidden = true; sheet.replaceChildren(); };
@@ -381,7 +406,7 @@ export function talkRoom() {
     const entries = view.talk?.entries || [];
     moving();
     listen();
-    if (shown !== current) { nodes = []; shown = current; if (speaking() && reading?.id !== current) hush(); }
+    if (shown !== current) { nodes = []; shown = current; goal = "end"; if (speaking() && reading?.id !== current) hush(); }
     const next = entries.map((e, i) => {                         // only what changed is drawn again: a long reply would flicker otherwise
       const last = i === entries.length - 1, key = JSON.stringify([editing === i, editing === i || e.edited, Boolean(e.seen), view.working, e.text, e.text || !last || !view.working ? e.thinking : "live", e.note, last, last && view.working, last && view.working && view.meter?.phase === "memory", e.memory, e.search, last && picked, thinking]);
       if (nodes[i]?.key === key) return nodes[i];
@@ -399,9 +424,11 @@ export function talkRoom() {
     drawStarters(blank);
     drawPages();
     bar.say(blank ? "" : view.talk?.title || "");
+    const still = hold();
     while (inner.childNodes.length > wanted.length) inner.lastChild.remove();
     wanted.forEach((node, i) => { if (inner.childNodes[i] !== node) inner.childNodes[i] ? inner.childNodes[i].replaceWith(node) : inner.append(node); });
-    if (sticky) list.scrollTop = list.scrollHeight;
+    if (goal) moveOnce(); else still();
+    showEnd();
 
     const u = used();
     ring.style.setProperty("--part", u.part);

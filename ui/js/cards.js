@@ -100,12 +100,12 @@ function questions(all, busy) {
     else if (/^(right|correct|wrong)$/.test(key) && asks.length) { asks.at(-1).answers.push({ text: value, right: key !== "wrong" }); asks.at(-1).mix = true; }
     else if (key === "why" && asks.length) asks.at(-1).why = value;
   }
-  if (busy && asks.length && !asks.at(-1).why) asks.pop();       // a question is shown when all its answers are there: it can be answered while the next one is written
+  const next = busy && asks.length && !asks.at(-1).why ? asks.pop() : null;      // still being written. It can be answered when all its answers are there
   for (const q of asks) if (q.mix) q.answers = q.answers.map((a) => [mark(`${q.ask}|${a.text}`), a]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, a]) => a);      // always the same order for the same question
   // Models sometimes mark one answer and explain another
   const names = (q, a) => { const text = plain(a.text).toLowerCase(); return text.length > 2 && plain(q.why).toLowerCase().includes(text); };
   for (const q of asks) q.doubtful = q.answers.some((a) => !a.right && names(q, a)) && !q.answers.some((a) => a.right && names(q, a));
-  return asks.filter((q) => q.answers.length > 1 && q.answers.some((a) => a.right));
+  return Object.assign(asks.filter((q) => q.answers.length > 1 && q.answers.some((a) => a.right)), { next });
 }
 /** What the user sends to the model at the end. */
 function report(title, good, picks) {
@@ -120,19 +120,22 @@ let place = { at: "", n: 0 };
 export function placing(at) { place = { at: `${state.private ? "p" : "c"}${at}`, n: 0 }; }
 function quiz(source, busy, { say, free = true } = {}) {
   const all = pairs(source), title = plain(all.find(([k]) => k === "title")?.[1] || "") || "Quiz", good = questions(all, busy);
-  if (!good.length) return null;
-  const key = `${place.at}:${place.n++}`, same = `${title}|${good[0].ask}`;
+  if (!good.length && !(busy && all.length)) return null;
+  const key = `${place.at}:${place.n++}`, same = good.length ? `${title}|${good[0].ask}` : "";
   let q = live.get(key);
-  if (!q || q.same !== same || (busy && q.done())) {
+  if (!q || (q.same && q.same !== same) || (busy && q.done())) {
     live.delete(key);
-    live.set(key, q = Object.assign(quizCard(title), { same }));
+    live.set(key, q = quizCard());
     for (const [old, { node }] of live) if (live.size > 40 && old !== key && !node.isConnected) live.delete(old);
   }
-  q.update(good, source, busy, say, free);
+  q.same = same;
+  q.update(title, good, source, busy, say, free);
   return q.node.isConnected ? Object.assign(h("div", { class: "held" }), { held: q.node }) : q.node;      // it is on the page already: inPlace() leaves it there
 }
-function quizCard(title) {
-  let good = [], busy = true, say = null, free = true, settled = null, s = { picks: {} }, save = () => {}, armed = false;
+function quizCard() {
+  let title = "", good = [], busy = true, say = null, free = true, settled = null, s = { picks: {} }, save = () => {}, armed = false;
+  // The question that is being written: its words as they come. The answers are only grey bars until all are there, because the right one is written first
+  const words = h("legend"), bars = h("div", { class: "answers" }), soon = h("fieldset", { class: "soon", "aria-busy": "true" }, words, bars);
   const rows = [], list = h("div", { class: "quiz" }), told = h("span", { class: "grow muted num" });
   const submit = h("button", { class: "small main", onclick: () => { if (armed && waits()) armed = false; else if (waits()) armed = true; else return send(); paint(); } });
   const again = h("button", { class: "small", onclick: () => { s.picks = {}; s.sent = armed = false; save(); paint(); } }, icon("again"), "Start again");
@@ -164,17 +167,24 @@ function quizCard(title) {
       rows[i].paint(q);
     });
     rows.splice(good.length).forEach((r) => r.node.remove());
+    soon.hidden = !busy || !good.next;
+    if (!soon.hidden) {
+      words.textContent = `${good.length + 1}. ${plain(good.next.ask)}`;
+      while (bars.childElementCount > good.next.answers.length) bars.lastChild.remove();
+      while (bars.childElementCount < good.next.answers.length) bars.append(h("div", { class: "bar-soon" }, h("i", { vars: { "--long": `${[46, 30, 58, 38][bars.childElementCount % 4]}%` } })));
+    }
     const n = tried(), left = good.length - n, won = good.filter((q, i) => q.answers[s.picks[i]]?.right).length;
-    told.textContent = busy ? `${n} answered. Writing more questions` : armed && left ? `${left} to go, then it is submitted` : !left ? `${won} of ${good.length} right` : `${n} of ${good.length} answered`;
+    told.textContent = busy ? `${n ? `${n} answered. ` : ""}Writing ${good.length ? "more" : "the"} questions` : armed && left ? `${left} to go, then it is submitted` : !left ? `${won} of ${good.length} right` : `${n} of ${good.length} answered`;
     submit.hidden = !say; submit.disabled = Boolean(s.sent) || (!n && !armed);
     submit.textContent = s.sent ? "Submitted" : armed && waits() ? "Submits when it is ready" : "Submit";
     submit.title = s.sent ? "" : waits() ? "Sends your answers as soon as the quiz is written and you have answered everything" : left ? "Sends what you have answered so far" : "Sends your answers, so that the model can say how you did";
     again.hidden = !n || busy;
     if (armed && !waits() && !left) { armed = false; setTimeout(send); }      // not in the middle of drawing
   }
-  const node = frame("quiz", "brain", title, h("div", { class: "quiz" }, list, h("div", { class: "row small" }, told, again, submit)));
-  return { node, done: () => settled !== null, update(next, source, writing, tell, may) {
+  const node = frame("quiz", "brain", "Quiz", h("div", { class: "quiz" }, list, soon, h("div", { class: "row small" }, told, again, submit)));
+  return { node, done: () => settled !== null, update(name, next, source, writing, tell, may) {
     [good, busy, say, free] = [next, writing, tell, may];
+    if (name !== title) { title = name; node.querySelector("h3").textContent = name; node.setAttribute("aria-label", name); }
     if (!busy && source !== settled) {                           // it is whole: from now on the answers are remembered with it
       const m = memory(source, () => ({ picks: {} }));
       if (settled === null && Object.keys(s.picks).length) Object.assign(m.all, s);

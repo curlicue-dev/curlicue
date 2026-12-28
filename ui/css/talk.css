@@ -17,7 +17,7 @@
 .launch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; width: min(764px, 100% - 48px); margin: 16px auto 0; }
 .launch button { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 1px 11px; text-align: left; justify-content: stretch; padding: 13px 15px; border-radius: 14px; background: none; border-color: var(--line-soft); } .launch button:hover { background: var(--panel); border-color: var(--line); }
 .launch svg.i { width: 18px; height: 18px; color: var(--accent); grid-row: 1 / 3; } .launch span { color: var(--ink-3); font-size: 12.5px; }
-.talk-main .chat { display: block; padding: 10px 24px; }
+.talk-main .chat { display: block; padding: 10px 24px; overflow-anchor: none; } .tools.later { visibility: hidden; }
 .talk-inner { width: min(740px, 100%); margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
 .talk-inner .you { max-width: 82%; } .talk-inner .you img { display: block; max-width: 260px; max-height: 220px; border-radius: 9px; margin: 3px 0 6px; }
 .hello { display: grid; justify-items: center; gap: 10px; text-align: center; } .hello h1 { font-size: 44px; line-height: 1.15; } .hero { overflow: visible; display: block; } .hello .chip { margin-top: 6px; }
