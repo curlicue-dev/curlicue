@@ -134,6 +134,13 @@ class OnAScreen(unittest.TestCase):
             mouse("mouseMoved", x - 30 * n, y + 8 * n, 1)
         mouse("mouseReleased", x - 210, y + 56, 0)
         self.assertEqual(js("document.querySelector('#net').textContent"), "Internet: off. It keeps answering.")
+        # the toys: the right button belongs to them, and each of them runs
+        js("document.querySelector('#toy').scrollIntoView({ block: 'center' })")
+        self.assertTrue(js("!document.querySelector('#toy').dispatchEvent(new MouseEvent('contextmenu', { cancelable: true }))"))
+        for number in range(6):
+            js(f"document.querySelectorAll('#toytabs button')[{number}].click()")
+            self.tab.pump(0.4)
+            self.assertGreater(js("(() => { const c = document.querySelector('#toy'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 400) n += d[i] > 0; return n; })()"), 5, number)
         # a word in light: typed fast, it is drawn here and sent nowhere
         js("document.querySelector('#write').scrollIntoView()")
         self.tab.pump(1)

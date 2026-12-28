@@ -102,19 +102,20 @@ for (const bar of all(".bar i")) { bar.style.setProperty("--w", still ? bar.data
 near($("#toys"), async () => {
   const canvas = $("#toy"), hint = $("#toyhint"), tabs = $("#toytabs");
   try {
-    const [{ TOYS }, { listen }, { sound }] = await Promise.all([import("/js/toys.js"), import("/js/toybox.js"), import("/js/sound.js")]); sound(false);
-    const pen = canvas.getContext("2d"), names = ["rings", "water", "cloth", "pinball", "fractal", "dice"].filter((n) => TOYS[n]); let chosen = "", toy = null, mouse = null, last = 0, begun = 0, w = 0, high = 0, seen = false, slow = 0, sharp = Math.min(devicePixelRatio || 1, 2);
+    const [{ TOYS }, { listen, seat }, { sound }] = await Promise.all([import("/js/toys.js"), import("/js/toybox.js"), import("/js/sound.js")]); sound(false);
+    const pen = canvas.getContext("2d"), names = ["rings", "water", "cloth", "pinball", "slingshot", "fractal"].filter((n) => TOYS[n]); let chosen = "", toy = null, mouse = null, last = 0, begun = 0, seen = false, slow = 0, sharp = Math.min(devicePixelRatio || 1, 2);
     const coarse = matchMedia("(pointer: coarse)").matches, words = (text) => (coarse ? text.replace(/\bClick\b/g, "Tap").replace(/\bclick\b/g, "tap").replace(/your mouse|the mouse/g, "your finger") : text);
-    const show = (name) => { chosen = name; toy = null; begun = performance.now(); hint.textContent = words(TOYS[name].hint); for (const b of tabs.children) b.setAttribute("aria-pressed", String(b.dataset.toy === name)); };
+    const chair = seat();
+    const show = (name) => { chosen = name; toy = null; chair.fresh(); begun = performance.now(); hint.textContent = words(TOYS[name].hint); for (const b of tabs.children) b.setAttribute("aria-pressed", String(b.dataset.toy === name)); };
     tabs.replaceChildren(...names.map((name) => Object.assign(document.createElement("button"), { type: "button", textContent: TOYS[name].name, onclick: () => show(name) }))); [...tabs.children].forEach((b, i) => { b.dataset.toy = names[i]; });
-    const place = (e) => { const b = canvas.getBoundingClientRect(); return { x: e.clientX - b.left - b.width / 2, y: e.clientY - b.top - b.height / 2 }; };
-    listen(canvas, place, (m) => { mouse = m; }, () => toy);
-    if (coarse) { canvas.style.touchAction = "pan-y"; canvas.addEventListener("click", () => { canvas.style.touchAction = "none"; }); }           // on a phone the page scrolls over the toy until it is tapped canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    const place = (e) => { const b = canvas.getBoundingClientRect(); return { x: (e.clientX - b.left - b.width / 2) / chair.size, y: (e.clientY - b.top - b.height / 2) / chair.size }; };
+    listen(canvas, place, (m) => { mouse = m; }, () => toy, () => chair.touch()); canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    if (coarse) { canvas.style.touchAction = "pan-y"; canvas.addEventListener("click", () => { canvas.style.touchAction = "none"; }); }           // on a phone the page scrolls over the toy until it is tapped
     function frame(time) {
       if (!seen || document.hidden) { last = 0; return; } requestAnimationFrame(frame);
       if (last && time - last < 7) return; if (last && time - last > 30) { if (++slow > 60 && sharp > 1) { sharp = 1; slow = 0; } } const dt = Math.max(0.001, Math.min(0.034, (time - last) / 1000)); last = time; const cw = canvas.clientWidth, ch = canvas.clientHeight; if (cw < 50) return;
-      if (canvas.width !== Math.round(cw * sharp) || canvas.height !== Math.round(ch * sharp)) { canvas.width = Math.round(cw * sharp); canvas.height = Math.round(ch * sharp); } if (!toy || Math.abs(w - cw) > 60 || Math.abs(high - ch) > 60) { toy = TOYS[chosen].make(cw, ch); [w, high] = [cw, ch]; }
-      pen.setTransform(sharp, 0, 0, sharp, cw / 2 * sharp, ch / 2 * sharp); pen.clearRect(-cw / 2, -ch / 2, cw, ch); toy.frame(pen, dt, { time, shape: 0.5 - 0.5 * Math.cos(Math.min((time - begun) / 5000, 3.14159 + Math.max(0, (time - begun) / 5000 - 4.5))), mouse });
+      if (canvas.width !== Math.round(cw * sharp) || canvas.height !== Math.round(ch * sharp)) { canvas.width = Math.round(cw * sharp); canvas.height = Math.round(ch * sharp); } if (chair.stale(cw, ch) || !toy) toy = TOYS[chosen].make(cw, ch);
+      chair.ready(pen, sharp, cw, ch); toy.frame(pen, dt, { time, shape: 0.5 - 0.5 * Math.cos(Math.min((time - begun) / 5000, 3.14159 + Math.max(0, (time - begun) / 5000 - 4.5))), mouse }); pen.restore();
     }
     show(names[0]); new IntersectionObserver(([e]) => { const was = seen; seen = e.isIntersecting; if (!seen && coarse) canvas.style.touchAction = "pan-y"; if (seen && !was) requestAnimationFrame(frame); }).observe(canvas); document.addEventListener("visibilitychange", () => { if (!document.hidden && seen) requestAnimationFrame(frame); });
   } catch (error) { console.warn(error); hint.textContent = "The toys did not load here. They are in the app."; }
