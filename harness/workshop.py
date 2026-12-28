@@ -187,6 +187,10 @@ class Workshop(Room):
     def _note(self, text):
         self.now["problem"] = text
 
+    def _why(self, why):
+        if why.get("detail"):
+            self.now["detail"] = why["detail"]
+
     def _clear(self, work):
         self.now.update(problem="", begun=time.time())
 

@@ -30,7 +30,7 @@ on("shop", (message) => {
   if (message.load) {
     const before = view.load.state;
     view.load = message.load;
-    if (before !== "done" && message.load.state === "done") { toast(message.load.picture ? "Your picture model is ready. Open Image and draw something." : message.load.key ? "Your model is here. Press “Set it up” to make it quick." : message.load.setup ? "The predictor is here. Setting the model up…" : "Downloaded."); refresh(); }
+    if (before !== "done" && message.load.state === "done") { toast(message.load.picture ? "Your picture model is ready. Open Image and draw something." : message.load.key ? "Your model is here. Press “Set it up” to make it quick." : message.load.setup ? "Everything is here. Setting the model up…" : "Downloaded."); refresh(); }
   }
   if (message.bench) { const before = view.bench.working; view.bench = message.bench; if (before && !message.bench.working) refresh(); }
   redraw();
@@ -244,11 +244,11 @@ const painter = (m) => h("article", { class: "model-card" }, h("div", { class: "
 function card(m, busy) {
   const quick = m.results?.quick, better = m.results?.tuned?.better && !m.tuned, gain = m.results?.tuned?.gain;
   return h("article", { class: "model-card", "data-id": m.key },
-    h("div", { class: "row" }, h("h3", { class: "grow clip", title: m.file }, m.name), m.private && h("span", { class: "pill" }, "Private mode only"), m.tuned && h("span", { class: "pill good" }, "Tuned"), h("button", { class: "quiet small", onclick: () => details(m) }, "Details")),
+    h("div", { class: "row" }, h("h3", { class: "grow clip", title: m.file }, m.name), m.private && h("span", { class: "pill" }, "Private mode only"), m.tuned && h("span", { class: "pill good" }, simple() ? "Made fast" : "Tuned"), h("button", { class: "quiet small", onclick: () => details(m) }, "Details")),
     h("div", { class: "small muted num" }, m.ready ? [gb(m.mb), !simple() && `remembers ${tokens(m.context)} tokens`, !simple() && m.results?.limit?.most > m.context && `up to ${tokens(m.results.limit.most)} fit here`, m.sees && "sees pictures"].filter(Boolean).join(" · ") : "Its file is missing."),
     !simple() && m.roles.length > 0 && h("div", { class: "row wrap" }, m.roles.map((r) => h("span", { class: "pill", title: ROLES[r][1] }, ROLES[r][0]))),
     quick ? h("div", { class: "small" }, h("b", {}, pace(quick)[0]), h("span", { class: "muted" }, ` · ${pace(quick)[1]} · ${quick.right} of ${quick.of} test questions right`)) : h("div", { class: "small muted" }, "New. Set it up once, and it finds out how to run it fastest here."),
-    better && h("div", { class: "line good small" }, icon("fast"), h("span", { class: "grow" }, gain && gain > 1.03 ? `Tuning found settings that are ${gain}× as fast.` : `Tuning found that it can remember ${tokens(m.results.tuned.better.context)} tokens at about the same speed.`), h("button", { class: "small main", disabled: busy, onclick: async () => { if (await post("shop-keep", { key: m.key, better: true })) refresh(); } }, "Use them")),
+    better && h("div", { class: "line good small" }, icon("fast"), h("span", { class: "grow" }, gain && gain > 1.03 ? simple() ? `It can be ${gain} times as fast here.` : `Tuning found settings that are ${gain}× as fast.` : simple() ? "It can keep longer chats in mind here, at about the same speed." : `Tuning found that it can remember ${tokens(m.results.tuned.better.context)} tokens at about the same speed.`), h("button", { class: "small main", disabled: busy, onclick: async () => { if (await post("shop-keep", { key: m.key, better: true })) refresh(); } }, "Use them")),
     h("div", { class: "row wrap card-foot" }, !quick && h("button", { class: "main", disabled: busy || !m.ready, onclick: () => setUp(m) }, icon("fast"), "Set it up"),
       h("button", { class: quick ? "main" : "", disabled: !m.ready || view.restart, title: view.restart ? "Open Curlicue again first" : null, onclick: () => chatWith(m.key) }, icon("chat"), "Chat"),
       quick && !m.tuned && !better && !m.results?.tuned && h("button", { disabled: busy || !m.ready, onclick: () => setUp(m) }, icon("fast"), "Make it faster"), !simple() && h("button", { class: "quiet", disabled: busy || !m.ready, onclick: () => tests(m) }, icon("flask"), "Tests")));

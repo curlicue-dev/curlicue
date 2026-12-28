@@ -7,6 +7,7 @@ import { waiting } from "./waiting.js";
 import { land, player } from "./player.js";
 import { starter } from "./alter.js";
 import { swap } from "./motion.js";
+import { trouble } from "./trouble.js";
 
 const SAVED = { load: "easel", make: "easel-make", stop: "easel-stop", drop: "easel-delete", improve: "easel-improve", see: "easel-picture" }, SECRET = { load: "private-easel", make: "private-make", stop: "private-stop", drop: "private-delete", improve: "private-improve", see: "private-picture" };
 const from = () => (state.private ? SECRET : SAVED);
@@ -164,7 +165,7 @@ export function easelRoom() {
     if (view.working) wait.update(`${now.begun || now.started}`, { ...view.meter, piece: now.number || 1, pieces: now.count || 1, title: `${now.count > 1 ? `${film ? "Video" : "Picture"} ${now.number} of ${now.count}: ` : ""}${view.meter?.phase === "drawing" ? `step ${view.meter.step} of ${view.meter.steps}` : now.improving ? "Finding better words" : now.video ? "loading the model" : "getting the paint out"}` });
     const key2 = JSON.stringify([view.problem, view.working, front?.name, none, mode]);
     if (easel.dataset.key !== key2) easel.dataset.key = key2, swap(easel, [
-      view.problem && h("div", { class: "banner bad", "data-id": "problem" }, icon("alert"), h("span", { class: "grow break" }, view.problem)),
+      view.problem && h("div", { "data-id": "problem" }, trouble({ note: view.problem, help: ["again"], ...view.trouble }, text.value.trim() ? () => make() : null)),
       view.working && wait.node,
       front && h("div", { class: "easel-shown", "data-id": `picture ${front.name}` }, isVideo(front) ? player({ src: address(front), title: front.prompt || "Video", bigger: () => { easel.querySelector("video")?.pause(); look(front.name); } }) : h("button", { class: "bare", title: "See it bigger", onclick: () => look(front.name) }, shows(front, { class: front.name === arrived ? "arrive" : "" })), about(front)),
       none && mode === "draw" && !view.problem && h("div", { class: "wishes", "data-id": "wishes" }, WISHES.map((wish) => h("button", { class: "chip", onclick: () => { text.value = words = wish; text.focus(); } }, wish))),

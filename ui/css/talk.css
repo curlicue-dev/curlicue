@@ -78,3 +78,6 @@
 .connector-form { display: grid; gap: 12px; border: 1px solid var(--line-soft); border-radius: 14px; padding: 14px 16px; }
 .connector-more { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; } .connector-new { display: grid; justify-items: start; text-align: left; gap: 2px; padding: 10px 13px; height: auto; white-space: normal; }
 .connector-new { justify-content: start; align-content: start; }
+.launch.first { display: block; } .first-step { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 16px 18px; border: 1px solid var(--accent); border-radius: 16px; background: var(--panel); } .first-step .grow { flex: 1 1 280px; }
+.launch .first-step button { display: inline-flex; gap: 8px; align-items: center; width: auto; padding: 9px 16px; background: var(--accent); border-color: var(--accent); } .launch .first-step button svg.i { color: inherit; width: 16px; height: 16px; }
+.trouble { align-items: flex-start; } .trouble .grow { display: grid; gap: 9px; min-width: 0; } .trouble details { margin: 0; } .trouble summary { cursor: pointer; }

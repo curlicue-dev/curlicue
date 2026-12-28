@@ -2,6 +2,18 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.15.0
+
+Easier for somebody who has never used AI at home: one first step, plain words, and errors that say what helps.
+
+### New
+- Without a model, Chat shows the one step that comes first: **Find my model**
+- When an answer or a picture fails, it says in plain words what happened, with buttons that help: "Try again" and "Choose another model". What the program itself said is folded away below
+
+### Better
+- The simple view has no technical words any more: how full a chat is stands there in percent, and speed in words a second
+- Sync and connectors explain a problem in plain words
+
 ## 1.14.2
 
 ### Better

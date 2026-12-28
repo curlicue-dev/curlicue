@@ -190,7 +190,7 @@ class Program:
             self.process = self.job.popen([found, *words[1:]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={**os.environ, **env}, creationflags=NO_WINDOW)
         except OSError as error:
             self.job.close()
-            raise CommandError(f"The program could not start: {error}") from None
+            raise CommandError(f"The program could not start. {trust.plain(error)}") from None
         threading.Thread(target=self._listen, daemon=True).start()
         threading.Thread(target=self._mutter, daemon=True).start()
 
@@ -327,7 +327,7 @@ def sign_in(address, asked, stop, open_browser=webbrowser.open):
                     app = json.loads(answer.read(1_000_000))
                 client = {"client_id": app["client_id"], **({"client_secret": app["client_secret"]} if app.get("client_secret") else {})}
             except (OSError, ValueError, KeyError, TypeError) as error:
-                raise CommandError(f"The service did not accept Curlicue: {error}") from None
+                raise CommandError("This service does not let Curlicue sign in by itself. If it gives out keys, paste one under Key instead.") from None
             challenge = base64.urlsafe_b64encode(hashlib.sha256(proof.encode()).digest()).rstrip(b"=").decode()
             page = check_address(known["authorization_endpoint"])
             open_browser(page + ("&" if "?" in page else "?") + urlencode({"response_type": "code", "client_id": client["client_id"], "redirect_uri": back, "state": state, "code_challenge": challenge,

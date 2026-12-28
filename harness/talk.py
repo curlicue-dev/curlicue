@@ -10,7 +10,7 @@ import config
 from harness import connectors, contexts, effort, extras, web_search
 from harness.files import CommandError
 from harness.models import ModelError, Stopped
-from harness.room import Room, pictures_of, with_pictures
+from harness.room import FAILED, Room, pictures_of, with_pictures
 
 IMAGE = re.compile(r"data:image/(jpeg|png);base64,[A-Za-z0-9+/=]+\Z")
 PICTURES = 8                                                     # in one message
@@ -555,7 +555,8 @@ class TalkRoom(Room):
             if entry["who"] == "model" or entry.get("summary"):
                 entry.update(text=text, edited=True)
                 entry.pop("thinking", None)
-                entry.pop("note", None)
+                for part in FAILED:
+                    entry.pop(part, None)
                 return self._save(talk)
             choice = self._choice(model)
             self.check_free()

@@ -16,6 +16,7 @@ import { pagesOf, showable, stage, titleOf } from "./stage.js";
 import { EXAMPLES, toolMenu } from "./tools.js";
 import { connectorSheet } from "./connectors.js";
 import { choice, follower, hush, onSpeaking, readAloud, speaking, voiceSheet, warm } from "./speech.js";
+import { trouble } from "./trouble.js";
 
 const wait = waiting({ small: true }), flow = stream(), live = h("div", { class: "answer live" }, wait.node, flow.node);
 const keep = (name, value) => { if (state.private) return; try { localStorage.setItem(`talk-${name}`, value); } catch { /* it is only a habit */ } };
@@ -175,13 +176,13 @@ function entry(e, last, i) {
     busy && view.meter?.phase === "memory" && h("div", { class: "faint small typing" }, "Making a note"),
     searched(e.search),
     remembered(e.memory),
-    e.note && h("div", { class: "faint small" }, e.note),
+    !busy && trouble(e, last ? () => order("again", { id: current, model: picked, thinking: think(), search: online(), tools: using() }) : null),
     !busy && h("div", { class: "row tools" },
       e.text && tool("copy", "Copy", () => copy(e.text)), e.text && edit,
       last && tool("again", "Answer again, with the model picked below", () => order("again", { id: current, model: picked, thinking: think(), search: online(), tools: using() })),
       e.text && view.voices?.length > 0 && tool("speaker", "Read aloud, or stop", () => { reading = null; readAloud(e.text); }), !state.private && tool("split", "New chat from here", () => branch(i)),
       !view.working && !last && tool("back", "Roll back to here: what comes after goes", () => rollBack(e, i)), !view.working && tool("bin", "Delete this message", () => drop(i)),
-      h("span", { class: "faint small" }, [e.model, e.edited ? "edited by you" : e.speed && `${e.speed} tokens/s`].filter(Boolean).join(" · "))));
+      h("span", { class: "faint small" }, [e.model, e.edited ? "edited by you" : e.speed && (simple() ? "" : `${e.speed} tokens/s`)].filter(Boolean).join(" · "))));
 }
 
 export function talkRoom() {
@@ -341,7 +342,7 @@ export function talkRoom() {
   /** The arrow beside Think. It is remembered for each model, and picking a level turns thinking on. */
   function effortMenu(model) {
     const { usual, levels } = model.effort, saved = efforts[model.key], level = levels.find((l) => l.key === saved) ? saved : usual;
-    return picker({ label: "How hard it thinks", value: level, text: thinking && level !== usual ? levels.find((l) => l.key === level).name : "", options: levels.map((l) => ({ ...l, name: l.key === usual ? `${l.name} (usual)` : l.name })),
+    return picker({ label: "How hard it thinks", value: level, text: thinking && level !== usual ? levels.find((l) => l.key === level).name : "", options: levels.map((l) => ({ ...l, about: simple() ? String(l.about).replace(/^At most ([\d,]+) tokens of thinking/, (_, n) => `Up to about ${(Math.round(Number(n.replace(/,/g, "")) / 130) * 100).toLocaleString("en")} words of thinking`) : l.about, name: l.key === usual ? `${l.name} (usual)` : l.name })),
       pick: (key) => { efforts = { ...efforts, [model.key]: key }; if (key === usual) delete efforts[model.key]; keep("effort", JSON.stringify(efforts)); setThinking(true); } });
   }
 
@@ -425,11 +426,11 @@ export function talkRoom() {
     const u = used(), sheet = document.getElementById("sheet"), end = () => { sheet.hidden = true; sheet.replaceChildren(); };
     const count = (n) => n.toLocaleString("en"), rows = u.parts.map(([name, n], i) => [name, n, i]);
     sheet.replaceChildren(h("div", { class: "sheet", role: "dialog", "aria-label": "Room in this chat" }, h("h2", {}, "Room in this chat"),
-      h("p", {}, `${u.counted ? "" : "About "}${count(u.tokens)} of ${count(u.room)} tokens used (${Math.round(u.part * 100)}%). A token is about four letters.`),
+      h("p", {}, simple() ? `This chat is ${Math.round(u.part * 100)}% full. A model can only keep so much in mind at once.` : `${u.counted ? "" : "About "}${count(u.tokens)} of ${count(u.room)} tokens used (${Math.round(u.part * 100)}%). A token is about four letters.`),
       h("div", { class: "split-bar" }, rows.map(([name, n, i]) => h("i", { class: `kind${i % 8}`, title: name, vars: { "--share": Math.min(1, n / u.room) } }))),
-      h("div", { class: "split-list" }, rows.map(([name, n, i]) => [h("i", { class: `kind${i % 8}` }), h("span", {}, name), h("span", { class: "num" }, count(n)), h("span", { class: "num faint" }, `${(n / u.room * 100).toFixed(1)}%`)]),
-        h("i", { class: "free" }), h("span", {}, "Free"), h("span", { class: "num" }, count(Math.max(0, u.room - u.tokens))), h("span", { class: "num faint" }, `${Math.round((1 - u.part) * 100)}%`)),
-      h("p", { class: "faint small" }, `Another ${count(u.kept)} tokens always stay free for the next answer and for compacting. The split is estimated. At 100% the chat takes no new messages. Compact sums it up and goes on in a new one, and this one stays as it is.`),
+      h("div", { class: "split-list" }, rows.map(([name, n, i]) => [h("i", { class: `kind${i % 8}` }), h("span", {}, name), h("span", { class: "num" }, simple() ? "" : count(n)), h("span", { class: "num faint" }, `${(n / u.room * 100).toFixed(1)}%`)]),
+        h("i", { class: "free" }), h("span", {}, "Free"), h("span", { class: "num" }, simple() ? "" : count(Math.max(0, u.room - u.tokens))), h("span", { class: "num faint" }, `${Math.round((1 - u.part) * 100)}%`)),
+      h("p", { class: "faint small" }, `${simple() ? "" : `Another ${count(u.kept)} tokens always stay free for the next answer and for compacting. The split is estimated. `}At 100% the chat takes no new messages. Compact sums it up and goes on in a new one, and this one stays as it is.`),
       h("div", { class: "row" }, h("span", { class: "grow" }), h("button", { onclick: end }, "Close"), h("button", { class: "main", disabled: !canCompact(), onclick: () => { end(); compact(); } }, icon("shrink"), "Compact into a new chat"))));
     sheet.hidden = false;
   }
@@ -490,9 +491,11 @@ export function talkRoom() {
   }
   function drawLaunch(shown) {
     launch.hidden = !shown;
-    const job = state.job, open = job && OPEN.includes(job.state), key = JSON.stringify([open && job.title, open && job.state, simple()]);
+    const job = state.job, open = job && OPEN.includes(job.state), ready = view.models.some((m) => m.ready), key = JSON.stringify([open && job.title, open && job.state, simple(), ready]);
     if (!shown || key === launchKey) return;
     launchKey = key;
+    launch.classList.toggle("first", !ready && !state.private);
+    if (!ready && !state.private) return launch.replaceChildren(h("div", { class: "first-step" }, h("div", { class: "grow" }, h("b", {}, "One step first: get a model"), h("p", { class: "muted small" }, "A model is the part that thinks. Curlicue finds the one that suits this computer. It stays here, and costs nothing.")), h("button", { class: "main", onclick: () => tell("go", { to: "models", text: "" }) }, icon("fast"), "Find my model")));
     launch.replaceChildren(tile("image", "Draw a picture", "Describe it and watch it appear", "image"),
       simple() ? tile("box", "Your models", "Get one, or find the best one", "models") : open ? tile("hammer", job.title, BUSY.includes(job.state) ? `The agent: ${JOB[job.state][0].toLowerCase()}` : JOB[job.state][0], "agent") : tile("hammer", "Build something", "The agent plans and codes it", "agent"),
       tile("ball", "Take a break", "Marbles, chimes, tiny worlds", "toys"));
@@ -531,7 +534,7 @@ export function talkRoom() {
     const u = used();
     ring.style.setProperty("--part", u.part);
     ring.lastChild.textContent = `${Math.round(u.part * 100)}%`;
-    ring.title = `${u.tokens.toLocaleString("en")} of ${u.room.toLocaleString("en")} tokens used. Press for more`;
+    ring.title = simple() ? `This chat is ${Math.round(u.part * 100)}% full. Press for more` : `${u.tokens.toLocaleString("en")} of ${u.room.toLocaleString("en")} tokens used. Press for more`;
     ring.setAttribute("aria-label", ring.title);
     ring.classList.toggle("high", u.part >= 0.8);
     const tight = !state.private && u.part >= 0.8 && canCompact();

@@ -604,7 +604,7 @@ class Engine:
         except LowMemory:
             raise
         except ModelError as error:                              # once: start it again and repeat the same question, so nothing is lost
-            self.store.event(job["id"], "note", {"text": f"The model stopped, so it was started again: {cut_middle(str(error), 160)}"}, step and step["id"])
+            self.store.event(job["id"], "note", {"text": f"The model stopped, so it was started again: {cut_middle(getattr(error, 'detail', '') or str(error), 160)}"}, step and step["id"])
             self._quiet_unload()
             self.models.load(model, stop=self.stop)
             reply = ask()

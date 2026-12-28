@@ -6,6 +6,7 @@ import { picker } from "./menu.js";
 import { showSheet } from "./sheets.js";
 import { swap } from "./motion.js";
 import { waiting } from "./waiting.js";
+import { trouble } from "./trouble.js";
 
 const GOOD = 60;                                                 // from this score on a model gets most of the work right
 const IDEAS = [["file", "Tidy my Downloads", "Look in my Downloads folder and suggest how to sort it into folders by kind. Show me the plan, then do it when I say yes."],
@@ -94,7 +95,7 @@ function build(kind) {
     if (e.who === "you") return h("div", { class: "mine" }, h("div", { class: "bubble you break" }, e.text));
     const busy = last && view.working && view.now === id;
     return h("div", { class: "answer" }, (e.steps || []).length > 0 && h("div", { class: "did-list" }, e.steps.map((s, i) => stepNode(s, id, `${at} ${i}`))),
-      busy && view.asking && question(view.asking), e.text && h("div", { class: "prose" }, markdown(e.text)), e.note && h("div", { class: "faint small" }, e.note),
+      busy && view.asking && question(view.asking), e.text && h("div", { class: "prose" }, markdown(e.text)), !busy && trouble(e, null),
       busy && !view.asking && !e.text && h("div", { class: "typing small muted" }, view.status || "Starting"));
   }
 

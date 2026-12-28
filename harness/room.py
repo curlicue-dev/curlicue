@@ -39,6 +39,9 @@ def eyes():
     return [k for k, m in config.MODELS.items() if m.mmproj and m.chat_about and m.path.exists() and m.mmproj.exists()]
 
 
+FAILED = ("note", "help", "detail")     # what an answer has that did not work
+
+
 class Room:
     kind = ""                                                    # the name of its messages to the window
     system = ""                                                  # said to the model before the conversation
@@ -91,7 +94,7 @@ class Room:
         self.thread.start()
 
     def _run(self, visit, stop, work, details):
-        note, full = "", None
+        note, full, why = "", None, {}
         try:
             for room in self.others:
                 room.models.unload()                             # only one model fits
@@ -102,8 +105,11 @@ class Room:
             note = "Stopped."
         except LowMemory as error:
             note, full = str(error).replace("then press Resume", "then try again"), error      # only the agent has a Resume button
-        except (ModelError, OSError) as error:
-            note = str(error)
+            why = {"help": ["again", "models"]}
+        except ModelError as error:
+            note, why = str(error).replace("then press Resume", "then try again"), {"help": list(error.help), "detail": error.detail}
+        except OSError as error:
+            note, why = "Something on this computer got in the way.", {"help": ["again"], "detail": str(error)[:500]}
         finally:
             with self.lock:
                 if visit == self.visit:
@@ -111,6 +117,7 @@ class Room:
                     self.working, self.status = False, ""
                     if note:
                         self._note(note)
+                        self._why({k: v for k, v in why.items() if v})
                     self._finished()
                     self.short = (work, details) if full else None
                 else:
@@ -133,7 +140,8 @@ class Room:
     def _clear(self, work):
         """Takes away what the failed try left behind."""
         last = self.entries[-1] if self.entries else {}
-        last.pop("note", None)
+        for name in FAILED:
+            last.pop(name, None)
         if work in (getattr(self, "_reply", None), self._talk) and last.get("who") == "model":
             last["text"] = ""
             last.pop("thinking", None)
@@ -145,6 +153,11 @@ class Room:
     def _note(self, text):
         if self.entries:
             self.entries[-1]["note"] = text
+
+    def _why(self, why):
+        """Which buttons help, and what the program said: beside the note."""
+        if self.entries:
+            self.entries[-1].update(why)
 
     def eye(self):
         found = eyes()

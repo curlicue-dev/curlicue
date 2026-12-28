@@ -218,7 +218,7 @@ class ImageRoom(Room):
 
     def __init__(self, tell=lambda message: None, agent=None):
         super().__init__(tell, agent, config.MODELS)
-        self.now, self.problem, self.better = {}, "", None       # better: the last improved description, {"text", "of"}
+        self.trouble, self.now, self.problem, self.better = {}, {}, "", None       # better: the last improved description, {"text", "of"}
 
     def _from_model(self, kind, data):
         if kind == "model" and data["state"] in ("loading", "drawing"):
@@ -238,7 +238,7 @@ class ImageRoom(Room):
 
     def view(self):
         with self.lock:
-            return {"pictures": self.pictures(), "working": self.working, "status": self.status, "meter": self.meter, "now": dict(self.now), "problem": self.problem, "better": self.better, "writers": writers(), "folder": str(config.PICTURES_DIR), "models": painters(), "sizes": SIZES, "video_sizes": VIDEO_SIZES}
+            return {"pictures": self.pictures(), "working": self.working, "status": self.status, "meter": self.meter, "now": dict(self.now), "problem": self.problem, "trouble": self.trouble, "better": self.better, "writers": writers(), "folder": str(config.PICTURES_DIR), "models": painters(), "sizes": SIZES, "video_sizes": VIDEO_SIZES}
 
     def make(self, prompt, model="", shape="square", count=1, seed=None, size="small", **more):
         prompt, model, count = check_picture(prompt, model, shape, size, count)
@@ -278,7 +278,10 @@ class ImageRoom(Room):
             self._show(changed=True)
 
     def _note(self, text):
-        self.problem = "" if text == "Stopped." else text
+        self.problem, self.trouble = "" if text == "Stopped." else text, {}
+
+    def _why(self, why):
+        self.trouble = why
 
     def _clear(self, work):
         self.problem = ""

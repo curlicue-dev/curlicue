@@ -1,6 +1,6 @@
 // "Find my best model": one question, one suggestion, and then it does everything by itself.
 import { h, icon, onFrame, size, toast } from "./util.js";
-import { get, on, post, state } from "./state.js";
+import { get, on, post, simple, state } from "./state.js";
 import { chatWith } from "./talk.js";
 import { copy } from "./markdown.js";
 
@@ -83,7 +83,7 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
   function everyone() {
     const part = (v) => v == null ? "–" : `${Math.round(v * 100)}%`, rows = now.models.map((m) => [m, now.found[m.key]]).filter(([, r]) => r);
     return h("details", { class: "compare" }, h("summary", {}, "All results"), h("div", { class: "table-box" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Model"), ["Knowledge", "Programming", "Speed"].map((name) => h("th", { class: "num" }, name)))),
-      h("tbody", {}, rows.map(([m, r]) => h("tr", {}, h("td", {}, m.name), h("td", { class: "num" }, part(r.knows)), h("td", { class: "num" }, part(r.solved)), h("td", { class: "num" }, `${Math.round(r.speed)} tokens a second`)))))));
+      h("tbody", {}, rows.map(([m, r]) => h("tr", {}, h("td", {}, m.name), h("td", { class: "num" }, part(r.knows)), h("td", { class: "num" }, part(r.solved)), h("td", { class: "num" }, simple() ? `${Math.max(1, Math.round(r.speed / 1.3))} words a second` : `${Math.round(r.speed)} tokens a second`)))))));
   }
   function result() {
     const { chat: talk, code, quick } = now.chosen, one = new Set([talk, code, quick]).size === 1, jobs = one ? [[talk, "For everything"]] : [[talk, "For chatting"], [code, "For writing code"], [quick, "For speed"]];

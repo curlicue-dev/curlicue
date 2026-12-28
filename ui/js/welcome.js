@@ -45,7 +45,7 @@ export function quickStart(after = () => {}, later = false) {
       h("div", { class: "firsts" }, seen.picks.map((m, i) => h("article", { class: `first-card ${i ? "" : "best"}` },
         h("div", { class: "row" }, h("span", { class: "small muted grow" }, KINDS[m.kind]), m.have ? h("span", { class: "pill" }, "You have it") : !i && h("span", { class: "pill good" }, "Start with this")),
         h("h3", {}, m.name), h("p", { class: "small" }, `${m.about}.`),
-        h("div", { class: "small faint num" }, [size(m.bytes), m.sees && "sees pictures", m.quicker && "with a predictor, for speed", `by ${m.maker}`].filter(Boolean).join(" · ")),
+        h("div", { class: "small faint num" }, [size(m.bytes), m.sees && "sees pictures", m.quicker && "extra quick", `by ${m.maker}`].filter(Boolean).join(" · ")),
         m.fits_here !== "good" && h("div", { class: "line warn small" }, icon("alert"), m.fits_here === "big" ? "Too big to be quick on this computer." : "Only just fits on this computer."),
         h("div", { class: "row card-foot" }, h("button", { class: i ? "" : "main", disabled: busy || m.have, onclick: async () => { if (await post("shop-download", { repo: m.repo, files: m.files })) { if (load.state !== "running") load = { state: "running", total: 0, done: 0 }; draw(); after(); } } }, icon("save"), "Download"),
           h("a", { class: "small", href: `https://huggingface.co/${m.repo}`, target: "_blank", rel: "noreferrer" }, "Read about it")))),

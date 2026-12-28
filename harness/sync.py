@@ -511,7 +511,7 @@ class Sync:
         with self.lock:
             if self.replaced():                                  # it started while this one waited for its turn
                 return False
-            self._show(state="working", problem="")
+            self._show(state="working", problem="", detail="")
             try:
                 for turn in range(4):
                     try:
@@ -531,7 +531,7 @@ class Sync:
             except OSError as error:
                 text = str(error)
                 refused = re.search(r"Authentication|could not read (Username|Password)|terminal prompts disabled|Repository not found|403|Cannot prompt|user interactivity", text, re.I)
-                self._show(state="failed", problem="It cannot get into that repository. Check the address, and press Connect to sign in again." if refused else f"That did not work: {text}")
+                self._show(state="failed", problem="It cannot get into that repository. Check the address, and press Connect to sign in again." if refused else "It did not work just now. Nothing is lost, and it is tried again by itself.", detail=" ".join(text.split())[-500:])
             return False
 
     # ------------------------------------------------------------ what the user does
@@ -570,7 +570,7 @@ class Sync:
                 self.git("push", "-q", f"--force-with-lease=main:{now}", self.address(), f"{alone}:refs/heads/main", seconds=600)
                 self.git("update-ref", "refs/heads/main", alone)
             except (Offline, OSError, subprocess.SubprocessError) as error:
-                raise CommandError(f"That did not work: {error or 'no connection'}") from None
+                raise CommandError("There is no connection just now. Try again later." if isinstance(error, Offline) else "The history could not be cleaned just now. Nothing was changed. Try again in a minute.") from None
 
     # ------------------------------------------------------------ by itself
     def _signs(self):

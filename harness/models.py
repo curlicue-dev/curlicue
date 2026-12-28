@@ -20,7 +20,13 @@ from harness.sandbox import NO_WINDOW, Job
 
 
 class ModelError(Exception):
-    """Something went wrong with a model. The message is shown to the user."""
+    """Something went wrong with a model. The message is shown to the user, so it says in plain words what happened.
+    detail: what the program itself said. The window keeps it folded away. help: the buttons that the window offers, see ui/js/trouble.js."""
+    help = ("again", "models")
+
+    def __init__(self, text="", detail=""):
+        super().__init__(text)
+        self.detail = " ".join(str(detail).split())[:500]
 
 
 class LowMemory(ModelError):
@@ -33,6 +39,7 @@ class LowMemory(ModelError):
 
 class NeedsUser(ModelError):
     """Only the user can fix this, for example by closing a program."""
+    help = ("models", "again")
 
 
 class Stopped(Exception):
@@ -143,9 +150,9 @@ class ModelManager:
             self.unload()
             model = self.catalogue.get(key)
             if not model:
-                raise NeedsUser("No model is linked for this. Add one to machine.toml; profiles/example.toml shows how.")
+                raise NeedsUser("There is no model for this yet. Get one under Models.")
             if not model.path.exists():
-                raise NeedsUser(f"{model.name} is missing: {model.path}")
+                raise NeedsUser(f"The file of {model.name} is not where it was. Was it moved or deleted?", str(model.path))
             self.make_room()
             self.check_free()
             started, self.context = time.monotonic(), model.context
@@ -188,9 +195,9 @@ class ModelManager:
                             if monitor.own_card():
                                 raise LowMemory(f"The graphics card has too little free memory for {model.name}. Close other apps, then press Resume.", model.name, 0, "VRAM")
                             raise short()
-                        raise ModelError(f"{model.name} stopped while loading. {self._log_tail(key)}")
+                        raise ModelError(f"{model.name} did not open. Its file may be damaged, or this kind of model is not supported yet.", self._log_tail(key))
                     if time.monotonic() - started > config.MODEL_LOAD_TIMEOUT:
-                        raise ModelError(f"{model.name} did not load in {config.MODEL_LOAD_TIMEOUT} seconds.")
+                        raise ModelError(f"{model.name} took too long to open, so it was stopped. A smaller model opens faster.")
                     free = monitor.free_mb()
                     least = min(least, free)
                     low_since = (low_since or time.monotonic()) if free < config.MIN_FREE_MB else None
@@ -402,11 +409,11 @@ class ModelManager:
             letters = sum(len(m["content"]) if isinstance(m["content"], str) else 4000 for m in messages)
             connection, response = self._post("/v1/chat/completions", body, timeout=180 + letters / 200)      # reading a long prompt is silent
         except OSError as error:
-            raise ModelError(f"{model.name} stopped answering: {error}") from None
+            raise ModelError(f"{model.name} stopped before it was done.", error) from None
         try:
             if response.status != 200:
                 detail = response.read().decode("utf-8", "replace")
-                raise ModelError(f"{model.name} refused the request: {detail[:400]}")
+                raise ModelError(f"This is too long for {model.name}. Make it shorter, or start a new chat." if "exceed" in detail and "context" in detail else f"{model.name} could not work with this.", detail)
             while True:
                 self._stop_check(stop)
                 free = monitor.free_mb()
@@ -415,7 +422,7 @@ class ModelManager:
                     raise LowMemory("Memory is nearly full. Close other apps, then press Resume.", model.name, model.needs_free_mb)
                 line = response.readline()
                 if not line:
-                    raise ModelError(f"{model.name} stopped in the middle of a reply. {self._log_tail(self.key)}")
+                    raise ModelError(f"{model.name} stopped in the middle of its answer.", self._log_tail(self.key))
                 if not line.startswith(b"data:"):
                     continue
                 data = line[5:].strip()
@@ -423,7 +430,7 @@ class ModelManager:
                     break
                 chunk = json.loads(data)
                 if "error" in chunk:
-                    raise ModelError(f"{model.name}: {chunk['error'].get('message', chunk['error'])}")
+                    raise ModelError(f"{model.name} could not finish its answer.", chunk['error'].get('message', chunk['error']))
                 timings = chunk.get("timings") or {}
                 if timings and not reply.tokens:
                     self._patience(connection, response, STALL_SECONDS)
@@ -476,7 +483,7 @@ class ModelManager:
         except StopIteration:
             pass
         except (OSError, http.client.HTTPException) as error:
-            raise ModelError(f"{model.name} stopped answering: {error}") from None
+            raise ModelError(f"{model.name} stopped before it was done.", error) from None
         finally:
             connection.close()                                    # closing makes the server stop generating
         self.open_chat, self.open_tokens = chat, reply.prompt_tokens
@@ -551,7 +558,7 @@ class ModelManager:
                 while self.process.poll() is None:
                     self._stop_check(stop)
                     if time.monotonic() - started > limit:
-                        raise ModelError(f"The {what} took too long.")
+                        raise ModelError(f"The {what} took too long, so it was stopped. A smaller size is faster.")
                     if monitor.free_mb() < config.MIN_FREE_MB:
                         raise LowMemory(f"Memory ran out while making a {what}. Close other apps, then try again.", kind.name, kind.needs_free_mb)
                     time.sleep(0.25)
@@ -562,7 +569,7 @@ class ModelManager:
                         raise CardLost(f"The graphics card stopped while it made the {what}, also in small portions. Choose the smallest size{' and the shortest time' if what == 'video' else ''}, close games and browsers, and update the driver of the card.")
                     if NO_ROOM.search("\n".join(problems)):
                         raise LowMemory(f"There was too little memory for the {what}. Close other apps, then try again.", kind.name, *((0, "VRAM") if monitor.own_card() else (kind.needs_free_mb,)))
-                    raise ModelError(f"The {what} could not be made. " + " ".join(problems[-3:] or lines[-3:])[:500])
+                    raise ModelError(f"The {what} could not be made. Try a smaller size, or another model.", " ".join(problems[-3:] or lines[-3:]))
             finally:
                 job.kill()
                 self.process.wait()

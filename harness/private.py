@@ -13,7 +13,7 @@ import config
 from harness import contexts, effort, extras
 from harness.easel import SIZES, VIDEO_SIZES, check_more, check_picture, check_wish, draw, improved, painters, told, writers
 from harness.files import CommandError
-from harness.room import Room, with_pictures
+from harness.room import FAILED, Room, with_pictures
 from harness.talk import FILE_LETTERS, TalkRoom
 
 CHAT = "private"                                                 # the window knows the one private conversation by this name
@@ -25,6 +25,7 @@ class PrivateRoom(Room):
     def __init__(self, tell=lambda message: None, agent=None):
         super().__init__(tell, agent, ChainMap(contexts.Catalogue(), config.PRIVATE_MODELS))
         self.pictures, self.data = [], {}                        # what is known about each picture, newest first, and the pictures themselves
+        self.trouble = {}
         self.drawing, self.now, self.problem, self.better = False, {}, "", None
         self._empty_folder()                                     # left behind if the computer went off in the middle of a picture
 
@@ -41,7 +42,7 @@ class PrivateRoom(Room):
 
     def easel(self):
         with self.lock:
-            return {"pictures": [dict(p) for p in self.pictures], "working": self.working and self.drawing, "status": self.status, "meter": self.meter, "now": dict(self.now), "problem": self.problem, "better": self.better, "writers": writers(), "models": painters(), "sizes": SIZES, "video_sizes": VIDEO_SIZES,
+            return {"pictures": [dict(p) for p in self.pictures], "working": self.working and self.drawing, "status": self.status, "meter": self.meter, "now": dict(self.now), "problem": self.problem, "trouble": self.trouble, "better": self.better, "writers": writers(), "models": painters(), "sizes": SIZES, "video_sizes": VIDEO_SIZES,
                     "holds": bool(self.entries or self.pictures)}
 
     # ------------------------------------------------------------ talking
@@ -105,7 +106,8 @@ class PrivateRoom(Room):
             if entry["who"] == "model" or entry.get("summary"):
                 entry.update(text=text, edited=True)
                 entry.pop("thinking", None)
-                entry.pop("note", None)
+                for part in FAILED:
+                    entry.pop(part, None)
             else:
                 choice = self._choice(model)
                 self.check_free()
@@ -189,9 +191,15 @@ class PrivateRoom(Room):
 
     def _note(self, text):
         if self.drawing:
-            self.problem = "" if text == "Stopped." else text
+            self.problem, self.trouble = "" if text == "Stopped." else text, {}
         else:
             super()._note(text)
+
+    def _why(self, why):
+        if self.drawing:
+            self.trouble = why
+        else:
+            super()._why(why)
 
     def _clear(self, work):
         if self.drawing:
