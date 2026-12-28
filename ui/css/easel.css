@@ -2,7 +2,7 @@
 .easel-room { height: 100%; display: flex; flex-direction: column; min-height: 0; } .easel-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 24px 40px; display: flex; flex-direction: column; gap: 30px; }
 .easel-inner { flex: none; width: min(860px, 100%); margin: 0 auto; display: grid; gap: 20px; } .easel-inner h1 { font-size: 40px; text-align: center; } .easel-inner .composer textarea { min-height: 70px; } .easel-inner .composer .row { padding: 8px 10px; }
 .easel-room.fresh .easel-inner { margin-top: 13vh; } .wishes { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-.easel-now { display: grid; gap: 11px; } .easel-now:empty { display: none; } .easel-now > .bare { justify-self: center; cursor: zoom-in; } .easel-now img { display: block; max-width: 100%; max-height: 62vh; border-radius: 16px; } .easel-now > .row { justify-content: center; } .easel-now > p { text-align: center; }
+.easel-now, .easel-shown { display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px; } .easel-now:empty { display: none; } .easel-shown > .bare { justify-self: center; cursor: zoom-in; } .easel-now img { display: block; max-width: 100%; max-height: 62vh; border-radius: 16px; } .easel-shown > .row { justify-content: center; } .easel-shown > p { text-align: center; }
 .caption { font: 17px/1.5 var(--serif); color: var(--ink-2); overflow-wrap: anywhere; }
 /* rows of pictures that are all equally high, in the order they were made */
 .wall { display: flex; flex-wrap: wrap; gap: 10px; width: min(1320px, 100%); margin: 0 auto; } .wall:empty { display: none; } .wall::after { content: ""; flex: 100 1 0; }

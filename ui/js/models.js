@@ -11,8 +11,14 @@ const ROLES = { planner: ["Planner", "Plans, asks, and checks the work"], coder:
 const FITS = { good: ["Fits well", "good"], tight: ["Tight", "warn"], big: ["Too big to be quick", "bad"] };
 let view = { models: [], pictures: [], loose: [], waiting: [], unfinished: [], load: { state: "idle" }, bench: {}, room: 0, chips: [] }, known = false, draw = null, found = null, looking = false, words = "", kind = "chat", order = "trendingScore", problem = "", comparing = false;
 
+const checking = h("span", { class: "checking small faint", role: "status", hidden: true }, h("i"), "Checking your models");
+let asking = 0, lost = "";
 async function refresh() {
-  try { view = await get("shop", state.private ? { private: 1 } : {}); known = true; } catch (error) { toast(error.message); }
+  asking++;
+  if (lost) { lost = ""; draw?.(); }
+  checking.hidden = false;
+  try { view = await get("shop", state.private ? { private: 1 } : {}); known = true; lost = ""; } catch (error) { if (known) toast(error.message); else lost = error.message || "That did not work."; }
+  checking.hidden = !--asking;
   draw?.();
 }
 const redraw = onFrame(() => draw?.());
@@ -266,7 +272,7 @@ export function modelRoom() {
     chip.textContent = known ? `${view.chips[0] || "This computer"}: room for a model of up to about ${gb(Math.max(0, view.room * 0.9 - 1000))}.` : "";
     now.replaceChildren(...[!view.program && known && h("div", { class: "banner warn" }, icon("alert"), h("div", { class: "grow" }, "The program that runs models is missing. Run the installer again while you are online.")),
       view.restart && h("div", { class: "banner" }, h("div", { class: "grow" }, "Almost there: Curlicue has to open again to use what you added."), h("button", { class: "main", onclick: () => post("open-again") }, icon("again"), "Open again")), loadCard(), laterCard(), benchCard()].filter(Boolean));
-    yours.replaceChildren(...[h("h2", {}, "Yours"), view.models.length ? h("div", { class: "model-cards" }, view.models.map((m) => card(m, busy))) : !known ? h("p", { class: "faint" }, "Looking at your models…") : h("p", { class: "muted" }, "None yet. Pick one below: the first is a good start."),
+    yours.replaceChildren(...[h("div", { class: "row" }, h("h2", {}, "Yours"), checking), view.models.length ? h("div", { class: "model-cards" }, view.models.map((m) => card(m, busy))) : lost && !asking ? h("div", { class: "line warn" }, icon("alert"), h("span", { class: "grow break" }, `Your models could not be read. ${lost}`), h("button", { class: "small", onclick: refresh }, "Try again")) : !known ? h("div", { class: "model-cards", "aria-hidden": "true" }, [1, 2].map(() => h("div", { class: "card-soon" }))) : h("p", { class: "muted" }, "None yet. Pick one below: the first is a good start."),
       compared(view.models), view.pictures.length > 0 && h("div", { class: "model-cards" }, view.pictures.map(painter)), view.loose.length > 0 && h("div", { class: "loose" }, h("p", { class: "muted small" }, "Also in your models folder, but not in use:"), view.loose.map((f) => h("div", { class: "size-row" }, h("span", { class: "grow break small" }, f.name), h("span", { class: "num small faint" }, gb(f.mb)), h("button", { class: "small", onclick: () => link(f.path) }, "Add"))))].filter(Boolean));
     const have = JSON.stringify([view.models.map((m) => m.file), view.load.state, view.waiting.length, view.pictures.length]);
     if (known && have !== shown) { shown = have; firsts.look(); paints.look(); }

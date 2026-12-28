@@ -5,6 +5,7 @@ import { picker } from "./menu.js";
 import { privateSide, roomBar } from "./private.js";
 import { waiting } from "./waiting.js";
 import { starter } from "./alter.js";
+import { swap } from "./motion.js";
 
 const SAVED = { load: "easel", make: "easel-make", stop: "easel-stop", drop: "easel-delete", improve: "easel-improve", see: "easel-picture" }, SECRET = { load: "private-easel", make: "private-make", stop: "private-stop", drop: "private-delete", improve: "private-improve", see: "private-picture" };
 const from = () => (state.private ? SECRET : SAVED);
@@ -16,12 +17,13 @@ const wait = waiting(), empty = { pictures: [], models: [], working: false, now:
 const MODES = { draw: { name: "Draw", title: "What do you want to see?", hint: "What is in it, the style, the light…", go: "Draw it", fits: (m) => m.makes !== "video", none: "" },
   edit: { name: "Edit", title: "What should change?", hint: "", go: "Change it", fits: (m) => m.makes !== "video" && m.edit, none: "No linked model can change pictures yet." },
   video: { name: "Video", title: "What should move?", hint: "What happens, how the camera moves, the style…", go: "Make the video", fits: (m) => m.makes === "video", none: "No video model is linked on this computer yet. SETUP.md says how: any video model that stable-diffusion.cpp can run." } };
+wait.node.dataset.id = "wait";
 const isVideo = (p) => p.name.endsWith(".webm");
 const models = {}; let mode = "draw", strength = null, seconds = 0;
 /** A video plays by itself, without sound, while it is looked at. */
 const shows = (p, more = {}) => (isVideo(p) ? h("video", { src: address(p), loop: true, muted: true, playsinline: true, "aria-label": p.prompt || "Video", ...more }) : h("img", { src: address(p), alt: p.prompt || "Picture", ...more }));
-let arrived = "", view = empty, model = "", shape = "square", size = "small", count = 1, shown = "", draw = null, words = "", asked = 0, improving = false, improved = null, helper = "";
-try { helper = localStorage.getItem("picture-words") || ""; } catch { /* only a habit */ }
+let arrived = "", view = empty, model = "", shape = "square", size = "small", count = 1, shown = "", draw = null, words = "", asked = 0, improving = false, improved = null, helper = "", eye = "";
+try { helper = localStorage.getItem("picture-words") || ""; eye = localStorage.getItem("picture-words-eye") || ""; } catch { /* only a habit */ }
 const address = (p) => `/api/${from().see}?name=${encodeURIComponent(p.name)}`;
 const form = (p) => (p.shape === "large" ? ["square", "large"] : [SHAPES[p.shape] ? p.shape : "square", SIZES[p.size] ? p.size : "small"]);      // large was a shape of its own once
 
@@ -65,11 +67,14 @@ export function easelRoom() {
   const make = async (extra = {}) => { if (mode === "edit" && !start.has && !extra.prompt) return toast("Choose a picture first."); if (!model) return toast(MODES[mode].none || "Link a model first."); if (!view.working && (await post(from().make, { prompt: text.value, model, shape, size, count, ...more(), ...extra }))) { shown = ""; scroll.scrollTop = 0; fetchAll(); } };
   const reuse = (p) => { if (isVideo(p) !== (mode === "video") || p.edited) turn(isVideo(p) ? "video" : "draw"); text.value = words = p.prompt || ""; [shape, size] = form(p); draw(); };
   text.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); make(); } });
-  /** A text model writes a better description. The old one is one press away. */
+  /** Words about a picture that is there already need a model that sees it. */
+  const looks = () => mode === "edit" || (mode === "video" && start.has && usual().begins !== "words");
+  /** A model writes a better description. The old one is one press away. */
   const improve = async () => {
     const before = text.value;
     if (before.trim().length < 3) { text.focus(); return toast("Write a few words first."); }
-    if (await post(from().improve, { prompt: before, mode, model: helper })) { improving = true; fetchAll(); }
+    if (mode === "edit" && !start.has) return toast("Choose a picture first.");
+    if (await post(from().improve, { prompt: before, mode, model: looks() ? eye : helper, painter: model, ...(looks() ? start.seen(dims()) : {}) })) { improving = true; fetchAll(); }
   };
   improved = ({ text: next, of }) => { text.value = words = next; toast("The description is improved.", () => { text.value = words = of; }); };
   const segments = (label, options, value, set) => h("div", { class: "segments", role: "group", "aria-label": label }, options.map(([key, name, about]) => h("button", { title: about, "aria-pressed": String(key === value), onclick: () => { set(key); draw(); } }, name)));
@@ -105,12 +110,13 @@ export function easelRoom() {
   const better = h("div", { class: "row small better" });
   draw = () => {
     if (!room.isConnected && controlsKey) return;
-    const newBetter = JSON.stringify([view.writers, helper, view.working, view.now.improving]);
+    const look = looks(), able = (view.writers || []).filter((w) => w.sees || !look), newBetter = JSON.stringify([able, look, helper, eye, view.working, view.now.improving]);
     if (newBetter !== betterKey) {
       betterKey = newBetter;
       better.hidden = !view.writers?.length;
-      better.replaceChildren(h("button", { class: "small", disabled: view.working, title: "A text model writes a better description of what you typed", onclick: improve }, icon("spark"), view.working && view.now.improving ? "Improving…" : "Improve the words"),
-        picker({ label: "Model that improves the words", value: view.writers?.some((w) => w.key === helper) ? helper : view.writers?.[0]?.key, down: true, options: view.writers || [], pick: (key) => { helper = key; try { localStorage.setItem("picture-words", key); } catch { /* only a habit */ } draw(); } }));
+      const own = look ? eye : helper;
+      better.replaceChildren(h("button", { class: "small", disabled: view.working || !able.length, title: look ? "A model looks at your picture, and at the part you painted, and writes a better description" : "A text model writes a better description of what you typed", onclick: improve }, icon("spark"), view.working && view.now.improving ? "Improving…" : "Improve the words"),
+        able.length ? picker({ label: "Model that improves the words", value: able.some((w) => w.key === own) ? own : able[0].key, down: true, options: able, pick: (key) => { if (look) eye = key; else helper = key; try { localStorage.setItem(look ? "picture-words-eye" : "picture-words", key); } catch { /* only a habit */ } draw(); } }) : h("span", { class: "faint" }, "It has to look at the picture, and none of your models can see. Get one under Models."));
     }
     const now = view.now, chosen = view.pictures.find((p) => p.name === shown), none = !view.pictures.length && !view.working;
     room.classList.toggle("fresh", none);
@@ -136,16 +142,16 @@ export function easelRoom() {
     }
     if (view.working) wait.update(`${now.begun || now.started}`, { ...view.meter, piece: now.number || 1, pieces: now.count || 1, title: `${now.count > 1 ? `${film ? "Video" : "Picture"} ${now.number} of ${now.count}: ` : ""}${view.meter?.phase === "drawing" ? `step ${view.meter.step} of ${view.meter.steps}` : now.improving ? "Finding better words" : now.video ? "loading the model" : "getting the paint out"}` });
     const key2 = JSON.stringify([view.problem, view.working, chosen?.name, none, mode]);
-    if (easel.dataset.key !== key2) easel.dataset.key = key2, easel.replaceChildren(...[
-      view.problem && h("div", { class: "banner bad" }, icon("alert"), h("span", { class: "grow break" }, view.problem)),
+    if (easel.dataset.key !== key2) easel.dataset.key = key2, swap(easel, [
+      view.problem && h("div", { class: "banner bad", "data-id": "problem" }, icon("alert"), h("span", { class: "grow break" }, view.problem)),
       view.working && wait.node,
-      ...(chosen ? [h("button", { class: "bare", title: "See it bigger", onclick: () => look(chosen.name) }, shows(chosen, { class: chosen.name === arrived ? "arrive" : "", ...(isVideo(chosen) ? { autoplay: true } : {}) })), ...about(chosen)] : []),
-      none && mode === "draw" && !view.problem && h("div", { class: "wishes" }, WISHES.map((wish) => h("button", { class: "chip", onclick: () => { text.value = words = wish; text.focus(); } }, wish))),
+      chosen && h("div", { class: "easel-shown", "data-id": `picture ${chosen.name}` }, h("button", { class: "bare", title: "See it bigger", onclick: () => look(chosen.name) }, shows(chosen, { class: chosen.name === arrived ? "arrive" : "", ...(isVideo(chosen) ? { autoplay: true } : {}) })), about(chosen)),
+      none && mode === "draw" && !view.problem && h("div", { class: "wishes", "data-id": "wishes" }, WISHES.map((wish) => h("button", { class: "chip", onclick: () => { text.value = words = wish; text.focus(); } }, wish))),
     ].filter(Boolean));
     const key = JSON.stringify([view.pictures.map((p) => p.name)]);
     if (wall.dataset.key !== key) {
       wall.dataset.key = key;
-      wall.replaceChildren(...view.pictures.map((p) => h("button", { class: "bare", title: p.prompt, vars: { "--wide": SHAPES[form(p)[0]][1] }, onclick: () => look(p.name), ...(isVideo(p) ? { onpointerenter: (e) => e.currentTarget.querySelector("video").play(), onpointerleave: (e) => e.currentTarget.querySelector("video").pause(), class: "bare film" } : {}) }, shows(p, isVideo(p) ? { preload: "metadata" } : { loading: "lazy" }))));
+      swap(wall, view.pictures.map((p) => h("button", { class: "bare", "data-id": p.name, title: p.prompt, vars: { "--wide": SHAPES[form(p)[0]][1] }, onclick: () => look(p.name), ...(isVideo(p) ? { onpointerenter: (e) => e.currentTarget.querySelector("video").play(), onpointerleave: (e) => e.currentTarget.querySelector("video").pause(), class: "bare film" } : {}) }, shows(p, isVideo(p) ? { preload: "metadata" } : { loading: "lazy" }))), { sideways: true });
     }
     const newSide = JSON.stringify([state.private, view.pictures.map((p) => p.prompt)]);
     if (newSide !== sideKey) {

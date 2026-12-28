@@ -68,6 +68,20 @@ class ReadingFiles(Base):
         about = gguf.facts(self.put("a/a.gguf", model_file(**{"tiny.nextn_predict_layers": 1, "general.sampling.top_k": 20})))
         self.assertEqual((about["name"], about["context"], about["layers"], about["predicts"], about["top_k"], about["thinks"], about["talks"]), ("Tiny Model", 40960, 12, 1, 20, True, True))
 
+    def test_long_lists_of_words_are_stepped_over(self):
+        words = [b"a" * (n % 41) for n in range(300)] + [b"b" * 500, b""]
+        data = b"".join(struct.pack("<Q", len(w)) + w for w in words)
+        for part in (8, 9, 64, 300, 10**6):
+            with self.subTest(part):
+                file = io.BytesIO(data + b"after")
+                gguf._Reader(file).skip_texts(len(words), part)
+                self.assertEqual(file.read(), b"after")
+        for bad in (data[:-300], data[:-4], struct.pack("<Q", 2**40)):
+            with self.assertRaises(gguf.NotAModel):
+                reader = gguf._Reader(io.BytesIO(bad))
+                reader.skip_texts(len(words))
+                reader.take(1)
+
     def test_broken_files_are_refused_politely(self):
         for data in (b"", b"hello there", model_file()[:90], b"GGUF" + struct.pack("<IQQ", 3, 0, 9) + b"\xff" * 60):
             with self.subTest(data=data[:12]), self.assertRaises(gguf.NotAModel):

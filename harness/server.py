@@ -414,10 +414,10 @@ class Handler(LocalHandler):
             start=d.get("start", ""), mask=d.get("mask", ""), strength=d.get("strength"), seconds=d.get("seconds", 0))
 
     def post_easel_improve(self, d):
-        self.server.easel.improve(d["prompt"], d.get("mode", "draw"), d.get("model", ""))
+        self.server.easel.improve(d["prompt"], d.get("mode", "draw"), d.get("model", ""), d.get("painter", ""), d.get("photo", ""), d.get("marked", ""))
 
     def post_private_improve(self, d):
-        self.server.private.improve(d["prompt"], d.get("mode", "draw"), d.get("model", ""))
+        self.server.private.improve(d["prompt"], d.get("mode", "draw"), d.get("model", ""), d.get("painter", ""), d.get("photo", ""), d.get("marked", ""))
 
     def post_talk_context(self, d):
         contexts.choose(d["model"], d["size"])
@@ -793,4 +793,10 @@ class Handler(LocalHandler):
     def post_window(self, _):
         if self.server.stopping:
             raise CommandError("Curlicue is closing.")            # a window of this copy would be dead in a moment
+        if not self.server.store.listeners and self.server.updater.state["state"] == "ready":
+            try:
+                return self.post_open_again({})                  # it only ran on for the planned tasks: now it opens as the new version
+            except CommandError:
+                pass                                             # busy: the button in the window does it later
+        self.server.updater.soon()
         self.server.open_window()

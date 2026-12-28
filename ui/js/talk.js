@@ -3,6 +3,7 @@ import { h, icon, onFrame, toast } from "./util.js";
 import { get, on, post, state, tell } from "./state.js";
 import { copy, markdown } from "./markdown.js";
 import { picker } from "./menu.js";
+import { leave, swap } from "./motion.js";
 import { privateSide, roomBar } from "./private.js";
 import { squirrel } from "./squirrel.js";
 import { BUSY, JOB, OPEN } from "./words.js";
@@ -98,13 +99,16 @@ const tool = (sign, name, run) => h("button", { class: "icon quiet", title: name
 
 async function drop(i) {
   const id = current;
-  if (await order("cut", { id, index: i })) { await open(); toast("Message deleted.", () => putBack(id)); }
+  if (await order("cut", { id, index: i })) { await vanish(i, i + 1); await open(); toast("Message deleted.", () => putBack(id)); }
 }
+/** Messages that were just deleted shrink away before the chat is drawn again. Of many only those that can be seen. */
+let vanish = async () => {};
 async function putBack(id) { if (await order("cut", { id, back: true }) && id === current) open(); }
 /** Back to how the chat was before this message of yours, which you can then write anew, or to right after an answer. */
 async function rollBack(e, i) {
   const id = current, mine = e.who === "you";
   if (!await order("cut", { id, index: mine ? i : i + 1, after: true })) return;
+  await vanish(mine ? i : i + 1);
   await open();
   act.toEnd();
   const undo = mine ? act.retake(readReport(e.text) ? {} : e) : null;
@@ -263,6 +267,7 @@ export function talkRoom() {
   const toEnd = h("button", { class: "icon to-end", title: "To the end", "aria-label": "To the end", hidden: true, onclick: () => { list.scrollTop += past(); } }, icon("down2"));
   const mic = recorder((words) => { input.value = draft = [input.value.trim(), words].filter(Boolean).join(" "); grow(); input.focus(); spoken = true; if (choice.send) send(); }, () => { if (speaking()) hush(); if (choice.when !== "never" && view.voices?.length) warm(); });
   let goal = "end", shown = "", nodes = [], waits = [];
+  vanish = (from, to) => Promise.all(nodes.slice(from, to).map(({ node }) => { const r = node.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && leave(node); }));
   // The chat never scrolls by itself while a model thinks or writes. It moves once when you open a chat (to its end) or send something (your message goes to the top, and the answer has room below it)
   const past = () => (inner.lastChild ? Math.ceil(inner.lastChild.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom) + 12 : 0);      // how much of the chat is below the window
   const showEnd = () => { toEnd.hidden = past() < 90; };
@@ -320,7 +325,7 @@ export function talkRoom() {
     const box = chosen && h("input", { type: "checkbox", checked: chosen.has(talk.id), tabindex: "-1", "aria-hidden": "true" });
     name.addEventListener("click", (event) => { if (!chosen && (event.ctrlKey || event.shiftKey)) choose(new Set()); if (chosen) { event.stopImmediatePropagation(); mark(talk, event.shiftKey); } }, true);
     if (chosen) { name.setAttribute("aria-pressed", String(chosen.has(talk.id))); name.prepend(box); }
-    return h("div", { class: `talk ${talk.id === current ? "on" : ""} ${talk.pinned ? "pinned" : ""} ${chosen?.has(talk.id) ? "chosen" : ""}` }, name,
+    return h("div", { "data-id": talk.id, class: `talk ${talk.id === current ? "on" : ""} ${talk.pinned ? "pinned" : ""} ${chosen?.has(talk.id) ? "chosen" : ""}` }, name,
       !chosen && [tool("pin", talk.pinned ? "Unpin" : "Pin to the top", async () => { await post("talk-pin", { id: talk.id, pinned: !talk.pinned }); open(); }), h("button", { class: "icon quiet", title: "Rename", "aria-label": `Rename ${talk.title}`, onclick: rename }, icon("pencil")),
         h("button", { class: "icon quiet", title: "Delete", "aria-label": `Delete ${talk.title}`, onclick: () => remove([talk.id]) }, icon("bin"))], where(talk));
   }
@@ -395,7 +400,7 @@ export function talkRoom() {
     const today = new Date().setHours(0, 0, 0, 0) / 1000, day = 86400;
     const shelf = (t) => (t.pinned ? "Pinned" : t.updated >= today ? "Today" : t.updated >= today - day ? "Yesterday" : t.updated >= today - 7 * day ? "This week" : t.updated >= today - 30 * day ? "This month" : "Older");
     let last = "";
-    return talks.flatMap((t) => { const name = shelf(t), top = name !== last && h("h2", { class: "slot-title" }, name); last = name; return [top, row(t)].filter(Boolean); });
+    return talks.flatMap((t) => { const name = shelf(t), top = name !== last && h("h2", { class: "slot-title", "data-id": `shelf ${name}` }, name); last = name; return [top, row(t)].filter(Boolean); });
   }
 
   function save() {
@@ -487,7 +492,7 @@ export function talkRoom() {
       tile("ball", "Take a break", "Marbles, chimes, tiny worlds", "toys"));
   }
   onSpeaking(redraw);                                            // later, never in the middle of drawing
-  let sideKey = "", controlsKey = "";
+  let sideKey = "", controlsKey = "", searched = false;
   draw = () => {
     if (!room.isConnected && nodes.length) { reading = null; if (speaking()) hush(); return; }
     const entries = view.talk?.entries || [];
@@ -532,7 +537,8 @@ export function talkRoom() {
       if (state.private) side.replaceChildren(privateSide());
       else {
         if (finder.parentNode !== side) side.replaceChildren(h("button", { class: "new", onclick: fresh }, icon("plus"), "New chat"), finder, shelf, foot);      // the search box stays where it is, or it would lose the cursor while you type
-        shelf.replaceChildren(...[shelves(found || view.talks), found && !found.length && h("div", { class: "empty" }, "Nothing found.")].flat(Infinity).filter(Boolean));
+        swap(shelf, [shelves(found || view.talks), found && !found.length && h("div", { class: "empty" }, "Nothing found.")].flat(Infinity).filter(Boolean), { calm: Boolean(found || searched) });
+        searched = Boolean(found);
         several.setAttribute("aria-pressed", String(Boolean(chosen)));
         foot.classList.toggle("row", !chosen);
         if (chosen) foot.replaceChildren(choosing());

@@ -3,6 +3,7 @@ import { ago, h, icon, onFrame, plural } from "./util.js";
 import { get, on, post, state } from "./state.js";
 import { markdown } from "./markdown.js";
 import { showSheet } from "./sheets.js";
+import { swap } from "./motion.js";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], EVERY = [0, 1, 2, 3, 4, 5, 6];
 const IDEAS = [
@@ -45,7 +46,7 @@ export function tasks() {
     const running = view.now === task.id, last = task.runs.at(-1), wide = open === task.id, late = !running && (task.again || (task.on && task.next && task.next * 1000 < Date.now()));
     const status = running ? h("span", { class: "typing small" }, view.status || "Starting") : h("span", { class: "faint small" }, late ? "Waits until nothing else is running" : task.on ? `Next ${moment(task.next)}` : "Off");
     if (running) line = status;
-    return h("article", { class: "task" },
+    return h("article", { class: "task", "data-id": task.id },
       h("div", { class: "row" }, h("button", { class: "task-name grow", "aria-expanded": String(wide), onclick: () => { open = wide ? "" : task.id; draw(); } }, h("b", { class: "clip" }, task.name), h("span", { class: "muted small" }, said(task.when))),
         last && last.state !== "running" && h("span", { class: `pill ${STATES[last.state][1]}`, title: ago(last.start) }, STATES[last.state][0]),
         h("input", { type: "checkbox", role: "switch", class: "switch", checked: task.on, "aria-label": `${task.name} on`, onchange: (event) => act("task-switch", { id: task.id, on: event.currentTarget.checked })(event) })),
@@ -59,7 +60,7 @@ export function tasks() {
   function draw() {
     line = null;
     const none = !view.tasks.length;
-    page.replaceChildren(...[
+    swap(page, [
       h("div", { class: "row wrap" }, h("h1", { class: "grow" }, "Planned tasks"), !none && h("button", { class: "main", onclick: () => form() }, icon("plus"), "New task")),
       h("p", { class: "muted" }, "A model does something for you at a set time, and tells you what came of it."),
       ...[...view.tasks].sort((a, b) => (b.on - a.on) || ((a.next || 0) - (b.next || 0))).map(card),
@@ -68,7 +69,7 @@ export function tasks() {
       h("label", { class: "row" }, h("input", { type: "checkbox", role: "switch", class: "switch", checked: state.settings.background, onchange: (event) => post("settings", { background: event.currentTarget.checked }) }),
         h("span", {}, "Keep running after I close the window ", h("span", { class: "faint small" }, "Without this, tasks run only while Curlicue is open. One that was missed runs once when you open it again."))),
       h("p", { class: "faint small" }, "Tasks wait until nothing else has used a model for a minute, and make room as soon as you start something. The computer must be awake."),
-    ]);
+    ].filter(Boolean));
   }
 
   function form(task, idea) {

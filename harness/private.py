@@ -11,7 +11,7 @@ from collections import ChainMap
 
 import config
 from harness import contexts, effort, extras
-from harness.easel import SIZES, VIDEO_SIZES, check_more, check_picture, check_words, draw, improved, painters, told, writer, writers
+from harness.easel import SIZES, VIDEO_SIZES, check_more, check_picture, check_wish, draw, improved, painters, told, writers
 from harness.files import CommandError
 from harness.room import Room, with_pictures
 from harness.talk import FILE_LETTERS, TalkRoom
@@ -143,16 +143,16 @@ class PrivateRoom(Room):
             self._begin(self._draw, prompt, kind, shape, size, count, seed, more)
         self._show(changed=True)
 
-    def improve(self, prompt, mode="draw", model=""):
-        prompt, model = check_words(prompt), writer(model)
+    def improve(self, prompt, mode="draw", model="", painter="", photo="", marked=""):
+        wish = check_wish(prompt, mode, model, painter, photo, marked)
         with self.lock:
             self.check_free()
             self.drawing, self.problem, self.now, self.better = True, "", {"improving": True, "started": time.time()}, None
-            self._begin(self._improve, prompt, mode, model)
+            self._begin(self._improve, *wish)
         self._show(changed=True)
 
-    def _improve(self, visit, stop, prompt, mode, model):
-        text = improved(self.models, prompt, mode, model, stop)
+    def _improve(self, visit, stop, prompt, mode, model, pictures):
+        text = improved(self.models, prompt, mode, model, pictures, stop)
         with self.lock:
             if visit == self.visit:
                 self.better = {"text": text, "of": prompt}

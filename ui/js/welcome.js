@@ -35,7 +35,7 @@ export function quickStart(after = () => {}, later = false) {
     draw();
   }
   function draw() {
-    if (!seen) return box.replaceChildren(h("p", { class: "muted" }, problem || "Looking at your computer…"));
+    if (!seen) return box.replaceChildren(problem ? h("p", { class: "muted" }, problem) : h("span", { class: "checking muted", role: "status" }, h("i"), "Looking at your computer"));
     const busy = !later && ["running", "checking"].includes(load.state), room = Math.max(0, seen.room / 1024);
     box.replaceChildren(...[
       h("p", { class: "muted small" }, gb ? `What suits a card with ${gb} GB of its own memory.` : [h("b", {}, seen.chip || "This computer"), seen.own ? `: its own memory gives a model about ${room.toFixed(0)} GB of room.` : `: it shares the computer's memory, and a model can use about ${room.toFixed(0)} GB of it.`]),
@@ -65,7 +65,7 @@ export function pictureStart(after = () => {}) {
     draw();
   }
   function draw() {
-    if (!seen) return box.replaceChildren(h("p", { class: "muted" }, problem || "Looking at your computer…"));
+    if (!seen) return box.replaceChildren(problem ? h("p", { class: "muted" }, problem) : h("span", { class: "checking muted", role: "status" }, h("i"), "Looking at your computer"));
     box.replaceChildren(h("p", { class: "muted small" }, "The size that suits this computer is chosen already. When a download is done, the model is ready in the Image section."),
       h("div", { class: "firsts" }, seen.picks.map((m, i) => h("article", { class: `first-card ${i ? "" : "best"}` },
         h("div", { class: "row" }, h("span", { class: "small muted grow" }, KIND[m.kind]), m.have ? h("span", { class: "pill" }, "You have it") : !i && h("span", { class: "pill good" }, "Start with this")),

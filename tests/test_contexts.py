@@ -1,4 +1,5 @@
 """How much a model remembers in Chat: the user's choice, what is offered, and that it counts when the model is loaded. And better words for pictures."""
+import base64
 import tempfile
 import threading
 import unittest
@@ -14,6 +15,8 @@ from harness.files import CommandError
 from harness.models import ModelError, ModelManager
 from harness.talk import TalkRoom
 
+PNG = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n rest").decode()
+
 
 class Case(unittest.TestCase):
     def setUp(self):
@@ -23,7 +26,7 @@ class Case(unittest.TestCase):
         file, small = self.box / "a.gguf", self.box / "b.gguf"
         file.write_bytes(b"xxx")
         small.write_bytes(b"x")
-        self.models = {"a": config.Model("a", "A", file, 16384, chat_about="x"), "b": config.Model("b", "B", small, 8192, chat_about="x"), "work": config.Model("work", "Work", small, 8192)}
+        self.models = {"a": config.Model("a", "A", file, 16384, chat_about="x", mmproj=small), "b": config.Model("b", "B", small, 8192, chat_about="x"), "work": config.Model("work", "Work", small, 8192)}
         for target, name, new in ((config, "MODELS", self.models), (config, "DATA_DIR", self.box / "data"), (contexts, "trained", lambda m: 65536), (contexts, "tested", lambda key: None)):
             patch = mock.patch.object(target, name, new)
             patch.start()
@@ -106,10 +109,33 @@ class BetterWords(Case):
         self.assertIn("a fox in the snow", self.did[1])
 
     def test_the_chosen_model_and_the_kind_of_work(self):
-        self.room.improve("make it night", "edit", "a")
+        self.room.improve("make it night", "edit", "a", photo=PNG)
         self.room.thread.join(10)
         self.assertEqual(self.did[0], "a")
-        self.assertIn("changes a picture", self.did[1])
+        self.assertIn("changes it", self.did[1][-1]["text"])
+
+    def test_it_sees_the_picture_and_what_may_change(self):
+        for painter, words in (("told", "Rewrite the user's wish"), ("over", "description of the whole picture")):
+            with self.subTest(painter), mock.patch.object(config, "PICTURE_MODELS", {"told": Bag(edit="reference"), "over": Bag(edit="start")}):
+                self.did.clear()
+                self.room.improve("make it night", "edit", "b", painter, PNG, PNG)      # b cannot see, so a does it
+                self.room.thread.join(10)
+                parts = self.did[1]
+                self.assertEqual((self.did[0], [p["type"] for p in parts]), ("a", ["image_url", "image_url", "text"]))
+                self.assertIn(words, parts[-1]["text"])
+                self.assertIn("inside the red line", parts[-1]["text"])
+        self.room.improve("make it night", "edit", "", "", PNG)
+        self.room.thread.join(10)
+        self.assertNotIn("red line", self.did[-2][-1]["text"])   # nothing was painted
+
+    def test_without_a_model_that_sees(self):
+        with mock.patch.dict(self.models, {"a": self.models["b"]}), self.assertRaisesRegex(CommandError, "none of your models can see"):
+            self.room.improve("make it night", "edit", photo=PNG)
+        with self.assertRaisesRegex(CommandError, "Choose a picture"):
+            self.room.improve("make it night", "edit")
+        for bad in ("nonsense", "data:image/png;base64,AAAA"):
+            with self.assertRaises(CommandError):
+                self.room.improve("make it night", "edit", photo=bad)
 
     def test_an_empty_answer_keeps_the_old_words(self):
         self.answer = "  "

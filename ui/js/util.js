@@ -1,4 +1,6 @@
 // Small helpers. Text from models and files is only ever added as plain text, never as HTML.
+import { leave } from "./motion.js";
+
 export function h(tag, options = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(options || {})) {
@@ -62,9 +64,9 @@ export const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** A short message. With undo it gets a button that takes back what was just done. */
 export function toast(text, undo) {
-  const node = h("div", { class: "toast" }, text, undo && h("button", { class: "small", onclick: () => { node.remove(); undo(); } }, "Undo"));
+  const node = h("div", { class: "toast" }, text, undo && h("button", { class: "small", onclick: () => { leave(node); undo(); } }, "Undo"));
   document.getElementById("toasts").append(node);
-  setTimeout(() => node.remove(), undo ? 10000 : 5200);
+  setTimeout(() => leave(node), undo ? 10000 : 5200);
 }
 
 export function diffView(text) {

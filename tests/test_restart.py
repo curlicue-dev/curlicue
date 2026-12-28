@@ -133,6 +133,24 @@ class Restart(unittest.TestCase):
             self.threads[0].join(20)
             self.assertFalse(self.threads[0].is_alive())
 
+    def test_a_copy_in_the_background_opens_again_as_the_new_version(self):
+        told = []
+        with mock.patch.object(main.taskbar, "notify", lambda *words: told.append(words)):
+            self.start()
+            self.assertTrue(until(lambda: self.windows and self.looked))
+            one = self.copies[0]
+            one.store.set_settings({"background": True})
+            one.centre.tasks.save({"name": "Plants", "prompt": "Water them", "when": {"kind": "every", "minutes": 60}})
+            self.windows[0].shut = True
+            self.assertTrue(until(lambda: told))
+            one.centre.updater.state["state"] = "ready"
+            self.assertFalse(one.again.is_set())                 # it does not open a window that nobody asked for
+            self.assertTrue(main.already_running())
+            self.assertTrue(one.again.is_set())
+            self.assertEqual(len(self.windows), 1)
+            self.slow.set()
+            self.assertTrue(until(lambda: one.centre.stopping))
+
 
 if __name__ == "__main__":
     unittest.main()

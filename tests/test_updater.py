@@ -6,6 +6,7 @@ import os
 import stat
 import subprocess
 import tempfile
+import time
 import unittest
 import urllib.error
 import zipfile
@@ -13,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 import config
+from harness import updater
 from harness import updater
 from harness.updater import Updater
 
@@ -64,6 +66,43 @@ class Updates(unittest.TestCase):
         self.assertFalse(self.updater.install())
         self.assertFalse(self.updater.trial.exists())
         self.assertEqual(git(self.two, "worktree", "list").count("\n"), 0)
+
+    def test_it_keeps_looking_by_itself(self):
+        clock, looks, answers = [1e6], [], ["failed", ValueError("odd"), "current", "current", "current"]
+
+        def check():
+            looks.append(clock[0])
+            answer = answers.pop(0) if answers else "current"
+            if isinstance(answer, Exception):
+                raise answer
+            self.updater.state = {**self.updater.state, "state": answer, "checked": clock[0]}
+
+        def after(seconds, count):
+            clock[0] += seconds
+            time.sleep(0.15)
+            self.assertEqual(len(looks), count, f"{seconds} seconds later")
+        self.updater.check = check
+        with mock.patch.object(updater.time, "time", lambda: clock[0]):
+            self.updater.watch(lambda: len(looks) < 5, pause=0.01)
+            after(0, 1)                                          # at the start, which did not work
+            after(60, 1)
+            after(70, 2)                                         # so again after two minutes. A strange answer does not end it
+            after(130, 3)
+            after(1000, 3)
+            after(900, 4)                                        # then every half hour
+            self.updater.state["checked"] = clock[0]
+            self.updater.soon()
+            after(0, 4)                                          # it was just done
+            after(300, 4)
+            self.updater.soon()
+            after(0, 5)                                          # the window was opened again
+
+    def test_a_ready_version_stays_on_show_while_it_looks(self):
+        self.publish("Better toys", GOOD, note="hello")
+        self.updater.check()
+        self.said.clear()
+        self.updater.check()
+        self.assertEqual({m["state"] for m in self.said}, {"ready"})
 
     def test_a_version_that_does_not_start_is_skipped(self):
         old = self.here()

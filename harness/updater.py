@@ -24,7 +24,7 @@ from harness.sandbox import NO_WINDOW
 
 BRANCH = "stable"
 RELEASE = "https://api.github.com/repos/curlicue-dev/curlicue/releases/latest"
-EVERY = 4 * 3600                     # seconds between two looks
+EVERY, AGAIN = 30 * 60, 2 * 60       # seconds between two looks, and after one that did not work
 QUIET = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}      # never a sign-in window out of nowhere
 
 
@@ -40,6 +40,7 @@ class Updater:
         self.file, self.trial = Path(data) / "update.json", Path(data) / "update-trial"
         self.git_program = str(config.GIT) if config.GIT.exists() else shutil.which("git")
         self.lock, self.state = threading.Lock(), {"state": "idle", "problem": "", "news": [], "checked": 0}
+        self.hurry = threading.Event()
 
     # ------------------------------------------------------------ git
     def git(self, *words, seconds=30, folder=None):
@@ -100,6 +101,11 @@ class Updater:
         self.state = {**self.state, **data}
         self.tell({"type": "update", **self.state})
 
+    def _looking(self):
+        """A version that is ready stays on show meanwhile."""
+        if self.state["state"] != "ready":
+            self._show(state="looking", problem="")
+
     def check(self):
         """Looks for a new version, and tries it out. Answers the state: current, ready, broken, changed or failed."""
         if not self.lock.acquire(blocking=False):
@@ -110,7 +116,7 @@ class Updater:
             if not self.possible():
                 self._show(state="off")
                 return "off"
-            self._show(state="looking", problem="")
+            self._looking()
             self.git("fetch", "--quiet", "origin", f"+refs/heads/{BRANCH}:refs/remotes/origin/{BRANCH}", seconds=120)
             new = self._new()
             news = self.git("log", "--format=%s", "-12", f"HEAD..{new}").splitlines() if new else []
@@ -144,7 +150,7 @@ class Updater:
         return urllib.request.urlopen(urllib.request.Request(address, headers={"User-Agent": "curlicue"}), timeout=40)
 
     def _look_at_releases(self):
-        self._show(state="looking", problem="")
+        self._looking()
         try:
             with self._open(RELEASE) as answer:
                 release = json.loads(answer.read(3_000_000))
@@ -253,11 +259,24 @@ class Updater:
         except (OSError, subprocess.SubprocessError):
             return False
 
-    def watch(self, wanted=lambda: True):
-        """Looks now and then, in the background."""
+    def watch(self, wanted=lambda: True, pause=5):
+        """Looks now and then, in the background. The clock decides and not a long sleep, so a laptop that was shut looks soon after it wakes up."""
         def run():
+            looked = 0
             while True:
-                if wanted():
-                    self.check()
-                time.sleep(EVERY)
+                wait = AGAIN if self.state["state"] == "failed" else EVERY
+                if self.hurry.is_set() or not 0 <= time.time() - looked < wait:
+                    self.hurry.clear()
+                    try:
+                        if wanted():
+                            self.check()
+                    except Exception as error:                   # a strange answer must not end the looking for good
+                        self._show(state="failed", problem=f"Looking for a new version did not work: {error}")
+                    looked = time.time()
+                self.hurry.wait(pause)
         threading.Thread(target=run, daemon=True).start()
+
+    def soon(self):
+        """The window was opened again: look now, unless that was just done."""
+        if time.time() - self.state["checked"] > AGAIN:
+            self.hurry.set()

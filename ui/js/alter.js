@@ -20,7 +20,8 @@ export function starter({ changed, shaped }) {
   /** address: a data: address, or one of the app itself. */
   async function use(address) {
     try { image = await load(address); } catch { return toast("That picture cannot be opened."); }
-    strokes = []; const ratio = image.naturalWidth / image.naturalHeight; shaped(ratio > 1.18 ? "wide" : ratio < 0.85 ? "tall" : "square"); changed();
+    strokes = []; delete node.dataset.key;                     // the same shape as the picture before it has to be drawn all the same
+    const ratio = image.naturalWidth / image.naturalHeight; shaped(ratio > 1.18 ? "wide" : ratio < 0.85 ? "tall" : "square"); changed();
   }
   /** Fills the whole canvas with the picture: what sticks out at the edges is cut off, nothing is stretched. */
   function cover(canvas, w, hgt) {
@@ -28,9 +29,9 @@ export function starter({ changed, shaped }) {
     const by = Math.max(w / image.naturalWidth, hgt / image.naturalHeight), iw = image.naturalWidth * by, ih = image.naturalHeight * by, pen = canvas.getContext("2d");
     pen.fillStyle = "#fff"; pen.fillRect(0, 0, w, hgt); pen.imageSmoothingQuality = "high"; pen.drawImage(image, (w - iw) / 2, (hgt - ih) / 2, iw, ih);
   }
-  function paint(canvas, w, hgt, colour) {
+  function paint(canvas, w, hgt, colour, grow = 0) {
     const pen = canvas.getContext("2d"); pen.strokeStyle = pen.fillStyle = colour; pen.lineCap = pen.lineJoin = "round";
-    for (const s of strokes) { pen.lineWidth = s.size * w; pen.beginPath(); s.points.forEach(([x, y], i) => (i ? pen.lineTo(x * w, y * hgt) : pen.moveTo(x * w, y * hgt))); if (s.points.length === 1) pen.lineTo(s.points[0][0] * w + 0.1, s.points[0][1] * hgt); pen.stroke(); }
+    for (const s of strokes) { pen.lineWidth = s.size * w + grow; pen.beginPath(); s.points.forEach(([x, y], i) => (i ? pen.lineTo(x * w, y * hgt) : pen.moveTo(x * w, y * hgt))); if (s.points.length === 1) pen.lineTo(s.points[0][0] * w + 0.1, s.points[0][1] * hgt); pen.stroke(); }
   }
   const tint = () => { over.width = under.width; over.height = under.height; paint(over, over.width, over.height, getComputedStyle(node).getPropertyValue("--accent")); };
   function draw() {
@@ -51,6 +52,20 @@ export function starter({ changed, shaped }) {
     get has() { return Boolean(image); },
     /** ratio: width by height of what is made. masks: may the user paint? */
     show(on, ratio, masks) { const key = `${ratio} ${masks}`; node.hidden = !on; if (on && (node.dataset.key !== key || !image || board.hidden)) { node.dataset.key = key; if (wide !== ratio) strokes = []; wide = ratio; can = masks; draw(); } },
+    /** What a model looks at that improves the words: the picture and, when something was painted, one that shows what may change: that part inside a red line, the rest paler. */
+    seen([w, hgt]) {
+      if (!image) return {};
+      const by = Math.min(1, 1024 / Math.max(w, hgt)), fresh = () => { const c = document.createElement("canvas"); cover(c, Math.round(w * by), Math.round(hgt * by)); return c; };
+      const plain = fresh(), out = { photo: plain.toDataURL("image/png") };
+      if (!can || !strokes.length) return out;
+      const mark = fresh(), pen = mark.getContext("2d"), layer = (grow, colour) => { const c = document.createElement("canvas"); c.width = plain.width; c.height = plain.height; paint(c, c.width, c.height, colour, grow); return c; };
+      pen.fillStyle = "#fff"; pen.fillRect(0, 0, mark.width, mark.height); pen.globalAlpha = 0.6; pen.drawImage(plain, 0, 0); pen.globalAlpha = 1;      // MEASURED: with a grey and dark rest, a model described the whole picture as grey and dark
+     
+      pen.drawImage(layer(Math.max(6, plain.width / 90), "#f00"), 0, 0);
+      const part = layer(0, "#fff"), over = part.getContext("2d"); over.globalCompositeOperation = "source-in"; over.drawImage(plain, 0, 0);
+      pen.drawImage(part, 0, 0);
+      return { ...out, marked: mark.toDataURL("image/png") };
+    },
     clear() { image = null; strokes = []; draw(); },
     /** What the server gets: the picture in the right size and, when something was painted, what may change in white. */
     get([w, hgt]) {

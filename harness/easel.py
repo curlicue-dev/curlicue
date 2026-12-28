@@ -103,22 +103,44 @@ def told(kind, more):
 # What makes a description better, for each way to use it
 BETTER = {"draw": "Rewrite the description of a picture below, for a program that draws it. Keep everything the user asked for: the same subject, number, names, colours and style, and words in quotation marks letter by letter. "
                   "Add what is missing: where it is, how the picture is composed, the light, the colours and the materials. Write one paragraph of 40 to 90 words of plain, exact description.",
-          "edit": "Rewrite the wish below for a program that changes a picture. Keep exactly what the user wants and add no other changes. Say clearly what changes, how it then looks, and that everything else stays as it is. One to three sentences.",
+          # for a model that is told what to change
+          "edit": "You see a picture. Rewrite the user's wish below for a program that changes it. Keep exactly what the user wants and add no other changes. Name what is changed by how it looks and where it is, say how it then looks so that it fits the light, the colours and the style "
+                  "of the picture, and say that everything else stays as it is. One to three sentences.",
+          # for one that paints over it, and wants to know how the whole picture looks in the end
+          "repaint": "You see a picture. A program paints over it, and needs a description of the whole picture as it looks after the change that the user wants below. Describe what you see, with that change made as if it had always been there: the subject, the place, the light, the colours "
+                     "and the style. Never mention the change itself, or how it was before. Add nothing else that is not in the picture. Write one paragraph of 40 to 90 words.",
           "video": "Rewrite the description of a short video below, for a program that makes it. Keep everything the user asked for. Add what moves and how, what the camera does, the place and the light. It lasts a few seconds, so only one thing happens. "
                    "Write one paragraph of 40 to 90 words of plain, exact description."}
 
 
+MARKED = (" You get the picture twice. The first one only shows WHERE: a red line was drawn around the part that may change, and the rest was made paler. The last one is the real picture: take the colours, the light and the style from that one only. "
+          "Put what the user wants in the place of what is inside the red line, and let it fit what is around it. The rest stays exactly as it is. The red line is not in the real picture: never mention it, or anything pale.")
+
+
 def writers():
-    """The models that can improve a description, the smallest first: it is quick work."""
+    """The models that can improve a description, the smallest first: it is quick work. sees: it can look at the picture too."""
     ready = [m for m in config.MODELS.values() if m.chat_about and m.path.exists()]
-    return [{"key": m.key, "name": m.name, "about": m.chat_about} for m in sorted(ready, key=lambda m: m.path.stat().st_size)]
+    return [{"key": m.key, "name": m.name, "about": m.chat_about, "sees": bool(m.mmproj and m.mmproj.exists())} for m in sorted(ready, key=lambda m: m.path.stat().st_size)]
 
 
-def writer(wanted=""):
-    keys = [w["key"] for w in writers()]
-    if not keys:
+def writer(wanted="", sees=False):
+    """sees: only one that can look at the picture will do."""
+    found = writers()
+    if not found:
         raise CommandError("This needs a model to talk to. Get one under Models.")
+    keys = [w["key"] for w in found if w["sees"] or not sees]
+    if not keys:
+        raise CommandError("To improve this it has to look at the picture, and none of your models can see. Get one that sees pictures under Models.")
     return wanted if wanted in keys else keys[0]
+
+
+def check_wish(prompt, mode, model, painter, photo, marked):
+    """What a request for better words must be, here and in private mode. Answers what improved() needs: (prompt, kind of work, model, pictures)."""
+    prompt, kind = check_words(prompt), config.PICTURE_MODELS.get(painter)
+    if mode == "edit" and not photo:
+        raise CommandError("Choose a picture first.")
+    pictures = [f"data:image/png;base64,{base64.b64encode(_png(p, 'picture')).decode()}" for p in ((marked, photo) if photo and mode != "draw" else ()) if p]
+    return prompt, "repaint" if mode == "edit" and kind and kind.edit == "start" else mode if mode in BETTER else "draw", writer(model, bool(pictures)), pictures
 
 
 def check_words(prompt):
@@ -128,11 +150,13 @@ def check_words(prompt):
     return prompt
 
 
-def improved(models, prompt, mode, model, stop):
+def improved(models, prompt, mode, model, pictures, stop):
     """A better description by a text model. It leaves the memory again, because the picture model needs it."""
     try:
         models.load(model, stop=stop)
-        said = models.chat([{"role": "user", "content": f"{BETTER.get(mode, BETTER['draw'])} Write in English, no list and no title. Give only the new text.\n\nTHE USER WROTE\n{prompt}"}], max_tokens=600, temperature=0.7, stop=stop).text
+        ask = BETTER[mode] + (" The picture is what the video begins with: describe how it goes on from there." if pictures and mode == "video" else "") + (MARKED if len(pictures) > 1 else "")
+        ask += f" Write in English, no list and no title. Give only the new text.\n\nTHE USER WROTE\n{prompt}"
+        said = models.chat([{"role": "user", "content": [*({"type": "image_url", "image_url": {"url": p}} for p in pictures), {"type": "text", "text": ask}] if pictures else ask}], max_tokens=600, temperature=0.7, stop=stop).text
     finally:
         models.unload()
     said = re.sub(r"^(?:here(?:'s| is)[^\n:]*:|(?:new |improved |rewritten )?(?:description|prompt|text):)\s*", "", said.strip(), flags=re.I).strip()
@@ -182,17 +206,17 @@ class ImageRoom(Room):
             self._begin(self._draw, prompt, kind, shape, size, count, seed, more)
         self._show(changed=True)
 
-    def improve(self, prompt, mode="draw", model=""):
-        """Lets a text model write a better description. The window puts it in place of the old one."""
-        prompt, model = check_words(prompt), writer(model)
+    def improve(self, prompt, mode="draw", model="", painter="", photo="", marked=""):
+        """Lets a model write a better description. To change a picture it looks at that picture, and at a marked one that shows which part may change. The window puts the answer in place of the old words."""
+        wish = check_wish(prompt, mode, model, painter, photo, marked)
         with self.lock:
             self.check_free()
             self.problem, self.now, self.better = "", {"improving": True, "started": time.time()}, None
-            self._begin(self._improve, prompt, mode, model)
+            self._begin(self._improve, *wish)
         self._show(changed=True)
 
-    def _improve(self, visit, stop, prompt, mode, model):
-        self.better = {"text": improved(self.models, prompt, mode, model, stop), "of": prompt}
+    def _improve(self, visit, stop, prompt, mode, model, pictures):
+        self.better = {"text": improved(self.models, prompt, mode, model, pictures, stop), "of": prompt}
 
     def _draw(self, visit, stop, prompt, kind, shape, size, count, seed, more):
         for number in range(count):

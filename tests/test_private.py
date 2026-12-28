@@ -59,7 +59,7 @@ class Private(unittest.TestCase):
         return [f for f in self.folder.rglob("*") if f.is_file()]
 
     def test_a_better_description_leaves_nothing_behind(self):
-        self.patch(easel, "writers", lambda: [{"key": self.model}])
+        self.patch(easel, "writers", lambda: [{"key": self.model, "sees": False}])
         self.patch(self.room.models, "chat", lambda messages, **_: Reply("Better words", finish="stop"))
         self.room.improve(SECRET, "draw")
         self.finish()

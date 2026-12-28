@@ -31,6 +31,25 @@ class _Reader:
         data = self.take(size)
         return data[:_KEPT].decode("utf-8", "replace")
 
+    def skip_texts(self, count, part=2**20):
+        """Steps over a list of words. There can be half a million of them, so this works on large parts and not word by word in the file."""
+        unpack, at, data, big = struct.Struct("<Q").unpack_from, 0, b"", 64 * 2**20
+        while count:
+            data, at = data[at:] + self.file.read(part), 0       # what is left of the last part begins with the size of a word
+            end = len(data) - 8
+            if end < 0:
+                raise NotAModel("The file ends too early. It may not be downloaded completely.")
+            while count and at <= end:
+                size = unpack(data, at)[0]
+                if size > big:
+                    raise NotAModel("This is not a model file that can be read.")
+                at += 8 + size
+                count -= 1
+            if at > len(data):                                   # the last word goes on after this part
+                self.file.seek(at - len(data), 1)
+                data, at = b"", 0
+        self.file.seek(at - len(data), 1)
+
     def value(self, kind):
         if kind in _SIZES:
             return self.number(_SIZES[kind])
@@ -48,11 +67,7 @@ class _Reader:
             self.file.seek(size, 1)
             return None
         if inner == 8:
-            for _ in range(count):
-                size = self.number("Q")
-                if size > 64 * 2**20:
-                    raise NotAModel("This is not a model file that can be read.")
-                self.file.seek(size, 1)
+            self.skip_texts(count)
             return None
         return [self.value(inner) for _ in range(count)]
 
