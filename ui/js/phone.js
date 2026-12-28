@@ -8,7 +8,7 @@ import { qr } from "./qr.js";
 let told = null;
 on("phone", () => told?.());
 export function phoneWords(p = state.phone || {}) {
-  if (!p.on) return "Off. Chat with the models of this PC from your phone.";
+  if (!p.on) return "Off. Chat and make pictures on your phone, with the models of this PC.";
   return p.state === "ready" ? (p.phones ? `${p.phones === 1 ? "A phone is" : `${p.phones} phones are`} connected.` : "Ready. No phone is connected just now.") : p.state === "elsewhere" ? "Another copy of Curlicue looks after your phone just now." : p.state === "connecting" ? "Connecting…" : "No connection just now. It tries again by itself.";
 }
 export function phoneSheet() {
@@ -22,7 +22,7 @@ export function phoneSheet() {
     h("div", { class: "row wrap" }, h("button", { onclick: () => copy(p.link) }, icon("copy"), "Copy the link"), fresh, h("button", { class: "danger", onclick: () => act("phone-switch", { on: false }, "Switched off.") }, "Switch off")),
   ] : [
     h("p", {}, "Ask the models of this PC from anywhere, on your phone. Answers appear while they are written."),
-    h("p", { class: "muted small" }, "This PC keeps a connection to a small server of Curlicue. What passes there is locked, and the server cannot read it. The phone can only chat: it never reaches your files, your settings or the Agent."),
+    h("p", { class: "muted small" }, "This PC keeps a connection to a small server of Curlicue. What passes there is locked, and the server cannot read it. The phone can chat, make and see the pictures of the Image section, and see what this PC is busy with. It never reaches your other files, your settings or the Agent."),
     h("div", { class: "row" }, h("button", { class: "main", onclick: () => act("phone-switch", { on: true }) }, "Switch on"), h("span", { class: "faint small" }, "This is a trial. You can switch it off at any time.")),
   ]);
 }

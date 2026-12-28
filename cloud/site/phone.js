@@ -60,7 +60,8 @@ async function open(data) {
   if (d.n <= heard) return; heard = d.n;
   if (d.phone && d.phone !== me) return;
   if (paint.hear(d)) return;
-  if (d.t === "state") { state.talks = d.talks; state.models = d.models; paint.models(d.painters); if (state.pictures && !paint.ready) state.pictures = false; if (!state.models.some((m) => m.key === model)) model = state.models[0]?.key || ""; draw(); }
+  if (d.t === "work") { state.work = d.work; if (state.list && !state.pictures) draw(); return; }
+  if (d.t === "state") { state.work = d.work || []; state.talks = d.talks; state.models = d.models; paint.models(d.painters); if (state.pictures && !paint.ready) state.pictures = false; if (!state.models.some((m) => m.key === model)) model = state.models[0]?.key || ""; draw(); }
   else if (d.t === "sent") { waits = null; if (pictures.length) { sent = { id: d.id, pictures }; pictures = []; } if (state.id === "" || state.id === d.id) { state.id = d.id; input.value = ""; grow(); } draw(); }
   else if (d.t === "chat" && d.id === state.id) {
     if (sent?.id === d.id) { const at = d.entries.findLastIndex((e) => e.who === "you"); if (d.entries[at]?.pictures === sent.pictures.length) { sent.pictures.forEach((data, i) => looks.set(`${at + d.cut}/${i}`, photo(data))); sent = null; } }
@@ -129,6 +130,9 @@ function entry(e, last, at) {
   if (e.who === "you") return h("div", { class: "mine" }, e.pictures ? h("div", { class: "photos" }, Array.from({ length: e.pictures }, (_, i) => looks.get(`${at}/${i}`) || (state.models.some((m) => "sees" in m) ? h("button", { class: "faint", onclick: () => say("look", { id: state.id, at, number: i }) }, icon("image"), "Show the picture") : h("span", { class: "faint" }, "A picture")))) : null, e.files ? h("div", { class: "faint" }, e.files.join(", ")) : null, e.text);
   return h("div", {}, e.text ? h("div", { class: "prose" }, markdown(e.text)) : null, last && working() && !e.text ? h("div", { class: "busy" }, state.chat.status || "Thinking") : null, e.note ? h("p", { class: "faint" }, e.note) : null);
 }
+const PLACES = { chat: "Chat", image: "Image", agent: "Agent", models: "Models", tasks: "Task", computer: "Computer", coder: "Code" };
+/** What the PC is busy with, above the chats. */
+const atWork = () => h("div", { class: "work", hidden: !state.work?.length }, (state.work || []).map((w) => h("div", {}, h("div", { class: "row" }, h("b", {}, w.title), h("span", { class: "faint" }, w.waits ? "Waiting" : w.part ? `${Math.round(w.part * 100)}%` : "")), h("div", { class: "faint" }, [PLACES[w.to], !w.waits && w.status].filter(Boolean).join(" · ")), !w.waits && h("div", { class: `bar ${w.part ? "" : "open"}`, vars: { "--part": w.part || 0.3 } }, h("i")))));
 const turn = (to) => { if (state.pictures === to) return; state.pictures = to; shown = ""; if (to) say("pictures"); draw(); };
 let shown = "";
 function draw() {
@@ -140,7 +144,7 @@ function draw() {
     const before = state.list ? main.scrollTop : 0;
     if (lost) main.replaceChildren(lost === "link" ? middle(secret ? "This link has ended" : "Hello", h("p", {}, "On your PC, open Curlicue, then Settings, Phone. Point the camera of this phone at the code there.")) : lost === "off" ? middle("Your PC is off", h("p", {}, "Turn it on and open Curlicue. This page connects by itself.")) : shown === key ? main.firstChild : middle("One moment", h("p", {}, "Looking for your PC.")));
     else if (own) { const page = paint.page(); if (main.firstChild !== page) main.replaceChildren(page); }
-    else if (state.list) { main.replaceChildren(state.talks.length ? h("div", { class: "talks" }, state.talks.map((t) => h("button", { onclick: () => show(t.id) }, h("b", {}, t.title || "Chat"), h("span", {}, t.state === "running" ? "Answering…" : t.state === "queued" ? "Waiting" : when(t.updated))))) : middle("No chats yet", h("button", { class: "main", onclick: () => show("") }, icon("plus"), "New chat"))); main.scrollTop = before; }
+    else if (state.list) { main.replaceChildren(atWork(), state.talks.length ? h("div", { class: "talks" }, state.talks.map((t) => h("button", { onclick: () => show(t.id) }, h("b", {}, t.title || "Chat"), h("span", {}, t.state === "running" ? "Answering…" : t.state === "queued" ? "Waiting" : when(t.updated))))) : middle("No chats yet", h("button", { class: "main", onclick: () => show("") }, icon("plus"), "New chat"))); main.scrollTop = before; }
     else if (!state.chat) main.replaceChildren(state.id === "" ? middle("What is on your mind?") : h("p", { class: "busy" }, "Fetching the chat"));
     shown = key; if (lost || state.list || !state.chat) return;
   }

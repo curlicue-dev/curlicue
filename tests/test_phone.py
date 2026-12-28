@@ -228,8 +228,9 @@ class Base(unittest.TestCase):
         self.phone = self.talk_to(self.talk)
 
     def talk_to(self, talk):
+        self.jobs = []
         easel = Easel(self.box) if isinstance(talk, Talk) else None
-        phone = Phone(talk, server=self.server, file=self.box / "phone.json", easel=easel)
+        phone = Phone(talk, server=self.server, file=self.box / "phone.json", easel=easel, work=lambda: self.jobs)
         talk.tell = phone.hear
         if easel:
             easel.tell = phone.hear
@@ -335,6 +336,15 @@ class WhatAPhoneMayDo(Base):
             self.assertEqual(p.hear("picture", "problem")["t"], "problem")
         p.say("send", text="", model="good", pictures=[big])
         self.assertIn("too big", p.hear("sent", "problem")["text"])
+
+    def test_what_the_pc_is_busy_with(self):
+        p, row = self.pocket(self.ready()), lambda title, to, **more: {"key": title, "to": to, "title": title, "status": "Working", "part": 0.5, "state": "running", **more}
+        self.assertEqual(self.first["work"], [])
+        self.jobs = [row("Snake", "agent"), row("Private chat", "chat", private=True), row("Only here", "chat", chat=self.talk.here), row("Dinner", "chat", chat=self.talk.known, state="queued")]
+        found = p.hear("work")["work"]
+        self.assertEqual([(w["title"], w["part"], w["waits"]) for w in found], [("Snake", 0.5, False), ("Dinner", 0.5, True)])
+        self.jobs = []
+        self.assertEqual(p.hear("work")["work"], [])
 
     def test_pictures_are_made_and_seen(self):
         painter = config.PICTURE_MODELS[next(iter(config.PICTURE_MODELS))]
@@ -544,6 +554,9 @@ class ThePage(Base):
                 tab.screenshot(Path(os.environ["PHONE_SHOT"]) / name)
         tab.open(link)
         wait("document.querySelectorAll('.tabs button').length === 2")
+        self.assertTrue(js("document.querySelector('.work').hidden"))
+        self.jobs = [{"key": "a", "to": "agent", "title": "Snake", "status": "Working", "part": 0.4, "state": "running"}, {"key": "b", "to": "models", "title": "Testing a model", "status": "Reading", "part": None, "state": "running"}]
+        wait("document.querySelectorAll('.work b').length === 2")
         shot("p1.png")
         js("document.querySelectorAll('.tabs button')[1].click()")
         wait("document.querySelector('.tile img')?.naturalWidth === 420")

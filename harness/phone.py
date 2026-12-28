@@ -38,7 +38,8 @@ def _entry(e):
 class Phone:
     ACTIONS = ("hello", "open", "send", "again", "stop", "look", "pictures", "make", "halt", "see")
 
-    def __init__(self, talk, tell=lambda message: None, server=None, file=None, easel=None):
+    def __init__(self, talk, tell=lambda message: None, server=None, file=None, easel=None, work=lambda: []):
+        self.work, self.told = work, None                    # what runs in all sections, and what of it the phones were told
         self.easel, self.gallery = easel, set()              # gallery: the phones that look at the pictures
         self.talk, self.tell, self.server, self.file = talk, tell, server or config.PHONE_SERVER, file or FILE
         self.lock, self.wake, self.closing = threading.RLock(), threading.Event(), threading.Event()
@@ -289,7 +290,13 @@ class Phone:
 
     def _state(self):
         return {"talks": [{k: t[k] for k in ("id", "title", "updated", "pinned", "state")} for t in self._talks()[:200]],
-                "models": [{**{k: m[k] for k in ("key", "name", "about", "thinks")}, "sees": bool(m["sees"] or self.talk.eye())} for m in self.talk.choices() if m["ready"]], "painters": self._painters()}
+                "models": [{**{k: m[k] for k in ("key", "name", "about", "thinks")}, "sees": bool(m["sees"] or self.talk.eye())} for m in self.talk.choices() if m["ready"]], "painters": self._painters(), "work": self._work()}
+
+    def _work(self):
+        """What runs and waits, without what is nobody's business: private mode, and chats that stay on this PC."""
+        shown = {t["id"] for t in self._talks()}
+        rows = [r for r in self.work() if not r.get("private") and not (r["to"] == "chat" and r.get("chat") not in shown)]
+        return [{"title": r["title"], "to": r["to"], "status": str(r["status"] or "")[:80], "part": r["part"], "waits": r["state"] == "queued"} for r in rows[:12]]
 
     def _send_chat(self, name):
         view = self.talk.view(name)
@@ -309,7 +316,16 @@ class Phone:
             self.dirty.add("pictures" if message.get("changed") else "painting")
 
     def _pump(self, line):
+        looked = 0
         while self.wire is line and not self.closing.wait(LOOK):
+            if self.phones and time.monotonic() - looked > 2:
+                looked = time.monotonic()
+                try:
+                    if (now := self._work()) != self.told:
+                        self.told = now
+                        self.say("work", work=now)
+                except (CommandError, OSError, KeyError, ValueError):
+                    pass
             if not self.dirty:
                 continue
             dirty, self.dirty = self.dirty, set()

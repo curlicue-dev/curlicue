@@ -95,7 +95,7 @@ class ControlCentre(LocalSite):
         self.updater = Updater(tell=store.broadcast)
         self.sync = Sync(self.talk, store.broadcast, store.folder / "sync")
         self.sync.report = lambda: devices.report(self.sync.name, self.workshop.results, self.shop.size_of, store.folder / "device.json")
-        self.phone = Phone(self.talk, store.broadcast, file=store.folder / "phone.json", easel=self.easel)
+        self.phone = Phone(self.talk, store.broadcast, file=store.folder / "phone.json", easel=self.easel, work=self.running._rows)
         store.on_broadcast = self._remember
         threading.Thread(target=self._gauges, daemon=True).start()
 
