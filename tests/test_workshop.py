@@ -105,6 +105,42 @@ class Tuning(unittest.TestCase):
         now = self.run_it("setup")
         self.assertEqual((now["better"]["context"], now["gain"] > 1.5, now["done"]), (16384, True, True))
 
+    def big(self, own=True, knows=True, size=20000):
+        """A model with experts that is too big for a card of 16 GB."""
+        for target, name, new in ((workshop.gguf, "facts", lambda p: {"context": 8192, "layers": 41, "experts": 256}), (workshop.monitor, "model_room", lambda: (15400, own)),
+                                  (workshop.Shop, "size_of", staticmethod(lambda p: size)), (workshop, "knows", lambda p, flag: knows)):
+            patch = mock.patch.object(target, name, new)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_the_experts_of_a_big_model_are_shared(self):
+        self.assertIsNone(workshop.sharing(9000, 15400, 41))
+        some, cache = workshop.sharing(20000, 15400, 41)
+        self.assertTrue(12 < some < 20 and 10000 < cache < 12500, (some, cache))
+        self.assertEqual(workshop.sharing(200000, 8000, 41), (41, 0))             # hopeless, but never more layers than there are
+        self.big()
+        # the cache is what helps, and then bigger pieces
+        self.speed = lambda flags, context: 10 * (2 if value(flags, "--moe-cache-mib") else 1.3 if value(flags, "-ncmoe") else 1) * (1.4 if value(flags, "-ub") == "2048" else 1) * (0.5 if value(flags, "--moe-cache-cpu-share") else 1)
+        flags = self.run_it("tune")["better"]["flags"]
+        self.assertEqual([value(flags, f) for f in ("-ngl", "-ncmoe", "--moe-cache-mib", "-ub", "--moe-cache-cpu-share")], ["all", "41", str(cache), "2048", None])
+
+    def test_the_best_share_is_looked_for(self):
+        self.big()
+        some = workshop.sharing(20000, 15400, 41)[0]
+        self.speed = lambda flags, context: 5 if value(flags, "--moe-cache-mib") or not value(flags, "-ncmoe") else 40 - abs(int(value(flags, "-ncmoe")) - some - 3)
+        self.assertEqual(value(self.run_it("tune")["better"]["flags"], "-ncmoe"), str(some + 3))
+
+    def test_nothing_is_shared_where_it_is_no_use(self):
+        for how in ({"own": False}, {"knows": False}, {"size": 9000}):            # a chip without memory of its own, an old llama-server, a model that fits
+            self.big(**how)
+            self.assertFalse([t for t in self.run_it("tune")["trials"] if "xperts" in t["name"]], how)
+
+    def test_an_older_build_does_not_get_what_it_does_not_know(self):
+        flags = ("-ngl", "all", "-ncmoe", "41", "--moe-cache-mib", "4336")
+        with mock.patch.object(workshop, "_help", lambda p: "-ncmoe, --n-cpu-moe N    --spec-draft-n-cpu-moe N"):
+            self.assertEqual(workshop.fitting(flags, "x"), ("-ngl", "all", "-ncmoe", "41"))
+            self.assertFalse(workshop.knows("x", "--moe-cache-mib"))
+
     def test_set_up_with_nothing_to_gain(self):
         kept = []
         self.room.keep = lambda *a: kept.append(a)

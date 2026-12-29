@@ -6,6 +6,7 @@ until the user keeps it (Shop.keep).
 import functools
 import contextlib
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -34,8 +35,9 @@ PUZZLE = ("A snake game: the board is 6 by 4, the snake is at 4,0 3,0 2,0 with i
 CODE = "import json\n\n\nclass Shelf:\n    def __init__(self, name, size):\n        self.name, self.size, self.items = name, size, {}\n" + "".join(
     f"\n    def {verb}_{thing}(self, {thing}, amount=1):\n        \"\"\"{verb.title()} some {thing} on this Shelf.\"\"\"\n        now = self.items.get({thing!r}, 0)\n        self.items[{thing!r}] = {how}\n        return self\n"
     for verb, thing, how in (("add", "books", "min(self.size, now + amount)"), ("take", "boxes", "max(0, now - amount)"), ("count", "jars", "now + len(str(amount))"))) + "\n\ndef load(path):\n    return [Shelf(**row) for row in json.load(open(path))]\n"
-SAME = {"-fa": ("--flash-attn",), "-ctk": ("--cache-type-k",), "-ctv": ("--cache-type-v",), "-ub": ("--ubatch-size",), "--spec-draft-model": ("-md", "--model-draft"), "--spec-draft-ngl": ("-ngld", "--gpu-layers-draft"),
-        "--spec-type": (), "--spec-draft-n-max": (), "--spec-draft-p-min": ()}
+SAME = {"-fa": ("--flash-attn",), "-ctk": ("--cache-type-k",), "-ctv": ("--cache-type-v",), "-ub": ("--ubatch-size",), "-b": ("--batch-size",), "--spec-draft-model": ("-md", "--model-draft"), "--spec-draft-ngl": ("-ngld", "--gpu-layers-draft"),
+        "--spec-type": (), "--spec-draft-n-max": (), "--spec-draft-p-min": (), "-ngl": ("--gpu-layers", "--n-gpu-layers"), "-ncmoe": ("--n-cpu-moe",), "--moe-cache-mib": (), "--moe-cache-cpu-share": ()}
+EXPERTS = ("-ncmoe", "--moe-cache-mib", "--moe-cache-cpu-share")      # sharing the experts of a big model between the graphics card and the processor
 LENGTHS = ("short", "medium", "long")
 WRITING = {"Python": "Write a Python class LRUCache with get and put, without imports. Only code.", "JavaScript": "Write a JavaScript class TodoList with add, remove, toggle, count and saving to localStorage. Only code.",
            "C++": "Write a C++ class Matrix with add, multiply, transpose and print. Only code."}       # how well words can be guessed ahead differs from language to language
@@ -75,13 +77,31 @@ def with_flags(flags, **changes):
 
 
 @functools.cache
+def _help(program):
+    try:
+        return subprocess.run([str(program), "--help"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, creationflags=NO_WINDOW).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def knows(program, flag):
+    """Does this llama-server have such a setting? With one that it does not know it would not start."""
+    return re.search(rf"(?<![\w-]){re.escape(flag)}(?![\w-])", _help(program)) is not None
+
+
+def sharing(size, room, layers, talk=1000):
+    """(how many layers must leave their experts with the processor, MB of the card that are left for a cache when all of them do), or None when the model fits as it is.
+    In a model with experts they are about nine tenths of the file, and only a few of them work on each word."""
+    whole, most = size * 1.03, room * 0.95 - talk
+    if whole <= most or not layers:
+        return None
+    return min(layers, math.ceil((whole - most) / (whole * 0.9 / layers))), max(0, int(most - whole * 0.1) // 256 * 256)
+
+
+@functools.cache
 def guessers(program):
     """The ways of guessing ahead that this llama-server knows. Older ones know fewer."""
-    try:
-        text = subprocess.run([str(program), "--help"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, creationflags=NO_WINDOW).stdout
-    except (OSError, subprocess.SubprocessError):
-        return ()
-    found = re.search(r"--spec-type\s+(\S+)", text)
+    found = re.search(r"--spec-type\s+(\S+)", _help(program))
     return tuple(found[1].strip("[]").replace("|", ",").split(",")) if found else ()
 
 
@@ -106,7 +126,8 @@ def builds():
 
 
 def fitting(flags, program):
-    """The same flags without ways of guessing ahead that this llama-server does not know, because then it would not start."""
+    """The same flags without ways of guessing ahead or of sharing that this llama-server does not know, because then it would not start."""
+    flags = with_flags(flags, **{f.strip("-").replace("-", "_"): None for f in EXPERTS if value(flags, f) is not None and not knows(program, f)})
     way = value(flags, "--spec-type")
     if not way:
         return tuple(flags)
@@ -386,7 +407,7 @@ class Workshop(Room):
         if length == "short":                                    # the newest one for each kind of chip, and none that is only an older version of its own
             mine = next(((c, n) for _, c, n, p in builds() if p == (model.program or config.LLAMA_SERVER)), ("", 0))
             others = [b for b in others if b[2] == max(n for _, c, n, _ in others if c == b[1]) and (b[1] != mine[0] or b[2] > mine[1])]
-        self.now["plan"] = len(others) + len(helpers(model)) + {"short": 6, "medium": 14, "long": 20}[length]
+        self.now["plan"] = len(others) + len(helpers(model)) + {"short": 6, "medium": 15, "long": 20}[length]
         wanted = model.context
         first = start = self._try(stop, model, "As it is now")
         if start["seconds"] is None:                             # it does not even run: ask less of the computer
@@ -430,6 +451,7 @@ class Workshop(Room):
             ways = ways[:2]
         if value(flags, "-ctk") is None:                         # half the memory for the same conversation. As fast is good enough
             attempt("Conversation in half the memory", 1.02, fa="on", ctk="q8_0", ctv="q8_0")
+        self._share(best, attempt, length)
         now = value(flags, "--spec-type")
         for name, way, file in ways:
             if now and way in now.split(",") and (not file or file == value(flags, "--spec-draft-model")):
@@ -456,7 +478,7 @@ class Workshop(Room):
                 have = int(value(best["model"].flags, "--spec-draft-n-max") or 3)
                 attempt("Guessing further, but only when sure", spec_draft_n_max=max(8, have), spec_draft_p_min=0.8)
         have = int(value(best["model"].flags, "-ub") or 512)
-        for batch in (n for n in {"short": (), "medium": (256, 1024), "long": (128, 256, 1024, 2048)}[length] if n != have):
+        for batch in (n for n in {"short": (), "medium": (256, 1024, 2048), "long": (128, 256, 1024, 2048)}[length] if n != have and not value(best["model"].flags, "-ncmoe")):
             attempt(f"Reading in pieces of {batch}", ub=batch)
         second = sorted((row["seconds"], str(program), name) for program, (row, name) in tested.items() if row["seconds"] and program != best["model"].program)
         if best["model"].program != model.program and first["seconds"]:
@@ -491,6 +513,39 @@ class Workshop(Room):
             self.now["better"] = {"program": str(best["model"].program or config.LLAMA_SERVER), "flags": list(best["model"].flags), "context": best["model"].context}
             self.now["gain"] = round((usual if first["seconds"] else start["seconds"]) / row["seconds"], 2)
         self._keep(model.key, tuned={"trials": self.now["trials"], "better": self.now["better"], "gain": self.now.get("gain"), "length": length, "held": self.now.get("held")})
+
+    def _share(self, best, attempt, length):
+        """A model with experts that is too big for the card: which part of them stays with the processor, and is a cache on the card worth it?"""
+        model = best["model"]
+        program, (room, own) = model.program or config.LLAMA_SERVER, monitor.model_room()
+        try:
+            about, size = gguf.facts(model.path), Shop.size_of(model.path)
+        except (OSError, ValueError):
+            return
+        plan = sharing(size, room, about.get("layers", 0)) if own and about.get("experts") and knows(program, "--n-cpu-moe") else None
+        if not plan:                                             # a chip that shares the memory of the computer gains nothing
+            return
+        (some, cache), layers = plan, about["layers"]
+        self.now["plan"] += {"short": 3, "medium": 6, "long": 9}[length]
+        # A bigger piece at a time costs memory, but text is read much faster when the experts come from the processor's side
+        attempt(f"Experts of {some} of {layers} layers on the processor", ngl="all", ncmoe=some)
+        if cache >= 512 and knows(program, "--moe-cache-mib"):
+            attempt(f"All experts on the processor, {cache / 1024:.1f} GB of the card as their cache", ngl="all", ncmoe=layers, moe_cache_mib=cache)
+        if not value(best["model"].flags, "-ncmoe") and some < layers:
+            attempt("All experts on the processor", ngl="all", ncmoe=layers)
+        now = best["model"].flags
+        if value(now, "--moe-cache-mib"):
+            have = int(value(now, "--moe-cache-mib"))
+            if length != "short":
+                attempt("The processor helps when the cache misses", moe_cache_cpu_share=0.5)
+            if length == "long":
+                attempt("A smaller cache", moe_cache_mib=max(256, have * 3 // 4))
+        elif value(now, "-ncmoe") and length != "short":         # one step to each side of what was reckoned
+            step, have = max(1, layers // 12), int(value(now, "-ncmoe"))
+            if not (have > step and attempt(f"Experts of {have - step} of {layers} layers on the processor", ncmoe=have - step)) and have < layers:
+                attempt(f"Experts of {min(layers, have + step)} of {layers} layers on the processor", ncmoe=min(layers, have + step))
+        for pieces in {"short": (2048,), "medium": (1024, 2048), "long": (1024, 2048, 4096)}[length]:
+            attempt(f"Reading in pieces of {pieces}", ub=pieces, **({"b": pieces} if pieces > 2048 else {}))
 
     def _fill(self, stop, model):
         """Does it still work when its memory is nearly full? Settings that are fast and then stop in the middle of a long job are useless."""
