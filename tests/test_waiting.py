@@ -517,7 +517,7 @@ class Waiting(unittest.TestCase):
             const go = (t, n, mouse = null) => { for (let k = 0; k < n; k++) t.frame(quick, 1 / 60, { time: k * 16, shape: 0, mouse }); }, kept = () => Object.keys(localStorage).filter((k) => k.startsWith('toy-') && !k.includes('level')).sort();
             """
         alone = {}
-        for name in ("pinball", "pegshooter", "run", "stack", "tetris", "sandtetris", "chain", "merge", "hole", "bricks", "swing", "space"):
+        for name in ("pinball", "pegshooter", "run", "stack", "tetris", "sandtetris", "chain", "merge", "hole", "bricks", "swing", "space", "slice"):
             alone[name] = self.toy(tools + "go(TOYS.%s.make(500, 500), %d); return kept();" % (name, 600 if name == "hole" else 6000))
         self.assertEqual({name: kept for name, kept in alone.items() if kept}, {})      # nothing that plays by itself is ever kept
         said = self.toy(tools + """
@@ -538,6 +538,61 @@ class Waiting(unittest.TestCase):
         self.assertTrue(said["own"]["mine"])
         self.assertGreater(said["own"]["score"], 0)
         self.assertEqual(said["begun"], -2.2)                    # the first click begins a new game
+
+    QUICK = """const quick = new Proxy({}, { get: (o, n) => n in o ? o[n] : n === 'getTransform' ? () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }) : n === 'measureText' ? () => ({ width: 9 }) : /^create/.test(String(n)) ? () => ({ addColorStop() {} }) : () => {}, set: (o, n, v) => { o[n] = v; return true; } });
+            const go = (t, n, mouse = null) => { for (let k = 0; k < n; k++) t.frame(quick, 1 / 60, { time: k * 16, shape: 0, mouse }); }, until = (t, what, most = 60 * 240) => { let k = 0; while (!what() && k < most) { go(t, 1); k++; } return k / 60; };
+            """
+
+    def test_a_game_stays_yours_until_you_lose(self):
+        """The mouse may go away for a while: the computer takes over only after the game is lost."""
+        said = self.toy(self.QUICK + """const out = {};
+            for (const name of ["tetris", "sandtetris"]) {
+              const t = TOYS[name].make(1400, 600), here = { x: 0, y: 0, down: false }; go(t, 30, here); t.poke(0, 0); go(t, 30, here); const before = t.mine(); go(t, 60 * 6); const later = t.mine();
+              go(t, 40, { x: 9999, y: 0, down: false }); const far = t.now()[1]?.x, neighbours = t.mine(); const lost = 6 + until(t, () => { if (!t.mine().some(Boolean)) return true; t.second(0, 0); return false; }, 60 * 900); go(t, 60 * 3); out[name] = [before, later, neighbours, lost < 900, far > 4 || far === undefined, t.mine()];
+            }
+            const s = TOYS.stack.make(500, 500); s.poke(0, 0); go(s, 60 * 40); const waits = [s.now().mine, s.now().floors]; while (s.now().off !== null && Math.abs(s.now().off) < 2) go(s, 1); s.poke(0, 0); go(s, 60 * 4); out.stack = [...waits, s.now().mine];
+            const m = TOYS.merge.make(500, 500); m.poke(0, 0); go(m, 60 * 40); out.merge = [m.now().mine]; for (let k = 0; k < 900 && m.now().mine; k++) { go(m, 22, { x: 0, y: 0, down: false }); if (m.now().mine) m.poke(0, 0); if (m.now().balls < 3 && k > 60) go(m, 5); } go(m, 60); out.merge.push(m.now().mine);
+            const v = TOYS.space.make(500, 500); v.poke(0, 0); go(v, 60 * 10); out.space = [v.now().mine || v.now().over > 0, (until(v, () => !v.now().mine) < 239), v.now().mine];
+            const h = TOYS.hole.make(500, 500); h.poke(); go(h, 60 * 12); out.hole = [h.now().mine, until(h, () => !h.now().mine) < 239];
+            const b = TOYS.bricks.make(500, 500); go(b, 5); b.poke(); const at = b.now().bat; go(b, 60); out.bricks = [b.now().mine, b.now().bat === at, until(b, () => !b.now().mine) < 239];
+            const c = TOYS.chain.make(500, 500); go(c, 60 * 2); c.poke(0, 0); for (let k = 0; k < 900 && c.now().hits; k++) go(c, 1); out.chain = [c.now().mine];
+            const p = TOYS.parking.make(900, 600), q = p.peek(), car = q.cars[1], x = q.left + (car.wide ? car.x + car.long / 2 : car.line + 0.5) * q.U, y = q.top + (car.wide ? car.line + 0.5 : car.x + car.long / 2) * q.U; p.poke(x, y); go(p, 60 * 70); out.parking = [p.peek().moves, p.peek().out];
+            return out;""")
+        for name in ("tetris", "sandtetris"):
+            self.assertEqual(said[name][:2], [[False, True, False]] * 2, name)
+            self.assertEqual(said[name][2:5], [[False, True, False], True, True], name)
+            self.assertEqual(said[name][5], [False] * 3, name)
+        self.assertEqual(said["stack"], [True, 0, False])
+        self.assertEqual(said["merge"], [True, False])
+        self.assertEqual(said["space"], [True, True, False])
+        self.assertEqual(said["hole"], [True, True])
+        self.assertEqual(said["bricks"], [True, True, True])
+        self.assertEqual(said["parking"], [0, 0])
+
+    def test_slice_is_a_game_from_the_first_cut(self):
+        said = self.toy(self.QUICK + """const out = {}, far = { x: -440, y: -290, down: false };
+            /** Goes through a shape, or everything that it can reach in one picture. */
+            const through = (t, s) => { go(t, 1, null); go(t, 1, { x: s.x - s.r * 2, y: s.y, down: false }); go(t, 1, { x: s.x + s.r * 2, y: s.y, down: false }); };
+            const start = () => { const t = TOYS.slice.make(900, 600); for (let k = 0; k < 900 && !t.now().mine; k++) { go(t, 1, far); const s = t.now().shapes.find((q) => q.y < 200); if (s) through(t, s); } return t; };
+            const idle = TOYS.slice.make(900, 600); go(idle, 60 * 60); out.alone = [idle.now().mine, idle.now().score, idle.now().shapes.some((s) => s.bomb), localStorage.getItem("toy-slice")];
+            const a = start(); out.start = [a.now().mine, a.now().score > 0, a.now().lives];
+            go(a, 60 * 3); out.gone = [a.now().mine, a.now().lives];                       // the mouse is away for three seconds
+            const took = until(a, () => !a.now().mine); out.lost = [took < 60, a.now().lives, a.now().over > 0]; go(a, 60 * 5); out.after = [a.now().mine, a.now().over];
+            // a careful player: every shape, no bomb
+            let bombs = 0, bunch = 0, most = 0; for (let round = 0; round < 6 && !(bombs && bunch >= 4); round++) { const t = start(); for (let k = 0; k < 60 * 45 && t.now().mine; k++) { const all = t.now().shapes, bad = all.filter((s) => s.bomb), good = all.filter((s) => !s.bomb); bombs += bad.length ? 1 : 0; bunch = Math.max(bunch, good.length); const s = good.find((q) => q.y < 230 && !bad.some((b) => Math.abs(b.y - q.y) < b.r + 30 && Math.abs(b.x - q.x) < q.r * 2 + b.r + 60)); if (s) through(t, s); else go(t, 1, null); } most = Math.max(most, t.now().score); }
+            out.play = [bombs > 0, bunch >= 4, most > 12, Number(localStorage.getItem("toy-slice")) >= most];
+            // a bomb ends it
+            let hit = null; for (let round = 0; round < 8 && !hit; round++) { const t = start(); for (let k = 0; k < 60 * 60 && t.now().mine; k++) { const all = t.now().shapes, bad = all.find((s) => s.bomb && s.y < 200); if (bad) { through(t, bad); hit = [t.now().mine, t.now().over > 0, t.now().lives > 0]; break; } const s = all.find((q) => !q.bomb && q.y < 230); if (s) through(t, s); else go(t, 1, null); } } out.bomb = hit;
+            // a finger that is up between two swipes is no pause
+            const f = start(); go(f, 2, { ...far, touch: true }); out.finger = [until(f, () => !f.now().mine) < 60]; localStorage.removeItem("toy-slice"); return out;""")
+        self.assertEqual(said["alone"], [False, 0, False, None])
+        self.assertEqual(said["start"], [True, True, 3])
+        self.assertEqual(said["gone"], [True, 3])
+        self.assertEqual(said["lost"], [True, 0, True])
+        self.assertEqual(said["after"], [False, 0])
+        self.assertEqual(said["play"], [True] * 4)
+        self.assertEqual(said["bomb"], [False, True, True])
+        self.assertEqual(said["finger"], [True])
 
     def test_tetris_turns_with_a_click_and_drops_with_the_right_button(self):
         for name in ("tetris", "sandtetris"):

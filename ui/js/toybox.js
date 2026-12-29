@@ -68,7 +68,7 @@ function saving() {
 }
 
 /** The games that count something, and what. */
-const COUNTS = { pinball: "points", pegshooter: "points", run: "acorns", stack: "floors", tetris: "lines", sandtetris: "grains", chain: "%", merge: "points", hole: "points", bricks: "bricks in a row", swing: "levels in a row", space: "points", match: "points", hands: "wins in a row", blackjack: "chips", poker: "chips", lastleaf: "wins in a row", curldle: "words in a row", mahjong: "boards cleared", cupboard: "cupboards in one go", golf: "strokes for nine holes", guard: "waves", slingshot: "levels in a row", pins: "levels in a row", curllion: "points" };
+const COUNTS = { pinball: "points", pegshooter: "points", run: "acorns", stack: "floors", tetris: "lines", sandtetris: "grains", chain: "%", merge: "points", slice: "points", hole: "points", bricks: "bricks in a row", swing: "levels in a row", space: "points", match: "points", hands: "wins in a row", blackjack: "chips", poker: "chips", lastleaf: "wins in a row", curldle: "words in a row", mahjong: "boards cleared", cupboard: "cupboards in one go", golf: "strokes for nine holes", guard: "waves", slingshot: "levels in a row", pins: "levels in a row", curllion: "points" };
 const LOW = ["golf"];                                             // fewer is better there
 /** The best that the person has reached in a game. A toy only offers what was played by hand from the start: what it reaches by itself is never kept. In private mode nothing is kept either. */
 export function scores(name) {
@@ -141,9 +141,9 @@ export function seat() {
 }
 
 /** Tells a toy about the mouse. The left button pokes and holds, the right one calls the toy's own second(), if it has one, also while the left one is held.
- * set gets { x, y, down, right }, or null when the mouse has left. */
+ * set gets { x, y, down, right, touch }, or null when the mouse has left or the finger is up. */
 export function listen(canvas, place, set, toy, first = () => {}) {
-  const at = (event) => ({ ...place(event), down: Boolean(event.buttons & 1), right: Boolean(event.buttons & 2) });
+  const at = (event) => ({ ...place(event), down: Boolean(event.buttons & 1), right: Boolean(event.buttons & 2), touch: Boolean(event.pointerType) && event.pointerType !== "mouse" });
   const press = (event) => { const m = { ...at(event), down: true }; set(m); first(); toy()?.poke?.(m.x, m.y); };
   canvas.addEventListener("pointermove", (event) => set(at(event)));
   canvas.addEventListener("pointerleave", () => set(null));

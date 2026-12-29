@@ -27,7 +27,7 @@ function holeToy(w, tall) {
   kind("fountain", 62, 62, 34, 10, (q, W, d) => { q.fillStyle = "#a5adb4"; q.beginPath(); q.ellipse(0, 2, 31, 21, 0, 0, 6.3); q.fill(); q.fillStyle = "#c9d0d5"; q.beginPath(); q.ellipse(0, -5, 31, 21, 0, 0, 6.3); q.fill(); q.fillStyle = "#68b7dc"; q.beginPath(); q.ellipse(0, -5, 26, 17, 0, 0, 6.3); q.fill(); q.fillStyle = "#c9d0d5"; q.fillRect(-4, -26, 8, 22); q.fillStyle = "#dff2fb"; q.beginPath(); q.ellipse(0, -28, 13, 6, 0, 0, 6.3); q.fill(); });
 
   const BX = 400, BY = 360, ROAD = 92, NX = 6, NY = 5, WX = NX * BX + ROAD, WY = NY * BY + ROAD, bits = sparks(), NAMES = [["Gulp", "#eab021"], ["Pit Stop", "#3f9b6c"], ["Nibbles", "#a05cb8"], ["Vacuum Bob", "#f09aa6"]];
-  const best = scores("hole"); let things, holes, ground, clock, over, pops, me, cam = null, city = 0, seen = false, mine = false, away = 0, whole = 1, left = 1;
+  const best = scores("hole"); let things, holes, ground, clock, over, pops, me, cam = null, city = 0, seen = false, mine = false, whole = 1, left = 1;
   function put(k, x, y, more) { things.push({ k: kinds[k], x, y, shake: 0, ...more }); }
   function start() {
     things = []; ground = []; pops = []; clock = 100; over = 0; cam = null; city++;
@@ -56,9 +56,9 @@ function holeToy(w, tall) {
   return {
     slow: true, dots: 1.7e6,                                     // MEASURED with the whole city in view: 5.9% of the graphics chip at 60 pictures a second
     now: () => ({ mine, score: me.score, clock }),
-    poke() { if (!mine) { mine = seen = true; away = 0; start(); return; } if (!me.wait) { me.dash = 0.7; sfx.whoosh(0.2); } },
+    poke() { if (!mine) { mine = seen = true; start(); return; } if (!me.wait) { me.dash = 0.7; sfx.whoosh(0.2); } },
     frame(pen, dt, { mouse, time }) {
-      if (mouse) seen = true; away = mouse ? 0 : away + dt; if (away > 5) mine = false; if (mine) best.offer(me.score); clock = Math.max(0, clock - dt); if ((clock <= 0 || left < whole * 0.13) && !over) { over = 0.001; sfx.party(); } if (over) { over += dt; if (over > 6) { start(); } }
+      if (mouse) seen = true; if (mine) best.offer(me.score); clock = Math.max(0, clock - dt); if ((clock <= 0 || left < whole * 0.13) && !over) { over = 0.001; sfx.party(); } if (over) { over += dt; if (over > 6) { mine = false; start(); } }
       for (const h of holes) {
         if (h.wait) { h.wait -= dt; if (h.wait <= 0) { h.wait = 0; h.x = between(0.05, 0.95) * WX; h.y = Math.round(between(0, NY)) * BY + ROAD / 2; h.vx = h.vy = 0; } continue; }
         let dx = 0, dy = 0; const fast = (118 + h.R * 0.62) * (h.dash > 0 ? 1.9 : 1) * (h === me ? 1.12 : 0.92); h.dash -= dt;

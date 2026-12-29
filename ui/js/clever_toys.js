@@ -10,12 +10,12 @@ const shuffled = (list) => { const a = [...list]; for (let i = a.length - 1; i >
 const boards = (w, wide, most) => { const n = Math.max(1, Math.min(most, Math.floor(w / wide))); return Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * wide); };
 
 /** The hand on a board: the mouse says which column, a click turns the piece, the right button drops it. In the Toys section also A and D, W, S. A board that nobody touches plays by itself.
- * The first click on a board begins a new game there, and only such a game counts. */
+ * The first click on a board begins a new game there, and only such a game counts. It stays the person's until it is lost, also when the mouse goes away, and as long as it lasts the mouse belongs to that board alone. */
 function hands(games, near) {
-  let last = games[0], since = 9, away = 9, before = null;
-  const over = (x) => games.find((g) => Math.abs(x - g.cx) < near / 2);
+  let last = games[0], since = 9, before = null;
+  const over = (x) => games.find((g) => g.mine()) || games.find((g) => Math.abs(x - g.cx) < near / 2);
   return {
-    each(dt, mouse) { since += dt; away += dt; const at = mouse && over(mouse.x); if (at) { last = at; away = 0; } const moved = mouse && mouse.x !== before; before = mouse ? mouse.x : null; return (g) => (g === at || (g === last && (since < 5 || (g.mine() && away < 5))) ? { x: g === at && (moved || since > 5) ? mouse.x : null } : null); },
+    each(dt, mouse) { since += dt; const at = mouse && over(mouse.x); if (at) last = at; const moved = mouse && mouse.x !== before; before = mouse ? mouse.x : null; return (g) => (g === at || g.mine() || (g === last && since < 5) ? { x: g === at && g.mine() && (moved || since > 5) ? mouse.x : null } : null); },
     poke(x) { const g = over(x); if (g) { last = g; if (g.mine()) g.turn(); else g.begin(); } }, second(x) { const g = over(x); if (g) { last = g; if (g.mine()) g.drop(); else g.begin(); } },
     key(name, down) { const act = { a: () => last.shift(-1), d: () => last.shift(1), w: () => last.turn(), s: () => last.drop() }[name]; if (!act) return false; if (down) { since = 0; if (last.mine()) act(); else last.begin(); } return true; },
   };
@@ -50,8 +50,8 @@ function tetrisToy(w, tall) {
       turn() { if (!now || now.fast) return; const all = SHAPES[now.kind], n = (now.at + 1) % all.length, shape = all[n], x = Math.round(now.x + (widthOf(now.shape) - widthOf(shape)) / 2); for (const k of [0, -1, 1, -2, 2]) if (free(shape, x + k, Math.ceil(now.y))) { now.px += x + k - now.x; now.at = n; now.shape = shape; now.x = x + k; sfx.tock(3, 0.2); return; } sfx.tick(0, 0.1); },
       now: () => now && { x: now.x, y: now.y, at: now.at, fast: now.fast },
       frame(pen, dt, mouse) {
-        if (!mouse) mine = false; const quick = Math.min(9, 3.4 + lines * 0.05);
-        if (over) { over += dt; const r = Math.floor(over / 0.05); if (r < R) grid[R - 1 - r].forEach((c, x) => { if (c) bits.add(cx + left + (x + 0.5) * size, top + (R - r - 0.5) * size, c, 3, tall * 0.4); grid[R - 1 - r][x] = null; }); else { lines = 0; reset(); } }
+        const quick = Math.min(9, 3.4 + lines * 0.05);
+        if (over) { over += dt; const r = Math.floor(over / 0.05); if (r < R) grid[R - 1 - r].forEach((c, x) => { if (c) bits.add(cx + left + (x + 0.5) * size, top + (R - r - 0.5) * size, c, 3, tall * 0.4); grid[R - 1 - r][x] = null; }); else { lines = 0; mine = false; reset(); } }
         else if (clearing) { clearing.time += dt; if (clearing.time > 0.26) { const gone = clearing.rows, kept = grid.filter((_, r) => !gone.includes(r)), fall = []; grid.forEach((_, r) => { if (!gone.includes(r)) fall.push(gone.filter((g) => g > r).length); }); grid = [...gone.map(() => Array(C).fill(null)), ...kept]; sink = [...gone.map(() => 0), ...fall]; lines += gone.length; if (mine) best.offer(lines); clearing = null; sfx.thud(0.4); spawn(); } }
         else if (now) {
           if (mouse && mouse.x !== null && !now.fast) slide(Math.round((mouse.x - cx - left) / size - widthOf(now.shape) / 2));
@@ -67,7 +67,7 @@ function tetrisToy(w, tall) {
     };
   }
   const wide = C * size * 1.42, games = boards(w, wide, 3).map(game), hand = hands(games, wide);
-  return { ...hand, now: () => games.map((g) => g.now()), frame(pen, dt, { mouse }) { const by = hand.each(dt, mouse); for (const g of games) g.frame(pen, dt, by(g)); bits.draw(pen, dt); } };
+  return { ...hand, mine: () => games.map((g) => g.mine()), now: () => games.map((g) => g.now()), frame(pen, dt, { mouse }) { const by = hand.each(dt, mouse); for (const g of games) g.frame(pen, dt, by(g)); bits.draw(pen, dt); } };
 }
 
 /** Tetris made of sand: a colour that reaches from wall to wall disappears. */
@@ -95,7 +95,7 @@ function sandTetrisToy(w, tall) {
       cx, drop() { if (now) { now.fast = true; now.px = now.x; } }, shift(n) { if (now && !now.fast) slide(now.x + n); },
       turn() { if (!now || now.fast) return; const all = SHAPES[now.kind], n = (now.at + 1) % all.length, shape = all[n], x = Math.round(now.x + (widthOf(now.shape) - widthOf(shape)) / 2); for (const k of [0, -1, 1, -2, 2]) if (open(shape, x + k)) { now.px += x + k - now.x; now.at = n; now.shape = shape; now.x = x + k; sfx.tock(3, 0.2); return; } sfx.tick(0, 0.1); },
       frame(pen, dt, mouse) {
-        if (!mouse) mine = false; due += dt; if (drain > 0) { drain -= dt; sfx.hold("sand", 0.5, 3600, 0.6); }
+        due += dt; if (drain > 0) { drain -= dt; sfx.hold("sand", 0.5, 3600, 0.6); }
         if (flash) { flash.time += dt; if (flash.time > 0.42) { flash.list.forEach((i, k) => { grid[i] = 0; if (k % 9 === 0) bits.add(cx - wide / 2 + (i % cols) * px, -high / 2 + ((i / cols) | 0) * px, paints[flash.c - 1], 1, tall * 0.5, tall * 0.008); }); score += flash.list.length; if (mine) best.offer(score); flash = null; sfx.party(); } }
         else {
           for (let n = 0; due > 1 / 80 && n < 4; n++) { due -= 1 / 80; settle(); if (++tick % 5 === 0 && drain <= 0 && (flash = bridge())) { for (let k = 0; k < 5; k++) sfx.chime(4 + k * 2, 0.22, k * 0.05); break; } }
@@ -106,7 +106,7 @@ function sandTetrisToy(w, tall) {
             if (now.y >= -G && hits(now.y) && ready) { const y0 = Math.floor(now.y); if (mine && y0 + Math.min(...now.shape.map((s) => s[1])) * G < 0) { drain = 2.6; sfx.whoosh(0.7); } for (const [a, b] of now.shape) for (let y = 0; y < G; y++) for (let x = 0; x < G; x++) { const r = y0 + b * G + y, i = r * cols + (now.x + a) * G + x; if (r >= 0 && r < rows && !grid[i]) grid[i] = now.c; } now = null; sfx.thud(0.4); sfx.crackle(0.05); }
           }
         }
-        if (drain > 0 && !grid.some(Boolean)) { drain = 0; score = 0; }
+        if (drain > 0 && !grid.some(Boolean)) { drain = 0; score = 0; mine = false; }
         pen.globalAlpha = 0.5; pen.fillStyle = "#0000002e"; pen.fillRect(cx - wide / 2, -high / 2, wide, high); pen.strokeStyle = "#858b92"; pen.lineWidth = 2; pen.strokeRect(cx - wide / 2 - 2, -high / 2 - 2, wide + 4, high + 4); pen.globalAlpha = 1;
         const lit = flash && new Set(flash.list), t = flash ? Math.min(1, flash.time / 0.42) : 0, front = t * (cols + 14); for (let i = 0, d = 0; i < grid.length; i++, d += 4) { const c = grid[i]; if (!c) { look.data[d + 3] = 0; continue; } const p = tones[c - 1], s = grain[i] - 20, white = lit?.has(i) ? Math.max(0, 1 - Math.abs(front - i % cols) / 14) * 200 + 25 : 0; look.data[d] = p[0] + s + white; look.data[d + 1] = p[1] + s + white; look.data[d + 2] = p[2] + s + white; look.data[d + 3] = lit?.has(i) && front - i % cols > 14 ? 60 : 255; }
         pen.save(); pen.translate(cx, 0); look.draw(pen, wide, high, false); pen.restore();
@@ -116,7 +116,7 @@ function sandTetrisToy(w, tall) {
     };
   }
   const room = wide * 1.12, games = boards(w, room, 3).map(game), hand = hands(games, room);
-  return { ...hand, now: () => games.map((g) => g.now()), frame(pen, dt, { mouse }) { const by = hand.each(dt, mouse); for (const g of games) g.frame(pen, dt, by(g)); bits.draw(pen, dt); } };
+  return { ...hand, mine: () => games.map((g) => g.mine()), now: () => games.map((g) => g.now()), frame(pen, dt, { mouse }) { const by = hand.each(dt, mouse); for (const g of games) g.frame(pen, dt, by(g)); bits.draw(pen, dt); } };
 }
 
 /** A snake that never makes a mistake: it follows one long round trip over all squares and takes safe short cuts. */

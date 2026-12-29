@@ -49,12 +49,14 @@ function swingToy(w, tall) {
     const kick = Math.sin(clock * 9) * 0.0012, legs = s.hook >= 0 ? clamp(s.vx * 0.0004, -0.004, 0.004) : 0; body.footA.x += legs + kick; body.footB.x += legs * 0.4 - kick;
     for (let round = 0; round < 5; round++) { if (s.hook >= 0) { const [hx, hy] = level.hooks[s.hook], far = Math.hypot(hx - s.x, hy - s.y) || 1; body.handA.x = s.x + ((hx - s.x) / far) * 0.66; body.handA.y = s.y + ((hy - s.y) / far) * 0.66; } for (const [a, b, long] of JOIN) { const p = a ? body[a] : s, o = body[b], dx = o.x - p.x, dy = o.y - p.y, far = Math.hypot(dx, dy) || 1, off = (far - long) / far; if (a) { p.x += dx * off * 0.5; p.y += dy * off * 0.5; o.x -= dx * off * 0.5; o.y -= dy * off * 0.5; } else { o.x -= dx * off; o.y -= dy * off; } } }
   }
+  /** A run that has begun stays the person's until the fall, and a row of levels until it breaks. */
+  const yours = () => touched && (Boolean(s.started) || row > 0 || quiet < 9);
   const px = (x) => (x - cam) * S, py = (y) => (y - 5.2 - camY) * S;
   return {
-    poke() { if (!(touched && quiet < 9)) { row = 0; own = true; if (!home) back(); } touched = true; quiet = 0; },
+    poke() { if (!yours()) { row = 0; own = true; if (!home) back(); } touched = true; quiet = 0; },
     peek: () => ({ n, s, x: s.x, y: s.y, end: level.end, home, falls, row, own }),
     frame(pen, dt, { mouse, time }) {
-      clock += dt; quiet += dt; if (mouse?.down && touched) quiet = 0; const mine = touched && quiet < 9; if (!mine) { own = false; row = 0; } const slow = home ? 0.35 : 1; rest = Math.max(0, rest - dt);
+      clock += dt; quiet += dt; if (mouse?.down && touched) quiet = 0; const mine = yours(); if (!mine) { own = false; row = 0; } const slow = home ? 0.35 : 1; rest = Math.max(0, rest - dt);
       const steps = Math.max(1, Math.ceil((dt * slow) / 0.0084)), h = (dt * slow) / steps;
       for (let k = 0; k < steps; k++) {
         if (gone) break;
@@ -63,7 +65,7 @@ function swingToy(w, tall) {
         else if ((think -= h) <= 0) { think = 0.1; hold = rest > 0 || clever(level, s); }
         const news = step(level, s, hold, h); dangle(h);
         if (news === "hook") { ring = s.hook; pulse = 1; sfx.tick(6, 0.3); sfx.tock(5 + (s.hook % 5), 0.22); } else if (news === "free") sfx.whoosh(0.22); else if (news === "pad") { sfx.boing(4, 0.4); const i = level.pads.findIndex(([x]) => Math.abs(x - s.x) < 2); if (i >= 0) squash[i] = 1; bits.add(px(s.x), py(s.y + 0.7), "#fff", 9, 170, 3); }
-        else if (news === "home") { home = 0.001; if (own) best.offer(++row); sfx.party(); for (const c of COLOURS) bits.add(px(level.end), py(4), c, 9, 420, 5); } else if (news === "dead") { gone = 0.001; falls++; row = 0; sfx.splash(0.35); bits.add(px(s.x), tall / 2 - 6, sky[1], 24, 420, 5); }
+        else if (news === "home") { home = 0.001; if (own) best.offer(++row); sfx.party(); for (const c of COLOURS) bits.add(px(level.end), py(4), c, 9, 420, 5); } else if (news === "dead") { gone = 0.001; falls++; row = 0; if (mine) quiet = 0; sfx.splash(0.35); bits.add(px(s.x), tall / 2 - 6, sky[1], 24, 420, 5); }
       }
       if (home) { home += dt; if (home > 2.5) { open(); if (mine) rest = 0; } } if (gone) { gone += dt; if (gone > 0.8) back(); }
       sfx.hold("wind", clamp((Math.hypot(s.vx, s.vy) - 6) / 34, 0, 0.3), 500 + Math.hypot(s.vx, s.vy) * 45, 0.6);

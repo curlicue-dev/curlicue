@@ -85,7 +85,7 @@ function zenToy(w, tall) {
 
 /** Balls that smash a wall of bricks. They wait on the bat until the wall stands. */
 function brickToy(w, tall) {
-  const rows = 7, high = tall * 0.052, cols = Math.max(8, Math.round(w * 0.94 / (tall * 0.13))), wide = w * 0.94 / cols, r = tall * 0.019, low = tall * 0.43, half = tall * 0.13, fast = tall * 1.05, bits = sparks(), bricks = [], chips = []; let balls = [], bat = 0, batSpeed = 0, shake = 0, fresh = 0, streak = 0, run = 0; const best = scores("bricks");
+  const rows = 7, high = tall * 0.052, cols = Math.max(8, Math.round(w * 0.94 / (tall * 0.13))), wide = w * 0.94 / cols, r = tall * 0.019, low = tall * 0.43, half = tall * 0.13, fast = tall * 1.05, bits = sparks(), bricks = [], chips = []; let balls = [], bat = 0, batSpeed = 0, shake = 0, fresh = 0, streak = 0, run = 0, mine = false; const best = scores("bricks");
   const waiting = (wait) => ({ x: 0, y: 0, vx: 0, vy: 0, wait, spot: between(-0.6, 0.6), tail: [] });
   const build = () => { fresh = 0; bricks.length = 0; for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) bricks.push({ x: (x - (cols - 1) / 2) * wide, y: -tall * 0.4 + y * high, colour: COLOURS[y % COLOURS.length], late: x / cols * 0.35 + (rows - y) * 0.05 }); balls = [0, 1, 2].map((i) => waiting(1.2 + i * 0.35)); };
   const aim = (b, a) => { b.vx = Math.cos(a) * fast; b.vy = Math.sin(a) * fast; if (Math.abs(b.vy) < fast * 0.3) { b.vy = Math.sign(b.vy || -1) * fast * 0.3; b.vx = Math.sign(b.vx || 1) * fast * 0.95; } };
@@ -94,21 +94,21 @@ function brickToy(w, tall) {
   build();
   return {
     frame(pen, dt, { mouse }) {
-      if (!mouse) run = 0;                                       // only what a ball hits that the person has sent up counts
+      const yours = Boolean(mouse || mine); if (!yours) run = 0;     // only what a ball hits that the person has sent up counts. After a click the bat stays theirs until a ball is lost
       fresh += dt; shake *= Math.exp(-dt * 12); let next = null, soon = 1e9; for (const b of balls) if (b.wait <= 0 && b.vy > 0) { const time = (low - b.y) / b.vy; if (time < soon) { soon = time; next = b; } }
-      let goal = mouse ? mouse.x : 0; if (!mouse && next) { const span = w - 2 * r; let x = next.x + next.vx * soon + span / 2; x = ((x % (2 * span)) + 2 * span) % (2 * span); goal = (x > span ? 2 * span - x : x) - span / 2 + Math.sin(streak * 1.7) * half * 0.5; }      // where it will come down, walls included
+      let goal = mouse ? mouse.x : mine ? bat : 0; if (!yours && next) { const span = w - 2 * r; let x = next.x + next.vx * soon + span / 2; x = ((x % (2 * span)) + 2 * span) % (2 * span); goal = (x > span ? 2 * span - x : x) - span / 2 + Math.sin(streak * 1.7) * half * 0.5; }      // where it will come down, walls included
       const was = bat; bat += (goal - bat) * Math.min(1, dt * (mouse ? 28 : 9)); bat = Math.max(-w / 2 + half, Math.min(w / 2 - half, bat)); batSpeed = (bat - was) / dt;
       const steps = 4, h = dt / steps;
       for (const ball of balls) {
-        if (ball.wait > 0) { ball.x = bat + ball.spot * half; ball.y = low - r; if ((ball.wait -= dt) <= 0) { ball.mine = Boolean(mouse); aim(ball, -1.5708 + ball.spot * 0.7); sfx.tock(1); } continue; }
+        if (ball.wait > 0) { ball.x = bat + ball.spot * half; ball.y = low - r; if ((ball.wait -= dt) <= 0) { ball.mine = yours; aim(ball, -1.5708 + ball.spot * 0.7); sfx.tock(1); } continue; }
         for (let s = 0; s < steps; s++) {
           ball.x += ball.vx * h; if (Math.abs(ball.x) > w / 2 - r) { ball.x = Math.sign(ball.x) * (w / 2 - r); ball.vx = -Math.sign(ball.x) * Math.abs(ball.vx); }
           let hit = touching(ball); if (hit) { ball.x -= ball.vx * h; ball.vx *= -1; smash(hit, ball); }
           ball.y += ball.vy * h; if (ball.y < -tall / 2 + r) { ball.y = -tall / 2 + r; ball.vy = Math.abs(ball.vy); }
           hit = touching(ball); if (hit) { ball.y -= ball.vy * h; ball.vy *= -1; smash(hit, ball); }
-          if (ball.vy > 0 && ball.y > low - r && ball.y < low + r * 2 && Math.abs(ball.x - bat) < half + r) { ball.y = low - r; ball.mine = Boolean(mouse); aim(ball, -1.5708 + (ball.x - bat) / half * 0.95 + Math.max(-0.25, Math.min(0.25, batSpeed / tall * 0.08))); streak = 0; sfx.tock(0, 0.35); bits.add(ball.x, low, "#eab021", 4, tall * 0.3); }
+          if (ball.vy > 0 && ball.y > low - r && ball.y < low + r * 2 && Math.abs(ball.x - bat) < half + r) { ball.y = low - r; ball.mine = yours; aim(ball, -1.5708 + (ball.x - bat) / half * 0.95 + Math.max(-0.25, Math.min(0.25, batSpeed / tall * 0.08))); streak = 0; sfx.tock(0, 0.35); bits.add(ball.x, low, "#eab021", 4, tall * 0.3); }
         }
-        if (ball.y > tall * 0.56) { Object.assign(ball, waiting(0.7)); run = 0; sfx.bloop(-4, 0.25); }
+        if (ball.y > tall * 0.56) { Object.assign(ball, waiting(0.7)); run = 0; mine = false; sfx.bloop(-4, 0.25); }
       }
       if (!bricks.length) { sfx.party(); for (let i = 0; i < 6; i++) bits.add(between(-0.4, 0.4) * w, between(-0.3, 0) * tall, any(COLOURS), 25, tall * 0.9); build(); }
       pen.save(); pen.translate(between(-1, 1) * shake * tall * 0.003, between(-1, 1) * shake * tall * 0.003);
@@ -117,8 +117,8 @@ function brickToy(w, tall) {
       pen.fillStyle = "#eab021"; for (const b of balls) { b.tail.push([b.x, b.y]); if (b.tail.length > 9) b.tail.shift(); b.tail.forEach(([x, y], i) => { pen.globalAlpha = i / 28; disc(pen, x, y, r * (0.4 + i / 16)); }); pen.globalAlpha = 1; disc(pen, b.x, b.y, r); }
       pen.fillStyle = "#d8412f"; pen.beginPath(); pen.roundRect(bat - half, low, half * 2, tall * 0.026, tall * 0.013); pen.fill(); if (run > 0) { pen.globalAlpha = 0.5; pen.fillStyle = "#858b92"; pen.textAlign = "center"; pen.textBaseline = "middle"; pen.font = `600 ${tall * 0.034}px "Segoe UI", sans-serif`; pen.fillText(`${run} in a row${best.best > run ? ` · your best ${best.best}` : ""}`, 0, tall * 0.48); pen.globalAlpha = 1; } pen.restore(); bits.draw(pen, dt);
     },
-    now: () => ({ run }),
-    poke() { for (let i = 0; i < 2 && balls.length < 14; i++) balls.push(waiting(Math.max(0.05, 1.2 - fresh) + i * 0.12)); },
+    now: () => ({ run, mine, bat }),
+    poke() { mine = true; for (let i = 0; i < 2 && balls.length < 14; i++) balls.push(waiting(Math.max(0.05, 1.2 - fresh) + i * 0.12)); },
   };
 }
 
@@ -189,13 +189,13 @@ function popcornToy(w, tall) {
 
 /** One click, and see how far it goes. */
 function chainToy(w, tall) {
-  const many = Math.round(Math.min(110, 46 * Math.max(1, w / tall))), reach = tall * 0.105, bits = sparks(), blasts = []; let dots = [], hits = 0, idle = 0, over = 0, mine = false; const best = scores("chain");
+  const many = Math.round(Math.min(110, 46 * Math.max(1, w / tall))), reach = tall * 0.105, bits = sparks(), blasts = []; let dots = [], hits = 0, idle = 0, over = 0, mine = false, asked = false; const best = scores("chain");
   const fill = () => { hits = 0; idle = 0; over = 0; dots = Array.from({ length: many }, (_, i) => { const a = between(0, 6.2832), v = tall * between(0.08, 0.24); return { x: between(-0.47, 0.47) * w, y: between(-0.46, 0.46) * tall, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: tall * between(0.011, 0.018), colour: COLOURS[i % 7], grow: 0 }; }); };
   const blast = (x, y, colour, wide) => { blasts.push({ x, y, colour, wide, age: 0, r: 0 }); };
   fill();
   return {
     frame(pen, dt) {
-      idle += dt; if (!blasts.length && !hits && idle > 3.5) { const d = any(dots); blast(d.x, d.y, "#fff1c9", reach * 1.3); hits = 0; idle = -9; mine = false; sfx.thud(0.4); }
+      idle += dt; if (!blasts.length && !hits && !asked && idle > (mine ? 10 : 3.5)) { const d = any(dots); blast(d.x, d.y, "#fff1c9", reach * 1.3); hits = 0; idle = -9; mine = false; sfx.thud(0.4); }
       for (const d of dots) { d.grow = Math.min(1, d.grow + dt * 2.5); d.x += d.vx * dt; d.y += d.vy * dt; if (Math.abs(d.x) > w / 2 - d.r) { d.x = Math.sign(d.x) * (w / 2 - d.r); d.vx *= -1; } if (Math.abs(d.y) > tall / 2 - d.r) { d.y = Math.sign(d.y) * (tall / 2 - d.r); d.vy *= -1; } }
       for (let i = blasts.length - 1; i >= 0; i--) { const b = blasts[i]; b.age += dt; b.r = b.wide * (b.age < 0.28 ? 1 - (1 - b.age / 0.28) ** 3 : b.age < 1.15 ? 1 : Math.max(0, 1 - (b.age - 1.15) / 0.3)); if (b.age > 1.45) blasts.splice(i, 1); }
       for (let i = dots.length - 1; i >= 0; i--) { const d = dots[i]; if (blasts.some((b) => (d.x - b.x) ** 2 + (d.y - b.y) ** 2 < (b.r + d.r) ** 2)) { dots.splice(i, 1); hits++; blast(d.x, d.y, d.colour, reach * between(0.85, 1.2)); bits.add(d.x, d.y, d.colour, 10, tall * 0.5, tall * 0.007); sfx.chime(Math.min(24, Math.floor(hits / 3)), 0.32); } }
@@ -206,7 +206,8 @@ function chainToy(w, tall) {
       if (hits) { const jump = blasts.length ? 1 : Math.min(1.35, 1 + over * 1.4); pen.fillStyle = pen.strokeStyle = "#858b92"; pen.textAlign = "center"; pen.textBaseline = "middle"; pen.globalAlpha = blasts.length ? 0.35 : Math.max(0, Math.min(1, (2.4 - over) * 2)); pen.font = `700 ${tall * 0.2 * jump}px "Segoe UI", sans-serif`; pen.fillText(String(hits), 0, 0); if (over) { pen.font = `${tall * 0.05}px "Segoe UI", sans-serif`; pen.fillText(`of ${many}, ${Math.round(hits / many * 100)}%${best.best ? `  ·  your best ${best.best}%` : ""}`, 0, tall * 0.19); } }
       pen.globalAlpha = 1; bits.draw(pen, dt);
     },
-    poke(x, y) { if (over) { fill(); return; } if (hits || blasts.length) return; blast(x, y, "#fff1c9", reach * 1.3); idle = -9; mine = true; sfx.thud(0.5); },
+    poke(x, y) { if (over) { fill(); asked = true; return; } if (hits || blasts.length) return; asked = false;      // who asks for a new round gets it: it waits for their click
+      blast(x, y, "#fff1c9", reach * 1.3); idle = -9; mine = true; sfx.thud(0.5); },
     now: () => ({ mine, hits, many }),
   };
 }

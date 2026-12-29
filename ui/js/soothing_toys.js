@@ -26,37 +26,75 @@ function wrapToy(w, tall) {
   };
 }
 
-/** Slice what is thrown up. The pieces can be sliced again. */
+/** Slice what is thrown up. The pieces can be sliced again. It plays by itself until somebody slices a whole shape: then the game begins, with three lives, bombs, and now and then a whole bunch at once. */
 function sliceToy(w, tall) {
-  const pull = tall * 0.75, bits = sparks(), cuts = []; let all = [], wait = 0.2, before = null, idle = 0.8;
+  const pull = tall * 0.75, bits = sparks(), cuts = [], best = scores("slice"), GRACE = 4; let all = [], wait = 0.2, before = null, idle = 0.8, mine = false, score = 0, lives = 3, over = 0, clock = 0, away = 0, finger = false, row = 0, rowAge = 9, notes = [], shake = 0, why = "";
   const area = (p) => { let a = 0, x = 0, y = 0; p.forEach(([x1, y1], i) => { const [x2, y2] = p[(i + 1) % p.length], c = x1 * y2 - x2 * y1; a += c; x += (x1 + x2) * c; y += (y1 + y2) * c; }); return { a: Math.abs(a / 2), x: x / (3 * a), y: y / (3 * a) }; };
   const world = (s) => { const c = Math.cos(s.turn), q = Math.sin(s.turn); return s.points.map(([x, y]) => [s.x + x * c - y * q, s.y + x * q + y * c]); };
-  function toss() { const r = tall * between(0.09, 0.14), n = any([4, 5, 6, 8, 24, 24]), up = Math.sqrt(2 * pull * tall * between(0.65, 0.9)), x = between(-0.36, 0.36) * w; all.push({ points: Array.from({ length: n }, (_, i) => { const a = i / n * 6.2832; return [Math.cos(a) * r, Math.sin(a) * r * (n === 24 ? 1 : 1.05)]; }), x, y: tall / 2 + r, vx: -x * 0.22, vy: -up, turn: between(0, 6), spin: between(-2.4, 2.4), colour: any(COLOURS), whole: true, hot: 0 }); }
+  const say = (x, y, text, colour = "#eab021") => notes.push({ x: Math.max(-w * 0.4, Math.min(w * 0.4, x)), y: Math.max(-tall * 0.36, Math.min(tall * 0.42, y)), text, colour, age: 0 });
+  function toss(bomb = false) { const r = tall * (bomb ? 0.075 : between(0.09, 0.14)), n = bomb ? 24 : any([4, 5, 6, 8, 24, 24]), up = Math.sqrt(2 * pull * tall * between(0.65, 0.9)), x = between(-0.36, 0.36) * w; all.push({ points: Array.from({ length: n }, (_, i) => { const a = i / n * 6.2832; return [Math.cos(a) * r, Math.sin(a) * r * (n === 24 ? 1 : 1.05)]; }), r, bomb, game: mine, x, y: tall / 2 + r, vx: -x * 0.22, vy: -up, turn: between(0, 6), spin: between(-2.4, 2.4), colour: any(COLOURS), whole: true, hot: 0 }); }
+  /** The next throw of a game: faster with time, bombs in between, and sometimes many at once. */
+  function serve() {
+    const bombs = () => all.filter((s) => s.bomb).length, risk = clock < 5 ? 0 : Math.min(0.4, 0.14 + clock / 250);
+    if (clock > 7 && Math.random() < 0.17) { for (let k = Math.floor(between(4, Math.min(8.9, 5.5 + clock / 25))); k > 0; k--) toss(); if (Math.random() < risk * 1.6) toss(true); sfx.whoosh(0.7); wait = 2.3; return; }
+    toss(); if (Math.random() < Math.min(0.45, clock / 120)) toss(); if (bombs() < 2 && Math.random() < risk) toss(true); wait = between(0.6, 1.3) * Math.max(0.5, 1 - clock / 120);
+  }
+  function begin() { mine = true; score = row = clock = 0; lives = 3; wait = 0.7; sfx.tock(5, 0.3); }
+  function end(text) { mine = false; over = 0.01; why = text; row = 0; }
+  /** Cuts everything between two points. Says how many whole shapes that hit. */
   function cut(a, b) {
-    const dx = b.x - a.x, dy = b.y - a.y, far = Math.hypot(dx, dy); if (far < 1) return; const nx = -dy / far, ny = dx / far, out = [];
+    const dx = b.x - a.x, dy = b.y - a.y, far = Math.hypot(dx, dy); let hit = 0; if (far < 1) return hit; const nx = -dy / far, ny = dx / far, out = [];
     for (const s of all) {
+      if (s.bomb) { out.push(s); continue; }
       const shape = world(s), side = shape.map(([x, y]) => (x - a.x) * nx + (y - a.y) * ny), along = (s.x - a.x) * dx / far + (s.y - a.y) * dy / far, reach = Math.max(...s.points.map(([x, y]) => Math.hypot(x, y)));
       if (s.hot > 0.75 || along < -reach * 0.3 || along > far + reach * 0.3 || Math.min(...side) > -reach * 0.12 || Math.max(...side) < reach * 0.12) { out.push(s); continue; }
+      if (s.whole) hit++;
       const halves = [[], []], mark = []; shape.forEach((p, i) => { const k = (i + 1) % shape.length, q = shape[k]; halves[side[i] > 0 ? 0 : 1].push(p); if (side[i] > 0 !== side[k] > 0) { const t = side[i] / (side[i] - side[k]), m = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]; halves[0].push(m); halves[1].push(m); mark.push(m); } });
       halves.forEach((half, k) => { if (half.length < 3) return; const c = area(half), sign = k ? -1 : 1; if (c.a < (tall * 0.018) ** 2) return; out.push({ ...s, points: half.map(([x, y]) => [x - c.x, y - c.y]), x: c.x, y: c.y, turn: 0, vx: s.vx + nx * sign * tall * 0.13, vy: s.vy + ny * sign * tall * 0.13 - tall * 0.05, spin: s.spin * 0.5 + sign * between(0.4, 2), whole: false, hot: 1 }); });
       if (mark.length > 1) sfx.slash(0.4); if (mark.length > 1) for (let k = 0; k < 5; k++) bits.add(mark[0][0] + (mark[1][0] - mark[0][0]) * k / 4, mark[0][1] + (mark[1][1] - mark[0][1]) * k / 4, s.colour, 4, tall * 0.4, tall * 0.011);
     }
-    all = out.slice(-70);
+    all = [...out.filter((s) => s.whole), ...out.filter((s) => !s.whole).slice(-70)];
+    return hit;
   }
+  /** The person's own cut: this one counts. */
+  function swipe(a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y, long = dx * dx + dy * dy || 1, near = (s) => { const t = Math.max(0, Math.min(1, ((s.x - a.x) * dx + (s.y - a.y) * dy) / long)); return Math.hypot(a.x + dx * t - s.x, a.y + dy * t - s.y); };
+    const hit = cut(a, b); if (hit) { if (!mine) begin(); score += hit; row += hit; rowAge = 0; best.offer(score); }
+    const bomb = mine && all.find((s) => s.bomb && near(s) < s.r * 0.85); if (!bomb) return;
+    sfx.boom(1); shake = 1; for (const c of ["#ffd166", "#f0a37f", "#d8412f", "#fff"]) bits.add(bomb.x, bomb.y, c, 26, tall * 1.1, tall * 0.014); all = all.filter((s) => !s.bomb); end("That was a bomb");
+  }
+  const heart = (pen, x, y, r) => { pen.beginPath(); pen.moveTo(x, y + r); pen.bezierCurveTo(x - r * 2, y - r * 0.4, x - r * 0.85, y - r * 1.6, x, y - r * 0.5); pen.bezierCurveTo(x + r * 0.85, y - r * 1.6, x + r * 2, y - r * 0.4, x, y + r); pen.fill(); };
+  const write = (pen, text, x, y, size, align = "center", weight = 600) => { pen.font = `${weight} ${size}px "Segoe UI", sans-serif`; pen.textAlign = align; pen.textBaseline = "middle"; pen.fillText(text, x, y); };
   return {
+    now: () => ({ mine, score, lives, over, shapes: all.filter((s) => s.whole).map((s) => ({ x: s.x, y: s.y, r: s.r, bomb: s.bomb })) }),
     frame(pen, dt, { mouse }) {
-      if ((wait -= dt) < 0) { wait = between(0.35, 1.1); toss(); }
-      if (mouse) { if (before && Math.hypot(mouse.x - before.x, mouse.y - before.y) > tall * 0.012) { cut(before, mouse); cuts.push({ a: before, b: mouse, life: 1 }); } before = mouse; }
-      else { before = null; if ((idle -= dt) < 0) { const target = any(all.filter((s) => s.y < tall * 0.12)); if (target) { const a = between(0, 6.28), l = tall * 0.24, from = { x: target.x - Math.cos(a) * l, y: target.y - Math.sin(a) * l }, to = { x: target.x + Math.cos(a) * l, y: target.y + Math.sin(a) * l }; cut(from, to); cuts.push({ a: from, b: to, life: 1 }); idle = between(0.12, 0.5); } } }
-      all = all.filter((s) => s.y < tall * 0.8);
+      if (mouse) { away = 0; finger = Boolean(mouse.touch); } else away += dt;
+      const pause = mine && !mouse && !finger && away < GRACE;      // the mouse is gone for a moment: nothing new comes, and nothing is lost
+      if (mine) clock += dt; if (over && (over += dt) > 3) over = 0; shake *= Math.exp(-dt * 5);
+      if (!pause && !over && (wait -= dt) < 0) { if (mine) serve(); else { wait = between(0.35, 1.1); toss(); } }
+      if (mouse) { if (before && !over && Math.hypot(mouse.x - before.x, mouse.y - before.y) > tall * 0.012) { swipe(before, mouse); cuts.push({ a: before, b: mouse, life: 1 }); } before = mouse; }
+      else { before = null; if (!mine && !over && (idle -= dt) < 0) { const target = any(all.filter((s) => s.y < tall * 0.12)); if (target) { const a = between(0, 6.28), l = tall * 0.24, from = { x: target.x - Math.cos(a) * l, y: target.y - Math.sin(a) * l }, to = { x: target.x + Math.cos(a) * l, y: target.y + Math.sin(a) * l }; cut(from, to); cuts.push({ a: from, b: to, life: 1 }); idle = between(0.12, 0.5); } } }
+      if ((rowAge += dt) > 0.32 && row) { if (row > 2 && mine) { score += row; best.offer(score); say(before?.x ?? 0, (before?.y ?? 0) - tall * 0.08, `${row} at once, +${row}`); for (let k = 0; k < 3; k++) sfx.chime(5 + k * 2, 0.26, k * 0.05); } row = 0; }
+      all = all.filter((s) => {
+        if (mine && s.whole && s.game && !s.bomb && s.vy > 0 && s.y > tall / 2 + s.r) { if (!pause) { lives--; say(s.x, tall * 0.42, "Missed", "#e8584a"); sfx.thud(0.5); if (lives <= 0) { sfx.boom(0.5); end("Three got away"); } } return false; }
+        return s.y < tall * 0.8;
+      });
+      pen.save(); if (shake > 0.02) pen.translate(between(-1, 1) * shake * tall * 0.02, between(-1, 1) * shake * tall * 0.02);
       for (const s of all) {
         s.vy += pull * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.turn += s.spin * dt; s.hot *= Math.exp(-dt * 6);
+        if (s.bomb) { const r = s.r; pen.save(); pen.translate(s.x, s.y); pen.rotate(s.turn * 0.4); pen.globalAlpha = 1; pen.strokeStyle = "#b08a5a"; pen.lineCap = "round"; pen.lineWidth = r * 0.14; pen.beginPath(); pen.moveTo(0, -r); pen.quadraticCurveTo(r * 0.1, -r * 1.5, r * 0.55, -r * 1.5); pen.stroke(); pen.fillStyle = "#2b2d35"; disc(pen, 0, 0, r); pen.strokeStyle = "#e8584a"; pen.lineWidth = r * 0.12; pen.beginPath(); pen.arc(0, 0, r, 0, 6.2832); pen.stroke(); pen.lineWidth = r * 0.2; pen.beginPath(); for (const k of [-1, 1]) { pen.moveTo(-r * 0.36 * k, -r * 0.36); pen.lineTo(r * 0.36 * k, r * 0.36); } pen.stroke(); pen.fillStyle = "#ffd166"; disc(pen, r * 0.55, -r * 1.5, r * between(0.14, 0.27)); pen.restore(); continue; }
         pen.save(); pen.translate(s.x, s.y); pen.rotate(s.turn); pen.lineJoin = "round"; pen.fillStyle = pen.strokeStyle = s.colour; pen.lineWidth = tall * 0.008; pen.beginPath(); s.points.forEach((p) => pen.lineTo(...p)); pen.closePath(); pen.fill(); pen.stroke(); pen.scale(0.72, 0.72); pen.fillStyle = "#fff"; pen.globalAlpha = 0.22 + s.hot * 0.5; pen.beginPath(); s.points.forEach((p) => pen.lineTo(...p)); pen.closePath(); pen.fill(); pen.restore();
       }
       for (let i = cuts.length - 1; i >= 0; i--) { const c = cuts[i]; if ((c.life -= dt * 5) <= 0) { cuts.splice(i, 1); continue; } pen.globalAlpha = c.life; pen.strokeStyle = "#f0a37f"; pen.lineCap = "round"; pen.lineWidth = tall * 0.022 * c.life; pen.beginPath(); pen.moveTo(c.a.x, c.a.y); pen.lineTo(c.b.x, c.b.y); pen.stroke(); pen.strokeStyle = "#fff"; pen.lineWidth *= 0.4; pen.stroke(); }
-      pen.globalAlpha = 1; bits.draw(pen, dt);
+      pen.globalAlpha = 1; bits.draw(pen, dt); pen.restore();
+      notes = notes.filter((n) => (n.age += dt) < 1.1); for (const n of notes) { pen.globalAlpha = Math.min(1, (1.1 - n.age) * 3); pen.fillStyle = n.colour; write(pen, n.text, n.x, n.y - n.age * tall * 0.05, tall * 0.045); }
+      const left = -w / 2 + tall * 0.05, top = -tall / 2 + tall * 0.075;
+      if (mine) { pen.globalAlpha = 0.9; pen.fillStyle = "#858b92"; write(pen, String(score), left, top, tall * 0.085, "left", 700); if (best.best > score) { pen.globalAlpha = 0.6; write(pen, `Best ${best.best}`, left, top + tall * 0.065, tall * 0.034, "left"); } pen.fillStyle = "#e8584a"; for (let k = 0; k < 3; k++) { pen.globalAlpha = k < lives ? 1 : 0.22; heart(pen, w / 2 - tall * (0.06 + k * 0.062), top, tall * 0.021); } }
+      else if (over) { pen.globalAlpha = Math.min(1, (3 - over) * 3, over * 5); pen.fillStyle = "#1c1f24d9"; pen.beginPath(); pen.roundRect(-tall * 0.36, -tall * 0.17, tall * 0.72, tall * 0.34, tall * 0.03); pen.fill(); pen.fillStyle = "#f3c969"; write(pen, `${score} ${score === 1 ? "point" : "points"}`, 0, -tall * 0.055, tall * 0.09, "center", 700); pen.fillStyle = "#e3e8f0"; write(pen, `${why}. ${score >= best.best ? "Your best so far" : `Your best is ${best.best}`}`, 0, tall * 0.06, tall * 0.036); }
+      else if (mouse) { pen.globalAlpha = 0.6; pen.fillStyle = "#858b92"; write(pen, "Slice one to start your own game", 0, top, tall * 0.036); }
+      pen.globalAlpha = 1;
     },
-    poke() { sfx.whoosh(); for (let i = 0; i < 3; i++) toss(); },
+    poke() { if (mine || over) return; sfx.whoosh(); for (let i = 0; i < 3; i++) toss(); },
   };
 }
 
@@ -83,12 +121,12 @@ function gearToy(w, tall) {
 
 /** Balls of the same size melt together into a bigger one. */
 function mergeToy(w, tall) {
-  const box = Math.min(w * 0.92, tall * 1.25), floor = tall * 0.47, sizes = Array.from({ length: 9 }, (_, i) => tall * (0.026 + 0.0125 * i + 0.0009 * i * i)), bits = sparks(), rings = [], pull = tall * 2.2; let all = [], wait = 0, age = 0, next = 1, party = 0, mine = false, hands = 0, score = 0; const best = scores("merge");
+  const box = Math.min(w * 0.92, tall * 1.25), floor = tall * 0.47, sizes = Array.from({ length: 9 }, (_, i) => tall * (0.026 + 0.0125 * i + 0.0009 * i * i)), bits = sparks(), rings = [], pull = tall * 2.2; let all = [], wait = 0, age = 0, next = 1, party = 0, mine = false, score = 0; const best = scores("merge");
   const drop = (x) => { all.push({ x: Math.max(-box / 2 + sizes[next], Math.min(box / 2 - sizes[next], x)), y: -tall * 0.42, px: 0, py: 0, vx: 0, vy: 0, k: next, grow: 0.3, new: 0 }); next = Math.floor(Math.random() ** 1.4 * 4); wait = between(0.35, 0.65); };
   const boom = (b) => { sfx.bloop(12 - b.k, 0.45); rings.push({ x: b.x, y: b.y, r: sizes[b.k], life: 1, colour: COLOURS[b.k % 7] }); bits.add(b.x, b.y, COLOURS[b.k % 7], 6 + b.k * 3, tall * (0.3 + b.k * 0.05), tall * 0.01); };
   return {
     frame(pen, dt, { mouse }) {
-      age += dt; wait -= dt; if (mine && (hands -= dt) < 0) mine = false; const aim = mouse ? mouse.x : mine ? 0 : Math.sin(age * 1.1) * box * 0.42 * Math.sin(age * 0.37 + 1); if (wait < 0 && party <= 0 && !mine) drop(aim);
+      age += dt; wait -= dt; const aim = mouse ? mouse.x : mine ? 0 : Math.sin(age * 1.1) * box * 0.42 * Math.sin(age * 0.37 + 1); if (wait < 0 && party <= 0 && !mine) drop(aim);
       const steps = 4, h = dt / steps;
       for (let s = 0; s < steps; s++) {
         for (const b of all) { b.vy += pull * h; b.px = b.x; b.py = b.y; b.x += b.vx * h; b.y += b.vy * h; }
@@ -100,7 +138,7 @@ function mergeToy(w, tall) {
       }
       for (const b of all) { b.grow += (1 - b.grow) * Math.min(1, dt * 9); b.new = b.y < -tall * 0.27 && Math.abs(b.vy) < tall * 0.3 ? b.new + dt : 0; }
       if (party <= 0 && all.some((b) => b.new > 1)) party = 0.05;
-      if (party > 0) { party += dt; if (party > 0.09) { party = 0.05; const b = all.pop(); if (b) boom(b); else { party = score = 0; } } }
+      if (party > 0) { party += dt; if (party > 0.09) { party = 0.05; const b = all.pop(); if (b) boom(b); else { party = score = 0; mine = false; } } }
       pen.strokeStyle = "#858b92"; pen.globalAlpha = 0.5; pen.lineWidth = Math.max(2, tall * 0.008); pen.lineJoin = "round"; pen.beginPath(); pen.moveTo(-box / 2 - 2, -tall * 0.28); pen.lineTo(-box / 2 - 2, floor + 2); pen.lineTo(box / 2 + 2, floor + 2); pen.lineTo(box / 2 + 2, -tall * 0.28); pen.stroke();
       if (party <= 0) { pen.fillStyle = COLOURS[next % 7]; pen.globalAlpha = 0.6; disc(pen, Math.max(-box / 2 + sizes[next], Math.min(box / 2 - sizes[next], aim)), -tall * 0.44, sizes[next]); }
       for (const b of all) { const r = sizes[b.k] * b.grow; pen.globalAlpha = 1; pen.fillStyle = COLOURS[b.k % 7]; disc(pen, b.x, b.y, r); pen.fillStyle = "#1c1f24"; for (const s of [-1, 1]) disc(pen, b.x + s * r * 0.3, b.y - r * 0.05, r * 0.09); pen.strokeStyle = "#1c1f24"; pen.lineWidth = r * 0.07; pen.lineCap = "round"; pen.beginPath(); pen.arc(b.x, b.y + r * 0.08, r * (b.grow < 0.93 ? 0.24 : 0.16), 0.3, 2.84); pen.stroke(); pen.fillStyle = "#fff"; pen.globalAlpha = 0.35; disc(pen, b.x - r * 0.42, b.y - r * 0.48, r * 0.16); }
@@ -109,13 +147,13 @@ function mergeToy(w, tall) {
       pen.globalAlpha = 1; bits.draw(pen, dt);
     },
     now: () => ({ mine, score, balls: all.length }),
-    poke(x) { hands = 25; if (!mine) { mine = true; all = []; score = party = 0; wait = 0.3; return; } if (party <= 0 && wait <= 0) { drop(x); wait = 0.3; sfx.tock(6); } },
+    poke(x) { if (!mine) { mine = true; all = []; score = party = 0; wait = 0.3; return; } if (party <= 0 && wait <= 0) { drop(x); wait = 0.3; sfx.tock(6); } },
   };
 }
 
 export const SOOTHING = {
   wrap: { name: "Bubble wrap", hint: "Move over the bubbles to pop them. Click to pop a bunch.", make: wrapToy },
-  slice: { name: "Slice", hint: "Swipe through the shapes. Click to throw up more.", make: sliceToy },
+  slice: { name: "Slice", hint: "Slice a shape and your game begins. Miss three and it is over. Never slice a bomb.", make: sliceToy },
   merge: { name: "Merge", hint: "Two of the same melt together. Click to play yourself: aim with the mouse, click to drop.", make: mergeToy },
   gears: { name: "Gears", hint: "Drag a gear to spin them all. Click for a push.", make: gearToy },
 };
