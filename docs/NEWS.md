@@ -2,6 +2,16 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.29.0
+
+A squarer pinball table, and water you can shake.
+
+### Changed
+
+- Pinball has a new table that is nearly square, so everything on it is bigger on a small screen.
+- Water: a right click shakes it, and the lines around it are gone.
+- Slice: the words of the game have their own lettering, and the final score is cut in two.
+
 ## 1.28.0
 
 Once you click a game, it is yours until you lose. Slice is a real game now. And the speed test helps models that are too big for your graphics card.

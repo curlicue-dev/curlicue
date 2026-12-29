@@ -264,12 +264,12 @@ class OnAScreen(unittest.TestCase):
         js, wait = self.walk((390, 780))
         self.grows(js, wait)
         self.assertEqual(js("[innerWidth, document.documentElement.scrollWidth]"), [390, 390])
-        # no right button on a phone: Sand Tetris has a button to drop the piece, and only that toy
+        # no right button on a phone: Water has a button to shake it and Sand Tetris one to drop the piece, and only those
         shown = []
         for number in range(6):
             js(f"document.querySelectorAll('#toytabs button')[{number}].click()")
             shown.append(js("!document.querySelector('#drop').hidden"))
-        self.assertEqual(shown, [False] * 5 + [True])
+        self.assertEqual(shown, [False, True, False, False, False, True])
         js("document.querySelector('#toy').scrollIntoView({ block: 'center' })")
         self.tab.pump(0.5)
         js("document.querySelector('#drop').click()")

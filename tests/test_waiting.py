@@ -569,6 +569,21 @@ class Waiting(unittest.TestCase):
         self.assertEqual(said["bricks"], [True, True, True])
         self.assertEqual(said["parking"], [0, 0])
 
+    def test_the_pinball_table_is_fair(self):
+        """A robot plays it: no ball gets stuck or leaves the table, and it can be lost, but not at once."""
+        said = self.toy(self.QUICK + """let ends = 0, stuck = 0, out = 0, points = 0; for (let g = 0; g < 5; g++) { const t = TOYS.pinball.make(1200, 620); let still = 0, last = null, k = 0; for (; k < 60 * 240 && !t.now().over; k++) { go(t, 1); for (const [x, y] of t.now().at) if (!(x > 0 && x < 120 && y > 0)) out++; const b = t.now().at[0]; still = b && b[2] && last && Math.hypot(b[0] - last[0], b[1] - last[1]) < 0.1 ? still + 1 : 0; if (still > 600) stuck++; last = b; } if (t.now().over) ends++; if (k > 60 * 15) points += t.now().score; }
+            return [ends, stuck, out, points > 5000];""")
+        self.assertGreater(said[0], 1)
+        self.assertEqual(said[1:], [0, 0, True])
+
+    def test_a_right_click_shakes_the_water(self):
+        said = self.toy(self.QUICK + """const t = TOYS.water.make(900, 600); go(t, 240); const calm = t.now(); t.second(0, 0); go(t, 30); const wild = t.now(); go(t, 60 * 5); return [calm, wild, t.now()];""")
+        calm, wild, after = said
+        self.assertGreater(wild["wild"], calm["wild"] * 1.8)
+        self.assertGreater(wild["high"], calm["high"] * 1.15)
+        self.assertEqual(after["shake"], 0)
+        self.assertLess(after["wild"], wild["wild"] * 0.7)
+
     def test_slice_is_a_game_from_the_first_cut(self):
         said = self.toy(self.QUICK + """const out = {}, far = { x: -440, y: -290, down: false };
             /** Goes through a shape, or everything that it can reach in one picture. */

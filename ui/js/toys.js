@@ -348,18 +348,18 @@ function planetToy(w, tall) {
   };
 }
 
-/** Water in a tank that tips from side to side. */
+/** Water that tips from side to side. The right button shakes it. */
 function waterToy(w, tall) {
-  const half = Math.min(w, tall * 1.7) / 2, floor = tall / 2 - 5, reach = tall * 0.075, all = [];
+  const half = Math.min(w, tall * 2) / 2, floor = tall / 2 + 2, reach = tall * 0.075, all = [];
   for (let i = 0; i < 420; i++) all.push({ x: -half + reach * 0.4 * (1 + i % 24), y: floor - reach * 0.45 * Math.floor(i / 24) - tall * 0.05, vx: 0, vy: 0, px: 0, py: 0, d: 0 });
-  let age = 0;
+  let age = 0, shake = 0;
   return {
     frame(pen, dt, { mouse }) {
-      age += dt;
-      const steps = 2, h1 = Math.min(dt, 0.02) / steps, side = Math.sin(age * 0.9) * tall * 1.3;
+      age += dt; shake = shake < 0.03 ? 0 : shake * Math.exp(-dt * 1.7);
+      const steps = 2, h1 = Math.min(dt, 0.02) / steps, side = Math.sin(age * 0.9) * tall * 1.3 + Math.sin(age * 21) * shake * tall * 26, lift = Math.max(0, Math.sin(age * 13)) * shake * tall * 13;
       for (let s = 0; s < steps; s++) {
         for (const p of all) {
-          p.vx += side * h1; p.vy += tall * 2.6 * h1;
+          p.vx += side * h1; p.vy += (tall * 2.6 - lift) * h1;
           if (mouse) { const dx = p.x - mouse.x, dy = p.y - mouse.y, far = Math.hypot(dx, dy), size = tall * 0.17; if (far < size && far > 0) { const f = (mouse.down ? -1 : 1) * (1 - far / size) * tall * 16 * h1; p.vx += dx / far * f; p.vy += dy / far * f; } }
           p.px = p.x; p.py = p.y; p.x += p.vx * h1; p.y += p.vy * h1;
         }
@@ -388,16 +388,18 @@ function waterToy(w, tall) {
       const size = reach * 0.42;
       pen.fillStyle = "#4668d6"; pen.globalAlpha = 0.35; for (const p of all) disc(pen, p.x, p.y, size * 1.25);
       for (const p of all) { const fast = Math.min(1, Math.hypot(p.vx, p.vy) / (tall * 1.3)); pen.globalAlpha = 0.85; pen.fillStyle = fast > 0.75 || p.d < 0.8 ? "#d4ecff" : fast > 0.45 ? "#7dbcf5" : "#4668d6"; disc(pen, p.x, p.y, size * 0.85); }
-      pen.globalAlpha = 0.4; pen.strokeStyle = "#858b92"; pen.lineWidth = 2; pen.beginPath(); pen.moveTo(-half, -tall * 0.4); pen.lineTo(-half, floor); pen.lineTo(half, floor); pen.lineTo(half, -tall * 0.4); pen.stroke(); pen.globalAlpha = 1;
+      pen.globalAlpha = 1;
     },
     poke(x, y) { sfx.splash(0.6); for (const p of all) { const dx = p.x - x, dy = p.y - y, far = Math.hypot(dx, dy) + 5, kick = Math.max(0, 1 - far / (tall * 0.4)) * tall * 2.4; p.vx += dx / far * kick; p.vy += dy / far * kick - kick * 0.5; } },
+    second() { shake = 1; sfx.whoosh(0.5); sfx.splash(0.7); },
+    now: () => ({ shake, high: all.reduce((sum, p) => sum + floor - p.y, 0) / all.length / tall, wild: all.reduce((sum, p) => sum + Math.hypot(p.vx, p.vy), 0) / all.length / tall }),
   };
 }
 
 export const TOYS = {
   rings: { name: "Ring escape", hint: "The balls follow your mouse. Click to kick them.", make: ringToy },
   marbles: { name: "Marbles", hint: "Push them with the mouse. Click to blow them up.", make: marbleToy },
-  water: { name: "Water", hint: "Push it with the mouse, hold to suck it up, click to splash.", make: waterToy },
+  water: { name: "Water", hint: "Push it with the mouse, hold to suck it up, click to splash. A right click shakes it.", make: waterToy },
   jelly: { name: "Jelly", hint: "Drag a blob around. Click beside them to make them jump.", make: jellyToy },
   cloth: { name: "Cloth", hint: "Click to cut it, hold and drag to pull it.", make: inked(clothToy) },
   planets: { name: "Planets", hint: "Click for a new planet. Hold for a second star.", make: planetToy },

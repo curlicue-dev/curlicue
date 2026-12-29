@@ -132,8 +132,10 @@ near($("#toys"), async () => {
     const loud = $("#loud"), drop = $("#drop"); let wanted = true, speaker = null, lastX = 0;
     const pen = canvas.getContext("2d"), names = ["rings", "water", "slice", "race", "swirl", "sandtetris"].filter((n) => TOYS[n]); let chosen = "", toy = null, mouse = null, last = 0, begun = 0, seen = false, slow = 0, sharp = Math.min(devicePixelRatio || 1, 2);
     const coarse = matchMedia("(pointer: coarse)").matches, words = (text) => (coarse ? text.replace(/\bClick\b/g, "Tap").replace(/\bclick\b/g, "tap").replace(/your mouse|the mouse/g, "your finger") : text);
+    // A finger has no right button: what that does gets a button of its own
+    const THUMB = { sandtetris: ["Drop", "Tap a board to play your own game. Slide to move the piece, tap to turn it."], water: ["Shake", "Push it with your finger, hold to suck it up, tap to splash."] };
     const chair = seat();
-    const show = (name) => { chosen = name; toy = null; chair.fresh(); begun = performance.now(); hint.textContent = coarse && name === "sandtetris" ? "Tap a board to play your own game. Slide to move the piece, tap to turn it." : words(TOYS[name].hint); drop.hidden = !(coarse && name === "sandtetris"); for (const b of tabs.children) b.setAttribute("aria-pressed", String(b.dataset.toy === name)); };
+    const show = (name) => { chosen = name; toy = null; chair.fresh(); begun = performance.now(); const thumb = coarse && THUMB[name]; hint.textContent = thumb ? thumb[1] : words(TOYS[name].hint); drop.hidden = !thumb; if (thumb) drop.textContent = thumb[0]; for (const b of tabs.children) b.setAttribute("aria-pressed", String(b.dataset.toy === name)); };
     tabs.replaceChildren(...names.map((name) => Object.assign(document.createElement("button"), { type: "button", textContent: TOYS[name].name, onclick: () => show(name) }))); [...tabs.children].forEach((b, i) => { b.dataset.toy = names[i]; });
     const place = (e) => { const b = canvas.getBoundingClientRect(); return { x: (e.clientX - b.left - b.width / 2) / chair.size, y: (e.clientY - b.top - b.height / 2) / chair.size }; };
     listen(canvas, place, (m) => { mouse = m; if (m) lastX = m.x; }, () => toy, () => chair.touch()); canvas.addEventListener("contextmenu", (e) => e.preventDefault());
