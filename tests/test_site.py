@@ -176,7 +176,10 @@ class OnAScreen(unittest.TestCase):
         for number in range(6):
             js(f"document.querySelectorAll('#toytabs button')[{number}].click()")
             self.tab.pump(0.4)
-            self.assertGreater(js("(() => { const c = document.querySelector('#toy'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 400) n += d[i] > 0; return n; })()"), 5, number)
+            painted, dots, end = "(() => { const c = document.querySelector('#toy'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 400) n += d[i] > 0; return n; })()", 0, time.monotonic() + 8      # between two throws of Slice the picture is empty for a moment
+            while (dots := js(painted)) <= 5 and time.monotonic() < end:
+                self.tab.pump(0.2)
+            self.assertGreater(dots, 5, number)
         self.assertEqual(js("[...document.querySelectorAll('#toytabs button')].map((b) => b.textContent)"), ["Ring escape", "Water", "Slice", "Sorting race", "Swirl", "Sand Tetris"])
         # sound: on after the first click, off with the switch, and quiet out of sight
         sounds = "window.speakers.map((c) => c.state).join()"

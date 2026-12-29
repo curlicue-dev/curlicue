@@ -618,13 +618,12 @@ class WithTheRealRoom(unittest.TestCase):
         self.assertEqual(p.hear("sent", "problem")["t"], "problem")
 
 
-@unittest.skipUnless(config.EDGE.exists(), "needs Edge")
 def small_pdf(*pages):
-    """A PDF with a line on every page."""
+    """A PDF. Every page is a text, with a new line where the text has one."""
     kids = " ".join(f"{4 + 2 * n} 0 R" for n in range(len(pages)))
     parts = ["<< /Type /Catalog /Pages 2 0 R >>", f"<< /Type /Pages /Kids [{kids}] /Count {len(pages)} >>", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
     for n, line in enumerate(pages):
-        words = f"BT /F1 18 Tf 40 700 Td ({line}) Tj ET"
+        words = "BT /F1 12 Tf 16 TL 40 780 Td " + " T* ".join(f"({part}) Tj" for part in line.split("\n")) + " ET"
         parts += [f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents {5 + 2 * n} 0 R /Resources << /Font << /F1 3 0 R >> >> >>", f"<< /Length {len(words)} >>\nstream\n{words}\nendstream"]
     out, places = b"%PDF-1.4\n", []
     for n, part in enumerate(parts, 1):
@@ -634,6 +633,7 @@ def small_pdf(*pages):
     return out + f"xref\n0 {len(parts) + 1}\n0000000000 65535 f \n{table}trailer\n<< /Size {len(parts) + 1} /Root 1 0 R >>\nstartxref\n{len(out)}\n%%EOF".encode()
 
 
+@unittest.skipUnless(config.EDGE.exists(), "needs Edge")
 class ThePage(Base):
     def test_a_pdf_is_read_on_the_phone(self):
         link, result = self.ready(), PageResult()
@@ -665,6 +665,15 @@ class ThePage(Base):
             sent = next(t for t in self.talk.all.values() if t["entries"] and t["entries"][0].get("files"))["entries"][0]["files"]
             self.assertEqual([(f["name"], "The rent is 1850 dollars." in f["text"], "Cats are allowed" in f["text"]) for f in sent], [("A rather long name of a contract that goes on.pdf", True, True), ("note.txt", False, False)])
             self.assertEqual((sent[1]["text"], tab.evaluate("document.querySelectorAll('.paper').length", 20)), ("A note.", 0))
+            # a long one, as people have them: thirty full pages, and not a line is lost
+            lines = [f"Line {n} on page {page} says something about the house and the garden." for page in range(1, 31) for n in range(1, 41)]
+            tab.evaluate(choose % f"add('long.pdf', 'application/pdf', '{code(small_pdf(*('\n'.join(lines[k:k + 40]) for k in range(0, 1200, 40))))}');", 20)
+            wait("document.querySelectorAll('.paper').length === 1")
+            self.assertEqual(tab.evaluate("document.querySelector('.paper small').textContent", 20), "30 pages")
+            tab.evaluate("document.querySelector('.box .main').click()", 20)
+            wait("document.querySelectorAll('.paper').length === 0")
+            long = [f["text"] for t in self.talk.all.values() for e in t["entries"] for f in e.get("files") or [] if f["name"] == "long.pdf"]
+            self.assertEqual([line for line in lines if line not in long[0].split("\n")], [])
             tab.evaluate(choose % f"add('broken.pdf', 'application/pdf', '{code(b'no pdf at all')}');", 20)
             wait("document.getElementById('toasts').textContent.includes('broken.pdf cannot be read')")
             self.assertEqual(result.errors, [])
