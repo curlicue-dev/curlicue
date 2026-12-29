@@ -278,7 +278,7 @@ class OnAScreen(unittest.TestCase):
         js("document.querySelector('#drop').click()")
         self.tab.pump(0.5)
         self.assertEqual([str(e) for e in self.result.errors], [])
-        self.assertEqual(js("[...document.querySelectorAll('a.button')].map((a) => a.textContent)"), ["Send to my PC", "Send the link to my PC", "Send the link to my PC"])
+        self.assertEqual(js("[...document.querySelectorAll('a.button')].map((a) => a.textContent)"), ["Send to my PC", "Send the link to my PC", "Send the link to my PC", "Buy me a coffee"])
         self.assertTrue(js("[...document.querySelectorAll('.steps img')].every((i) => i.getBoundingClientRect().width > 200)"))
 
 
