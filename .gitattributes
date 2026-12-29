@@ -1,6 +1,8 @@
 * text=auto eol=lf
 *.ico binary
 *.mp4 binary
+*.exe binary
+*.dll binary
 *.jpg binary
 # the film is for the website, and not for the download
 cloud/www/film.* export-ignore

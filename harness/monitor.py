@@ -152,7 +152,7 @@ def graphics():
 _card, _by_program = _Counter(r"\GPU Adapter Memory(*)\Dedicated Usage"), _Counter(r"\GPU Process Memory(*)\Dedicated Usage")
 _shared = _Counter(r"\GPU Process Memory(*)\Shared Usage")
 CARD_MB = 3500                       # a chip with this much memory of its own is a graphics card; others use the computer's memory
-NAMES = {"llama-server.exe": "The model", "sd-cli.exe": "The picture model", "msedge.exe": "Edge and Curlicue", "msedgewebview2.exe": "Edge parts in apps", "chrome.exe": "Chrome", 
+NAMES = {"llama-server.exe": "The model", "sd-cli.exe": "The picture model", "curlicue.exe": "Curlicue", "msedge.exe": "Edge", "msedgewebview2.exe": "Edge parts in apps", "chrome.exe": "Chrome", 
          "vmmem": "Linux (WSL)", "vmmemwsl": "Linux (WSL)", "code.exe": "VS Code", "pycharm64.exe": "PyCharm", "pythonw.exe": "Python"}
 
 
@@ -183,11 +183,16 @@ def _of_windows(handle, name):
 def users(many=5):
     """Which programs use the most memory: {"ram": [[name, MB]], "gpu": [...]}, the small ones together as Other. What is missing from the total is Windows.
     gpu only for a card with memory of its own."""
-    names, ram, card = {pid: name for pid, _, name in processes()}, {}, {}
+    rows = processes()
+    names, up, ram, card = {pid: name for pid, _, name in rows}, {pid: parent for pid, parent, _ in rows}, {}, {}
     apps = set()
     # Without a card of its own a chip borrows RAM, and Windows does not count that as the program's
     lent = {} if own_card() else dict(_per_program(_shared))
-    called = lambda pid: NAMES.get(names[pid].lower(), names[pid].removesuffix(".exe").capitalize())
+    def called(pid):
+        name, over = names[pid].lower(), pid
+        while names.get(over, "").lower() == "msedgewebview2.exe":
+            over = up.get(over)                          # parts of a window count for the app that the window belongs to
+        return NAMES["curlicue.exe"] if names.get(over, "").lower() == "curlicue.exe" else NAMES.get(name, names[pid].removesuffix(".exe").capitalize())
     for pid, name in names.items():
         handle = k32.OpenProcess(0x1000, False, pid) if pid else None
         if not handle:

@@ -54,6 +54,18 @@ def open_edge(address):
     return subprocess.Popen([str(config.EDGE), f"--app={address}", f"--user-data-dir={config.UI_PROFILE}", *EDGE_FLAGS])
 
 
+def open_window(address):
+    """Our own window, or None if Windows does not let it start."""
+    if os.environ.get("CURLICUE_NO_WINDOW"):
+        raise SystemExit("A test tried to open the real window.")
+    if os.environ.get("CURLICUE_EDGE") or not config.WINDOW.exists():
+        return None
+    try:
+        return subprocess.Popen([str(config.WINDOW), address, str(config.WINDOW_DATA)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:                                              # blocked, for example because it is not signed
+        return None
+
+
 def already_running():
     """If another copy is open, asks it to show its window. Returns True if that worked."""
     try:
@@ -69,7 +81,7 @@ class Harness:
     """Joins the parts together."""
 
     def __init__(self, database=None, port=config.GUI_PORT, demo_delay=0.03):
-        self.store, self.window, self.centre = Store(database), None, None
+        self.store, self.window, self.centre, self.own = Store(database), None, None, True      # own: try our own window before Edge
         self.models = ModelManager(self._live)
         self.engine = Engine(self.store, self.models, FakeModels(self._live, delay=demo_delay))
         self.again = threading.Event()                   # set when the app must close and open again, for a new version or new models
@@ -87,11 +99,18 @@ class Harness:
             self.centre.live(kind, data)
 
     def show_window(self):
-        self.window, self.opened = open_edge(self.centre.launch_address()), time.monotonic()
+        address = self.centre.launch_address()
+        self.window = self.own and open_window(address) or None
+        self.own = bool(self.window)
+        self.window, self.opened = self.window or open_edge(address), time.monotonic()
         taskbar.mark_soon("Curlicue", self.window.pid)
 
     def window_closed(self):
         """Edge may hand a window over to a process that is there already, and then the one we started ends at once. So a page that listens counts as well."""
+        if self.own and self.window.poll() and not self.store.listeners and time.monotonic() - self.opened < 30:
+            self.own = False                             # it ended with an error before it showed anything: no WebView2 on this computer, or it is blocked
+            self.show_window()
+            return False
         return self.window.poll() is not None and not self.store.listeners and time.monotonic() - self.opened > GRACE
 
     def in_background(self):

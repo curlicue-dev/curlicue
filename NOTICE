@@ -8,3 +8,6 @@ with its own licence files beside it.
 
 The folder ui/maplibre holds MapLibre GL JS by the MapLibre contributors, under the 3-Clause BSD License.
 Its licence text is in that folder.
+
+The folder window holds three files of Microsoft WebView2 (the DLLs), under a 3-Clause BSD style licence.
+Its text is in window/WebView2-LICENSE.txt.

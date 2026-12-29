@@ -71,7 +71,7 @@ def make_shortcut(file, program, arguments, folder, icon):
 
 
 def _windows(title="", process=0):
-    """Windows of Edge with this title, or of this process, also those that are not shown yet."""
+    """Windows of ours or of Edge with this title, or of this process, also those that are not shown yet."""
     user, found = ctypes.WinDLL("user32"), []
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -81,7 +81,7 @@ def _windows(title="", process=0):
         user.GetClassNameW(wintypes.HWND(window), kind, 60)
         owner = wintypes.DWORD()
         user.GetWindowThreadProcessId(wintypes.HWND(window), ctypes.byref(owner))
-        if (name.value == title if title else owner.value == process and name.value) and kind.value.startswith("Chrome_WidgetWin"):
+        if (name.value == title if title else owner.value == process and name.value) and kind.value.startswith(("Chrome_WidgetWin", "WindowsForms10.Window")):
             found.append(window)
         return True
 

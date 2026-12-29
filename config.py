@@ -125,6 +125,8 @@ EDGE = next(
     ) if p.exists()),
     Path("msedge.exe"),
 )
+WINDOW = PROJECT_DIR / "window" / "Curlicue.exe"          # our own window. Edge is there for when it cannot start
+WINDOW_DATA = DATA_DIR / "window"
 
 # ---------------------------------------------------------------- network
 HOST = "127.0.0.1"

@@ -61,7 +61,7 @@ class Restart(unittest.TestCase):
         def edge(address):
             self.windows.append(Window(address))
             return self.windows[-1]
-        for thing, name, value in ((main, "Harness", harness), (main, "open_edge", edge), (main, "RUNNING_FILE", home / "running.json"), (main.config, "GUI_PORT", port), (main.config, "PROBLEM", ""), (main, "GRACE", 1), (main.taskbar, "close", lambda _: None),
+        for thing, name, value in ((main, "Harness", harness), (main, "open_edge", edge), (main, "open_window", lambda _address: None), (main, "RUNNING_FILE", home / "running.json"), (main.config, "GUI_PORT", port), (main.config, "PROBLEM", ""), (main, "GRACE", 1), (main.taskbar, "close", lambda _: None),
                                    (main.maps, "tidy", lambda: None), (main, "start_again", lambda: self.again.append(1)), (main.taskbar, "mark_soon", lambda *_: None), (main.Updater, "install", lambda _: False), (main.sys, "argv", ["main.py"])):
             patch = mock.patch.object(thing, name, value)
             patch.start()
