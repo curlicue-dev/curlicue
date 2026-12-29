@@ -43,7 +43,7 @@ class Website(unittest.TestCase):
                 elif link.startswith("/"):
                     self.assertTrue(link in ("/", "/download") or (self.site / link[1:]).is_file() or (self.site / f"{link[1:]}.html").is_file(), f"{name}: {link}")
                 else:
-                    self.assertTrue(link.startswith("https://github.com/curlicue-dev/") or link == "https://escholarship.org/uc/item/32d6m0d1", f"{name}: {link}")
+                    self.assertTrue(link.startswith("https://github.com/curlicue-dev/") or link in ("https://escholarship.org/uc/item/32d6m0d1", "https://sphereprototype.conted.ox.ac.uk/standards/watersupply/accessAndWaterQuantity.html"), f"{name}: {link}")
             for tag in re.findall(r"<(?:script|link|img)[^>]*>", page):
                 self.assertNotIn("https://", tag, "nothing is loaded from somebody else")
 
@@ -57,6 +57,9 @@ class Website(unittest.TestCase):
         graph, page, readme = ((cloud.HOME / f).read_text("utf-8") for f in ("cloud/www/js/thirst.js", "cloud/www/index.html", "README.md"))
         self.assertIn("SEEN = [[2014, 21.2], [2023, 66]], LOW = 60, HIGH = 124", graph)
         self.assertIn("21 in 2014, 66 in 2023, and 60 to 124 expected in 2028", page)
+        for text in (page, readme):
+            self.assertIn("66 billion", text)
+            self.assertIn(f"{66e9 // (3 * 365) // 1e6:.0f} million people", text)
         self.assertRegex(readme, r"21 billion litres .* 2014 and 66 billion in 2023, .* 124 billion in 2028")
 
     def test_the_site_is_closed_until_it_is_opened(self):

@@ -1,5 +1,7 @@
 // The water that data centres use, as water that rises. The numbers are those of Berkeley Lab (2024), and nothing between them is made up: the marks are joined by straight lines.
-const still = matchMedia("(prefers-reduced-motion: reduce)"), SEEN = [[2014, 21.2], [2023, 66]], LOW = 60, HIGH = 124, TOP = 138, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const still = matchMedia("(prefers-reduced-motion: reduce)"), SEEN = [[2014, 21.2], [2023, 66]], LOW = 60, HIGH = 124, TOP = 138, DAY = 3, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+/** Millions of people who can live on it for a year, with 3 litres a day to drink and in food: the upper end of what the Sphere handbook gives for survival. */
+const people = (billions) => Math.floor(billions * 1000 / (DAY * 365));
 export function thirst(canvas) {
   const pen = canvas.getContext("2d"); let w = 0, high = 0, small = false, part = still.matches ? 1 : 0, seen = false, last = 0, drops = [], pokes = [];
   const pad = () => small ? 16 : clamp(w * 0.07, 40, 130), floor = () => high - (small ? 74 : 84), px = (year) => pad() + (year - 2014) / 14 * (w - pad() * 2), py = (v) => floor() - v / TOP * (floor() - 26);
@@ -17,8 +19,12 @@ export function thirst(canvas) {
     for (const d of drops) { pen.fillStyle = `rgb(207 226 242 / ${clamp(d.life, 0, 0.6)})`; pen.beginPath(); pen.arc(d.x, d.y, d.r, 0, 7); pen.fill(); }
     pen.textAlign = "left"; pen.fillStyle = "#c4bcab"; pen.font = `${small ? 14 : 17}px "Segoe UI", system-ui, sans-serif`; pen.fillText(small ? "Water for US data centres," : "Water that data centres in the US use, in billions of litres a year", pad(), 24); if (small) pen.fillText("billions of litres a year", pad(), 44);
     // what is known, with its year
-    const lift = small ? 40 : 56; for (const [year, v] of SEEN) { const show = clamp((part * 14 + 2014 - year) * 1.2 + (year === 2014 ? 0.4 : 0), 0, 1); if (!show) continue; const x = px(year), y = py(v); pen.globalAlpha = show; pen.fillStyle = "#f4efe4"; pen.beginPath(); pen.arc(x, y + wave(x, t), 5, 0, 7); pen.fill(); words(x, y - lift, String(Math.round(v)), String(year), year === 2014 ? "left" : "center"); }
-    const end = clamp((part - 0.93) / 0.07, 0, 1); if (end) { pen.globalAlpha = end; const x = px(2028); words(x - (small ? 0 : 6), py(small ? 84 : 86), small ? "60–124" : "60 to 124", "expected in 2028", "right"); }
+    for (const [year, v] of SEEN) {
+      const show = clamp((part * 14 + 2014 - year) * 1.2 + (year === 2014 ? 0.4 : 0), 0, 1); if (!show) continue; const first = year === 2014, x = px(year), y = py(v) + wave(x, t), up = first ? (small ? 96 : 118) : small ? 42 : 62;
+      pen.globalAlpha = show; if (first) { pen.fillStyle = "rgb(244 239 228 / .35)"; pen.fillRect(x - 0.5, y - up + 34, 1, up - 34); } pen.fillStyle = "#f4efe4"; pen.beginPath(); pen.arc(x, y, 5, 0, 7); pen.fill();
+      words(first ? x : x + 8, py(v) - up, `${Math.round(v)} billion${small ? "" : " litres"}`, small ? `litres in ${year}` : `in ${year}: drinking water for ${people(v)} million people`, first ? "left" : "right");
+    }
+    const end = clamp((part - 0.93) / 0.07, 0, 1); if (end) { pen.globalAlpha = end; pen.fillStyle = "#f4efe4"; pen.beginPath(); pen.arc(px(2028), py(HIGH) + wave(px(2028), t), 5, 0, 7); pen.fill(); words(px(2026), py(119), small ? "124 billion" : "up to 124 billion litres", small ? "at most, in 2028" : `expected in 2028: for ${people(HIGH)} million people`, "right"); }
     pen.globalAlpha = 1; pen.fillStyle = "#161411"; pen.fillRect(0, F, w, high - F); pen.fillStyle = "#e6d6b4"; pen.fillRect(0, F, w * clamp(part * 1.6, 0, 1), 3);
     pen.textAlign = "left"; pen.font = `500 ${small ? 20 : 27}px Constantia, Georgia, serif`; pen.fillText("0", pad(), F + (small ? 32 : 42)); pen.fillStyle = "#c4bcab"; pen.font = `${small ? 14 : 17}px "Segoe UI", system-ui, sans-serif`; pen.fillText("litres of cooling water for your answers, on your own PC", pad() + (small ? 17 : 25), F + (small ? 31 : 41));
   }
