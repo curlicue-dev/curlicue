@@ -16,7 +16,7 @@ from harness import monitor
 FILE = config.DATA_DIR / "device.json"
 SIGN = re.compile(r"[0-9a-f]{16}")
 MOST = 200_000                       # bytes: more is no such file
-NUMBERS = ("mb", "context", "reads", "writes", "edits", "right", "of", "gain", "knows", "solved", "holds")
+NUMBERS = ("mb", "context", "reads", "writes", "edits", "right", "of", "gain", "knows", "solved", "holds", "big")
 SCORES = ("right", "knows", "solved")      # here nothing at all is a result too
 
 
@@ -44,8 +44,8 @@ def row(name, file, mb, context, had):
     """One model with what the tests found, as plain numbers."""
     quick, tuned, quiz, code = had.get("quick") or {}, had.get("tuned") or {}, (had.get("quiz") or {}).get("rows"), (had.get("code") or {}).get("rows")
     found = {"mb": round(mb), "context": context, "reads": quick.get("reading"), "writes": quick.get("writing"), "edits": quick.get("editing"), "right": quick.get("right"), "of": quick.get("of"),
-             "gain": tuned.get("gain") if tuned.get("better") else None, "knows": sum(r["right"] for r in quiz) / len(quiz) if quiz else None,
-             "solved": sum(bool(r["passed_on"]) for r in code) / len(code) if code else None, "holds": (had.get("limit") or {}).get("most")}
+             "gain": tuned.get("gain") if tuned.get("better") else None, "knows": sum(r["right"] for r in quiz) / len(quiz) if quiz and sum("answer" in r and not r["answer"] for r in quiz) <= len(quiz) / 2 else None,
+             "solved": sum(bool(r["passed_on"]) for r in code) / len(code) if code else None, "holds": (had.get("limit") or {}).get("most"), "big": int(bool(had.get("big")))}
     return {"name": name, "file": file, **{k: round(v, 2) for k, v in found.items() if v is not None and (v or k in SCORES)}}
 
 
@@ -57,7 +57,7 @@ def report(name, results, size_of, file=None):
 
 def answers(results, file=None):
     """What the models of this computer answered in the tests, word for word: (sign, contents). It goes along only when the user presses the button for it."""
-    models = [{"name": m.name, "file": m.path.name, **{k: results[key][k] for k in ("quick", "tuned", "quiz", "code", "exams") if results[key].get(k)}} for key, m in config.MODELS.items() if results.get(key)]
+    models = [{"name": m.name, "file": m.path.name, **{k: results[key][k] for k in ("quick", "tuned", "quiz", "code", "code_part", "big", "exams") if results[key].get(k)}} for key, m in config.MODELS.items() if results.get(key)]
     return sign(file), json.dumps({"version": config.VERSION, "models": models}, ensure_ascii=False, indent=1, default=str).encode()
 
 
@@ -89,7 +89,7 @@ def compare(mine, others, verdict):
         cells = []
         for c in computers:
             had = m["on"].get(c["id"])
-            cells.append({"has": bool(had), "writes": (had or {}).get("writes", 0), "edits": (had or {}).get("edits", 0), "right": (had or {}).get("right", 0), "of": (had or {}).get("of", 0),
+            cells.append({"has": bool(had), "writes": (had or {}).get("writes", 0), "edits": (had or {}).get("edits", 0), "right": (had or {}).get("right", 0), "of": (had or {}).get("of", 0), "big": bool((had or {}).get("big")),
                           "fits": verdict(m["mb"], c["room"]) if m["mb"] and c["room"] else ""})
         rows.append({"name": m["name"], "mb": m["mb"], "cells": cells})
     return {"computers": [{k: c[k] for k in ("id", "name", "chip", "card", "ram", "own")} for c in computers], "rows": sorted(rows, key=lambda r: -r["mb"])}

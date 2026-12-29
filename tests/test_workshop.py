@@ -1,11 +1,12 @@
 """Testing and tuning models, with a model whose speed depends on its flags as we say."""
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import config
-from harness import workshop
+from harness import expert, workshop
 from harness.files import CommandError
 from harness.models import LowMemory, Reply, Stopped
 from harness.workshop import Workshop, value, with_flags
@@ -60,9 +61,9 @@ class Tuning(unittest.TestCase):
         body = right or ("31" if "shelf is item" in text else "class Rack:\n    def x" if "Rename" in text and not self.broken(self.model.flags) else "def get(): pass")
         return Reply(body, finish="stop", prompt_tokens=900, tokens=50, speed=speed)
 
-    def run_it(self, mode, length="medium"):
+    def run_it(self, mode, length="medium", most=20):
         self.room.start(self.key, mode, length)
-        self.room.thread.join(20)
+        self.room.thread.join(most)
         return self.room.now
 
     def test_quick(self):
@@ -185,10 +186,11 @@ class Tuning(unittest.TestCase):
         with mock.patch.dict(workshop.MIX, {"short": (("python", ("versions", "brackets")),)}):
             rows = self.run_it("code", "short")["rows"]
         self.assertEqual([r["passed_on"] for r in rows], [2, 0], rows)
+        self.assertEqual((rows[0]["tries"][0]["code"].strip(), bool(rows[0]["tries"][0]["problem"]), rows[0]["passed"]), ("print(1)", True, rows[0]["of"]))
         self.assertFalse((config.PROJECTS_DIR / "_model-test").exists())
 
     def test_a_coding_test_goes_on_where_it_stopped(self):
-        self.room.results = {self.key: {"code_part": {"length": "short", "exam": workshop.EXAM, "rows": [{"language": workshop.exercises.NAMES["python"][0], "task": "versions", "passed_on": 1, "seconds": 3, "speed": 9}]}}}
+        self.room.results = {self.key: {"code_part": {"length": "short", "exam": workshop.CODE_EXAM, "rows": [{"language": workshop.exercises.NAMES["python"][0], "task": "versions", "passed_on": 1, "seconds": 3, "speed": 9}]}}}
         asked = []
         self.room.models.chat = lambda messages, **options: asked.append(options["budget"]) or Reply("```python\nprint(1)\n```", finish="stop", speed=20, tokens=7)
         with mock.patch.dict(workshop.MIX, {"short": (("python", ("versions", "brackets")),)}):
@@ -202,6 +204,58 @@ class Tuning(unittest.TestCase):
         self.room.models.chat = lambda messages, **options: Reply("```python\nprint(1)\n```", finish="stop", speed=20, tokens=7)
         with mock.patch.dict(workshop.MIX, {"short": (("python", ("versions",)),)}):
             self.assertEqual([r["passed_on"] for r in self.run_it("code", "short")["rows"]], [0])
+
+    def test_who_fails_over_and_over_is_not_asked_any_more(self):
+        asked = []
+        self.room.models.chat = lambda messages, **options: asked.append(1) or Reply("```python\nprint(1)\n```", finish="stop", speed=20, tokens=7)
+        with mock.patch.dict(workshop.MIX, {"short": (("python", ("common word", "run length", "brackets", "roman numbers", "calculator")),)}):
+            rows = self.run_it("code", "short")["rows"]
+        self.assertEqual((len(asked), [bool(r.get("skipped")) for r in rows]), (6, [False] * 3 + [True] * 2))
+
+    def test_the_contest_ends_at_the_first_program_that_is_not_solved(self):
+        self.assertEqual(sum(len(names) for _, names in workshop.MIX["contest"]), 16)
+        self.room.models.chat = lambda messages, **options: Reply("```python\nprint('a program that never", finish="length", speed=20, tokens=7)
+        with mock.patch.dict(workshop.MIX, {"contest": (("python", ("bank", "snake")), ("python", ("sheet",)))}):
+            rows = self.run_it("code", "contest")["rows"]
+        self.assertEqual([bool(r.get("skipped")) for r in rows], [False, True, True])
+        self.assertEqual([(t["cut"], "cut off" in t["problem"], t["code"]) for t in rows[0]["tries"]], [(True, True, "print('a program that never")] * 2)
+
+    def test_a_model_without_room_is_marked_until_it_runs(self):
+        works = self.room.models.load
+        self.room.models.load = mock.Mock(side_effect=LowMemory("No room", "x", 9000))
+        self.run_it("quick")
+        self.assertTrue(self.room.results[self.key]["big"])
+        self.room.models.load = works
+        self.run_it("quick")
+        self.assertFalse(self.room.results[self.key]["big"])
+
+    def test_the_harder_programs(self):
+        """With the solutions as answers: every task can be solved, in both languages, and what is only partly right counts."""
+        source = Path(expert.__file__).read_text("utf-8")
+
+        def chat(messages, **options):
+            name = next(n for n, (_, text, _) in expert.TASKS.items() if messages[1]["content"].startswith(text))
+            solve, _, cases = expert.TASKS[name]
+            if dict((n, l) for l, n in expert.LANGUAGES)[name] == "js":
+                return Reply("```js\nconst known = " + json.dumps({c: solve(c) for c in cases[:-1]}) + ";\nfunction solve(text) { return known[text]; }\n```", finish="stop", speed=20)
+            return Reply(f"```python\n{source}\nimport sys\nprint({solve.__name__}(sys.argv[1]))\n```", finish="stop", speed=20)
+        self.room.models.chat = chat
+        with mock.patch.dict(workshop.MIX, {"contest": tuple((l, (n,)) for l, n in expert.LANGUAGES)}), mock.patch.object(workshop, "hopeless", lambda *a: False):
+            rows = self.run_it("code", "contest", 100)["rows"]
+        self.assertEqual([(r["task"], r["passed_on"], r["of"] - r["passed"]) for r in rows], [(n, int(l == "python"), int(l == "js")) for l, n in expert.LANGUAGES], [r["problem"] for r in rows])
+
+    def test_the_solutions_for_types_and_shapes(self):
+        for text, known in (("x => x(x)", "error"), ("f => g => x => f(g(x))", "(a -> b) -> (c -> a) -> c -> b"), ("x => let y = x in (y(1), y(true))", "error"), ("x => let f = y => (x, y) in (f(1), f(true))", "a -> ((a, int), (a, bool))"), ("let f = f in f", "error"), ("x => y => z => x(z)(y(z))", "(a -> b -> c) -> (a -> b) -> a -> c")):
+            self.assertEqual(expert.types(text), known, text)
+        for text, known in (("0,0,2x2", "4 8 1 0"), ("0,0,3x1 0,0,1x3 2,0,1x3 0,2,3x1", "8 16 1 1"), ("0,0,1x1 1,1,1x1", "2 8 2 0")):
+            self.assertEqual(expert.shapes(text), known, text)
+
+    def test_the_solution_for_chess_counts_like_everybody_else(self):
+        def count(state, depth):
+            after = expert.legal(state)
+            return len(after) if depth == 1 else sum(count(s, depth - 1) for s in after)
+        for text, depth, known in (("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq -", 2, 2039), ("8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - -", 3, 2812), ("rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ -", 2, 1486)):
+            self.assertEqual(count(expert.board_of(text), depth), known)
 
     def exam(self, reply, length="short", many=8):
         asked, tasks = [], [{"id": f"T/{i}", "ask": f"What is {i} + 1?", "answer": str(i + 1)} for i in range(many)]
@@ -228,6 +282,13 @@ class Tuning(unittest.TestCase):
         rows = self.run_it("quiz", "short")["rows"]
         self.assertEqual((len(rows), sum(r["right"] for r in rows if r["kind"] == "made up")), (18, 3))
         self.assertEqual([r["question"] for r in rows if r["right"] and r["kind"] != "made up"], ["What is the capital of Australia?"])
+
+    def test_one_that_thinks_anyway_gets_room_to_answer(self):
+        """It thought although it was told not to, and all of its answers were empty."""
+        asked = []
+        self.room.models.chat = lambda messages, **options: asked.append(options["thinking"]) or Reply("Canberra" if options["thinking"] else "", finish="stop", speed=20)
+        rows = self.run_it("quiz", "short")["rows"]
+        self.assertEqual((asked[:3], len(asked), all(r["answer"] for r in rows)), ([False, True, True], len(rows) + 1, True))
 
     def test_answers_in_other_words(self):
         from harness import knowledge

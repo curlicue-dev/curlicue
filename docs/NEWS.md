@@ -2,6 +2,25 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.26.0
+
+Finding the best model for writing code is a real contest now. If you compared your models before, compare them again: only the programs are new.
+
+### New
+- Sixteen programs instead of eight, and they get harder one by one. The last ones are the train connections of a day, a maze with keys and doors, figures with holes, planning work for several people, copying formulas in a spreadsheet, running a small language, counting the legal moves in chess, and finding types
+- A model gets two tries at each program, and stops at the first that it cannot solve. So weak ones are done soon
+- A program that is right at once counts twice as much as one that needs a second try
+- Every try is kept, with what was wrong. You see them under Models, in the details of a model
+- A model that is too big to run is marked, here and in the table of your computers
+- With a private repository of your own for the sync, everything that the models write in the test can go along. You choose that before you start
+
+### Fixed
+- When models solved the same number of programs, chance decided which was best for code. A level goes to the faster one now
+- Every model that can think does so on its first try. Before, some did and some did not, which was not fair
+- A model that thinks although it was told not to gave only empty answers in the knowledge test, and got zero. It gets room to answer now
+- A program that was cut off in the middle is not taken for a finished one any more
+- Plans of the Agent for programs that sort, rename or find files work with real files, not with pretend ones, and show what they will do before they do it
+
 ## 1.25.1
 
 The Agent no longer looks for mistakes in code that is right.

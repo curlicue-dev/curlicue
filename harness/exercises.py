@@ -296,6 +296,8 @@ def instructions(language):
 
 def code_in(reply):
     found = re.findall(r"```[\w+#]*\n(.*?)```", reply, re.S)
+    if not found and (begun := re.search(r"```[\w+#]*\n(.*)", reply, re.S)):      # cut off before the block was closed
+        return begun[1]
     return max(found, key=len) if found else reply
 
 

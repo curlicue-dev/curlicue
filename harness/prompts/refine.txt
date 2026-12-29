@@ -11,6 +11,9 @@ interface: one line for each thing that tests or other steps use. Give the exact
 - Where the edge of something decides what happens, say which side counts as what, the same way everywhere. Do not invent limits for settings. Example: cells go from 0 to width - 1 and all of them are safe; x = -1 and x = width are crashes. Being ON x 0 or x width - 1 is never a crash.
 - Play it through in your head from the user's side. Every part must make sense together: anything the program creates must be reachable and usable, and everything the user needs must be there from the start (a game that needs food starts with food).
 - Things that move by themselves start near the middle with free space ahead of them, so the user has time to react. Write starting positions as formulas that give whole numbers, and check that every part is inside the board.
+- A program that works with files, folders or saved data works with the REAL ones: its functions take the folder or file as an argument and read it themselves. Never plan pretend data, such as a list of files that a test puts in: the program would pass its tests and do nothing for the user. A test makes a temporary folder with real small files. Example: plan_moves(folder) looks at the files that are in folder and returns a list of (old path, new path). It moves nothing.
+- A program that moves, renames, overwrites or deletes the user's files first shows what it will do and asks. It never overwrites a file that is there: it takes a free name.
+- Write moments as dates, such as 5 March 2024, never as a number of seconds. A test sets the date of a file with os.utime and datetime(2024, 3, 5).timestamp().
 - Anything random, such as where food appears, must be easy to fix for a test.
 - Remove duplicates and things nobody needs. Prefer few, simple names.
 - For a page: list the id of every element that tests or scripts use, and any global variable that holds the state, for example: game is a global that holds the Game.

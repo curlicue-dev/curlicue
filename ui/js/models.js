@@ -159,7 +159,7 @@ function solved(rows, open = false) {
     const own = rows.filter((r) => r.language === language), speed = own.reduce((sum, r) => sum + r.speed, 0) / own.length;
     return h("div", { class: "solved-row" }, h("b", {}, language), h("span", { class: "squares" }, own.map((r) => h("i", { class: ["no", "once", "again"][r.passed_on], title: `${r.task}: ${words[r.passed_on ? 3 - r.passed_on : 0]}`, role: "img", "aria-label": `${r.task}: ${words[r.passed_on ? 3 - r.passed_on : 0]}` }))),
       h("span", { class: "small faint num" }, `${own.filter((r) => r.passed_on).length} of ${own.length} · ${Math.round(speed)} tokens a second`));
-  }), open && rows.map((r) => h("details", {}, h("summary", { class: "small" }, `${r.language}, ${r.task}: ${words[r.passed_on ? 3 - r.passed_on : 0].toLowerCase()}, ${r.seconds} s`), r.problem && h("p", { class: "small muted break" }, r.problem), h("pre", { class: "small code-answer" }, r.code || "No code"))));
+  }), open && rows.map((r) => h("details", {}, h("summary", { class: "small" }, `${r.language}, ${r.task}: ${r.skipped ? "not reached" : `${words[r.passed_on ? 3 - r.passed_on : 0].toLowerCase()}${!r.passed_on && r.passed ? `, but ${r.passed} of ${r.of} answers right` : ""}, ${r.seconds} s`}`), r.tries?.length > 1 && [h("p", { class: "small muted break" }, `First try, ${r.tries[0].passed} of ${r.of} answers right. ${r.tries[0].problem}`), h("pre", { class: "small code-answer" }, r.tries[0].code || "No code"), h("p", { class: "small muted" }, "Second try:")], r.problem && h("p", { class: "small muted break" }, r.problem), h("pre", { class: "small code-answer" }, r.code || "No code"))));
 }
 
 const LENGTHS = { short: "Short", medium: "Medium", long: "Long" };
@@ -222,7 +222,7 @@ function sideBySide() {
   const about = (c) => [c.chip, c.card ? `${c.card} GB` : `${c.ram} GB shared`].filter(Boolean).join(", ");
   return h("section", { class: "shop-part devices" }, h("h2", {}, "Your computers"), h("p", { class: "muted small" }, "What Test and Find my best model measured on each. Where a model was not tried, its size tells whether it should fit."),
     h("div", { class: "table-box" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Model"), all.map((c, i) => h("th", { title: about(c) }, c.name, h("div", { class: "faint small" }, i ? about(c) : `This one · ${about(c)}`), i > 0 && h("button", { class: "quiet small", title: `Take ${c.name} off this list. It comes back when it syncs again`, onclick: async () => { await post("device-forget", { id: c.id }); lookAtComputers(); } }, "Remove"))))),
-      h("tbody", {}, rows.map((r) => { const best = Math.max(...r.cells.map((c) => c.writes)); return h("tr", {}, h("td", {}, r.name, h("div", { class: "faint small num" }, gb(r.mb))), r.cells.map((c) => h("td", { class: c.writes && c.writes === best ? "num best" : "num" }, c.writes ? [`${Math.round(c.writes)} tokens a second`, h("div", { class: "faint small" }, `${c.right} of ${c.of} right`)] : h("span", { class: c.has ? "" : "faint" }, c.has ? "There, not tested yet" : THERE[c.fits] || "–")))); })))));
+      h("tbody", {}, rows.map((r) => { const best = Math.max(...r.cells.map((c) => c.writes)); return h("tr", {}, h("td", {}, r.name, h("div", { class: "faint small num" }, gb(r.mb))), r.cells.map((c) => h("td", { class: c.writes && c.writes === best ? "num best" : "num" }, c.big ? "Too big to run" : c.writes ? [`${Math.round(c.writes)} tokens a second`, h("div", { class: "faint small" }, `${c.right} of ${c.of} right`)] : h("span", { class: c.has ? "" : "faint" }, c.has ? "There, not tested yet" : THERE[c.fits] || "–")))); })))));
 }
 
 function details(m) {
@@ -231,6 +231,7 @@ function details(m) {
   const sheet = showSheet(m.name, [
     m.mine && h("div", { class: "row" }, name, h("button", { onclick: () => run("shop-rename", { key: m.key, name: name.value }) }, "Rename")),
     !m.private && h("div", {}, h("h3", {}, "What it does for the agent"), h("p", { class: "muted small" }, "Press a job to give it to this model. In a chat you can pick any model."), roles),
+    m.results?.big && h("div", { class: "line warn" }, icon("alert"), "It was too big to run here the last time: there was not enough free memory for it."),
     quick && h("div", {}, h("h3", {}, `Test: ${quick.right} of ${quick.of} right`), h("p", { class: "muted small" }, `${speeds(quick)}. It loaded in ${Math.round(quick.loading)} s and left ${gb(quick.free)} of memory free.`), h("div", { class: "checks" }, quick.answers.map((a) => h("div", { class: a.right ? "yes" : "no" }, icon(a.right ? "check" : "cross"), h("div", { class: "small break" }, a.question, h("div", { class: "faint" }, a.answer || "No answer")))))),
     m.results?.quiz && h("div", {}, h("h3", {}, "Knowledge test"), knowledge(m.results.quiz.rows, true)),
     !m.private && official(m),

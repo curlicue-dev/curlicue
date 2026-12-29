@@ -8,8 +8,8 @@ from unittest import mock
 import tests.helpers                                        # noqa: F401  (sets the import path)
 from harness import monitor
 from harness.files import CommandError
-from harness.finder import MOST, Finder, choose, family
-from harness.workshop import EXAM
+from harness.finder import MOST, Finder, choose, graded, family, sense, silent
+from harness.workshop import CODE_EXAM, EXAM
 
 PICK = {"name": "Big One", "kind": "all", "repo": "maker/big-one", "files": ["big.gguf"], "bytes": 5 * 2**30, "about": "Good", "have": False, "fits_here": "good"}
 
@@ -69,7 +69,7 @@ class Bench:
         else:
             self.how = "ready"
             self.results.setdefault(key, {}).update({"quick": {"quick": {"right": 8, "of": 8, "writing": 20}}, "setup": {"tuned": {"better": {"x": 1}, "gain": 2.5}}, "quiz": {"quiz": {"exam": EXAM, "length": "medium", "rows": [{"right": True}]}},
-                                                     "code": {"code": {"exam": EXAM, "length": "contest", "rows": [{"passed_on": 1, "seconds": 9}]}}}[mode])
+                                                     "code": {"code": {"exam": CODE_EXAM, "length": "contest", "rows": [{"passed_on": 1, "seconds": 9}] * 8}}}[mode])
         self.working = False
 
     def step_aside(self):
@@ -125,7 +125,17 @@ class FinderTests(unittest.TestCase):
         self.run_all()
         self.assertEqual(self.shop.asked, [])
         self.assertEqual(self.bench.ran, [("b", "quick"), ("b", "setup"), ("a", "quiz"), ("b", "quiz"), ("a", "code"), ("b", "code")])
-        self.assertEqual(self.finder.view()["state"], "done")
+        self.assertEqual((self.finder.view()["state"], self.finder.view()["found"]["a"]["programs"]), ("done", 8))
+
+    def test_the_answers_go_along_when_the_user_wants_it(self):
+        self.models.update(a=("A", Path("a/a.gguf")), b=("B", Path("b/b.gguf")))
+        for wanted in (False, True):
+            sent, self.bench.results = [], {}
+            self.finder = self.fresh()
+            self.finder.saved, self.finder.send = {"state": "off"}, lambda: sent.append(1)
+            self.finder.start("all", get=False, send=wanted)
+            self.run_all()
+            self.assertEqual(bool(sent), wanted)
 
     def test_a_helper_is_fetched_for_those_that_have_none(self):
         for key in "abcd":
@@ -276,7 +286,7 @@ class SameModel(unittest.TestCase):
 
 class Choice(unittest.TestCase):
     def row(self, key, speed, knows=0.9, solved=0.5, right=8, tries=6, seconds=100):
-        return {"key": key, "speed": speed, "knows": knows, "solved": solved, "right": right, "tries": tries, "seconds": seconds}
+        return {"key": key, "speed": speed, "knows": knows, "solved": solved, "right": right, "graded": solved, "tries": tries, "seconds": seconds}
 
     def test_a_small_lead_is_chance_and_a_big_one_is_not(self):
         fast, wise = self.row("fast", 40, 0.88), self.row("wise", 15, 0.92, solved=0.75)
@@ -295,6 +305,22 @@ class Choice(unittest.TestCase):
     def test_fast_and_good_enough_wins_the_speed(self):
         rows = [self.row("tiny", 410, 0.56, solved=0), self.row("swift", 190, 0.87, solved=0.5), self.row("wise", 43, 0.94, solved=0.88), self.row("middle", 140, 0.89, solved=0.63)]
         self.assertEqual(choose(rows)["quick"], "swift")
+
+    def test_the_harder_programs_decide_and_a_level_goes_to_the_faster_one(self):
+        small, big = self.row("small", 77, solved=1.0, tries=11), self.row("big", 142, solved=1.0, tries=12)
+        self.assertEqual(choose([small, big])["code"], "big")
+        self.assertEqual(choose([{**small, "graded": 0.8}, {**big, "graded": 0.4}])["code"], "small")
+
+    def test_right_at_once_counts_twice(self):
+        whole = lambda first, at_last: {"passed_on": 0, "of": 10, "passed": at_last, "tries": [{"passed": first}]}
+        self.assertEqual([graded([r]) for r in (whole(10, 10), whole(0, 10), whole(4, 8), {"passed_on": 1}, {"passed_on": 2}, {"passed_on": 0, "skipped": True})], [1, 0.5, 0.6, 1, 0.5, 0])
+
+    def test_one_slip_early_in_the_contest_does_not_make_a_chat_model_silly(self):
+        self.assertAlmostEqual(sense({"knows": 1, "solved": 0.75}), 0.875)
+
+    def test_no_answers_at_all_are_no_result(self):
+        self.assertTrue(silent([{"right": False, "answer": ""}] * 3))
+        self.assertFalse(silent([{"right": False, "answer": "Lead"}] * 3) or silent([{"right": True}]) or silent(None))
 
     def test_no_fun_and_no_sense(self):
         self.assertEqual(choose([self.row("slow", 3, 1.0), self.row("fine", 12, 0.7)])["chat"], "fine")

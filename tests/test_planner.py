@@ -47,6 +47,16 @@ class Plans(unittest.TestCase):
         self.assertIn("repeats", faults({**good, "interface": rules + "\nMust be true:\n- It works."}, group)[0])
         self.assertEqual(faults({**good, "number": 2, "interface": page, "must": ["After clicking #start, tick() moves the snake.", "move(1, 0) moves game.snake one square."]}, group, rules), [])
 
+    def test_a_plan_with_pretend_files_is_refused(self):
+        text = "sorter.py defines class Sorter(folder). %s get_plan(): returns a dictionary of months and the files in them. It moves nothing."
+        group = [{"interface": text % "", "files": ["sorter.py"]}]
+        item = {"number": 1, "interface": text % "", "must": ["With a file a.txt of 5 March 2024 in folder, get_plan() returns {'2024-03': ['a.txt']}.", "A file of 1500000000 bytes is in the plan too."]}
+        self.assertEqual(faults(item, group), [])
+        for name in ("mock_files is a dictionary.", "fakeFiles is a list."):
+            self.assertIn("pretend data", faults({**item, "interface": text % name}, group)[0])
+        self.assertEqual(faults({**item, "interface": text % "mock_files is a dictionary."}, group, "", True), [])      # a project may have such a name already
+        self.assertIn("a moment in seconds", faults({**item, "must": ["With {'a.txt': 1711929600}, get_plan() returns {'2024-03': ['a.txt']}.", item["must"][0]]}, group)[0])
+
     def test_a_game_of_the_play_kit_needs_no_elements(self):
         interface = "The page loads lib/play.js. game is a global Play.Game instance. g.bubbles is an array of {x, y, r}. tap(g, x, y) removes the bubble there."
         group = [{"interface": interface, "files": ["index.html", "game.js"], "goal": "A game"}]

@@ -142,6 +142,10 @@ PLAY = re.compile(r"\bPlay\.Game\b|\bplay\.js\b")               # this kit draws
 SMALL_FAULTS = ("it makes a page, but", "the interface does not say which globals", "'must' uses ")      # a version with one of these is still far better than the first, vague plan
 
 
+PRETEND = re.compile(r"\b(?:mock|fake|dummy|stub)_\w+|\b(?:mock|fake|dummy|stub)[A-Z]\w*")
+SECONDS = re.compile(r"(?<![\w.])1[4-9](?!\d*0{6}\b)\d{8}(?:\d{3})?\b(?!\.\d)")      # not a round number: that is a size
+
+
 def faults(item, group, known="", existing=False):
     """Why a new version of a step cannot be used, in words the model can act on. No model is needed to see these."""
     number = item["number"]
@@ -165,6 +169,10 @@ def faults(item, group, known="", existing=False):
             found.append("the interface does not say which globals hold the state, so tests cannot reach it. Add a line such as: Globals in game.js: game is the current Game(20, 20). running is true while a game is played")
     if re.search(r"^\W*(step \d+ )?must( be true)?:", interface, re.I | re.M):
         found.append("the interface repeats the 'must' list. Put functions, globals, keys and starting values there instead")
+    if not existing and (found_one := PRETEND.search(f"{interface} {' '.join(item['must'])}")):      # MEASURED: a program that sorts files only ever looked at "mock_files". All its tests would have passed
+        found.append(f"{found_one[0]} is pretend data. The program must work with the real thing: its functions take the real folder, file or text as an argument, and a test makes a temporary folder with real files")
+    if seconds := SECONDS.search(" ".join(item["must"])):       # MEASURED: 1711929600 was taken for a day in March. It is 1 April, and in some countries 31 March
+        found.append(f"{seconds[0]} is a moment in seconds, which nobody can check and which is another day in another country. Write the date, such as 5 March 2024")
     names = {n for text in item["must"] for n in re.findall(r"\b([A-Za-z_]\w+)\(", text)} - BUILT_IN
     missing = sorted(n for n in names if not re.search(rf"\b{n}\b", f"{interface} {known}"))
     if missing:

@@ -21,19 +21,21 @@ on("shop", (message) => { if (message.load) { load = message.load; redraw(); } }
 /** How fast, in words that need no explaining. */
 export const pace = (speed) => speed >= 25 ? "Answers faster than you can read" : speed >= 10 ? "Answers about as fast as you read" : speed >= 5 ? "Answers a little slower than you read" : "Answers slowly";
 const faster = (r) => r?.gain > 1.05 ? `${r.gain.toFixed(1).replace(/\.0$/, "")} times as fast as when it arrived` : "It was already as fast as it gets here";
+/** Is there a private repository of their own? Only that gets the answers of the tests. */
+const own = () => Boolean(state.sync?.address && !state.sync.locked);
 const named = (key) => now.models.find((m) => m.key === key)?.name || "";
 
 /** The result as text, to send to somebody. It leaves this computer only when you paste it somewhere. */
 function resultText() {
   const g = state.gauges, own = g?.gpu_own ? `, ${size(g.gpu_total * 2 ** 20)} on the graphics card` : "", jobs = { chat: "chatting", code: "writing code", quick: "speed" };
   return [`Curlicue ${state.settings.news || ""}: the best model here`.replace(" :", ":"), g && `Memory: ${size(g.ram_total * 2 ** 20)}${own}`, `Asked for: ${GOALS.find(([key]) => key === now.goal)?.[2] || now.goal}`, ...Object.entries(jobs).map(([key, what]) => now.chosen[key] && `Best for ${what}: ${named(now.chosen[key])}`), "",
-    ...now.models.map((m) => { const r = now.found[m.key]; return m.failed ? `${m.name}: did not run well` : `${m.name}: ${[r?.speed && `${Math.round(r.speed)} tokens a second`, r?.gain && `${r.gain}x as fast as when it arrived`, r?.of && `${r.right} of ${r.of} right`, r?.knows != null && `knowledge ${Math.round(r.knows * 100)}%`, r?.solved != null && `coding ${Math.round(r.solved * 100)}%`].filter(Boolean).join(", ")}`; })].filter((line) => line || line === "").join("\n");
+    ...now.models.map((m) => { const r = now.found[m.key]; return m.failed ? `${m.name}: ${m.big ? "too big to run" : "did not run well"}` : `${m.name}: ${[r?.speed && `${Math.round(r.speed)} tokens a second`, r?.gain && `${r.gain}x as fast as when it arrived`, r?.of && `${r.right} of ${r.of} right`, r?.knows != null && `knowledge ${Math.round(r.knows * 100)}%`, r?.solved != null && `coding ${Math.round(r.solved * 100)}%`].filter(Boolean).join(", ")}`; })].filter((line) => line || line === "").join("\n");
 }
 
 /** others: draws the full list, for "Show others". chat(key): opens the chat. begun(): something is on its way. */
 export function finderPanel({ others, pictures, chat = (key) => state.unlinked ? post("open-again") : chatWith(key), begun = () => {}, closed = () => false }) {
   const box = h("section", { class: "finder", "aria-live": "polite" });
-  let there = false, opened = false, goal = "", offer = null, problem = "", listed = false, seen = "", helpers = true, chosen = new Set();
+  let there = false, opened = false, goal = "", offer = null, problem = "", listed = false, seen = "", helpers = true, send = true, chosen = new Set();
   const act = (what, more) => async () => { const made = await post("finder", { do: what, ...more }); if (made) { now = made; redraw(); } return made; };
   async function choose(which) {
     goal = which; offer = null; listed = false; problem = ""; draw(true);
@@ -41,7 +43,7 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
     try { offer = await get("finder-offer", { goal: which }); chosen = new Set(offer.here.filter((m) => m.chosen).map((m) => m.key)); } catch (error) { problem = error.message; }
     draw(true);
   }
-  const begin = (fetch) => async () => { if (await act("start", { goal, get: fetch, keys: [...chosen], helpers })()) { goal = ""; offer = null; begun(); draw(true); } };
+  const begin = (fetch) => async () => { if (await act("start", { goal, get: fetch, keys: [...chosen], helpers, send: send && own() })()) { goal = ""; offer = null; begun(); draw(true); } };
 
   function question() {
     if (closed() && !opened) return [h("div", { class: "row wrap" }, h("div", { class: "grow" }, h("h2", {}, "Which model is best here?"), h("p", { class: "muted small" }, "Curlicue can find out by itself, and make it as fast as it gets.")), h("button", { class: "main", onclick: () => { opened = true; draw(true); } }, icon("fast"), "Find my best model"))];
@@ -63,6 +65,7 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
       all.length > 1 && h("div", {}, h("p", { class: "small muted" }, "Choose which to compare. Each takes 10 to 30 minutes, and the slow part waits until you are away."), h("div", { class: "row wrap", role: "group", "aria-label": "Models to compare" }, all.map((m) => h("button", { class: "chip", "aria-pressed": String(chosen.has(m.key)), onclick: () => { if (!chosen.delete(m.key)) chosen.add(m.key); draw(true); } }, m.name, m.over && h("span", { class: "faint" }, " (big)")))), all.some((m) => m.over) && h("p", { class: "small faint" }, "(big): larger than the graphics memory. Some of these are still quick, others are slow.")),
       all.length < 2 && have.length > 0 && h("p", { class: "muted" }, p ? `It is compared with what you have: ${have.map((m) => m.name).join(", ")}.` : have.length > 1 ? `Curlicue finds out which is best for what: ${have.map((m) => m.name).join(", ")}.` : `Curlicue makes ${have[0].name} as fast as it can be here.`),
       have.length > 0 && h("label", { class: "row small muted" }, h("input", { type: "checkbox", checked: helpers, onchange: (event) => { helpers = event.target.checked; } }), h("span", {}, "Look on Hugging Face for a helper for each: a small file that guesses ahead. With one, a model can be much faster.")),
+      have.length + (p ? 1 : 0) > 1 && own() && h("label", { class: "row small muted" }, h("input", { type: "checkbox", checked: send, onchange: (event) => { send = event.target.checked; } }), h("span", {}, "Put everything they answer and write in the test into my private repository, so I can read it later.")),
       !offer.program && h("div", { class: "line warn" }, icon("alert"), "The program that runs models is missing. Run the installer again while you are online."),
       h("div", { class: "row wrap" }, h("button", { class: "main", disabled: !offer.program || !(p || have.length), onclick: begin(Boolean(p)) }, icon(p ? "save" : "fast"), p ? "Get this one" : have.length > 1 ? "Compare them" : "Make it fast"),
         p && have.length > 0 && h("button", { disabled: !offer.program, onclick: begin(false) }, have.length > 1 ? "Only compare what I have" : "Only use what I have"),
@@ -75,25 +78,25 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
     return [
       h("div", { class: "row" }, h("h2", { class: "grow" }, stopped ? "Not finished yet" : usable ? "You can start. The rest happens by itself" : "Getting your model ready"), !stopped && h("button", { class: "quiet", onclick: act("stop") }, icon("stop"), "Stop")),
       h("div", { class: "bar", role: "progressbar", "aria-label": "Everything together", "aria-valuenow": Math.round((now.part + now.weight * inner) * 100), "aria-valuemin": 0, "aria-valuemax": 100, vars: { "--part": now.part + now.weight * inner } }, h("i")),
-      now.models.map((m) => h("div", { class: "find-row" }, h("b", { class: "clip" }, m.name), m.failed ? h("span", { class: "small muted" }, "Does not run well here, so it is left out") : h("span", { class: "row wrap small find-steps" }, m.steps.map((s) => h("span", { class: s.state }, s.state === "done" ? icon("check") : h("i"), s.name))))),
+      now.models.map((m) => h("div", { class: "find-row" }, h("b", { class: "clip" }, m.name), m.failed ? h("span", { class: "small muted" }, m.big ? "Too big to run here, so it is left out" : "Does not run well here, so it is left out") : h("span", { class: "row wrap small find-steps" }, m.steps.map((s) => h("span", { class: s.state }, s.state === "done" ? icon("check") : h("i"), s.name))))),
       getting && h("p", { class: "small faint num" }, load.total ? [`${size(load.done)} of ${size(load.total)}`, left && (left > 90 ? `about ${Math.round(left / 60)} min left` : `about ${Math.max(1, Math.round(left))} s left`)].filter(Boolean).join(" · ") : "Starting the download"),
       stopped ? h("div", { class: `line ${now.problem ? "warn" : ""} small` }, icon(now.problem ? "alert" : "pause"), now.problem || "You stopped it. What is done is kept.") : now.waits ? h("p", { class: "small muted" }, now.waits === "away" && item ? `${WAITS.away} It makes ${item.name} faster then, so nothing slows you down now.` : WAITS[now.waits]) : null,
       h("div", { class: "row wrap" }, usable && h("button", { class: "main", onclick: () => chat(usable.key) }, icon("chat"), "Start chatting"), stopped && h("button", { class: usable ? "" : "main", onclick: act("go_on") }, icon("play"), "Go on"),
         !stopped && ["away", "power"].includes(now.waits) && h("button", { onclick: act("hurry") }, icon("fast"), "Do it now"), stopped && h("button", { class: "quiet", onclick: act("forget") }, "Start over"))];
   }
   function everyone() {
-    const part = (v) => v == null ? "–" : `${Math.round(v * 100)}%`, rows = now.models.map((m) => [m, now.found[m.key]]).filter(([, r]) => r);
-    return h("details", { class: "compare" }, h("summary", {}, "All results"), h("div", { class: "table-box" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Model"), ["Knowledge", "Programming", "Speed"].map((name) => h("th", { class: "num" }, name)))),
-      h("tbody", {}, rows.map(([m, r]) => h("tr", {}, h("td", {}, m.name), h("td", { class: "num" }, part(r.knows)), h("td", { class: "num" }, part(r.solved)), h("td", { class: "num" }, simple() ? `${Math.max(1, Math.round(r.speed / 1.3))} words a second` : `${Math.round(r.speed)} tokens a second`)))))));
+    const part = (v) => v == null ? "–" : `${Math.round(v * 100)}%`, rows = now.models.map((m) => [m, now.found[m.key]]).filter(([m, r]) => r && !(m.failed && m.big)), big = now.models.filter((m) => m.big);
+    return h("details", { class: "compare" }, h("summary", {}, "All results"), h("div", { class: "table-box" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Model"), ["Knowledge", "Programs solved", "Speed"].map((name) => h("th", { class: "num" }, name)))),
+      h("tbody", {}, rows.map(([m, r]) => h("tr", {}, h("td", {}, m.name), h("td", { class: "num" }, part(r.knows)), h("td", { class: "num" }, r.asked ? `${r.programs} of ${r.asked}` : "–"), h("td", { class: "num" }, simple() ? `${Math.max(1, Math.round(r.speed / 1.3))} words a second` : `${Math.round(r.speed)} tokens a second`))), big.map((m) => h("tr", {}, h("td", {}, m.name), h("td", { colspan: 3 }, "Too big to run here")))))));
   }
   function result() {
     const { chat: talk, code, quick } = now.chosen, one = new Set([talk, code, quick]).size === 1, jobs = one ? [[talk, "For everything"]] : [[talk, "For chatting"], [code, "For writing code"], [quick, "For speed"]];
     return [h("h2", {}, "This is best on your computer"),
       h("div", { class: "firsts" }, jobs.map(([key, what]) => { const r = now.found[key]; return h("article", { class: "first-card" }, h("span", { class: "small muted" }, what), h("h3", {}, named(key)), h("p", { class: "small" }, `${pace(r?.speed || 0)}.`),
         r?.tuned && h("p", { class: "small find-gain" }, r.gain > 1.05 && icon("fast"), `${faster(r)}.`), h("div", { class: "row card-foot" }, h("button", { class: key === talk ? "main" : "", onclick: () => chat(key) }, icon("chat"), "Chat"))); })),
-      !one && h("p", { class: "small faint" }, "Found with 54 questions and 8 programming tasks on this computer. When two are nearly equal, the faster one is chosen. For speed, only models with good answers count."),
+      !one && h("p", { class: "small faint" }, "Found with 54 questions and up to 16 programs that they had to write on this computer. The programs get harder one by one. A model gets two tries at each, and stops at the first that it cannot solve. Right at once counts twice as much. When two are nearly equal, the faster one is chosen. For speed, only models with good answers count."),
       now.models.length > 1 && everyone(),
-      h("div", { class: "row wrap" }, !one && h("button", { onclick: async () => { if (await act("use")()) { localStorage.setItem("talk-model", talk); localStorage.setItem("coder-model", code); toast("Chat and Code use these now."); } } }, icon("check"), "Use these everywhere"), h("button", { class: "quiet", onclick: () => copy(resultText()) }, icon("copy"), "Copy result"), state.sync?.address && !state.sync.locked && h("button", { class: "quiet", title: "Everything the models answered in this test, into your own private repository. Only when you press this", onclick: async (e) => { const b = e.currentTarget; b.disabled = true; const done = await post("send-answers"); b.disabled = false; if (done) toast(done.sent ? "The full answers are in your private repository." : "No connection just now. They go along with the next sync."); } }, icon("send"), "Send full answers to my sync"), h("button", { class: "quiet", onclick: act("forget") }, "Look for another"))];
+      h("div", { class: "row wrap" }, !one && h("button", { onclick: async () => { if (await act("use")()) { localStorage.setItem("talk-model", talk); localStorage.setItem("coder-model", code); toast("Chat and Code use these now."); } } }, icon("check"), "Use these everywhere"), h("button", { class: "quiet", onclick: () => copy(resultText()) }, icon("copy"), "Copy result"), own() && h("button", { class: "quiet", title: "Everything the models answered in this test, into your own private repository.", onclick: async (e) => { const b = e.currentTarget; b.disabled = true; const done = await post("send-answers"); b.disabled = false; if (done) toast(done.sent ? "The full answers are in your private repository." : "No connection just now. They go along with the next sync."); } }, icon("send"), "Send full answers to my sync"), h("button", { class: "quiet", onclick: act("forget") }, "Look for another"))];
   }
   function draw(forced) {
     if (!box.isConnected && there) return false;                 // the page was left

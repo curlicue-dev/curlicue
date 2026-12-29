@@ -97,11 +97,17 @@ class ControlCentre(LocalSite):
         self.updater = Updater(tell=store.broadcast)
         self.sync = Sync(self.talk, store.broadcast, store.folder / "sync")
         self.sync.report = lambda: devices.report(self.sync.name, self.workshop.results, self.shop.size_of, store.folder / "device.json")
+        self.finder.send = self.send_answers
         self.direct = Direct(self.sync, lambda: store.settings()["sync_pictures"])
         self.phone = Phone(self.talk, store.broadcast, file=store.folder / "phone.json", easel=self.easel, work=self.running._rows)
         self.anywhere = Anywhere(self._came, lambda: taskbar.in_front("Curlicue"), where=taskbar.foremost)
         store.on_broadcast = self._remember
         threading.Thread(target=self._gauges, daemon=True).start()
+
+    def send_answers(self):
+        """What the models answered goes along with the next round of the sync, and only into a private repository of the user's own."""
+        if self.sync.address() and not self.sync.way:
+            self.sync.answers = devices.answers(self.workshop.results, self.store.folder / "device.json")
 
     def _occupied(self):
         """Does anything use a model just now?"""
@@ -758,7 +764,7 @@ class Handler(LocalHandler):
     def post_finder(self, d):
         finder = self.server.finder
         if d["do"] == "start":
-            finder.start(d.get("goal", "all"), d.get("get", True), d.get("keys"), bool(d.get("helpers")))
+            finder.start(d.get("goal", "all"), d.get("get", True), d.get("keys"), bool(d.get("helpers")), bool(d.get("send")))
         elif d["do"] in ("hurry", "stop", "go_on", "forget"):
             getattr(finder, d["do"])()
         elif d["do"] == "use":                                   # the agent plans with the one and writes with the other

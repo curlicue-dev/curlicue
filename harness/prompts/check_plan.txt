@@ -9,6 +9,8 @@ Check these one at a time:
 5. Names: anything a statement uses that no interface gives, or a class that another step uses as if it were a ready object.
 6. Statements no program can check, also because the interface gives no property or method to set up the situation. Add the property, for example: snake is a plain property that tests may set.
 
+7. Pretend data: a program that should work with the user's files or folders, but only looks at a list or a property that tests fill in. Let its functions read the real folder that they are given.
+
 Then test each correction before you suggest it: start the program with it and play the first moves. If the correction makes the user lose at once, breaks another statement or is only a matter of taste, find a better one or leave the problem out.
 
 Fields:

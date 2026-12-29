@@ -13,7 +13,7 @@ import config
 from harness import monitor
 from harness.files import CommandError
 from harness.shop import verdict
-from harness.workshop import EXAM
+from harness.workshop import CODE_EXAM, EXAM
 
 FILE = config.DATA_DIR / "finder.json"
 GOALS = ("all", "code", "small")
@@ -42,11 +42,12 @@ class Finder:
         self.lock, self.wake, self.closing = threading.RLock(), threading.Event(), False
         self.waits = ""                                          # what it waits for: busy, away, power or online
         self.doing = None                                        # (key, step) that runs now
+        self.send = None                                         # sends the answers of the tests to the user's own repository
         try:
             self.saved = json.loads(self.file.read_text("utf-8"))
         except (OSError, ValueError):
             self.saved = {"state": "off"}
-        if len(self.saved.get("models", ())) > 1 and self.saved.get("exam") != EXAM:      # compared with other questions: that choice is not worth much
+        if len(self.saved.get("models", ())) > 1 and self.saved.get("exam") != [EXAM, CODE_EXAM]:      # compared with other questions: that choice is not worth much
             self.saved = {"state": "off"}
 
     # ------------------------------------------------------------ what is there, and what would be good
@@ -95,8 +96,9 @@ class Finder:
                 "here": [{**r, "chosen": r["key"] in few} for r in here], "chip": seen["chip"], "free": seen["free"], "program": seen["program"]}
 
     # ------------------------------------------------------------ the user's buttons
-    def start(self, goal="all", get=True, keys=None, helpers=False):
-        """keys: which of the models here are compared, or None for the usual ones. helpers: fetch a predictor for those that have none, if their makers offer one."""
+    def start(self, goal="all", get=True, keys=None, helpers=False, send=False):
+        """keys: which of the models here are compared, or None for the usual ones. helpers: fetch a predictor for those that have none, if their makers offer one.
+        send: put the answers of the tests into the user's own private repository after each step."""
         with self.lock:
             if self.saved["state"] == "on":
                 raise CommandError("It is looking already.")
@@ -116,7 +118,7 @@ class Finder:
                 models.insert(0, {"key": "", "name": pick["name"], "repo": pick["repo"], "files": pick["files"], "done": []})
             if not models:
                 raise CommandError("There is no model here yet.")
-            self.saved = {"state": "on", "goal": goal, "models": models, "exam": EXAM, "now": False, "begun": time.time()}
+            self.saved = {"state": "on", "goal": goal, "models": models, "exam": [EXAM, CODE_EXAM], "now": False, "send": bool(send), "begun": time.time()}
             self._changed()
         self.wake.set()
 
@@ -226,7 +228,7 @@ class Finder:
         had = self.workshop.results.get(key, {})
         if step in ("know", "code"):                             # only the same questions say who is better
             last = had.get(MODES[step][0]) or {}
-            return last.get("exam") == EXAM and last.get("length") == MODES[step][1]
+            return last.get("exam") == (EXAM if step == "know" else CODE_EXAM) and last.get("length") == MODES[step][1] and not (step == "know" and silent(last.get("rows")))
         return bool(had.get({"check": "quick", "tune": "tuned"}[step]))
 
     def _tick_off(self, item, step):
@@ -291,6 +293,8 @@ class Finder:
                     shop.step_aside()                            # somebody is back
             if self.closing or self.saved["state"] != "on":
                 return False
+            if self.saved.get("send") and self.send:
+                self.send()
             if shop.how == "ready":
                 return self._tick_off(item, step)
             if shop.how == "stopped":
@@ -323,8 +327,8 @@ class Finder:
         quick, tuned, quiz, code = had.get("quick") or {}, had.get("tuned") or {}, (had.get("quiz") or {}).get("rows"), (had.get("code") or {}).get("rows")
         return {"key": item["key"], "name": item["name"], "speed": quick.get("writing") or 0, "right": quick.get("right", 0), "of": quick.get("of", 0),
                 "gain": tuned.get("gain") if tuned.get("better") else None, "tuned": bool(tuned),
-                "knows": sum(r["right"] for r in quiz) / len(quiz) if quiz else None,
-                "solved": sum(bool(r["passed_on"]) for r in code) / len(code) if code else None, "tries": sum(r["passed_on"] or 3 for r in code or ()), "seconds": sum(r.get("seconds", 0) for r in code or ())}
+                "knows": sum(r["right"] for r in quiz) / len(quiz) if quiz and not silent(quiz) else None,
+                "solved": min(1, sum(bool(r["passed_on"]) for r in code) / min(8, len(code))) if code else None, "graded": graded(code), "programs": sum(bool(r["passed_on"]) for r in code or ()), "asked": len(code or ()), "big": bool(had.get("big")), "tries": sum(r["passed_on"] or 3 for r in code or ()), "seconds": sum(r.get("seconds", 0) for r in code or ())}
 
     # ------------------------------------------------------------ what the window shows
     def _changed(self):
@@ -347,13 +351,33 @@ class Finder:
             steps = self._steps(item)
             whole += sum(STEPS[s][1] for s in steps)
             over += sum(STEPS[s][1] for s in steps if s in item["done"] or item.get("failed"))
-            rows.append({"key": item["key"], "name": item["name"], "failed": item.get("failed", ""), "usable": "check" in item["done"],
+            rows.append({"key": item["key"], "name": item["name"], "failed": item.get("failed", ""), "big": bool(self.workshop.results.get(item["key"], {}).get("big")), "usable": "check" in item["done"],
                          "steps": [{"id": s, "name": STEPS[s][0], "state": "done" if s in item["done"] else "now" if self.doing == (item["key"], s) or s == "get" and saved["state"] == "on" else "later"} for s in steps]})
         _, step = self._next()
         rated = [self._row(i) for i in saved["models"] if not i.get("failed")] if saved["state"] == "done" else []      # chosen anew each time: a newer version may weigh them better
         found = {r["key"]: r for r in (self._row(i) for i in saved["models"] if i["key"] and "check" in i["done"])}
         return {"state": saved["state"], "goal": saved["goal"], "problem": saved.get("problem", ""), "waits": self.waits if saved["state"] == "on" else "", "now": saved["now"], "models": rows, "step": step,
                 "weight": STEPS[step][1] / whole if step else 0, "part": over / whole, "chosen": self._chosen(rated), "found": found, "ready": any(r["usable"] for r in rows)}
+
+
+def silent(rows):
+    """It gave hardly any answer at all: then the test went wrong, and says nothing about the model."""
+    return bool(rows) and sum("answer" in r and not r["answer"] for r in rows) > len(rows) / 2
+
+
+def graded(rows):
+    """From 0 to 1. Right at once is worth twice as much as right after a hint, and a program that gets most texts right more than one that gets none."""
+    def one(r):
+        whole = r.get("of")
+        if not whole:                                            # an older result, which kept only whether it was solved
+            return {1: 1, 2: 0.5}.get(r["passed_on"], 0)
+        return ((r.get("tries") or [{"passed": 0}])[0]["passed"] + r.get("passed", 0)) / whole / 2
+    return sum(map(one, rows)) / len(rows) if rows else None
+
+
+def skill(row):
+    """How well it writes programs, from 0 to 1."""
+    return row.get("graded") or 0
 
 
 def sense(row):
@@ -369,7 +393,8 @@ def choose(rows):
     pleasant = [r for r in able if r["speed"] >= SLOW] or able
     top = max(map(sense, pleasant))
     chat = max((r for r in pleasant if sense(r) >= top - 0.07), key=lambda r: r["speed"])
-    code = max(able, key=lambda r: (r["solved"] or 0, -r["tries"], -r["seconds"]))
+    lead = max(map(skill, pleasant))
+    code = max((r for r in pleasant if skill(r) >= lead - 0.05), key=lambda r: (r["speed"], skill(r)))
     best = max(map(sense, able))
     quick = max((r for r in able if sense(r) >= best - 0.3), key=lambda r: (sense(r) ** 2 * r["speed"], r["speed"]))
     return {"chat": chat["key"], "code": code["key"], "quick": quick["key"]}
