@@ -2,6 +2,23 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.27.0
+
+Curlicue has a window of its own now. Before, it borrowed one from Edge.
+
+### New
+- The app is called Curlicue everywhere, also in the Task Manager. Parts named WebView2 run beneath it: that is the piece of Windows that draws the pages
+- The window opens where you left it, in the same size
+- The microphone starts when you click it, without a question that shows a number instead of a name
+- If something goes wrong, the window says so in plain words
+- Does the new window not start on your computer? Then Curlicue opens in the old one by itself
+
+### Changed
+- Your chats, pictures, models and settings stay. What the old window itself remembered starts afresh: high scores in the toys, the voice, running timers, and the model you used last
+
+### Fixed
+- Curlicue closes only its own window before an update, never another one with the same name
+
 ## 1.26.0
 
 Finding the best model for writing code is a real contest now. If you compared your models before, compare them again: only the programs are new.

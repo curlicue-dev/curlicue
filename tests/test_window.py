@@ -63,6 +63,26 @@ class Choosing(unittest.TestCase):
         self.assertIs(one.window, edge)
         self.assertFalse(one.window_closed())
 
+    def test_edge_when_ours_stays_empty(self):
+        edge, stuck = Ended(None), Ended(None)
+        one = self.harness(lambda _: stuck, lambda _: edge)
+        self.assertFalse(one.window_closed())
+        self.assertIs(one.window, stuck)
+        one.opened -= main.PATIENCE + 1
+        with mock.patch.object(main, "close_window") as closed:
+            self.assertFalse(one.window_closed())
+        closed.assert_called_once_with(stuck)
+        self.assertIs(one.window, edge)
+
+    def test_a_window_that_showed_something_stays_ours(self):
+        edge = mock.Mock()
+        one = self.harness(lambda _: Ended(None), edge)
+        one.store.listeners = [1]
+        one.window_closed()
+        one.store.listeners, one.opened = [], one.opened - main.PATIENCE - 1
+        one.window_closed()
+        edge.assert_not_called()
+
     def test_closed_by_the_user_is_closed(self):
         edge = mock.Mock()
         one = self.harness(lambda _: Ended(0), edge)
@@ -82,6 +102,28 @@ class Memory(unittest.TestCase):
 
 
 class Real(unittest.TestCase):
+    def test_without_webview2_it_says_so_at_once(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            done = subprocess.run([str(config.WINDOW), "http://127.0.0.1:9/", folder, "-9000,-9000"], stderr=subprocess.DEVNULL, timeout=20, env={**os.environ, "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER": folder})
+            self.assertEqual(3, done.returncode)
+
+    def test_no_address_when_the_app_has_stopped(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            window = subprocess.Popen([str(config.WINDOW), "http://127.0.0.1:9/", folder, "-9000,-9000"], stderr=subprocess.DEVNULL)
+            try:
+                end, title = time.monotonic() + 15, ""
+                while time.monotonic() < end and window.poll() is None and not title:
+                    title = "Curlicue" if taskbar._windows("Curlicue", window.pid) else ""
+                    time.sleep(0.05)
+                time.sleep(2)
+                if window.poll() == 3:
+                    self.skipTest("There is no WebView2 on this computer")
+                self.assertFalse(taskbar._windows("127.0.0.1:9"))
+                self.assertTrue(title)
+            finally:
+                window.kill()
+                window.wait()
+
     def test_it_opens_keeps_what_it_stores_and_stays_with_our_pages(self):
         said, asked = [], []
 
@@ -130,7 +172,9 @@ class Real(unittest.TestCase):
                         self.assertTrue(wait(lambda: said, 5))
                         self.assertEqual([{"full": on}], said)
                     said.clear()
-                    taskbar.close("Curlicue window test")
+                    with mock.patch.object(taskbar, "_windows", side_effect=taskbar._windows) as looked:
+                        taskbar.close("Curlicue window test", window.pid)
+                    looked.assert_called_once_with(process=window.pid)      # never another window that has the same title
                     self.assertEqual(0, window.wait(15))
                 finally:
                     if window.poll() is None:

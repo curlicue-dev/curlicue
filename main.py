@@ -24,6 +24,7 @@ from harness.server import ControlCentre
 from harness.store import Store
 from harness.updater import Updater
 
+PATIENCE = 45                                            # seconds for our own window to show the first page. After that Edge does it
 GRACE = 8                                                # seconds for a new window to get in touch
 RUNNING_FILE = config.DATA_DIR / "running.json"
 EDGE_FLAGS = ["--window-size=1440,900", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync",
@@ -101,14 +102,18 @@ class Harness:
     def show_window(self):
         address = self.centre.launch_address()
         self.window = self.own and open_window(address) or None
-        self.own = bool(self.window)
+        self.own, self.seen = bool(self.window), False
         self.window, self.opened = self.window or open_edge(address), time.monotonic()
         taskbar.mark_soon("Curlicue", self.window.pid)
 
     def window_closed(self):
         """Edge may hand a window over to a process that is there already, and then the one we started ends at once. So a page that listens counts as well."""
-        if self.own and self.window.poll() and not self.store.listeners and time.monotonic() - self.opened < 30:
-            self.own = False                             # it ended with an error before it showed anything: no WebView2 on this computer, or it is blocked
+        self.seen = self.seen or bool(self.store.listeners)
+        stuck = self.window.poll() is None and time.monotonic() - self.opened > PATIENCE
+        if self.own and not self.seen and (self.window.poll() or stuck):
+            self.own = False                             # it ended with an error or stayed empty: no WebView2 on this computer, or it is blocked
+            if stuck:
+                close_window(self.window)
             self.show_window()
             return False
         return self.window.poll() is not None and not self.store.listeners and time.monotonic() - self.opened > GRACE
@@ -186,7 +191,7 @@ def check():
 
 def close_window(window):
     """Asks the window to close, as if its cross was pressed."""
-    taskbar.close("Curlicue")
+    taskbar.close("Curlicue", window.pid)
     if window.poll() is None:
         subprocess.run(["taskkill", "/PID", str(window.pid)], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
         try:

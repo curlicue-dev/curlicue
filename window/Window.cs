@@ -8,11 +8,13 @@ class Window : Form {
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SetCurrentProcessExplicitAppUserModelID(string id);
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr kind);
     readonly WebView2 view = new WebView2(); readonly Uri home; readonly string folder; readonly bool away; bool full; float sharp = 1; FormBorderStyle border; FormWindowState state;
+    bool lost; static readonly string[] Unwanted = { "back", "forward", "reload", "saveAs", "print", "share", "createQrCode", "webCapture", "inspectElement", "other" };
+    const string Lost = "<!doctype html><meta charset=utf-8><title>Curlicue</title><body style='margin:0;height:100vh;display:grid;place-content:center;text-align:center;background:#161411;color:#f4efe4;font:18px Segoe UI,sans-serif'><h1 style='font:500 40px Constantia,Georgia,serif;margin:0 0 12px'>Curlicue has stopped.</h1><p style='margin:0;color:#c4bcab'>Close this window and open Curlicue again.</p>";
     Window(string address, string data, string place) {
         home = new Uri(address); folder = data; away = place != null; Text = "Curlicue"; BackColor = Color.FromArgb(22, 20, 17); 
         Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location); StartPosition = FormStartPosition.Manual;
         using (var g = Graphics.FromHwnd(IntPtr.Zero)) sharp = g.DpiX / 96f; MinimumSize = new Size((int)(420 * sharp), (int)(420 * sharp)); Place(); if (away) { var at = place.Split(','); WindowState = FormWindowState.Normal; Location = new Point(int.Parse(at[0]), int.Parse(at[1])); }
-        view.Dock = DockStyle.Fill; view.DefaultBackgroundColor = BackColor; view.KeyDown += (s, e) => { if (e.KeyCode == Keys.F11) { e.Handled = true; Full(!full); } }; Controls.Add(view); Load += async (s, e) => await Begin();
+        view.Dock = DockStyle.Fill; view.DefaultBackgroundColor = BackColor; view.KeyDown += (s, e) => { if (e.KeyCode == Keys.F11) { e.Handled = true; Full(!full); } if (e.Control && !e.Alt && (e.KeyCode == Keys.P || e.KeyCode == Keys.S)) e.Handled = true; /* a printed or saved page would carry the address */ }; Controls.Add(view); Load += async (s, e) => await Begin();
     }
     string Note { get { return Path.Combine(folder, "place.txt"); } }
     /// Where it was the last time, if that is still on a screen. Otherwise in the middle, 1440 x 900 or what fits.
@@ -39,13 +41,17 @@ class Window : Form {
         try {
             var made = await CoreWebView2Environment.CreateAsync(null, folder, new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required --disable-features=msEdgeSidebarV2,Translate"));
             await view.EnsureCoreWebView2Async(made); var web = view.CoreWebView2; var set = web.Settings;
-            set.AreDevToolsEnabled = false; set.IsStatusBarEnabled = false; set.IsPasswordAutosaveEnabled = false; set.IsGeneralAutofillEnabled = false; set.AreHostObjectsAllowed = false; set.IsWebMessageEnabled = false; set.IsSwipeNavigationEnabled = false;
+            set.AreDevToolsEnabled = false; set.IsStatusBarEnabled = false; set.IsBuiltInErrorPageEnabled = false; set.IsPasswordAutosaveEnabled = false; set.IsGeneralAutofillEnabled = false; set.AreHostObjectsAllowed = false; set.IsWebMessageEnabled = false; set.IsSwipeNavigationEnabled = false;
             web.DocumentTitleChanged += (s, e) => { Text = string.IsNullOrWhiteSpace(web.DocumentTitle) ? "Curlicue" : web.DocumentTitle; };
             web.ContainsFullScreenElementChanged += (s, e) => Full(web.ContainsFullScreenElement);
-            web.NavigationStarting += (s, e) => { if (!Ours(e.Uri) && e.Uri != "about:blank") { e.Cancel = true; if (e.IsUserInitiated) Outside(e.Uri); } };
+            web.NavigationStarting += (s, e) => { if (!Ours(e.Uri) && e.Uri != "about:blank" && !(lost && e.Uri.StartsWith("data:"))) { e.Cancel = true; if (e.IsUserInitiated) Outside(e.Uri); } };
             web.NewWindowRequested += (s, e) => { if (Ours(e.Uri)) return; e.Handled = true; if (e.IsUserInitiated) Outside(e.Uri); };
             // Only our own pages listen, and only after a click on the microphone. What a model wrote is shown in a sealed frame and never gets this far.
-            web.PermissionRequested += (s, e) => { if (!Ours(e.Uri)) e.State = CoreWebView2PermissionState.Deny; else if (e.PermissionKind == CoreWebView2PermissionKind.Microphone || e.PermissionKind == CoreWebView2PermissionKind.ClipboardRead || e.PermissionKind == CoreWebView2PermissionKind.MultipleAutomaticDownloads || e.PermissionKind == CoreWebView2PermissionKind.Notifications) e.State = CoreWebView2PermissionState.Allow; };
+            web.PermissionRequested += (s, e) => { var kind = e.PermissionKind; e.State = Ours(e.Uri) && (kind == CoreWebView2PermissionKind.Microphone || kind == CoreWebView2PermissionKind.ClipboardRead || kind == CoreWebView2PermissionKind.MultipleAutomaticDownloads || kind == CoreWebView2PermissionKind.Notifications) ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny; };
+            // No page of the browser with an address on it: neither when the app has ended, nor in the menu of the right button
+            web.NavigationCompleted += (s, e) => { if (e.IsSuccess || lost || e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return; lost = true; web.NavigateToString(Lost); };
+            web.ContextMenuRequested += (s, e) => { for (int i = e.MenuItems.Count - 1; i >= 0; i--) if (Array.IndexOf(Unwanted, e.MenuItems[i].Name) >= 0) e.MenuItems.RemoveAt(i); };
+            web.ProcessFailed += (s, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) Environment.Exit(3); if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) web.Reload(); };
             web.WindowCloseRequested += (s, e) => Close(); web.Navigate(home.AbsoluteUri);
         } catch (Exception problem) { Console.Error.WriteLine(problem); Environment.Exit(3); }          // the app takes the Edge window then
     }

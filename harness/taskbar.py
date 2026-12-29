@@ -137,9 +137,9 @@ def to_front(number):
     return True
 
 
-def close(title):
-    """Presses the cross of the windows with this title."""
-    for window in _windows(title):
+def close(title, process=0):
+    """Presses the cross of the windows of this process. If it has none, because Edge handed its window over, of those with this title."""
+    for window in process and _windows(process=process) or _windows(title):
         ctypes.WinDLL("user32").PostMessageW(wintypes.HWND(window), 0x10, wintypes.WPARAM(0), wintypes.LPARAM(0))
 
 
