@@ -16,7 +16,10 @@ import main
 from harness import monitor, taskbar
 
 PAGE = b"""<!doctype html><title>Curlicue window test</title><body><script>const say = (o) => fetch("/said", { method: "POST", body: JSON.stringify(o) });
-addEventListener("window-full", (e) => say({ full: e.detail })); say({ open: true, seen: localStorage.seen || "", wide: innerWidth }); localStorage.seen = "yes"; location.href = "https://example.invalid/";</script>"""
+addEventListener("window-full", (e) => say({ full: e.detail })); say({ open: true, seen: localStorage.seen || "", wide: innerWidth }); localStorage.seen = "yes";
+const hear = 'navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => { s.getTracks().forEach((t) => t.stop()); return "yes"; }, (e) => e.name)', frame = document.createElement("iframe");
+Promise.race([eval(hear), new Promise((r) => setTimeout(r, 6000, "asked"))]).then((mic) => say({ mic })); addEventListener("message", (e) => say({ sealed: e.data }));
+frame.sandbox = "allow-scripts"; frame.srcdoc = `<script>(navigator.mediaDevices ? ${hear} : Promise.resolve("none")).then((x) => parent.postMessage(x, "*"))<\\/script>`; document.body.append(frame); location.href = "https://example.invalid/";</script>"""
 
 
 class Ended:
@@ -109,13 +112,18 @@ class Real(unittest.TestCase):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             for turn in (1, 2):
-                window = subprocess.Popen([str(config.WINDOW), f"http://127.0.0.1:{server.server_port}/", folder, "-9000,-9000"], stderr=subprocess.PIPE)
+                window = subprocess.Popen([str(config.WINDOW), f"http://127.0.0.1:{server.server_port}/", folder, "-9000,-9000"], stderr=subprocess.PIPE,
+                                          env={**os.environ, "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--use-fake-device-for-media-stream"})      # no real microphone
                 try:
                     if not wait(lambda: len(said) or window.poll() is not None) or window.poll() == 3:
                         self.skipTest("There is no WebView2 on this computer")
                     self.assertEqual({"open": True, "seen": "" if turn == 1 else "yes"}, {k: said[0][k] for k in ("open", "seen")})
                     self.assertGreater(said[0]["wide"], 380)
                     self.assertTrue(wait(lambda: taskbar._windows("Curlicue window test"), 5))
+                    self.assertTrue(wait(lambda: len(said) >= 3, 10), said)
+                    heard = {k: v for one in said for k, v in one.items()}
+                    self.assertEqual("yes", heard["mic"], "our own page gets the microphone without a question that shows an address")
+                    self.assertNotEqual("yes", heard["sealed"], "a page in a sealed frame does not")
                     for on in (True, False):                     # the button in the app presses F11
                         said.clear()
                         self.assertTrue(taskbar.full_screen("Curlicue window test"))

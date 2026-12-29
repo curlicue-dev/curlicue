@@ -44,7 +44,8 @@ class Window : Form {
             web.ContainsFullScreenElementChanged += (s, e) => Full(web.ContainsFullScreenElement);
             web.NavigationStarting += (s, e) => { if (!Ours(e.Uri) && e.Uri != "about:blank") { e.Cancel = true; if (e.IsUserInitiated) Outside(e.Uri); } };
             web.NewWindowRequested += (s, e) => { if (Ours(e.Uri)) return; e.Handled = true; if (e.IsUserInitiated) Outside(e.Uri); };
-            web.PermissionRequested += (s, e) => { if (!Ours(e.Uri)) e.State = CoreWebView2PermissionState.Deny; else if (e.PermissionKind == CoreWebView2PermissionKind.ClipboardRead || e.PermissionKind == CoreWebView2PermissionKind.MultipleAutomaticDownloads || e.PermissionKind == CoreWebView2PermissionKind.Notifications) e.State = CoreWebView2PermissionState.Allow; };
+            // Only our own pages listen, and only after a click on the microphone. What a model wrote is shown in a sealed frame and never gets this far.
+            web.PermissionRequested += (s, e) => { if (!Ours(e.Uri)) e.State = CoreWebView2PermissionState.Deny; else if (e.PermissionKind == CoreWebView2PermissionKind.Microphone || e.PermissionKind == CoreWebView2PermissionKind.ClipboardRead || e.PermissionKind == CoreWebView2PermissionKind.MultipleAutomaticDownloads || e.PermissionKind == CoreWebView2PermissionKind.Notifications) e.State = CoreWebView2PermissionState.Allow; };
             web.WindowCloseRequested += (s, e) => Close(); web.Navigate(home.AbsoluteUri);
         } catch (Exception problem) { Console.Error.WriteLine(problem); Environment.Exit(3); }          // the app takes the Edge window then
     }
