@@ -19,6 +19,7 @@ Finding the best model for writing code is a real contest now. If you compared y
 - Every model that can think does so on its first try. Before, some did and some did not, which was not fair
 - A model that thinks although it was told not to gave only empty answers in the knowledge test, and got zero. It gets room to answer now
 - A program that was cut off in the middle is not taken for a finished one any more
+- Mahjong: now and then the last four tiles could not be taken away, however often you mixed them
 - Plans of the Agent for programs that sort, rename or find files work with real files, not with pretend ones, and show what they will do before they do it
 
 ## 1.25.1

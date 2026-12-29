@@ -97,11 +97,11 @@ function drawFace(p, kind, twin) {
 }
 function mahjongToy(w, tall) {
   const z = clamp(Math.min(w / 860, tall / 560) * 16, 11.5, 22), bar = z * 2.9, record = scores("mahjong"), keys = buttons(z), bits = sparks(), looks = new Map();
-  let which = tall < 380 || w < 620 ? 0 : Math.random() < 0.5 ? 1 : 0, tiles, order, TW, TH, D, ox, oy, picked = null, gone = [], flying = [], mine = false, wait = 1, clock = 0, tip = null, shaking = null, helped = false, done = false, best = false, born = 0;
+  let which = tall < 380 || w < 620 ? 0 : Math.random() < 0.5 ? 1 : 0, tiles, order, TW, TH, D, ox, oy, picked = null, gone = [], flying = [], mine = false, wait = 1, clock = 0, tip = null, shaking = null, helped = false, done = false, best = false, born = 0, ended = 0, again = 0;
   function begin() {
     const L = LAYOUTS[which].spots, cols = Math.max(...L.map((t) => t.x)) + 1, rows = Math.max(...L.map((t) => t.y)) + 1, deep = Math.max(...L.map((t) => t.z)); TW = Math.min((w * 0.95) / (cols + deep * 0.11 + 0.2), (tall - bar - 14) / (rows * 1.3 + deep * 0.11 + 0.2)); TH = TW * 1.3; D = TW * 0.12; ox = -(cols * TW) / 2 + deep * D / 2; oy = -tall / 2 + (tall - bar - rows * TH) / 2 + deep * D / 2;
     const pairs = L.length / 2, kinds = Array.from({ length: pairs }, (_, i) => i % 36); do { tiles = L.map((t) => ({ ...t })); order = faces(tiles, kinds); } while (!order); const seen = {}; for (const t of tiles) { seen[t.kind] = (seen[t.kind] || 0) + 1; t.twin = seen[t.kind] - 1; } looks.clear();
-    tiles.sort((a, b) => a.z - b.z || a.y - b.y || a.x - b.x); picked = tip = null; gone = []; flying = []; done = false; helped = false; best = false; clock = 0; born = 0;
+    tiles.sort((a, b) => a.z - b.z || a.y - b.y || a.x - b.x); picked = tip = null; gone = []; flying = []; done = false; helped = false; best = false; clock = 0; born = 0; ended = again = 0;
   }
   begin();
   const spot = (t) => [ox + t.x * TW - t.z * D, oy + t.y * TH - t.z * D], sharp = Math.min(2.5, Math.max(1.2, 1100 / tall));
@@ -119,10 +119,10 @@ function mahjongToy(w, tall) {
   }
   /** Answers false, with every tile as it was, when no order works out. */
   function mixed() { const before = tiles.map((t) => t.kind), kinds = []; const count = {}; for (const t of tiles) count[t.kind] = (count[t.kind] || 0) + 1; for (const [k, n] of Object.entries(count)) for (let i = 0; i < n / 2; i++) kinds.push(Number(k)); for (let k = 0; k < 200; k++) { const found = faces(tiles, kinds); if (found) { const seen = {}; for (const t of tiles) { seen[t.kind] = (seen[t.kind] || 0) + 1; t.twin = seen[t.kind] - 1; } looks.clear(); order = found; can = picked = tip = null; born = 0.4; sfx.whoosh(0.3); return true; } } tiles.forEach((t, i) => { t.kind = before[i]; }); return false; }
-  /** Tiles that lie on each other may have no order that works out. Then pairs come back until there is one. */
+  /** Tiles that lie on each other may have no order that works out. Then pairs come back until there is one. When the last four are all the same, mixing them changes nothing, and the same end comes again: so each time one pair more comes back. */
   function act(id) {
     if (id === "tip") { const c = chances(); if (c.length) { tip = any(c); clock = 0; helped = true; sfx.tick(5, 0.2); } } else if (id === "back" && gone.length) { const pair = gone.pop(); tiles.push(...pair); tiles.sort((a, b) => a.z - b.z || a.y - b.y || a.x - b.x); flying = []; can = null; tip = picked = null; sfx.tock(2, 0.2); }
-    else if (id === "mix") { while (!mixed() && gone.length) act("back"); } else if (id === "new") { which = (which + 1) % 2; can = null; begin(); sfx.whoosh(0.3); }
+    else if (id === "mix") { if (!chances().length) { again = tiles.length === ended ? again + 1 : 0; ended = tiles.length; for (let k = 0; k < again && gone.length; k++) act("back"); } while (!mixed() && gone.length) act("back"); } else if (id === "new") { which = (which + 1) % 2; can = null; begin(); sfx.whoosh(0.3); }
   }
   return {
     now: () => ({ left: tiles.length, mine, done, pairs: chances().map((p) => p.map((t) => { const [x, y] = spot(t); return [x + TW * 0.3, y + TH * 0.3]; })), stuck: !done && !chances().length, picked: Boolean(picked), buttons: keys.list().map((b) => [b.id, b.x, b.y, b.on]) }),
