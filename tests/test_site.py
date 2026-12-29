@@ -118,6 +118,9 @@ class OnAScreen(unittest.TestCase):
             tab.call("Emulation.setDeviceMetricsOverride", width=size[0], height=size[1], deviceScaleFactor=1, mobile=True)
             tab.call("Emulation.setTouchEmulationEnabled", enabled=True)
             tab.call("Emulation.setUserAgentOverride", userAgent="Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)")
+        # what the squirrel's throw is told, picture by picture
+        tab.call("Page.addScriptToEvaluateOnNewDocument", source="""{ const P = WebGL2RenderingContext.prototype, find = P.getUniformLocation, tell = P.uniform1f; let toss; window.tosses = [];
+            P.getUniformLocation = function (p, name) { const at = find.call(this, p, name); if (name === "uToss") toss = at; return at; }; P.uniform1f = function (at, v) { if (at && at === toss) window.tosses.push(v); return tell.call(this, at, v); }; }""")
         tab.open(Site.origin + "/index.html")
         wait("document.querySelector('#storm')?.children.length > 20")
         js("document.documentElement.style.scrollBehavior = 'auto'")
@@ -132,6 +135,11 @@ class OnAScreen(unittest.TestCase):
 
     def test_on_a_pc(self):
         js, wait = self.walk((1366, 768))
+        wait("window.tosses.some((v) => v >= 1)", 20)
+        thrown = js("window.tosses.slice(0, window.tosses.findIndex((v) => v >= 1) + 1)")
+        first = next(v for v in thrown if v)
+        self.assertLess(first, 0.12, "the first throw starts at its beginning")
+        self.assertEqual(sorted(thrown), thrown)
         self.grows(js, wait)
         # the words nobody wants to learn fall away, and come back
         js("document.querySelector('#find').click()")
