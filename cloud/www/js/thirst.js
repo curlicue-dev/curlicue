@@ -4,7 +4,7 @@ const still = matchMedia("(prefers-reduced-motion: reduce)"), SEEN = [[2014, 21.
 const people = (billions) => Math.floor(billions * 1000 / (DAY * 365));
 export function thirst(canvas) {
   const pen = canvas.getContext("2d"); let w = 0, high = 0, small = false, part = still.matches ? 1 : 0, seen = false, last = 0, drops = [], pokes = [];
-  const pad = () => small ? 16 : clamp(w * 0.07, 40, 130), floor = () => high - (small ? 74 : 84), px = (year) => pad() + (year - 2014) / 14 * (w - pad() * 2), py = (v) => floor() - v / TOP * (floor() - 26);
+  const pad = () => Math.max(20, w * 0.04, (w - 1240) / 2), floor = () => high - (small ? 74 : 84), px = (year) => pad() + (year - 2014) / 14 * (w - pad() * 2), py = (v) => floor() - v / TOP * (floor() - 26);
   /** Billions of litres in a year, for the lower and the upper edge. Outside of the years it stays level. */
   const at = (year, end) => year <= 2014 ? 21.2 : year <= 2023 ? 21.2 + (year - 2014) / 9 * 44.8 : 66 + (Math.min(year, 2028) - 2023) / 5 * (end - 66);
   const wave = (x, t) => still.matches ? 0 : Math.sin(x * 0.013 + t * 1.3) * 2.6 + Math.sin(x * 0.031 - t * 1.9) * 1.5 + pokes.reduce((sum, p) => { const far = Math.abs(x - p.x), age = t - p.t; return sum + Math.exp(-Math.abs(far - age * 150) / 26) * Math.exp(-age * 1.5) * Math.cos((far - age * 150) * 0.09) * 15; }, 0);
@@ -18,6 +18,8 @@ export function thirst(canvas) {
     if (part > 0.65) { pen.setLineDash([7, 7]); pen.strokeStyle = "#cfe2f2"; pen.beginPath(); upper.filter(([x]) => x >= px(2023)).forEach(([x, y], i) => i ? pen.lineTo(x, y) : pen.moveTo(x, y)); pen.stroke(); pen.setLineDash([]); }
     for (const d of drops) { pen.fillStyle = `rgb(207 226 242 / ${clamp(d.life, 0, 0.6)})`; pen.beginPath(); pen.arc(d.x, d.y, d.r, 0, 7); pen.fill(); }
     pen.textAlign = "left"; pen.fillStyle = "#c4bcab"; pen.font = `${small ? 14 : 17}px "Segoe UI", system-ui, sans-serif`; pen.fillText(small ? "Water for US data centres," : "Water that data centres in the US use, in billions of litres a year", pad(), 24); if (small) pen.fillText("billions of litres a year", pad(), 44);
+    // before the first and after the last year there are no numbers: the water fades away
+    pen.save(); pen.globalCompositeOperation = "destination-out"; for (const [from, to] of [[px(2028) + 6, w], [px(2014) - 6, 0]]) { const fade = pen.createLinearGradient(from, 0, to, 0); fade.addColorStop(0, "rgb(0 0 0 / 0)"); fade.addColorStop(1, "#000"); pen.fillStyle = fade; pen.fillRect(Math.min(from, to), 50, Math.abs(to - from), F - 50); } pen.restore();
     // what is known, with its year
     for (const [year, v] of SEEN) {
       const show = clamp((part * 14 + 2014 - year) * 1.2 + (year === 2014 ? 0.4 : 0), 0, 1); if (!show) continue; const first = year === 2014, x = px(year), y = py(v) + wave(x, t), up = first ? (small ? 96 : 118) : small ? 42 : 62;

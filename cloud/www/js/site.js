@@ -7,6 +7,17 @@ const $ = (s, from = document) => from.querySelector(s), all = (s, from = docume
 const near = (node, run, margin = "0px") => new IntersectionObserver((seen, eye) => { if (seen.some((e) => e.isIntersecting)) { eye.disconnect(); run(); } }, { rootMargin: margin }).observe(node);
 thirst($("#thirst"));
 
+// ---------------------------------------------------------------- who could drink the water: one figure is a million people
+{
+  const PEOPLE = 60, crowd = $("#crowd"), body = "M12 0a5 5 0 1 1 0 10a5 5 0 0 1 0-10M8 12h8a6 6 0 0 1 6 6v11a2 2 0 0 1-4 0V19h-1v29a2.3 2.3 0 0 1-4.6 0V32h-.8v16a2.3 2.3 0 0 1-4.6 0V19H6v10a2 2 0 0 1-4 0V18a6 6 0 0 1 6-6z", NS = "http://www.w3.org/2000/svg";
+  for (let i = 0; i < PEOPLE; i++) {
+    const one = document.createElementNS(NS, "svg"); one.setAttribute("viewBox", "0 0 24 51"); one.style.transitionDelay = `${i * 28}ms`;
+    for (const kind of ["dry", "wet"]) { const p = document.createElementNS(NS, "path"); p.setAttribute("d", body); p.setAttribute("class", kind); if (kind === "wet") p.style.transitionDelay = `${500 + i * 45}ms`; one.append(p); }
+    crowd.append(one);
+  }
+  near(crowd, () => crowd.classList.add("in"), "0px 0px -18% 0px");
+}
+
 let light = null; try { light = line($("#line"), all("[data-line]")); } catch (error) { console.warn(error); }
 if (!light) $("#line").replaceWith(Object.assign(document.createElement("img"), { id: "line", src: "/icon.svg", alt: "", style: "opacity:.12;object-fit:contain" }));
 

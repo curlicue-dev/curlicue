@@ -60,6 +60,7 @@ class Website(unittest.TestCase):
         for text in (page, readme):
             self.assertIn("66 billion", text)
             self.assertIn(f"{66e9 // (3 * 365) // 1e6:.0f} million people", text)
+        self.assertIn(f"PEOPLE = {66e9 // (3 * 365) // 1e6:.0f},", (cloud.HOME / "cloud/www/js/site.js").read_text("utf-8"))
         self.assertRegex(readme, r"21 billion litres .* 2014 and 66 billion in 2023, .* 124 billion in 2028")
 
     def test_the_site_is_closed_until_it_is_opened(self):
