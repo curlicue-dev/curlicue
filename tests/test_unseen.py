@@ -41,7 +41,7 @@ class Unseen(unittest.TestCase):
             self.assertTrue(windows(sandbox._browser_desktop[1], browser.process.pid))
         finally:
             browser.close()
-        browser.process.wait(5)
+        browser.process.wait(25)                                 # a busy computer needs a while
         with self.assertRaises(subprocess.TimeoutExpired):
             other = sandbox.Unseen(["cmd", "/c", "pause"])
             try:

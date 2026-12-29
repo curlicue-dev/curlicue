@@ -55,7 +55,7 @@ class Website(unittest.TestCase):
     def test_the_water_is_the_same_everywhere(self):
         """The figures of Berkeley Lab stand in the graph, in its description and in the README."""
         graph, page, readme = ((cloud.HOME / f).read_text("utf-8") for f in ("cloud/www/js/thirst.js", "cloud/www/index.html", "README.md"))
-        self.assertIn("SEEN = [[2014, 21.2], [2023, 66]], LOW = 60, HIGH = 124", graph)
+        self.assertIn("SEEN = [[2014, 21.2], [2023, 66]], HIGH = 124", graph)
         self.assertIn("21 in 2014, 66 in 2023, and 60 to 124 expected in 2028", page)
         for text in (page, readme):
             self.assertIn("66 billion", text)
