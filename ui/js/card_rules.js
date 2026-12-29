@@ -130,11 +130,13 @@ export function leaves() {
 }
 export class LastLeaf {
   constructor(players = 4) {
-    this.stock = leaves(); this.hands = Array.from({ length: players }, () => this.stock.splice(-7)); this.pile = []; this.way = 1; this.turn = 0; this.drawn = null; this.winner = -1;
+    this.stock = leaves(); this.hands = Array.from({ length: players }, () => this.stock.splice(-7)); this.pile = []; this.way = 1; this.turn = 0; this.drawn = null; this.winner = -1; this.owed = 0;      // owed: cards that +2 and +4 have piled up for the one whose turn it is
     const first = this.stock.findIndex((c) => c.n < 10); this.pile.push(...this.stock.splice(first, 1)); this.leaf = this.top.leaf;
   }
   get top() { return this.pile[this.pile.length - 1]; }
-  fits(c) { return c.leaf < 0 || c.leaf === this.leaf || c.n === this.top.n; }
+  fits(c) { if (this.owed) return this.answers(c); return c.leaf < 0 || c.leaf === this.leaf || c.n === this.top.n; }
+  /** A +2 can be passed on with a +2 or a +4, and a +4 with a +4. */
+  answers(c) { return c.n === FOUR || (c.n === TWO && this.top.n === TWO); }
   after(steps = 1) { const n = this.hands.length; return (((this.turn + this.way * steps) % n) + n) % n; }
   take(who, many) {
     const got = [];
@@ -148,11 +150,12 @@ export class LastLeaf {
     const said = { who: this.turn, card, hit: -1, got: [] };
     if (!hand.length) { this.winner = this.turn; return said; }
     if (card.n === TURN) { this.way = -this.way; if (this.hands.length === 2) { said.hit = this.after(); return said; } }
-    if (card.n === SKIP || card.n === TWO || card.n === FOUR) { said.hit = this.after(); said.got = this.take(said.hit, card.n === TWO ? 2 : card.n === FOUR ? 4 : 0); this.turn = this.after(2); } else this.turn = this.after();
+    if (card.n === TWO || card.n === FOUR) { this.owed += card.n === TWO ? 2 : 4; said.hit = this.after(); if (this.hands[said.hit].some((c) => this.answers(c))) { this.turn = said.hit; return said; } said.got = this.take(said.hit, this.owed); this.owed = 0; }
+    this.turn = this.after(card.n === SKIP || card.n === TWO || card.n === FOUR ? 2 : 1); if (card.n === SKIP) said.hit = this.after(-1);
     return said;
   }
-  /** One card from the stock. If it fits it may be laid at once, otherwise the turn is over. */
-  draw() { if (this.drawn || this.winner >= 0) return null; const [c] = this.take(this.turn, 1); if (c && this.fits(c)) this.drawn = c; else this.turn = this.after(); return c || null; }
+  /** One card from the stock, or all that are owed. A single one that fits may be laid at once, otherwise the turn is over. Answers the cards. */
+  draw() { if (this.drawn || this.winner >= 0) return []; const owed = this.owed; this.owed = 0; const got = this.take(this.turn, owed || 1); if (!owed && got[0] && this.fits(got[0])) this.drawn = got[0]; else this.turn = this.after(); return got; }
   pass() { if (this.drawn) { this.drawn = null; this.turn = this.after(); } }
   /** What a computer player lays, or null to draw. It counts how many cards the next one holds, but does not look at them. */
   choose() {

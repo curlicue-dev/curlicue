@@ -278,7 +278,7 @@ class _Browser:
             if not self.lock.wait_for(lambda: number in self.waiting or self.closed, timeout):
                 raise Froze(method)
             if number not in self.waiting:
-                raise CommandError("The test browser closed unexpectedly.")
+                raise CommandError(f"The test browser closed unexpectedly (exit code {self.process.poll()}, {self.job.peak_memory() // 1_000_000} MB at most).")
             reply = self.waiting.pop(number)
         if "error" in reply:
             raise CommandError(f"The test browser refused {method}: {reply['error'].get('message')}")

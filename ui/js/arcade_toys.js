@@ -1,6 +1,7 @@
 // Eleven more toys: music, fights, machines and games. How a toy works is told at the top of toys.js.
 import { any, between, cells, COLOURS, disc, rgb, sparks, ball, ink, streak, scores } from "./toybox.js";
 import { nextSong } from "./songs.js";
+import { poolToy } from "./pool_toy.js";
 import { sfx } from "./sound.js";
 
 const write = (pen, text, x, y, size, align = "center", alpha = 1, colour = "#858b92") => { pen.globalAlpha = alpha; pen.fillStyle = colour; pen.font = `600 ${size}px "Segoe UI", sans-serif`; pen.textAlign = align; pen.textBaseline = "middle"; pen.fillText(text, x, y); pen.globalAlpha = 1; };
@@ -252,28 +253,6 @@ function spaceToy(w, tall) {
   };
 }
 
-/** Pool. It looks for the easiest shot and takes it. */
-function poolToy(w, tall) {
-  const L = Math.min(w * 0.9, tall * 1.66), H = L / 2, r = L * 0.0165, hole = r * 2.05, holes = [-1, 0, 1].flatMap((x) => [-1, 1].map((y) => [x * (L / 2 + (x ? 0 : 0)), y * (H / 2 + (x ? 0 : r * 0.5))])), bits = sparks(), paints = ["#f2cb45", "#3f7fe0", "#ea5b4c", "#7d5bc0", "#e98b2a", "#3f9a5c", "#a24334", "#23211e"]; let balls, cue, wait = 0, shot = null, first = true, shots = 0, done = 0;
-  const rack = () => { cue = { x: -L * 0.25, y: 0, vx: 0, vy: 0, cue: true, n: 0 }; balls = [cue]; const order = [1, 9, 2, 10, 8, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15]; let k = 0; for (let c = 0; c < 5; c++) for (let i = 0; i <= c; i++) balls.push({ x: L * 0.2 + c * r * 1.76, y: (i - c / 2) * r * 2.03, vx: 0, vy: 0, n: order[k++], roll: between(0, 6) }); first = true; shots = 0; wait = -0.4; shot = null; done = 0; }; rack();
-  const clear = (ax, ay, bx, by, skip) => balls.every((b) => { if (skip.includes(b)) return true; const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy || 1, t = clamp(((b.x - ax) * dx + (b.y - ay) * dy) / l, 0, 1); return Math.hypot(b.x - ax - dx * t, b.y - ay - dy * t) > r * 1.98; });
-  function think() { if (first) return { a: Math.atan2(between(-0.3, 0.3) * r, 1), power: L * 2.9 }; let best = null; for (const b of balls) if (b !== cue) for (const [hx, hy] of holes) { const dx = hx * 0.985 - b.x, dy = hy * 0.985 - b.y, far = Math.hypot(dx, dy), gx = b.x - dx / far * r * 2, gy = b.y - dy / far * r * 2, cx = gx - cue.x, cy = gy - cue.y, near = Math.hypot(cx, cy) || 1, cut = (cx * dx + cy * dy) / near / far; if (cut < 0.18 || Math.abs(gx) > L / 2 - r || Math.abs(gy) > H / 2 - r || Math.abs(hx) < 1 && Math.abs(dy) < Math.abs(dx) * 0.7 || !clear(b.x, b.y, hx, hy, [b, cue]) || !clear(cue.x, cue.y, gx, gy, [b, cue])) continue; const worth = cut * 1.6 - far / L - near / L * 0.6; if (!best || worth > best.worth) best = { worth, a: Math.atan2(cy, cx), power: clamp(Math.sqrt(2 * L * 0.42 * (far / cut ** 2 + near)) * 1.22, L * 0.6, L * 1.9) }; } if (best) return best; const b = any(balls.filter((o) => o !== cue)); return { a: Math.atan2(b.y - cue.y, b.x - cue.x) + between(-0.03, 0.03), power: L * 1.3 }; }
-  return {
-    frame(pen, dt) {
-      const moving = balls.some((b) => b.vx || b.vy); if (!moving && !shot && !done) { wait += dt; if (wait > 0.25) { shot = { ...think(), t: 0 }; wait = 0; } } if (shot) { shot.t += dt * 1.7; if (shot.t >= 1) { cue.vx = Math.cos(shot.a) * shot.power; cue.vy = Math.sin(shot.a) * shot.power; sfx.clack(0.5); shot = null; first = false; shots++; } }
-      const steps = 6, h = dt / steps; for (let q = 0; q < steps && moving; q++) {
-        for (const b of balls) { const v = Math.hypot(b.vx, b.vy); if (v < L * 0.008) { b.vx = b.vy = 0; } else { const k = Math.max(0, v - (L * 0.42 + v * 0.12) * h) / v; b.vx *= k; b.vy *= k; } b.x += b.vx * h; b.y += b.vy * h; b.roll = (b.roll || 0) + v * h / r; const pocket = holes.find(([x, y]) => Math.hypot(b.x - x, b.y - y) < hole); if (pocket) { b.gone = true; b.vx = b.vy = 0; bits.add(...pocket, b.cue ? "#fff" : paints[(b.n - 1) % 8], 16, tall * 0.4); sfx.thud(0.45); if (!b.cue) sfx.chime(16 - balls.length, 0.3, 0.05); continue; } const open = holes.some(([x, y]) => Math.hypot(b.x - x, b.y - y) < hole * 1.45); if (!open && Math.abs(b.x) > L / 2 - r) { b.x = Math.sign(b.x) * (L / 2 - r); b.vx *= -0.8; sfx.tock(0, Math.min(0.25, v / L * 0.2)); } if (!open && Math.abs(b.y) > H / 2 - r) { b.y = Math.sign(b.y) * (H / 2 - r); b.vy *= -0.8; sfx.tock(0, Math.min(0.25, v / L * 0.2)); } if (Math.abs(b.x) > L * 0.55 || Math.abs(b.y) > H * 0.6) b.gone = true; }
-        for (let i = 0; i < balls.length; i++) for (let k = i + 1; k < balls.length; k++) { const a = balls[i], b = balls[k]; if (a.gone || b.gone) continue; const dx = b.x - a.x, dy = b.y - a.y, far = Math.hypot(dx, dy); if (far >= r * 2 || !far) continue; const nx = dx / far, ny = dy / far, o = r - far / 2, hit = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny; a.x -= nx * o; a.y -= ny * o; b.x += nx * o; b.y += ny * o; if (hit < 0) { const j = hit * 0.97; a.vx += nx * j; a.vy += ny * j; b.vx -= nx * j; b.vy -= ny * j; sfx.clack(Math.min(0.6, -hit / L * 0.5)); } }
-      }
-      if (balls.some((b) => b.gone)) { if (cue.gone) { cue.gone = false; let x = -L * 0.25; while (balls.some((b) => b !== cue && !b.gone && Math.hypot(b.x - x, b.y) < r * 2.1)) x += r; cue.x = x; cue.y = 0; } balls = balls.filter((b) => !b.gone); } if (balls.length === 1 && !done) { done = 0.01; sfx.party(); } if (done && (done += dt) > 2.4 || shots > 70) rack();
-      const edge = r * 2.3; pen.fillStyle = "#7a4a2e"; pen.beginPath(); pen.roundRect(-L / 2 - edge, -H / 2 - edge, L + edge * 2, H + edge * 2, edge); pen.fill(); pen.fillStyle = "#2c7a5b"; pen.fillRect(-L / 2 - r * 0.7, -H / 2 - r * 0.7, L + r * 1.4, H + r * 1.4); pen.fillStyle = "#358c69"; pen.fillRect(-L / 2, -H / 2, L, H); pen.fillStyle = "#12110f"; for (const [x, y] of holes) disc(pen, x, y, hole * 0.98);
-      pen.fillStyle = "#00000038"; for (const b of balls) disc(pen, b.x + r * 0.25, b.y + r * 0.35, r); for (const b of balls) { pen.fillStyle = b.cue || b.n > 8 ? "#f3f5f7" : paints[b.n - 1]; disc(pen, b.x, b.y, r); if (b.n > 8) { pen.save(); pen.beginPath(); pen.arc(b.x, b.y, r, 0, 6.2832); pen.clip(); pen.translate(b.x, b.y); pen.rotate(b.roll * 0.3); pen.fillStyle = paints[b.n - 9]; pen.fillRect(-r, -r * 0.52, r * 2, r * 1.04); pen.restore(); } if (!b.cue) { pen.fillStyle = "#f3f5f7"; const s = Math.sin(b.roll) * r * 0.25; disc(pen, b.x + s, b.y + s * 0.5, r * 0.36); } pen.fillStyle = "#ffffff80"; disc(pen, b.x - r * 0.35, b.y - r * 0.4, r * 0.2); }
-      if (shot) { const back = r * 1.5 + (shot.t < 0.75 ? Math.sin(shot.t / 0.75 * 1.57) * r * 7 : (1 - (shot.t - 0.75) / 0.25) * r * 7), c = Math.cos(shot.a), s = Math.sin(shot.a); pen.setLineDash([4, 6]); pen.strokeStyle = "#ffffff70"; pen.lineWidth = 1.5; pen.beginPath(); pen.moveTo(cue.x + c * r * 1.4, cue.y + s * r * 1.4); pen.lineTo(cue.x + c * L * 0.3, cue.y + s * L * 0.3); pen.stroke(); pen.setLineDash([]); pen.lineCap = "round"; for (const [a, b, wide, colour] of [[0, L * 0.4, r * 0.55, "#caa06a"], [L * 0.24, L * 0.4, r * 0.75, "#5a2f1c"], [0, r * 0.5, r * 0.5, "#4a9be0"]]) { pen.strokeStyle = colour; pen.lineWidth = wide; pen.beginPath(); pen.moveTo(cue.x - c * (back + a), cue.y - s * (back + a)); pen.lineTo(cue.x - c * (back + b), cue.y - s * (back + b)); pen.stroke(); } } bits.draw(pen, dt);
-    },
-    poke(x, y) { if (!balls.some((b) => b.vx || b.vy) && !done) { shot = { a: Math.atan2(y - cue.y, x - cue.x), power: clamp(Math.hypot(x - cue.x, y - cue.y) * 3.4, L * 0.7, L * 2.9), t: 0.3 }; } },
-  };
-}
-
 export const ARCADE = {
   hop: { name: "Song hopper", hint: "The platforms are exactly where the ball lands on the beat. Click for the next song.", make: hopToy },
   walls: { name: "Song walls", hint: "It meets a wall at every note. Click for the next song.", make: wallToy },
@@ -282,7 +261,7 @@ export const ARCADE = {
   pegs: { name: "Peg board", hint: "Click to pour in a handful. Golden balls count for four.", make: pegToy },
   cube: { name: "Puzzle cube", hint: "Move to turn it around. Click to mix it up again.", make: cubeToy },
   stack: { name: "Stack", hint: "Click to play yourself, then click at the right moment to lay down each slab.", make: stackToy },
-  pool: { name: "Pool", hint: "It plays by itself. Click to take a shot: farther away is harder.", make: poolToy },
+  pool: { name: "Pool", hint: "Eight-ball against the fox, who gets better each time you win. Point to aim, hold and pull back, let go to shoot.", make: poolToy },
   space: { name: "Space visitors", hint: "Click to play yourself. Move to steer the ship, hold to shoot faster, click for a blast every six seconds.", make: spaceToy },
   pipes: { name: "Pipes", hint: "Move to look around, hold to go faster, click to start again.", make: pipeToy },
   slime: { name: "Slime", hint: "They follow each other. Stir them, hold to call them, click to scatter.", make: slimeToy },

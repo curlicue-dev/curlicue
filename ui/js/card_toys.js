@@ -92,7 +92,7 @@ const HEADS = {
   },
 };
 /** A round picture of somebody at the table. on: it is their turn. */
-function face(pen, name, x, y, r, on = 0, gone = false) {
+export function face(pen, name, x, y, r, on = 0, gone = false) {
   pen.save(); pen.translate(x, y); if (on) { pen.fillStyle = `rgb(220 199 154 / ${0.16 + on * 0.12})`; disc(pen, 0, 0, r * (1.2 + on * 0.1)); } pen.globalAlpha = gone ? 0.4 : 1; pen.fillStyle = "#2a2621"; disc(pen, 0, 0, r); pen.strokeStyle = on ? GOLD : "rgb(243 236 220 / .28)"; pen.lineWidth = on ? 2.4 : 1.2; pen.stroke();
   pen.scale(r * 0.86, r * 0.86); HEADS[name](pen); pen.restore();
 }
@@ -260,16 +260,16 @@ function lastleafToy(w, tall) {
   function lay(c, leaf) {
     const said = game.lay(c, leaf); if (!said) return; onPile(c); asks = null; clock = 0; sfx.tock(c.leaf < 0 ? 7 : c.leaf * 2, 0.28);
     if (c.leaf < 0) { note(said.who, `Asks for ${SAID[leaf]}`); bits.add(...pile, LEAF[leaf][0], 16, 190 * u, 3 * u); sfx.chime(leaf * 2 + 2, 0.2); } if (c.n === TURN) { spin = 1; sfx.whoosh(0.25); }
-    if (said.got.length) { arrive(said.got); note(said.hit, `Takes ${said.got.length}`); sfx.thud(0.25); } else if (c.n === SKIP) note(said.hit, "Has to wait");
+    if (said.got.length) { arrive(said.got); note(said.hit, `Takes ${said.got.length}`); sfx.thud(0.25); } else if (game.owed) { note(said.who, `+${game.owed} so far`); sfx.thud(0.18); } else if (c.n === SKIP) note(said.hit, "Has to wait");
     if (game.hands[said.who].length === 1) { note(said.who, "Last leaf!"); sfx.chime(8, 0.26); } place();
     if (game.winner >= 0) { ended = true; const won = game.winner === 0; if (mine) { wins = won ? wins + 1 : 0; best = won && record.offer(wins); } words = won ? "You win" : `The ${who[game.winner].toLowerCase()} wins`; if (won) { for (let k = 0; k < 4; k++) bits.add(between(-60, 60) * u, 0, LEAF[k][0], 16, 380 * u, 4 * u); for (const k of [4, 7, 9, 12]) sfx.chime(k, 0.26, (k - 4) * 0.035); } else sfx.tock(0, 0.25); }
   }
-  function draw() { const i = game.turn, c = game.draw(); clock = 0; if (c) arrive([c]); place(); sfx.tick(2, 0.2); if (game.turn !== i) note(i, "Takes one"); }
+  function draw() { const i = game.turn, got = game.draw(); clock = 0; arrive(got); place(); sfx.tick(2, 0.2); if (game.turn !== i) note(i, got.length > 1 ? `Takes ${got.length}` : "Takes one"); }
   start(); const yours = () => mine && !ended && game.turn === 0 && clock > 0 && fly.still();
   const under2 = (mouse) => { if (!mouse || !yours() || asks) return null; let found = null; for (const c of game.hands[0]) { const f = of(c); if (Math.abs(mouse.x - f.x) < cw / 2 && mouse.y > f.y - ch / 2 && mouse.y < f.y + ch) found = !found || Math.abs(mouse.x - f.x) <= Math.abs(mouse.x - of(found).x) - cw * 0.1 || f.at > of(found).at ? c : found; } return found; };
   const petal = (k) => [(k - 1.5) * cw * 0.95, pile[1] + ch * 0.02];
   return {
-    now: () => ({ mine, turn: game.turn, ended, winner: game.winner, wins, asks: Boolean(asks), leaf: game.leaf, yours: yours(), drawn: Boolean(game.drawn), counts: game.hands.map((h) => h.length), hand: game.hands[0].map((c) => ({ ...c, fits: game.fits(c) && (!game.drawn || game.drawn === c), x: of(c).x, y: of(c).y })), stock, petals: [0, 1, 2, 3].map(petal) }),
+    now: () => ({ mine, turn: game.turn, ended, winner: game.winner, wins, asks: Boolean(asks), leaf: game.leaf, owed: game.owed, yours: yours(), drawn: Boolean(game.drawn), counts: game.hands.map((h) => h.length), hand: game.hands[0].map((c) => ({ ...c, fits: game.fits(c) && (!game.drawn || game.drawn === c), x: of(c).x, y: of(c).y })), stock, petals: [0, 1, 2, 3].map(petal) }),
     frame(pen, dt, { mouse }) {
       fly.move(dt); clock += dt; spin = Math.max(0, spin - dt * 1.2); for (const n of notes) if (n) n.life -= dt; const ready = fly.still(), over = under2(mouse);
       if (ended && clock > (mine ? 90 : 3)) start();
@@ -280,20 +280,21 @@ function lastleafToy(w, tall) {
       for (let i = 1; i < 4; i++) { const s = seats[i], on = !ended && game.turn === i; face(pen, who[i], s.x, s.y, r, on ? 0.4 + beat * 0.6 : 0); }
       const must = yours() && !game.drawn && !game.hands[0].some((c) => game.fits(c)); for (let k = 0; k < 4; k++) pen.drawImage(look(null), stock[0] - cw / 2 - k, stock[1] - ch / 2 - k * 1.3, cw + 2, ch + 2); if (must || (yours() && mouse && Math.abs(mouse.x - stock[0]) < cw / 2 && Math.abs(mouse.y - stock[1]) < ch / 2 && !game.drawn)) { pen.strokeStyle = GOLD; pen.globalAlpha = must ? 0.4 + beat * 0.6 : 1; pen.lineWidth = 2.5; plate(pen, stock[0] - cw / 2 - 6, stock[1] - ch / 2 - 8, cw + 10, ch + 12, cw * 0.16); pen.stroke(); pen.globalAlpha = 1; }
       for (const c of under) fly.draw(pen, of(c)); if (game.top.leaf < 0 && !asks && of(game.top).face === 1) { pen.fillStyle = "#faf6ea"; disc(pen, pile[0] + cw * 0.62, pile[1] - ch * 0.42, cw * 0.27); leafAt(pen, game.leaf, pile[0] + cw * 0.62, pile[1] - ch * 0.42, cw * 0.19); }
+      if (game.owed && !ended) { const x = pile[0] + cw * 0.62, y = pile[1] + ch * 0.42; pen.fillStyle = GOLD; disc(pen, x, y, cw * 0.29 * (1 + beat * 0.06)); say(pen, `+${game.owed}`, x, y + 1, cw * 0.3, DARK, "700"); }
       for (let i = 3; i > 0; i--) for (const c of game.hands[i]) fly.draw(pen, of(c));
       for (let i = 1; i < 4; i++) { const s = seats[i], n = game.hands[i].length; pen.fillStyle = n === 1 ? GOLD : CREAM; disc(pen, s.x + r * 0.8, s.y + r * 0.75, r * 0.36); say(pen, String(n), s.x + r * 0.8, s.y + r * 0.77, r * 0.46, DARK, "700"); }
       const turn = yours() && !asks; for (const c of game.hands[0]) { const f = of(c), can = game.fits(c) && (!game.drawn || game.drawn === c); f.up2 = turn && can ? (c === over ? 1.6 : 0.55) : 0; fly.draw(pen, f, turn && !can ? 0.62 : 1); }
       notes.forEach((n, i) => { if (n && n.life > 0) { pen.globalAlpha = Math.min(1, n.life * 3); const s = seats[i]; banner(pen, n.text, i ? clamp(s.x, -w / 2 + z * 4, w / 2 - z * 4) : 0, i === 2 ? s.y + r + z * 0.7 : i ? s.y - r - z * 0.9 : s.y - ch * 0.82, z * 0.9); pen.globalAlpha = 1; } });
       bits.draw(pen, dt);
       if (asks) { pen.fillStyle = "rgb(20 18 15 / .84)"; plate(pen, -cw * 2.15, pile[1] - ch * 0.72, cw * 4.3, ch * 1.24, cw * 0.3); pen.fill(); say(pen, "Which colour?", 0, pile[1] - ch * 0.5, z * 1.05); for (let k = 0; k < 4; k++) { const [x, y] = petal(k), on = mouse && Math.hypot(mouse.x - x, mouse.y - y) < cw * 0.46; pen.fillStyle = LEAF[k][1]; disc(pen, x, y, cw * (on ? 0.45 : 0.4)); leafAt(pen, k, x, y, cw * (on ? 0.33 : 0.29)); } }
-      if (turn && game.drawn) keys.set(pen, [["keep", "Keep it", true]], cw * 2.6, pile[1], w * 0.3); else if (ended && mine) keys.set(pen, [["again", "Deal again", true, true]], 0, pile[1] + ch * 0.95, w * 0.5); else if (!mine) keys.set(pen, [["join", "Play along", true, true]], 0, pile[1] + ch * 0.95, w * 0.5); else keys.clear();
+      if (turn && game.drawn) keys.set(pen, [["keep", "Keep it", true]], cw * 2.6, pile[1], w * 0.3); else if (turn && game.owed) keys.set(pen, [["take", `Take ${game.owed}`, true]], cw * 2.6, pile[1], w * 0.3); else if (ended && mine) keys.set(pen, [["again", "Deal again", true, true]], 0, pile[1] + ch * 0.95, w * 0.5); else if (!mine) keys.set(pen, [["join", "Play along", true, true]], 0, pile[1] + ch * 0.95, w * 0.5); else keys.clear();
       if (words) banner(pen, best ? `${words}. ${more(wins, "win")} in a row, your best` : wins > 1 && game.winner === 0 ? `${words}. ${wins} in a row` : words, 0, pile[1] - ch * 0.8, z * 1.2, game.winner === 0 ? GOLD : CREAM); keys.draw(pen, dt, mouse);
       if (mine && record.best) say(pen, `Best ${record.best} in a row`, w / 2 - z, -tall / 2 + z * 1.1, z * 0.8, "rgb(243 236 220 / .6)", "", "right");
     },
     poke(x, y) {
       if (!mine) { mine = true; start(); sfx.clack(0.3); return; } if (ended) { if (clock > 0.6) start(); return; } if (!yours()) return;
       if (asks) { const k = [0, 1, 2, 3].find((n) => Math.hypot(x - petal(n)[0], y - petal(n)[1]) < cw * 0.5); if (k === undefined) asks = null; else lay(asks, k); return; }
-      if (keys.hit(x, y) === "keep") { game.pass(); clock = 0; sfx.tick(1, 0.2); return; }
+      const key = keys.hit(x, y); if (key === "keep") { game.pass(); clock = 0; sfx.tick(1, 0.2); return; } if (key === "take") { draw(); return; }
       const c = under2({ x, y }); if (c) { if (!game.fits(c) || (game.drawn && game.drawn !== c)) { sfx.thud(0.15); return; } if (c.leaf < 0 && game.hands[0].length > 1) { asks = c; sfx.tick(5, 0.2); } else lay(c, 0); return; }
       if (!game.drawn && Math.abs(x - stock[0]) < cw * 0.6 && Math.abs(y - stock[1]) < ch * 0.6) draw();
     },
@@ -303,5 +304,5 @@ function lastleafToy(w, tall) {
 export const CARDS = {
   blackjack: { name: "Blackjack", since: "1.17", hint: "Get closer to 21 than the dealer, but not over it. Play chips only. How many can you make out of 500?", make: blackjackToy },
   poker: { name: "Poker", since: "1.17", hint: "Texas hold'em against a bold fox, a careful owl and a hedgehog. Point at your cards to see how good they are. Play chips only.", make: pokerToy },
-  lastleaf: { name: "Last leaf", since: "1.17", hint: "Lay a leaf of the same colour or number. The first one without cards wins. If nothing fits, take one from the pile.", make: lastleafToy },
+  lastleaf: { name: "Last leaf", since: "1.17", hint: "Lay a leaf of the same colour or number. The first one without cards wins. If nothing fits, take one from the pile. Pass a +2 on with another +2.", make: lastleafToy },
 };

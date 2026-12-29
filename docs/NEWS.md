@@ -4,12 +4,18 @@ The newest version comes first. Curlicue shows this after an update, and under S
 
 ## 1.29.0
 
-A squarer pinball table, and water you can shake.
+Pool against the fox, a squarer pinball table, and water you can shake.
+
+### New
+
+- Pool is a real game now: eight-ball against the fox. Point to aim, hold and pull back, let go to shoot. The fox gets better every time you win.
+- Last leaf: pass a +2 on with a +2 or a +4 of your own, and the next one has to take them all.
 
 ### Changed
 
 - Pinball has a new table that is nearly square, so everything on it is bigger on a small screen.
 - Water: a right click shakes it, and the lines around it are gone.
+- Tidy cupboard: two of a kind now differ in size, so each one fits only its own shadow.
 - Slice: the words of the game have their own lettering, and the final score is cut in two.
 
 ## 1.28.0

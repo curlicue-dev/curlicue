@@ -460,7 +460,9 @@ class Waiting(unittest.TestCase):
     # ------------------------------------------------------------ the toys that need more than a picture
     def toy(self, code):
         """Runs code in the page of the app, with TOYS, a pen that draws nowhere anybody sees, and rest(milliseconds)."""
-        return json.loads(self.js("(async () => { const { TOYS } = await import('/js/toys.js'), pen = document.createElement('canvas').getContext('2d'), rest = (ms) => new Promise((done) => setTimeout(done, ms)), frame = (toy, mouse = null) => toy.frame(pen, 0.0167, { time: performance.now(), shape: 1, mouse }); %s })().then(JSON.stringify)" % code, 60))
+        said = json.loads(self.js("(async () => { const { TOYS } = await import('/js/toys.js'), pen = document.createElement('canvas').getContext('2d'), rest = (ms) => new Promise((done) => setTimeout(done, ms)), frame = (toy, mouse = null) => toy.frame(pen, 0.0167, { time: performance.now(), shape: 1, mouse }); %s })().then(JSON.stringify, (e) => JSON.stringify({ broke: `${e.message} ${e.stack}` }))" % code, 60))
+        self.assertFalse(isinstance(said, dict) and "broke" in said, said)
+        return said
 
     def test_one_restart_brings_the_newest_version(self):
         c, order = self.centre, []
@@ -576,6 +578,26 @@ class Waiting(unittest.TestCase):
         self.assertGreater(said[0], 1)
         self.assertEqual(said[1:], [0, 0, True])
 
+    def test_the_rules_of_pool(self):
+        said = self.toy("""const { judge } = await import('/js/pool_toy.js'), at = (more) => { const s = judge({ who: 0, kinds: ['full', 'half'], rest: 3, first: 1, potted: [], ...more }); return [s.foul ? 1 : 0, s.again, s.won, s.kinds[0], Boolean(s.rack)]; }, open = { kinds: [null, null], rest: 0 };
+            return [at({}), at({ potted: [2] }), at({ potted: [9] }), at({ first: 9 }), at({ potted: [2], white: true }), at({ first: 0 }), at({ potted: [8] }), at({ rest: 0, first: 8, potted: [8] }), at({ rest: 0, first: 8, potted: [8], white: true }), at({ rest: 0, first: 9, potted: [8] }),
+                at({ ...open, first: 9, potted: [9] }), at({ ...open, first: 8 }), at({ ...open, opening: true, first: 8, potted: [3] }), at({ ...open, opening: true, potted: [8] }), at({ ...open, who: 1, first: 9, potted: [9] })];""")
+        self.assertEqual(said, [[0, False, -1, "full", False], [0, True, -1, "full", False], [0, False, -1, "full", False], [1, False, -1, "full", False], [1, False, -1, "full", False], [1, False, -1, "full", False], [0, False, 1, "full", False], [0, False, 0, "full", False], [1, False, 1, "full", False], [1, False, 1, "full", False],
+                                [0, True, -1, "half", False], [1, False, -1, None, False], [0, True, -1, None, False], [0, True, -1, None, True], [0, True, -1, "full", False]])
+
+    def test_pool_against_the_fox(self):
+        """Alone it clears the table. By hand it is played with aiming, pulling back and letting go, until somebody wins, and only that counts."""
+        said = self.toy(self.QUICK + """localStorage.removeItem('toy-pool'); let t = TOYS.pool.make(900, 560); let few = 15; for (let k = 0; k < 60 * 240; k++) { go(t, 1); few = Math.min(few, t.now().balls.length); } const alone = [few, localStorage.getItem('toy-pool')];
+            t.poke(0, 0); go(t, 5); const [L] = t.now().size; let games = 0, won = 0, hands = 0, stuck = 0, fox = 0, taken = true, kept = 0;
+            for (let k = 0; k < 400000 && games < 6; k++) { go(t, 1); const n = t.now(); if (n.over) { games++; if (n.won === 0) won++; else fox++; kept = Math.max(kept, n.wins); go(t, 60); t.poke(0, 0); continue; } if (!n.yours) { if (++stuck > 60 * 60) break; continue; } stuck = 0;
+                if (n.hand) { hands++; t.poke(-L * 0.2, 0); go(t, 2); continue; } const target = n.balls.find((b) => b[0] === n.good[0]), a = n.best ? n.best.a : Math.atan2(target[2] - n.at[1], target[1] - n.at[0]), c = Math.cos(a), s = Math.sin(a), p = [n.at[0] + c * 90, n.at[1] + s * 90], f = n.opening ? 1 : 0.42, end = [p[0] - c * L * 0.26 * f, p[1] - s * L * 0.26 * f];
+                if (taken === true) { t.poke(...p); go(t, 3, { x: end[0], y: end[1], down: true }); t.second(0, 0); go(t, 30, { x: end[0], y: end[1], down: false }); taken = t.now().shots === n.shots ? 'back' : 'shot'; }
+                t.poke(...p); go(t, 4, { x: end[0], y: end[1], down: true }); go(t, 2, { x: end[0], y: end[1], down: false }); go(t, 20); }
+            return { alone, games, won, fox, hands, stuck, taken, kept, best: Number(localStorage.getItem('toy-pool')) || 0 };""")
+        self.assertEqual([said["alone"], said["games"], said["taken"]], [[0, None], 6, "back"], said)
+        self.assertGreater(said["won"], 0, said)      # a person who always aims well wins now and then
+        self.assertEqual(said["best"], said["kept"], said)
+
     def test_a_right_click_shakes_the_water(self):
         said = self.toy(self.QUICK + """const t = TOYS.water.make(900, 600); go(t, 240); const calm = t.now(); t.second(0, 0); go(t, 30); const wild = t.now(); go(t, 60 * 5); return [calm, wild, t.now()];""")
         calm, wild, after = said
@@ -643,6 +665,15 @@ class Waiting(unittest.TestCase):
         self.assertTrue(min(said["wins"]) > 50, said["wins"])
         self.assertTrue(0.82 < said["aces"] < 0.88 and 0.31 < said["poor"] < 0.39, said)             # known: 0.85 and 0.35
 
+    def test_plus_cards_pile_up_in_last_leaf(self):
+        said = self.toy("""const R = await import('/js/card_rules.js'), two = (leaf) => ({ leaf, n: R.TWO }), four = () => ({ leaf: -1, n: R.FOUR }), plain = (leaf, n = 5) => ({ leaf, n });
+            const at = (hands) => { const t = new R.LastLeaf(4); t.hands = hands; t.pile = [plain(0)]; t.leaf = 0; t.turn = 0; return t; }, sizes = (t) => [t.turn, t.owed, ...t.hands.map((h) => h.length)], out = [];
+            let a = two(0), b = two(1), c = four(), t = at([[a, plain(1)], [b, plain(0)], [c, plain(2)], [plain(3), plain(0)]]);
+            t.lay(a); out.push(sizes(t)); out.push(t.fits(plain(0))); t.lay(b); out.push(sizes(t)); t.lay(c, 2); out.push(sizes(t));      // 2, then 4, then 8 for the last one, who cannot answer
+            a = four(); t = at([[a, plain(1)], [two(0), plain(0)], [plain(1)], [plain(1)]]); t.lay(a, 0); out.push(sizes(t));                    // a +2 does not answer a +4
+            a = two(0); t = at([[a, plain(1)], [two(1), plain(0)], [plain(1)], [plain(1)]]); t.lay(a); t.draw(); out.push(sizes(t)); return out;""")      # or simply take them
+        self.assertEqual(said, [[1, 2, 1, 2, 2, 2], False, [2, 4, 1, 1, 2, 2], [0, 0, 1, 1, 1, 10], [2, 0, 1, 6, 1, 1], [2, 0, 1, 4, 1, 1]])
+
     def test_the_card_tables_with_the_mouse(self):
         said = self.toy("""for (const n of ['blackjack', 'poker', 'lastleaf']) localStorage.removeItem('toy-' + n); const out = {}, go = (t, n, mouse = null) => { for (let k = 0; k < n; k++) frame(t, mouse); }, key = (t, id) => { const b = t.now().buttons.find((x) => x[0] === id && x[3]); if (b) t.poke(b[1], b[2]); return Boolean(b); };
             let t = TOYS.blackjack.make(900, 560); go(t, 4000); out.alone = localStorage.getItem('toy-blackjack'); t.poke(0, 0); frame(t); out.sat = [t.now().chips, t.now().state]; let rounds = 0, wrong = 0, most = 500;
@@ -702,7 +733,9 @@ class Waiting(unittest.TestCase):
             for (let level = 1; level < 6; level++) { const n = t.now(); let wrong = 0; { const a = n.things.at(-1); t.poke(a.x, a.y); for (let k = 0; k < 30; k++) frame(t, { x: 0, y: a.y - 20, down: true }); frame(t, { x: 0, y: a.y - 20, down: false }); for (let k = 0; k < 60; k++) frame(t); wrong = t.now().things.filter((x) => x.home).length; }
               for (let tries = 0; tries < 80 && !t.now().done; tries++) { const open = t.now().things.filter((x) => !x.home), a = open.at(-1); t.poke(a.x, a.y); const h = t.now().things.at(-1), to = { x: h.tx + (a.x - h.x), y: h.ty + (a.y - h.base), down: true }; for (let k = 0; k < 40; k++) frame(t, to); frame(t, { ...to, down: false }); for (let k = 0; k < 6; k++) frame(t); }
               out.push([n.level, wrong, t.now().done, n.things.length]); for (let k = 0; k < 50; k++) frame(t); t.poke(0, 0); }
-            return { alone, out, kept: localStorage.getItem('toy-cupboard') };""")
+            const twins = [0, 0]; for (let k = 0; k < 40; k++) { const c = TOYS.cupboard.make(900, 600); c.poke(0, 0); const seen = new Set(); for (const x of c.now().things) { const key = x.name + x.scale; twins[seen.has(key) ? 1 : 0]++; seen.add(key); } }
+            return { alone, out, twins: twins[1], kept: localStorage.getItem('toy-cupboard') };""")
+        self.assertEqual(said["twins"], 0)
         self.assertEqual([o[:3] for o in said["out"]], [[n, 0, True] for n in range(1, 6)], said)
         self.assertEqual([said["alone"], said["kept"]], [None, "5"])
 
