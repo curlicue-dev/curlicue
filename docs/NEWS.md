@@ -7,7 +7,7 @@ The newest version comes first. Curlicue shows this after an update, and under S
 Once you click a game, it is yours until you lose. Slice is a real game now. And the speed test helps models that are too big for your graphics card.
 
 ### New
-- Slice: cut a shape and your game begins. You have three lives, and every shape that gets away costs one. Never cut a bomb. Now and then a whole bunch comes at once, and three or more in one go give extra points
+- Slice: cut a shape and your game begins. You have three lives, and every shape that gets away costs one. So does a bomb. Now and then a whole bunch comes at once, and three or more in one go give extra points
 - "Look for faster settings" now also handles models with experts that are too big for the graphics card. It tries how much of them the processor should take, and a cache for them on the card
 - It also tries reading long texts in bigger pieces
 

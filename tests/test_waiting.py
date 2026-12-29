@@ -579,10 +579,10 @@ class Waiting(unittest.TestCase):
             go(a, 60 * 3); out.gone = [a.now().mine, a.now().lives];                       // the mouse is away for three seconds
             const took = until(a, () => !a.now().mine); out.lost = [took < 60, a.now().lives, a.now().over > 0]; go(a, 60 * 5); out.after = [a.now().mine, a.now().over];
             // a careful player: every shape, no bomb
-            let bombs = 0, bunch = 0, most = 0; for (let round = 0; round < 6 && !(bombs && bunch >= 4); round++) { const t = start(); for (let k = 0; k < 60 * 45 && t.now().mine; k++) { const all = t.now().shapes, bad = all.filter((s) => s.bomb), good = all.filter((s) => !s.bomb); bombs += bad.length ? 1 : 0; bunch = Math.max(bunch, good.length); const s = good.find((q) => q.y < 230 && !bad.some((b) => Math.abs(b.y - q.y) < b.r + 30 && Math.abs(b.x - q.x) < q.r * 2 + b.r + 60)); if (s) through(t, s); else go(t, 1, null); } most = Math.max(most, t.now().score); }
+            let bombs = 0, bunch = 0, most = 0; for (let round = 0; round < 20 && !(bombs && bunch >= 4 && most > 12); round++) { const t = start(); for (let k = 0; k < 60 * 45 && t.now().mine; k++) { const all = t.now().shapes, bad = all.filter((s) => s.bomb), good = all.filter((s) => !s.bomb); bombs += bad.length ? 1 : 0; bunch = Math.max(bunch, good.length); const s = good.find((q) => q.y < 230 && !bad.some((b) => Math.abs(b.y - q.y) < b.r + 30 && Math.abs(b.x - q.x) < q.r * 2 + b.r + 60)); if (s) through(t, s); else go(t, 1, null); } most = Math.max(most, t.now().score); }
             out.play = [bombs > 0, bunch >= 4, most > 12, Number(localStorage.getItem("toy-slice")) >= most];
             // a bomb ends it
-            let hit = null; for (let round = 0; round < 8 && !hit; round++) { const t = start(); for (let k = 0; k < 60 * 60 && t.now().mine; k++) { const all = t.now().shapes, bad = all.find((s) => s.bomb && s.y < 200); if (bad) { through(t, bad); hit = [t.now().mine, t.now().over > 0, t.now().lives > 0]; break; } const s = all.find((q) => !q.bomb && q.y < 230); if (s) through(t, s); else go(t, 1, null); } } out.bomb = hit;
+            let hit = null; for (let round = 0; round < 8 && !hit; round++) { const t = start(); for (let k = 0; k < 60 * 60 && t.now().mine; k++) { const all = t.now().shapes, bad = all.find((s) => s.bomb && s.y < 200); if (bad) { const before = t.now().lives; through(t, bad); hit = [t.now().lives - before, t.now().mine === before > 1, t.now().shapes.some((s) => s.bomb && s.x === bad.x)]; break; } const s = all.find((q) => !q.bomb && q.y < 230); if (s) through(t, s); else go(t, 1, null); } } out.bomb = hit;
             // a finger that is up between two swipes is no pause
             const f = start(); go(f, 2, { ...far, touch: true }); out.finger = [until(f, () => !f.now().mine) < 60]; localStorage.removeItem("toy-slice"); return out;""")
         self.assertEqual(said["alone"], [False, 0, False, None])
@@ -591,7 +591,7 @@ class Waiting(unittest.TestCase):
         self.assertEqual(said["lost"], [True, 0, True])
         self.assertEqual(said["after"], [False, 0])
         self.assertEqual(said["play"], [True] * 4)
-        self.assertEqual(said["bomb"], [False, True, True])
+        self.assertEqual(said["bomb"], [-1, True, False])
         self.assertEqual(said["finger"], [True])
 
     def test_tetris_turns_with_a_click_and_drops_with_the_right_button(self):

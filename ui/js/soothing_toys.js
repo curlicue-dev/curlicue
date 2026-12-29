@@ -1,5 +1,5 @@
 // Toys made to feel good. More of them in lively_toys.js. How a toy works is told at the top of toys.js.
-import { any, between, COLOURS, disc, sparks, scores } from "./toybox.js";
+import { any, ball, between, COLOURS, disc, light, sparks, scores } from "./toybox.js";
 import { sfx } from "./sound.js";
 
 /** Bubble wrap. Every bubble pops when the mouse goes over it. */
@@ -24,6 +24,20 @@ function wrapToy(w, tall) {
     },
     poke(x, y) { for (const b of all) if (Math.hypot(b.x - x, b.y - y) < r * 3.2) pop(b); },
   };
+}
+
+/** A thing with flat sides and light on it from the top left, however it turns: its edges are cut off at an angle, and each of them is as bright as it faces the lamp. */
+function solid(pen, s, tall) {
+  if (s.whole && s.points.length === 24) { ball(pen, s.x, s.y, s.r, s.colour); return; }
+  const c = Math.cos(s.turn), q = Math.sin(s.turn), rim = s.points.map(([x, y]) => [x * c - y * q, x * q + y * c]), face = rim.map(([x, y]) => [x * 0.76, y * 0.76]), n = rim.length, trace = (list) => { pen.beginPath(); for (const p of list) pen.lineTo(p[0], p[1]); pen.closePath(); };
+  pen.save(); pen.translate(s.x, s.y); pen.globalAlpha = 1; pen.lineJoin = "round"; pen.fillStyle = pen.strokeStyle = s.colour; pen.lineWidth = tall * 0.008; trace(rim); pen.fill(); pen.stroke();
+  for (let i = 0; i < n; i++) {
+    const a = rim[i], b = rim[(i + 1) % n], long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; let nx = (b[1] - a[1]) / long, ny = (a[0] - b[0]) / long; if (nx * (a[0] + b[0]) + ny * (a[1] + b[1]) < 0) { nx = -nx; ny = -ny; }
+    const lit = -0.55 * nx - 0.83 * ny; pen.fillStyle = lit > 0 ? `rgb(255 255 255 / ${(lit * 0.42).toFixed(2)})` : `rgb(10 8 24 / ${(-lit * 0.5).toFixed(2)})`; trace([a, b, face[(i + 1) % n], face[i]]); pen.fill();
+  }
+  let reach = 0; for (const [x, y] of rim) reach = Math.max(reach, Math.hypot(x, y));
+  trace(face); pen.clip(); pen.drawImage(light(), -reach, -reach, reach * 2, reach * 2); if (s.hot > 0.02) { pen.globalAlpha = s.hot * 0.5; pen.fillStyle = "#fff"; pen.fillRect(-reach, -reach, reach * 2, reach * 2); }
+  pen.restore();
 }
 
 /** Slice what is thrown up. The pieces can be sliced again. It plays by itself until somebody slices a whole shape: then the game begins, with three lives, bombs, and now and then a whole bunch at once. */
@@ -61,7 +75,8 @@ function sliceToy(w, tall) {
     const dx = b.x - a.x, dy = b.y - a.y, long = dx * dx + dy * dy || 1, near = (s) => { const t = Math.max(0, Math.min(1, ((s.x - a.x) * dx + (s.y - a.y) * dy) / long)); return Math.hypot(a.x + dx * t - s.x, a.y + dy * t - s.y); };
     const hit = cut(a, b); if (hit) { if (!mine) begin(); score += hit; row += hit; rowAge = 0; best.offer(score); }
     const bomb = mine && all.find((s) => s.bomb && near(s) < s.r * 0.85); if (!bomb) return;
-    sfx.boom(1); shake = 1; for (const c of ["#ffd166", "#f0a37f", "#d8412f", "#fff"]) bits.add(bomb.x, bomb.y, c, 26, tall * 1.1, tall * 0.014); all = all.filter((s) => !s.bomb); end("That was a bomb");
+    all = all.filter((s) => s !== bomb); lives--;
+    sfx.boom(1); shake = 1; for (const c of ["#ffd166", "#f0a37f", "#d8412f", "#fff"]) bits.add(bomb.x, bomb.y, c, 26, tall * 1.1, tall * 0.014); row = 0; if (lives <= 0) { all = all.filter((s) => !s.bomb); end("That was a bomb"); } else say(bomb.x, bomb.y, "Boom", "#e8584a");
   }
   const heart = (pen, x, y, r) => { pen.beginPath(); pen.moveTo(x, y + r); pen.bezierCurveTo(x - r * 2, y - r * 0.4, x - r * 0.85, y - r * 1.6, x, y - r * 0.5); pen.bezierCurveTo(x + r * 0.85, y - r * 1.6, x + r * 2, y - r * 0.4, x, y + r); pen.fill(); };
   const write = (pen, text, x, y, size, align = "center", weight = 600) => { pen.font = `${weight} ${size}px "Segoe UI", sans-serif`; pen.textAlign = align; pen.textBaseline = "middle"; pen.fillText(text, x, y); };
@@ -76,14 +91,14 @@ function sliceToy(w, tall) {
       else { before = null; if (!mine && !over && (idle -= dt) < 0) { const target = any(all.filter((s) => s.y < tall * 0.12)); if (target) { const a = between(0, 6.28), l = tall * 0.24, from = { x: target.x - Math.cos(a) * l, y: target.y - Math.sin(a) * l }, to = { x: target.x + Math.cos(a) * l, y: target.y + Math.sin(a) * l }; cut(from, to); cuts.push({ a: from, b: to, life: 1 }); idle = between(0.12, 0.5); } } }
       if ((rowAge += dt) > 0.32 && row) { if (row > 2 && mine) { score += row; best.offer(score); say(before?.x ?? 0, (before?.y ?? 0) - tall * 0.08, `${row} at once, +${row}`); for (let k = 0; k < 3; k++) sfx.chime(5 + k * 2, 0.26, k * 0.05); } row = 0; }
       all = all.filter((s) => {
-        if (mine && s.whole && s.game && !s.bomb && s.vy > 0 && s.y > tall / 2 + s.r) { if (!pause) { lives--; say(s.x, tall * 0.42, "Missed", "#e8584a"); sfx.thud(0.5); if (lives <= 0) { sfx.boom(0.5); end("Three got away"); } } return false; }
+        if (mine && s.whole && s.game && !s.bomb && s.vy > 0 && s.y > tall / 2 + s.r) { if (!pause) { lives--; say(s.x, tall * 0.42, "Missed", "#e8584a"); sfx.thud(0.5); if (lives <= 0) { sfx.boom(0.5); end("No lives left"); } } return false; }
         return s.y < tall * 0.8;
       });
       pen.save(); if (shake > 0.02) pen.translate(between(-1, 1) * shake * tall * 0.02, between(-1, 1) * shake * tall * 0.02);
       for (const s of all) {
         s.vy += pull * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.turn += s.spin * dt; s.hot *= Math.exp(-dt * 6);
-        if (s.bomb) { const r = s.r; pen.save(); pen.translate(s.x, s.y); pen.rotate(s.turn * 0.4); pen.globalAlpha = 1; pen.strokeStyle = "#b08a5a"; pen.lineCap = "round"; pen.lineWidth = r * 0.14; pen.beginPath(); pen.moveTo(0, -r); pen.quadraticCurveTo(r * 0.1, -r * 1.5, r * 0.55, -r * 1.5); pen.stroke(); pen.fillStyle = "#2b2d35"; disc(pen, 0, 0, r); pen.strokeStyle = "#e8584a"; pen.lineWidth = r * 0.12; pen.beginPath(); pen.arc(0, 0, r, 0, 6.2832); pen.stroke(); pen.lineWidth = r * 0.2; pen.beginPath(); for (const k of [-1, 1]) { pen.moveTo(-r * 0.36 * k, -r * 0.36); pen.lineTo(r * 0.36 * k, r * 0.36); } pen.stroke(); pen.fillStyle = "#ffd166"; disc(pen, r * 0.55, -r * 1.5, r * between(0.14, 0.27)); pen.restore(); continue; }
-        pen.save(); pen.translate(s.x, s.y); pen.rotate(s.turn); pen.lineJoin = "round"; pen.fillStyle = pen.strokeStyle = s.colour; pen.lineWidth = tall * 0.008; pen.beginPath(); s.points.forEach((p) => pen.lineTo(...p)); pen.closePath(); pen.fill(); pen.stroke(); pen.scale(0.72, 0.72); pen.fillStyle = "#fff"; pen.globalAlpha = 0.22 + s.hot * 0.5; pen.beginPath(); s.points.forEach((p) => pen.lineTo(...p)); pen.closePath(); pen.fill(); pen.restore();
+        if (s.bomb) { const r = s.r; pen.save(); pen.translate(s.x, s.y); pen.rotate(s.turn * 0.4); pen.globalAlpha = 1; pen.strokeStyle = "#b08a5a"; pen.lineCap = "round"; pen.lineWidth = r * 0.14; pen.beginPath(); pen.moveTo(0, -r); pen.quadraticCurveTo(r * 0.1, -r * 1.5, r * 0.55, -r * 1.5); pen.stroke(); ball(pen, 0, 0, r, "#3a3d48"); pen.strokeStyle = "#e8584a"; pen.lineWidth = r * 0.12; pen.beginPath(); pen.arc(0, 0, r, 0, 6.2832); pen.stroke(); pen.lineWidth = r * 0.2; pen.beginPath(); for (const k of [-1, 1]) { pen.moveTo(-r * 0.36 * k, -r * 0.36); pen.lineTo(r * 0.36 * k, r * 0.36); } pen.stroke(); pen.fillStyle = "#ffd166"; disc(pen, r * 0.55, -r * 1.5, r * between(0.14, 0.27)); pen.restore(); continue; }
+        solid(pen, s, tall);
       }
       for (let i = cuts.length - 1; i >= 0; i--) { const c = cuts[i]; if ((c.life -= dt * 5) <= 0) { cuts.splice(i, 1); continue; } pen.globalAlpha = c.life; pen.strokeStyle = "#f0a37f"; pen.lineCap = "round"; pen.lineWidth = tall * 0.022 * c.life; pen.beginPath(); pen.moveTo(c.a.x, c.a.y); pen.lineTo(c.b.x, c.b.y); pen.stroke(); pen.strokeStyle = "#fff"; pen.lineWidth *= 0.4; pen.stroke(); }
       pen.globalAlpha = 1; bits.draw(pen, dt); pen.restore();
@@ -153,7 +168,7 @@ function mergeToy(w, tall) {
 
 export const SOOTHING = {
   wrap: { name: "Bubble wrap", hint: "Move over the bubbles to pop them. Click to pop a bunch.", make: wrapToy },
-  slice: { name: "Slice", hint: "Slice a shape and your game begins. Miss three and it is over. Never slice a bomb.", make: sliceToy },
+  slice: { name: "Slice", hint: "Slice a shape and your game begins. A shape that gets away costs a life, and so does a bomb. You have three.", make: sliceToy },
   merge: { name: "Merge", hint: "Two of the same melt together. Click to play yourself: aim with the mouse, click to drop.", make: mergeToy },
   gears: { name: "Gears", hint: "Drag a gear to spin them all. Click for a push.", make: gearToy },
 };

@@ -28,6 +28,14 @@ export function ball(pen, x, y, r, colour) {
   }
   pen.drawImage(look, x - r, y - r, r * 2, r * 2);
 }
+let lamp = null;
+/** Only the light and the shade of a round thing, without its colour, to lay over something else. */
+export function light() {
+  if (lamp) return lamp;
+  lamp = document.createElement("canvas"); lamp.width = lamp.height = 128; const p = lamp.getContext("2d");
+  for (const [x, y, far, stops] of [[44, 38, 100, [[0, "rgb(255 255 255 / .4)"], [0.42, "rgb(255 255 255 / 0)"], [0.6, "rgb(10 8 24 / .08)"], [1, "rgb(10 8 24 / .5)"]]], [44, 38, 17, [[0, "rgb(255 255 255 / .6)"], [1, "rgb(255 255 255 / 0)"]]]]) { const g = p.createRadialGradient(x, y, 0, x, y, far); for (const [at, c] of stops) g.addColorStop(at, c); p.fillStyle = g; p.fillRect(0, 0, 128, 128); }
+  return lamp;
+}
 /** The tail behind something quick, thin at the end. trail: x and y in turns, the oldest first. */
 export function streak(pen, trail, r, colour, strong = 0.5) {
   const n = trail.length / 2; if (n < 3) return;
