@@ -5,17 +5,30 @@ import { thirst } from "./thirst.js";
 
 const $ = (s, from = document) => from.querySelector(s), all = (s, from = document) => [...from.querySelectorAll(s)], still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const near = (node, run, margin = "0px") => new IntersectionObserver((seen, eye) => { if (seen.some((e) => e.isIntersecting)) { eye.disconnect(); run(); } }, { rootMargin: margin }).observe(node);
-thirst($("#thirst"));
 
-// ---------------------------------------------------------------- who could drink the water: one figure is a million people
+// ---------------------------------------------------------------- the page holds still, and scrolling makes these grow. Before the line, which measures where everything is
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+/** How far the user has scrolled through this part, 0 to 1. Where it does not fit in the window it grows while it goes by. */
+function scrolled(stick) {
+  const hold = stick.parentElement; let wide = 0, high = 0;
+  const fit = () => { if (innerWidth === wide && Math.abs(innerHeight - high) < 130) return; wide = innerWidth; high = innerHeight; hold.classList.remove("pinned"); hold.classList.toggle("pinned", !still && stick.offsetHeight <= innerHeight - 84); };      // the bars of a phone come and go: that is no new size
+  fit(); addEventListener("resize", fit);
+  return () => { const box = hold.getBoundingClientRect(); return still ? 1 : clamp((hold.classList.contains("pinned") ? -box.top / (box.height - innerHeight) : (innerHeight * 0.85 - box.top) / box.height) / 0.88); };
+}
+thirst($("#thirst"), scrolled($("#rise")));
+
+// who could drink the water: one figure is a million people
 {
-  const PEOPLE = 60, crowd = $("#crowd"), body = "M12 0a5 5 0 1 1 0 10a5 5 0 0 1 0-10M8 12h8a6 6 0 0 1 6 6v11a2 2 0 0 1-4 0V19h-1v29a2.3 2.3 0 0 1-4.6 0V32h-.8v16a2.3 2.3 0 0 1-4.6 0V19H6v10a2 2 0 0 1-4 0V18a6 6 0 0 1 6-6z", NS = "http://www.w3.org/2000/svg";
-  for (let i = 0; i < PEOPLE; i++) {
-    const one = document.createElementNS(NS, "svg"); one.setAttribute("viewBox", "0 0 24 51"); one.style.transitionDelay = `${i * 28}ms`;
-    for (const kind of ["dry", "wet"]) { const p = document.createElementNS(NS, "path"); p.setAttribute("d", body); p.setAttribute("class", kind); if (kind === "wet") p.style.transitionDelay = `${500 + i * 45}ms`; one.append(p); }
-    crowd.append(one);
+  const PEOPLE = 60, crowd = $("#crowd"), many = $("#many"), far = scrolled($("#drink")), body = "M12 0a5 5 0 1 1 0 10a5 5 0 0 1 0-10M8 12h8a6 6 0 0 1 6 6v11a2 2 0 0 1-4 0V19h-1v29a2.3 2.3 0 0 1-4.6 0V32h-.8v16a2.3 2.3 0 0 1-4.6 0V19H6v10a2 2 0 0 1-4 0V18a6 6 0 0 1 6-6z", NS = "http://www.w3.org/2000/svg";
+  const all60 = Array.from({ length: PEOPLE }, () => { const one = document.createElementNS(NS, "svg"); one.setAttribute("viewBox", "0 0 24 51"); for (const kind of ["dry", "wet"]) { const p = document.createElementNS(NS, "path"); p.setAttribute("d", body); p.setAttribute("class", kind); one.append(p); } crowd.append(one); return one; });
+  let before = -1, asked = false;
+  function show() {
+    asked = false; const now = far() * (PEOPLE + 6); if (now === before) return; before = now;
+    all60.forEach((one, i) => { one.classList.toggle("up", now > i); one.lastChild.style.clipPath = `inset(${100 - 100 * clamp((now - i - 1) / 5)}% 0 0 0)`; });
+    many.textContent = `${clamp(Math.ceil(now), 1, PEOPLE)} million people`;
   }
-  near(crowd, () => crowd.classList.add("in"), "0px 0px -18% 0px");
+  const ask = () => { if (!asked) { asked = true; requestAnimationFrame(show); } };
+  addEventListener("scroll", ask, { passive: true }); addEventListener("resize", ask); show();
 }
 
 let light = null; try { light = line($("#line"), all("[data-line]")); } catch (error) { console.warn(error); }

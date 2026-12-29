@@ -2,7 +2,8 @@
 const still = matchMedia("(prefers-reduced-motion: reduce)"), SEEN = [[2014, 21.2], [2023, 66]], HIGH = 124, TOP = 138, DAY = 3, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /** Millions of people who can live on it for a year, with 3 litres a day to drink and in food: the upper end of what the Sphere handbook gives for survival. */
 const people = (billions) => Math.floor(billions * 1000 / (DAY * 365));
-export function thirst(canvas) {
+/** progress: gives 0 to 1, how far the water has risen */
+export function thirst(canvas, progress) {
   const pen = canvas.getContext("2d"); let w = 0, high = 0, small = false, part = still.matches ? 1 : 0, seen = false, last = 0, drops = [], pokes = [];
   const pad = () => Math.max(20, w * 0.04, (w - 1240) / 2), floor = () => high - (small ? 74 : 84), px = (year) => pad() + (year - 2014) / 14 * (w - pad() * 2), py = (v) => floor() - v / TOP * (floor() - 26);
   /** Billions of litres in a year. Outside of the years it stays level. For 2028 it is the most that is expected, as the words beside it say. */
@@ -33,7 +34,7 @@ export function thirst(canvas) {
     pen.textAlign = "left"; pen.font = `500 ${small ? 20 : 27}px Constantia, Georgia, serif`; pen.fillText("0", pad(), F + (small ? 32 : 42)); pen.fillStyle = "#c4bcab"; pen.font = `${small ? 14 : 17}px "Segoe UI", system-ui, sans-serif`; pen.fillText("litres of cooling water for your answers, on your own PC", pad() + (small ? 17 : 25), F + (small ? 31 : 41));
   }
   function frame(now) {
-    const wait = (now - last) / 1000 || 0.016, dt = Math.min(0.05, wait), t = now / 1000; last = now; part = Math.min(1, part + Math.min(0.3, wait) / 4.5); pokes = pokes.filter((p) => t - p.t < 3.5);
+    const wait = (now - last) / 1000 || 0.016, dt = Math.min(0.05, wait), t = now / 1000; last = now; part += (progress() - part) * Math.min(1, wait * 9); pokes = pokes.filter((p) => t - p.t < 3.5);
     if (Math.random() < dt * 9) { const x = Math.random() * w; drops.push({ x, y: floor(), r: 1 + Math.random() * 2.6, life: 0.6 }); }
     drops = drops.filter((d) => { d.y -= dt * (22 + d.r * 14); d.x += Math.sin(d.y * 0.06) * 0.3; const year = clamp(2014 + (d.x - pad()) / (w - pad() * 2) * 14, 2014, 2014 + 14 * part); if (d.y < py(at(year)) + 12) d.life -= dt * 4; return d.life > 0; });
     draw(t); if (seen && !document.hidden) requestAnimationFrame(frame);

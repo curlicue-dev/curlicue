@@ -72,6 +72,21 @@ class Website(unittest.TestCase):
 
 @unittest.skipUnless(config.EDGE.exists(), "needs Edge")
 class OnAScreen(unittest.TestCase):
+    def grows(self, js, wait):
+        """The page holds still while the people and the water grow with the scrolling, and it goes back as well."""
+        go = lambda name, part: js(f"(() => {{ const h = document.querySelector('{name}').parentElement, b = h.getBoundingClientRect(); scrollTo(0, scrollY + b.top + (b.height - innerHeight) * {part}); }})()")
+        for name in ("#drink", "#rise"):
+            self.assertEqual("hold pinned", js(f"document.querySelector('{name}').parentElement.className"), name)
+            for part in (0.1, 0.5, 0.95):
+                go(name, part)
+                self.tab.pump(0.2)
+                self.assertLess(abs(js(f"document.querySelector('{name}').getBoundingClientRect().top")), 2, (name, part))
+        for part, few, most in ((0.01, 0, 3), (0.5, 25, 45), (0.95, 60, 60), (0.5, 25, 45)):
+            go("#drink", part)
+            wait(f"(() => {{ const n = document.querySelectorAll('#crowd .up').length; return n >= {few} && n <= {most}; }})()")
+        go("#drink", 1)
+        wait("document.querySelector('#many').textContent === '60 million people'")
+
     def walk(self, size):
         box = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(box.cleanup)
@@ -117,6 +132,7 @@ class OnAScreen(unittest.TestCase):
 
     def test_on_a_pc(self):
         js, wait = self.walk((1366, 768))
+        self.grows(js, wait)
         # the words nobody wants to learn fall away, and come back
         js("document.querySelector('#find').click()")
         self.assertEqual(json.loads(js("JSON.stringify([document.querySelector('#storm').classList.contains('gone'), document.querySelector('#find').textContent])")), [True, "Bring the words back"])
@@ -221,6 +237,7 @@ class OnAScreen(unittest.TestCase):
 
     def test_on_a_phone(self):
         js, wait = self.walk((390, 780))
+        self.grows(js, wait)
         self.assertEqual(js("[innerWidth, document.documentElement.scrollWidth]"), [390, 390])
         self.assertEqual(js("[...document.querySelectorAll('a.button')].map((a) => a.textContent)"), ["Send to my PC", "Send the link to my PC", "Send the link to my PC"])
         self.assertTrue(js("[...document.querySelectorAll('.steps img')].every((i) => i.getBoundingClientRect().width > 200)"))
