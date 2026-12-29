@@ -43,7 +43,7 @@ class Website(unittest.TestCase):
                 elif link.startswith("/"):
                     self.assertTrue(link in ("/", "/download") or (self.site / link[1:]).is_file() or (self.site / f"{link[1:]}.html").is_file(), f"{name}: {link}")
                 else:
-                    self.assertTrue(link.startswith("https://github.com/curlicue-dev/"), f"{name}: {link}")
+                    self.assertTrue(link.startswith("https://github.com/curlicue-dev/") or link == "https://escholarship.org/uc/item/32d6m0d1", f"{name}: {link}")
             for tag in re.findall(r"<(?:script|link|img)[^>]*>", page):
                 self.assertNotIn("https://", tag, "nothing is loaded from somebody else")
 
@@ -51,6 +51,13 @@ class Website(unittest.TestCase):
         toys = re.search(r"(\d+) little things to play with", (config.PROJECT_DIR / "README.md").read_text("utf-8"))[1]
         page = (self.site / "index.html").read_text("utf-8")
         self.assertEqual(set(re.findall(r"(\d+) toys", page)), {toys})
+
+    def test_the_water_is_the_same_everywhere(self):
+        """The figures of Berkeley Lab stand in the graph, in its description and in the README."""
+        graph, page, readme = ((cloud.HOME / f).read_text("utf-8") for f in ("cloud/www/js/thirst.js", "cloud/www/index.html", "README.md"))
+        self.assertIn("SEEN = [[2014, 21.2], [2023, 66]], LOW = 60, HIGH = 124", graph)
+        self.assertIn("21 in 2014, 66 in 2023, and 60 to 124 expected in 2028", page)
+        self.assertRegex(readme, r"21 billion litres .* 2014 and 66 billion in 2023, .* 124 billion in 2028")
 
     def test_the_site_is_closed_until_it_is_opened(self):
         """The word is nowhere in the code, and without one nobody gets in."""

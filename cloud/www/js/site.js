@@ -1,9 +1,11 @@
 // What moves on the page. Without it, everything that is to be read is there all the same.
 import { line } from "./line.js";
 import { plug } from "./plug.js";
+import { thirst } from "./thirst.js";
 
 const $ = (s, from = document) => from.querySelector(s), all = (s, from = document) => [...from.querySelectorAll(s)], still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const near = (node, run, margin = "0px") => new IntersectionObserver((seen, eye) => { if (seen.some((e) => e.isIntersecting)) { eye.disconnect(); run(); } }, { rootMargin: margin }).observe(node);
+thirst($("#thirst"));
 
 let light = null; try { light = line($("#line"), all("[data-line]")); } catch (error) { console.warn(error); }
 if (!light) $("#line").replaceWith(Object.assign(document.createElement("img"), { id: "line", src: "/icon.svg", alt: "", style: "opacity:.12;object-fit:contain" }));
