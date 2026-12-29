@@ -128,22 +128,29 @@ for (const bar of all(".bar i")) { bar.style.setProperty("--w", still ? bar.data
 near($("#toys"), async () => {
   const canvas = $("#toy"), hint = $("#toyhint"), tabs = $("#toytabs");
   try {
-    const [{ TOYS }, { listen, seat }, { sound }] = await Promise.all([import("/js/toys.js"), import("/js/toybox.js"), import("/js/sound.js")]); sound(false);
-    const pen = canvas.getContext("2d"), names = ["rings", "water", "cloth", "pinball", "slingshot", "fractal"].filter((n) => TOYS[n]); let chosen = "", toy = null, mouse = null, last = 0, begun = 0, seen = false, slow = 0, sharp = Math.min(devicePixelRatio || 1, 2);
+    const [{ TOYS }, { listen, seat }, { sound, useContext }] = await Promise.all([import("/js/toys.js"), import("/js/toybox.js"), import("/js/sound.js")]); sound(false);
+    const loud = $("#loud"), drop = $("#drop"); let wanted = true, speaker = null, lastX = 0;
+    const pen = canvas.getContext("2d"), names = ["rings", "water", "slice", "race", "swirl", "sandtetris"].filter((n) => TOYS[n]); let chosen = "", toy = null, mouse = null, last = 0, begun = 0, seen = false, slow = 0, sharp = Math.min(devicePixelRatio || 1, 2);
     const coarse = matchMedia("(pointer: coarse)").matches, words = (text) => (coarse ? text.replace(/\bClick\b/g, "Tap").replace(/\bclick\b/g, "tap").replace(/your mouse|the mouse/g, "your finger") : text);
     const chair = seat();
-    const show = (name) => { chosen = name; toy = null; chair.fresh(); begun = performance.now(); hint.textContent = words(TOYS[name].hint); for (const b of tabs.children) b.setAttribute("aria-pressed", String(b.dataset.toy === name)); };
+    const show = (name) => { chosen = name; toy = null; chair.fresh(); begun = performance.now(); hint.textContent = coarse && name === "sandtetris" ? "Tap a board to play your own game. Slide to move the piece, tap to turn it." : words(TOYS[name].hint); drop.hidden = !(coarse && name === "sandtetris"); for (const b of tabs.children) b.setAttribute("aria-pressed", String(b.dataset.toy === name)); };
     tabs.replaceChildren(...names.map((name) => Object.assign(document.createElement("button"), { type: "button", textContent: TOYS[name].name, onclick: () => show(name) }))); [...tabs.children].forEach((b, i) => { b.dataset.toy = names[i]; });
     const place = (e) => { const b = canvas.getBoundingClientRect(); return { x: (e.clientX - b.left - b.width / 2) / chair.size, y: (e.clientY - b.top - b.height / 2) / chair.size }; };
-    listen(canvas, place, (m) => { mouse = m; }, () => toy, () => chair.touch()); canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    listen(canvas, place, (m) => { mouse = m; if (m) lastX = m.x; }, () => toy, () => chair.touch()); canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     if (coarse) { canvas.style.touchAction = "pan-y"; canvas.addEventListener("click", () => { canvas.style.touchAction = "none"; }); }           // on a phone the page scrolls over the toy until it is tapped
+    // A browser lets a page sound only after a click or a tap somewhere on it, so the first one switches it on. Out of sight it is quiet
+    const hear = () => sound(Boolean(wanted && speaker && seen && !document.hidden));
+    const wake = () => { if (!wanted) return; if (!speaker) { speaker = new AudioContext(); useContext(speaker); } if (speaker.state !== "running" && seen) speaker.resume(); hear(); };
+    for (const kind of ["pointerup", "click", "keydown"]) document.addEventListener(kind, wake);
+    loud.onclick = () => { wanted = !wanted; loud.textContent = wanted ? "Sound on" : "Sound off"; loud.setAttribute("aria-pressed", String(wanted)); hear(); };
+    drop.onclick = () => toy?.second?.(lastX, 0);
     function frame(time) {
       if (!seen || document.hidden) { last = 0; return; } requestAnimationFrame(frame);
       if (last && time - last < 7) return; if (last && time - last > 30) { if (++slow > 60 && sharp > 1) { sharp = 1; slow = 0; } } const dt = Math.max(0.001, Math.min(0.034, (time - last) / 1000)); last = time; const cw = canvas.clientWidth, ch = canvas.clientHeight; if (cw < 50) return;
       if (canvas.width !== Math.round(cw * sharp) || canvas.height !== Math.round(ch * sharp)) { canvas.width = Math.round(cw * sharp); canvas.height = Math.round(ch * sharp); } if (chair.stale(cw, ch) || !toy) toy = TOYS[chosen].make(cw, ch);
       chair.ready(pen, sharp, cw, ch); toy.frame(pen, dt, { time, shape: 0.5 - 0.5 * Math.cos(Math.min((time - begun) / 5000, 3.14159 + Math.max(0, (time - begun) / 5000 - 4.5))), mouse }); pen.restore();
     }
-    show(names[0]); new IntersectionObserver(([e]) => { const was = seen; seen = e.isIntersecting; if (!seen && coarse) canvas.style.touchAction = "pan-y"; if (seen && !was) requestAnimationFrame(frame); }).observe(canvas); document.addEventListener("visibilitychange", () => { if (!document.hidden && seen) requestAnimationFrame(frame); });
+    show(names[0]); new IntersectionObserver(([e]) => { const was = seen; seen = e.isIntersecting; hear(); if (!seen && coarse) canvas.style.touchAction = "pan-y"; if (seen && !was) requestAnimationFrame(frame); }).observe(canvas); document.addEventListener("visibilitychange", () => { hear(); if (!document.hidden && seen) requestAnimationFrame(frame); });
   } catch (error) { console.warn(error); hint.textContent = "The toys did not load here. They are in the app."; }
 }, "900px");
 

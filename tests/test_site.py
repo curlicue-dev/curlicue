@@ -119,7 +119,7 @@ class OnAScreen(unittest.TestCase):
             tab.call("Emulation.setTouchEmulationEnabled", enabled=True)
             tab.call("Emulation.setUserAgentOverride", userAgent="Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)")
         # what the squirrel's throw is told, picture by picture
-        tab.call("Page.addScriptToEvaluateOnNewDocument", source="""{ const P = WebGL2RenderingContext.prototype, find = P.getUniformLocation, tell = P.uniform1f; let toss; window.tosses = [];
+        tab.call("Page.addScriptToEvaluateOnNewDocument", source="""window.speakers = []; window.AudioContext = class extends AudioContext { constructor(...a) { super(...a); window.speakers.push(this); } }; { const P = WebGL2RenderingContext.prototype, find = P.getUniformLocation, tell = P.uniform1f; let toss; window.tosses = [];
             P.getUniformLocation = function (p, name) { const at = find.call(this, p, name); if (name === "uToss") toss = at; return at; }; P.uniform1f = function (at, v) { if (at && at === toss) window.tosses.push(v); return tell.call(this, at, v); }; }""")
         tab.open(Site.origin + "/index.html")
         wait("document.querySelector('#storm')?.children.length > 20")
@@ -135,6 +135,7 @@ class OnAScreen(unittest.TestCase):
 
     def test_on_a_pc(self):
         js, wait = self.walk((1366, 768))
+        self.assertEqual(js("window.speakers.length"), 0, "nothing sounds before a click")
         wait("window.tosses.some((v) => v >= 1)", 20)
         thrown = js("window.tosses.slice(0, window.tosses.findIndex((v) => v >= 1) + 1)")
         first = next(v for v in thrown if v)
@@ -176,6 +177,22 @@ class OnAScreen(unittest.TestCase):
             js(f"document.querySelectorAll('#toytabs button')[{number}].click()")
             self.tab.pump(0.4)
             self.assertGreater(js("(() => { const c = document.querySelector('#toy'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 400) n += d[i] > 0; return n; })()"), 5, number)
+        self.assertEqual(js("[...document.querySelectorAll('#toytabs button')].map((b) => b.textContent)"), ["Ring escape", "Water", "Slice", "Sorting race", "Swirl", "Sand Tetris"])
+        # sound: on after the first click, off with the switch, and quiet out of sight
+        sounds = "window.speakers.map((c) => c.state).join()"
+        x, y = js("(() => { const b = document.querySelector('#toy').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()")
+        mouse("mousePressed", x, y, 1)
+        mouse("mouseReleased", x, y, 0)
+        wait(f"{sounds} === 'running'")
+        js("document.querySelector('#loud').click()")
+        wait(f"{sounds} === 'suspended'")
+        js("document.querySelector('#loud').click()")
+        wait(f"{sounds} === 'running'")
+        js("document.querySelector('#mypc').scrollIntoView()")
+        wait(f"{sounds} === 'suspended'")
+        # nothing of it can be marked
+        js("(() => { const s = getSelection(); s.selectAllChildren(document.querySelector('.toybox')); })()")
+        self.assertEqual(js("[getSelection().toString().trim(), getComputedStyle(document.querySelector('#toy')).userSelect]"), ["", "none"])
         # a word in light: typed fast, it is drawn here and sent nowhere
         js("document.querySelector('#write').scrollIntoView()")
         self.tab.pump(1)
@@ -247,6 +264,17 @@ class OnAScreen(unittest.TestCase):
         js, wait = self.walk((390, 780))
         self.grows(js, wait)
         self.assertEqual(js("[innerWidth, document.documentElement.scrollWidth]"), [390, 390])
+        # no right button on a phone: Sand Tetris has a button to drop the piece, and only that toy
+        shown = []
+        for number in range(6):
+            js(f"document.querySelectorAll('#toytabs button')[{number}].click()")
+            shown.append(js("!document.querySelector('#drop').hidden"))
+        self.assertEqual(shown, [False] * 5 + [True])
+        js("document.querySelector('#toy').scrollIntoView({ block: 'center' })")
+        self.tab.pump(0.5)
+        js("document.querySelector('#drop').click()")
+        self.tab.pump(0.5)
+        self.assertEqual([str(e) for e in self.result.errors], [])
         self.assertEqual(js("[...document.querySelectorAll('a.button')].map((a) => a.textContent)"), ["Send to my PC", "Send the link to my PC", "Send the link to my PC"])
         self.assertTrue(js("[...document.querySelectorAll('.steps img')].every((i) => i.getBoundingClientRect().width > 200)"))
 
