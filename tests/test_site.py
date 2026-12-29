@@ -43,7 +43,7 @@ class Website(unittest.TestCase):
                 elif link.startswith("/"):
                     self.assertTrue(link in ("/", "/download") or (self.site / link[1:]).is_file() or (self.site / f"{link[1:]}.html").is_file(), f"{name}: {link}")
                 else:
-                    self.assertTrue(link.startswith("https://github.com/curlicue-dev/") or link in ("https://escholarship.org/uc/item/32d6m0d1", "https://sphereprototype.conted.ox.ac.uk/standards/watersupply/accessAndWaterQuantity.html"), f"{name}: {link}")
+                    self.assertTrue(link.startswith("https://github.com/curlicue-dev/") or link in ("https://buymeacoffee.com/curlicue", "https://escholarship.org/uc/item/32d6m0d1", "https://sphereprototype.conted.ox.ac.uk/standards/watersupply/accessAndWaterQuantity.html"), f"{name}: {link}")
             for tag in re.findall(r"<(?:script|link|img)[^>]*>", page):
                 self.assertNotIn("https://", tag, "nothing is loaded from somebody else")
 

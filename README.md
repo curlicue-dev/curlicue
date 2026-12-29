@@ -150,6 +150,10 @@ Scripts that a model writes run in a Windows AppContainer with a Job Object. The
 
 They use made-up models, so they do not need yours. Some need the extra programs from the setup guide.
 
+## Support
+
+Curlicue is free. If you like it, you can [buy me a coffee](https://buymeacoffee.com/curlicue). It is optional and unlocks nothing.
+
 ## Licence
 
 [Apache License 2.0](LICENSE). You may use, change and share Curlicue, also in things you sell. If you pass it on, keep the licence and the credit in [NOTICE](NOTICE), and say which files you changed.
