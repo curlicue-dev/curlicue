@@ -11,7 +11,8 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><img src="https://img.shields.io/badge/Download_for_Windows-d9c7a3?style=for-the-badge" alt="Download for Windows" height="40"></a>
+  <a href="../../releases/latest"><img src="https://img.shields.io/badge/Download_for_Windows-d9c7a3?style=for-the-badge" alt="Download for Windows" height="40"></a><br>
+  <a href="https://curlicue.dev">curlicue.dev</a>
 </p>
 
 <p align="center">

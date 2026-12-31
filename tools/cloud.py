@@ -73,8 +73,10 @@ def build(out=None):
     return out
 
 
-def build_site(out=None, public=False):
-    """The website, with a few toys of the app. The app itself is not there: what they ask it for gets an empty answer."""
+def build_site(out=None):
+    """The website, with a few toys of the app. The app itself is not there: what they ask it for gets an empty answer.
+    Search engines are kept out as long as a password is asked for."""
+    public = '"DOOR": "open"' in (CLOUD / "site.wrangler.jsonc").read_text("utf-8")
     out = _fill(CLOUD / "www", out or CLOUD / "built-www", ("squirrel.js", "toys.js", "toybox.js", "sound.js"))
     (out / "js" / "state.js").write_text("export const state = { latest: {}, private: false }, on = () => {}, tell = () => {}, simple = () => false; export const post = async () => null, get = async () => null;\n", "utf-8", newline="\n")
     shutil.copy(CLOUD / "site" / "icon-180.png", out / "icon-180.png")

@@ -34,7 +34,7 @@ class Website(unittest.TestCase):
         cls.site = cloud.build_site(Path(box.name) / "www")
 
     def test_every_address_leads_somewhere(self):
-        for name in ("index.html", "privacy.html", "404.html"):
+        for name in ("index.html", "ai.html", "privacy.html", "404.html"):
             page = (self.site / name).read_text("utf-8")
             ids = set(re.findall(r'\bid="([^"]+)"', page))
             for link in re.findall(r'(?:href|src)="([^"]+)"', page):
@@ -43,14 +43,33 @@ class Website(unittest.TestCase):
                 elif link.startswith("/"):
                     self.assertTrue(link in ("/", "/download") or (self.site / link[1:]).is_file() or (self.site / f"{link[1:]}.html").is_file(), f"{name}: {link}")
                 else:
-                    self.assertTrue(link.startswith("https://github.com/curlicue-dev/") or link in ("https://buymeacoffee.com/curlicue", "https://escholarship.org/uc/item/32d6m0d1", "https://sphereprototype.conted.ox.ac.uk/standards/watersupply/accessAndWaterQuantity.html"), f"{name}: {link}")
+                    self.assertTrue(link.startswith(("https://github.com/curlicue-dev/", "https://curlicue.dev/")) or link in ("https://buymeacoffee.com/curlicue", "https://escholarship.org/uc/item/32d6m0d1", "https://sphereprototype.conted.ox.ac.uk/standards/watersupply/accessAndWaterQuantity.html"), f"{name}: {link}")
             for tag in re.findall(r"<(?:script|link|img)[^>]*>", page):
-                self.assertNotIn("https://", tag, "nothing is loaded from somebody else")
+                self.assertTrue("https://" not in tag or 'rel="canonical"' in tag, "nothing is loaded from somebody else")
 
     def test_the_numbers_are_those_of_the_readme(self):
         toys = re.search(r"(\d+) little things to play with", (config.PROJECT_DIR / "README.md").read_text("utf-8"))[1]
         page = (self.site / "index.html").read_text("utf-8")
         self.assertEqual(set(re.findall(r"(\d+) toys", page)), {toys})
+        for name in ("ai.html", "llms.txt"):
+            self.assertEqual(set(re.findall(r"(\d+) toys", (self.site / name).read_text("utf-8"))), {toys}, name)
+
+    def test_what_machines_read(self):
+        """The overview for AI assistants, the data in the page and the list of pages: every address leads somewhere, and the facts are those of the README."""
+        readme, facts, plain, page = ((cloud.HOME / f).read_text("utf-8") for f in ("README.md", "cloud/www/ai.html", "cloud/www/llms.txt", "cloud/www/index.html"))
+        data = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', page, re.S)[1])
+        self.assertEqual((data["name"], data["offers"]["price"]), ("Curlicue", "0"))
+        for link in re.findall(r"\]\((\S+?)\)", plain) + re.findall(r"<loc>(.*?)</loc>", (self.site / "sitemap.xml").read_text("utf-8")) + [v for v in data.values() if isinstance(v, str) and v.startswith("https://curlicue.dev")]:
+            if link.startswith("https://curlicue.dev/"):
+                at = link.removeprefix("https://curlicue.dev/").partition("#")[0]
+                self.assertTrue(at in ("", "download") or (self.site / at).is_file() or (self.site / f"{at}.html").is_file(), link)
+            elif link.startswith("https://raw."):
+                self.assertTrue((cloud.HOME / link.partition("/stable/")[2]).is_file(), link)
+            else:
+                self.assertTrue(link.startswith("https://github.com/curlicue-dev/curlicue"), link)
+        self.assertTrue(plain.startswith("# Curlicue\n\n> "))
+        self.assertRegex(readme, r"8\.3 \| 22\.5 \| \*\*2\.7 times")
+        self.assertIn("8.3 to 22.5 tokens a second", facts)
 
     def test_the_water_is_the_same_everywhere(self):
         """The figures of Berkeley Lab stand in the graph, in its description and in the README."""
@@ -68,6 +87,7 @@ class Website(unittest.TestCase):
         worker, settings = ((config.PROJECT_DIR / "cloud" / name).read_text("utf-8") for name in ("site-worker.js", "site.wrangler.jsonc"))
         self.assertNotRegex(worker + settings, r'PASSWORD"?\s*[:=]\s*["\']')
         self.assertIn('"run_worker_first": true', settings)
+        self.assertEqual("noindex" in (self.site / "_headers").read_text("utf-8"), '"DOOR": "open"' not in settings, "search engines may come in when everybody may")
 
 
 @unittest.skipUnless(config.EDGE.exists(), "needs Edge")

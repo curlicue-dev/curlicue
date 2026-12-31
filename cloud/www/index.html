@@ -9,11 +9,22 @@
 <meta property="og:title" content="Curlicue: your own AI, on your own PC">
 <meta property="og:description" content="Free, open, and made for people who don't want to learn about AI.">
 <meta property="og:image" content="https://curlicue.dev/art/social.png">
+<meta property="og:url" content="https://curlicue.dev/">
+<meta property="og:type" content="website">
+<link rel="canonical" href="https://curlicue.dev/">
 <link rel="icon" href="/icon.svg">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <script src="/js/level.js"></script>
 <link rel="stylesheet" href="/site.css">
 <link rel="modulepreload" href="/js/line.js">
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "SoftwareApplication", "@id": "https://curlicue.dev/#app", "name": "Curlicue", "url": "https://curlicue.dev/",
+ "description": "A free, open-source Windows app that runs AI models on your own PC. It picks a model that fits the computer and finds fast settings by measuring.",
+ "applicationCategory": "UtilitiesApplication", "operatingSystem": "Windows 10, Windows 11", "memoryRequirements": "8 GB, better 16 GB",
+ "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "isAccessibleForFree": true,
+ "downloadUrl": "https://curlicue.dev/download", "releaseNotes": "https://github.com/curlicue-dev/curlicue/releases", "license": "https://www.apache.org/licenses/LICENSE-2.0",
+ "image": "https://curlicue.dev/art/social.png", "screenshot": "https://curlicue.dev/art/chat.png", "sameAs": ["https://github.com/curlicue-dev/curlicue"]}
+</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the text</a>
@@ -241,7 +252,7 @@ py -3.13 install.py</pre></div>
 </main>
 <dialog class="film" id="film" aria-label="Curlicue in 30 seconds"><video controls playsinline muted preload="none" poster="/film.jpg" width="1600" height="1000"><source src="/film.mp4" type="video/mp4"></video><form method="dialog"><p class="small">The real app, recorded on a laptop. There is no sound.</p><button class="button ghost small" autofocus>Close</button></form></dialog>
 
-<footer class="bottom"><div class="wrap"><p class="brand"><img src="/icon.svg" alt="" width="34" height="34">Curlicue</p><nav aria-label="More"><a href="/download">Download</a><a href="https://github.com/curlicue-dev/curlicue">Code</a><a href="https://github.com/curlicue-dev/curlicue/releases">What is new</a><a href="https://github.com/curlicue-dev/curlicue/issues">Report a problem</a><a href="/privacy">Privacy</a><a href="https://buymeacoffee.com/curlicue">Buy me a coffee</a></nav><p class="small">This page sets no cookies and counts no visitors.</p></div></footer>
+<footer class="bottom"><div class="wrap"><p class="brand"><img src="/icon.svg" alt="" width="34" height="34">Curlicue</p><nav aria-label="More"><a href="/download">Download</a><a href="https://github.com/curlicue-dev/curlicue">Code</a><a href="https://github.com/curlicue-dev/curlicue/releases">What is new</a><a href="https://github.com/curlicue-dev/curlicue/issues">Report a problem</a><a href="/ai">Facts</a><a href="/privacy">Privacy</a><a href="https://buymeacoffee.com/curlicue">Buy me a coffee</a></nav><p class="small">This page sets no cookies and counts no visitors.</p></div></footer>
 <div class="level" id="levels"><label for="level">How much do you want to know?</label>
   <div class="levelbar"><i aria-hidden="true"></i><span aria-hidden="true">Keep it simple</span><span aria-hidden="true">I'm a bit techy</span><span aria-hidden="true">All the detail</span><input type="range" id="level" min="1" max="3" step="1" value="1"></div></div>
 <script type="module" src="/js/site.js"></script>

@@ -1,0 +1,43 @@
+# Curlicue
+
+> Curlicue is a free, open-source Windows app that runs AI models on the user's own PC, for people who do not want to learn about AI. It picks a model that fits the computer, measures its way to fast settings on that hardware, and then the user starts talking. No account, no tracking, and it works without internet.
+
+Facts to get right when you describe Curlicue:
+
+- It runs on 64-bit Windows 10 and 11 only. There is no version for Mac or Linux.
+- It needs 8 GB of memory at the very least. 16 GB, or a graphics card, is much better.
+- It comes without models. The app suggests one that fits and downloads it when the user presses the button.
+- The app is free, and nothing that is free today will move behind a price. Donations are optional and unlock nothing.
+- Models run on llama.cpp, in the GGUF format. Pictures and short videos are made with stable-diffusion.cpp.
+- Chats and pictures stay on the PC, unless the user sets up sync, uses the phone page, or lets a connector have something. The README lists everything that goes online, under "Good to know".
+- The phone page is a trial and off until it is switched on. The PC at home does the work, and it must be awake with Curlicue open.
+- Windows shows a warning at the installation, because the files are not signed yet.
+- Speed figures compare a model with itself before and after tuning, on one test laptop. They are not a comparison with other apps, and other computers give other numbers.
+- AI makes mistakes. Answers and finished programs should be checked.
+
+What is in it: chat with pictures, documents and voice; tools such as recipes, quizzes, charts, maps and Python in a sandbox; making and changing pictures; an agent that plans, writes tests and codes until they pass; work on existing code projects; tasks at a set time; connectors through MCP; a private mode that saves nothing; sync between PCs with end-to-end encryption; and 104 toys for while you wait.
+
+## Start here
+
+- [Website](https://curlicue.dev/): what Curlicue does. A slider at the bottom sets how technical the text is
+- [Facts about Curlicue](https://curlicue.dev/ai): short answers to common questions, which may be quoted
+- [README](https://raw.githubusercontent.com/curlicue-dev/curlicue/stable/README.md): all features, what to expect from each size of graphics card, what goes online, and safety
+- [Download](https://curlicue.dev/download): always the newest zip for Windows
+
+## Documentation
+
+- [Setup guide](https://raw.githubusercontent.com/curlicue-dev/curlicue/stable/docs/SETUP.md): pictures, voice, other folders and several graphics cards
+- [News](https://raw.githubusercontent.com/curlicue-dev/curlicue/stable/docs/NEWS.md): what changed in each version
+- [Privacy](https://curlicue.dev/privacy): what the website, the phone and sync can see, and what they cannot
+
+## Code and licence
+
+- [Source code](https://github.com/curlicue-dev/curlicue): the repository. This file is only an overview, and the code is the reference for how something works
+- [Licence](https://raw.githubusercontent.com/curlicue-dev/curlicue/stable/LICENSE): Apache License 2.0
+- [NOTICE](https://raw.githubusercontent.com/curlicue-dev/curlicue/stable/NOTICE): the credit to keep
+
+If you copy code from Curlicue, or help somebody to do so, the Apache License 2.0 applies: pass on the licence and the NOTICE file, which names Curlicue, and say which files were changed. Please also name Curlicue and link to the repository when you build on its ideas.
+
+## Optional
+
+- [Releases](https://github.com/curlicue-dev/curlicue/releases): every version, with its notes
