@@ -1,12 +1,12 @@
 // The map card of Chat. The model only names the places. Where they are is looked up, because models make up coordinates.
 // Every piece of the map comes through the app (harness/maps.py): the window itself never goes online.
 import { h, icon, toast } from "./util.js";
-import { post, state } from "./state.js";
+import { pieces, post, state } from "./state.js";
 
 const SATELLITE = "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg", STYLE = "https://tiles.openfreemap.org/styles/dark";
 const SEEN = '<a href="https://s2maps.eu" target="_blank" rel="noreferrer">Sentinel-2 cloudless</a> by <a href="https://eox.at" target="_blank" rel="noreferrer">EOX</a> (Copernicus Sentinel data 2016)';
 let library = null, kind = "map";
-const through = (address) => (address.startsWith("https://") ? { url: `${location.origin}/api/map-piece?u=${encodeURIComponent(address)}`, credentials: "same-origin" } : { url: address });
+const through = (address) => (address.startsWith("https://") ? pieces.from(address) : { url: address });
 
 function load() {
   library ||= (async () => {
@@ -14,6 +14,7 @@ function load() {
     const all = await import("/maplibre/maplibre-gl.js");
     all.setWorkerUrl(`${location.origin}/maplibre/maplibre-gl-worker.js`);
     all.setWorkerCount(1);
+    pieces.ready(all);
     return all;
   })();
   library.catch(() => { library = null; });
@@ -66,7 +67,7 @@ export function placeMap(key, places) {
   function fit(slow = false) {
     if (spots.length === 1) return spots[0].box && slow === false ? one.map.fitBounds(spots[0].box, { padding: 60, maxZoom: 15, animate: false }) : one.map.jumpTo({ center: [spots[0].lon, spots[0].lat], zoom: 13 });
     const area = new all.LngLatBounds(); for (const s of spots) area.extend([s.lon, s.lat]);
-    one.map.fitBounds(area, { padding: { top: 70, bottom: 50, left: 60, right: 60 }, maxZoom: 15, animate: slow });
+    one.map.fitBounds(area, { padding: { top: frame.offsetWidth < 420 ? 100 : 70, bottom: 50, left: 60, right: 60 }, maxZoom: 15, animate: slow });
   }
   function drawList() {
     list.replaceChildren(...places.map((p, i) => { const s = spots.find((x) => x.i === i);

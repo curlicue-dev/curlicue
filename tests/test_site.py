@@ -87,7 +87,7 @@ class OnAScreen(unittest.TestCase):
         go("#drink", 1)
         wait("document.querySelector('#many').textContent === '60 million people'")
 
-    def walk(self, size):
+    def walk(self, size, detail="techy"):
         box = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(box.cleanup)
         site = cloud.build_site(Path(box.name) / "www")
@@ -121,7 +121,7 @@ class OnAScreen(unittest.TestCase):
         # what the squirrel's throw is told, picture by picture
         tab.call("Page.addScriptToEvaluateOnNewDocument", source="""window.speakers = []; window.AudioContext = class extends AudioContext { constructor(...a) { super(...a); window.speakers.push(this); } }; { const P = WebGL2RenderingContext.prototype, find = P.getUniformLocation, tell = P.uniform1f; let toss; window.tosses = [];
             P.getUniformLocation = function (p, name) { const at = find.call(this, p, name); if (name === "uToss") toss = at; return at; }; P.uniform1f = function (at, v) { if (at && at === toss) window.tosses.push(v); return tell.call(this, at, v); }; }""")
-        tab.open(Site.origin + "/index.html")
+        tab.open(f"{Site.origin}/index.html" + (f"?detail={detail}" if detail else ""))
         wait("document.querySelector('#storm')?.children.length > 20")
         js("document.documentElement.style.scrollBehavior = 'auto'")
         self.assertNotIn("/js/toys.js", house.asked, "the toys come only when somebody comes near them")
@@ -132,6 +132,84 @@ class OnAScreen(unittest.TestCase):
         wait("document.querySelectorAll('#toytabs button').length === 6")
         self.assertEqual([str(e) for e in result.errors], [])
         return js, wait
+
+    def choose(self, js, wait, level):
+        """Moves the slider at the bottom, as the arrow keys do."""
+        js(f"(() => {{ const s = document.querySelector('#level'); s.value = {level}; s.dispatchEvent(new Event('input')); }})()")
+        wait(f"document.documentElement.dataset.level === '{level}'")
+        self.tab.pump(0.6)
+
+    def levels(self, size):
+        js, wait = self.walk(size, "")
+        shown = lambda: js("[...document.querySelectorAll('main > section')].filter((s) => s.getClientRects().length).map((s) => s.id || s.className)")
+        read = lambda: js("document.querySelector('main').innerText.replace(/\\s+/g, ' ')")
+        self.assertEqual(js("document.documentElement.dataset.level"), "1", "nobody is met with technical words")
+        texts, parts = {}, {}
+        for level in (1, 2, 3):
+            self.choose(js, wait, level)
+            texts[level], parts[level] = read(), shown()
+            self.assertEqual(js("document.querySelector('#level').getAttribute('aria-valuetext')"), ["Keep it simple", "I'm a bit techy", "All the detail"][level - 1])
+            self.assertEqual(js("[...document.querySelectorAll('main > section')].filter((s) => s.getClientRects().length && !s.querySelector('h1, h2')?.closest('body')).length"), 0)
+            self.assertEqual(js("[...document.querySelectorAll('main h1, main h2')].filter((n) => n.getClientRects().length).length"), len(parts[level]), "each part has one title")
+            for number in range(js("document.querySelectorAll('main > section').length")):
+                js(f"document.querySelectorAll('main > section')[{number}].scrollIntoView()")
+                self.tab.pump(0.15)
+                self.assertEqual(js("document.documentElement.scrollWidth"), js("document.documentElement.clientWidth"), (level, number))
+        # the simple one has no word that somebody would have to look up
+        hard = r"\b(tokens?|GPU|VRAM|llama|GGUF|quant\w*|context|model|models|benchmark\w*|AES|server|MCP|backend\w*|settings?|graphics card|data centre'?s? on|\d+B|PDFs?|agent|sandbox|flags?|open source|repository|sync)\b"
+        self.assertEqual(re.findall(hard, texts[1], re.I), [])
+        self.assertTrue(all(word in texts[3] for word in ("llama.cpp", "AppContainer", "AES-256-GCM", "GGUF", "NOTICE")))
+        self.assertNotIn("AppContainer", texts[2])
+        self.assertEqual(("ask" in parts[1], "easy" in parts[1], "hood" in parts[2], "hood" in parts[3]), (True, False, False, True))
+        # whoever changes it in the middle of the page goes on reading the same part
+        for before, after in ((3, 1), (1, 2), (2, 3), (3, 2)):
+            self.choose(js, wait, before)
+            js("document.querySelector('#toys').scrollIntoView({ block: 'center' })")
+            self.tab.pump(0.3)
+            self.choose(js, wait, after)
+            self.assertTrue(js("(() => { const b = document.querySelector('#toys').getBoundingClientRect(); return b.top < innerHeight / 2 && b.bottom > innerHeight / 2; })()"), (before, after))
+        # one that is not there at the other level: the next one, and not the end of the page
+        self.choose(js, wait, 3)
+        js("document.querySelector('#hood').scrollIntoView()")
+        self.tab.pump(0.3)
+        self.choose(js, wait, 1)
+        self.assertLess(abs(js("document.querySelector('#private').getBoundingClientRect().top - 84")), 40)
+        # it is remembered, and a link can ask for another one
+        self.choose(js, wait, 2)
+        self.tab.open(js("location.origin") + "/index.html")
+        wait("document.querySelector('#level')?.value === '2'")
+        self.tab.open(js("location.origin") + "/index.html?detail=full")
+        wait("document.querySelector('#level')?.value === '3'")
+        self.tab.open(js("location.origin") + "/privacy.html")
+        self.assertEqual([str(e) for e in self.result.errors], [])
+        return js, wait
+
+    def test_the_slider_on_a_pc(self):
+        js, wait = self.levels((1366, 768))
+        # with a real mouse: a press on the right end, and pulled back to the left one
+        self.tab.open(js("location.origin") + "/index.html?detail=simple")
+        wait("document.querySelector('#asks')?.children.length === 5")
+        left, top, width, high = js("(() => { const b = document.querySelector('.levelbar').getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; })()")
+        mouse = lambda kind, part, held: self.tab.call("Input.dispatchMouseEvent", type=kind, x=left + width * part, y=top + high / 2, button="left", buttons=held, clickCount=1)
+        for part, level in ((0.86, "3"), (0.5, "2"), (0.14, "1")):
+            mouse("mousePressed", part, 1)
+            mouse("mouseReleased", part, 0)
+            wait(f"document.documentElement.dataset.level === '{level}'")
+            self.tab.pump(0.6)
+        mouse("mousePressed", 0.15, 1)
+        for n in range(1, 9):
+            mouse("mouseMoved", 0.15 + n * 0.09, 1)
+        mouse("mouseReleased", 0.87, 0)
+        wait("document.documentElement.dataset.level === '3'")
+        # the questions of the simple page answer
+        self.choose(js, wait, 1)
+        js("document.querySelectorAll('#asks button')[2].click()")
+        wait("document.querySelector('#aska').textContent.endsWith('before you pay anything.')", 15)
+        self.assertEqual(js("document.querySelector('#askq').textContent"), "What does this letter want from me?")
+        self.assertEqual([str(e) for e in self.result.errors], [])
+
+    def test_the_slider_on_a_phone(self):
+        js, wait = self.levels((390, 780))
 
     def test_on_a_pc(self):
         js, wait = self.walk((1366, 768))
@@ -205,7 +283,7 @@ class OnAScreen(unittest.TestCase):
             self.tab.pump(0.25)
         self.tab.pump(1.2)
         js("document.querySelector('#write form').requestSubmit()")
-        self.assertEqual((len(self.house.asked), js("location.search"), [str(e) for e in self.result.errors]), (asked, "", []))
+        self.assertEqual((len(self.house.asked), js("location.search"), [str(e) for e in self.result.errors]), (asked, "?detail=techy", []))
         # what the server sees: locked for real, and one changed letter is noticed
         js("document.querySelector('#sealed').scrollIntoView()")
         say = lambda words: js(f"(() => {{ const w = document.querySelector('#secret'); w.value = {json.dumps(words)}; w.dispatchEvent(new Event('input')); }})()")

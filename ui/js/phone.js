@@ -8,7 +8,7 @@ import { qr } from "./qr.js";
 let told = null, shown = "";
 on("phone", () => told?.());
 export function phoneWords(p = state.phone || {}) {
-  if (!p.on) return "Off. Chat and make pictures on your phone, with the models of this PC.";
+  if (!p.on) return "Off. Chat, search and make pictures on your phone, with the models of this PC.";
   return p.state === "ready" ? (p.phones ? `${p.phones === 1 ? "A phone is" : `${p.phones} phones are`} connected.` : "Ready. No phone is connected just now.") : p.state === "elsewhere" ? "Another copy of Curlicue looks after your phone just now." : p.state === "connecting" ? "Connecting…" : "No connection just now. It tries again by itself.";
 }
 export function phoneSheet() {
@@ -25,7 +25,7 @@ export function phoneSheet() {
     h("div", { class: "row wrap" }, p.link && h("button", { onclick: () => copy(p.link) }, icon("copy"), "Copy the link"), p.link && h("button", { title: "The code above is good for nothing then. Phones that are in stay in", onclick: () => act("phone-fresh", {}, "This is a new code.") }, icon("again"), "New code"), h("button", { class: "danger", onclick: () => act("phone-switch", { on: false }, "Switched off.") }, "Switch off")),
   ] : [
     h("p", {}, "Ask the models of this PC from anywhere, on your phone. Answers appear while they are written."),
-    h("p", { class: "muted small" }, "This PC keeps a connection to a small server of Curlicue. What passes there is locked, and the server cannot read it. The phone can chat, make and see the pictures of the Image section, and see what this PC is busy with. It never reaches your other files, your settings or the Agent."),
+    h("p", { class: "muted small" }, "This PC keeps a connection to a small server of Curlicue. What passes there is locked, and the server cannot read it. The phone can chat with the tools of Chat, make and see the pictures of the Image section, and see what this PC is busy with. When you ask for it there, this PC searches the internet or runs a program that a model wrote, in the locked sandbox. The phone never reaches your other files, your connectors, your settings or the Agent."),
     h("div", { class: "row" }, h("button", { class: "main", onclick: () => act("phone-switch", { on: true }) }, "Switch on"), h("span", { class: "faint small" }, "This is a trial. You can switch it off at any time.")),
   ]);
 }

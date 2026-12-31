@@ -1,5 +1,5 @@
 // The bell: the phone says when something is done, also while this page is closed. An iPhone allows it only when the page is on the home screen.
-import { h, icon, toast } from "./js/util.js";
+import { toast } from "./js/util.js";
 
 const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
@@ -24,7 +24,9 @@ export function bells(say, again) {
   }
   return {
     sender(k) { if (k && k !== key) { key = k; look().catch(() => {}); } },
-    button: () => can && key && Notification.permission !== "denied" && h("button", { class: "plain round", "aria-label": now ? "Messages are on" : "Tell me when it is ready", "aria-pressed": String(Boolean(now)), onclick: press }, icon("bell")),
+    /** null: it works. Or why it cannot be switched on. */
+    get trouble() { return !can ? (/iPhone|iPad/.test(navigator.userAgent) ? "Put this page on your home screen first: Share, then Add to Home Screen" : "This browser cannot do that") : Notification.permission === "denied" ? "Your phone does not allow messages from this page. You can change that in its settings" : !key ? "First your PC has to be there" : null; },
+    get on() { return Boolean(now); }, press,
     off() { now?.unsubscribe().catch(() => {}); now = null; },
   };
 }

@@ -2,8 +2,8 @@
 
 Off until somebody switches it on. Then this PC keeps a connection to a small server (cloud/worker.js), and a phone that has the link
 connects to the same place. Everything between them is locked with a key that is only in the link (lock.py): the server passes it on, and
-cannot read it. A phone can do exactly what stands in ACTIONS below, and nothing else: never Computer, Code, files of this PC, tools,
-settings or models. Each phone has a key and a line of its own: the code in the settings is good for one phone, and changes as soon as that is in. So one
+cannot read it. A phone can do exactly what stands in ACTIONS below, and nothing else: never Agent, Computer, Code, files of this PC, connectors,
+settings or models. Of the tools it has those of Chat (extras.py), and it can run only a program that a model wrote in a chat it can see. Each phone has a key and a line of its own: the code in the settings is good for one phone, and changes as soon as that is in. So one
 phone can be removed, and the others stay. Chats of private mode, and those that are marked "only on this PC", are not shown there."""
 import base64
 import binascii
@@ -16,7 +16,7 @@ import threading
 import time
 
 import config
-from harness import documents, lock, monitor, push, shrink, wire
+from harness import documents, extras, lock, maps, monitor, push, shrink, wire
 from harness.files import CommandError
 from harness.room import pictures_of
 
@@ -26,6 +26,9 @@ MOST_PHONES = 6
 LONGEST = 700_000                       # letters of one message. Longer chats go without their beginning
 WAITS = (2, 4, 8, 15, 30, 60)
 MOST_TEXT = 40_000
+MOST_PIECE = 700_000                    # bytes of a piece of a map: written as letters it is a third longer
+MOST_AT_ONCE, MOST_WAITING = 8, 120     # what takes longer, such as pieces of a map: how many at the same time, and how many may stand in line
+MOST_TIMERS, LONGEST_TIMER = 20, 24 * 3600
 MOST_FILES = 900_000                    # bytes of all files of one message, for the same reason
 MOST_PICTURE = 900_000                  # letters of all pictures of one message: the server passes on a million bytes at most. The phone makes them smaller first
 
@@ -43,7 +46,8 @@ def _sent(data, side):
 def _entry(e):
     """What the phone shows of a message."""
     return {"who": e["who"], "text": e.get("text", ""), **({"model": e["model"]} if e.get("model") else {}), **({"note": e["note"]} if e.get("note") else {}),
-            **({"pictures": n} if (n := len(pictures_of(e))) else {}), **({"files": [f["name"] for f in e["files"]]} if e.get("files") else {}), **({"summary": True} if e.get("summary") else {}), **({"read": e["read"]} if e.get("read") else {})}
+            **({"pictures": n} if (n := len(pictures_of(e))) else {}), **({"files": [f["name"] for f in e["files"]]} if e.get("files") else {}), **({"summary": True} if e.get("summary") else {}), **({"read": e["read"]} if e.get("read") else {}),
+            **({"search": {"words": s["words"], "sources": s["sources"][:12], "problem": s["problem"]}} if (s := e.get("search")) else {})}
 
 
 class Line:
@@ -57,6 +61,8 @@ class Line:
         self.state, self.pages, self.number = "connecting", 0, 0
         self.away, self.waits = set(), {}                    # pages that nobody looks at just now, and what was asked for here and is not done: a chat, or "pictures"
         self.counted, self.watched, self.gallery = {}, {}, set()      # for each page: its last number (a message that comes twice is refused), its chat, and whether it looks at the pictures
+        self.many, self.turn = 0, threading.BoundedSemaphore(MOST_AT_ONCE)
+        self.programs, self.timers = {}, {}                  # {id: page} of the programs that wait for something typed, and {key: (when, page)}
         threading.Thread(target=self._stay, daemon=True).start()
 
     def close(self):
@@ -141,7 +147,8 @@ class Line:
 
 
 class Phone:
-    ACTIONS = ("hello", "open", "send", "again", "stop", "look", "pictures", "make", "halt", "see", "away", "back", "notify")
+    ACTIONS = ("hello", "open", "send", "again", "stop", "look", "pictures", "make", "halt", "see", "away", "back", "notify",
+               "run", "type", "find", "piece", "timer")
 
     def __init__(self, talk, tell=lambda message: None, server=None, file=None, easel=None, work=lambda: []):
         self.work, self.told = work, None                    # what runs in all sections, and what of it the phones were told
@@ -284,10 +291,15 @@ class Phone:
             line.counted[phone] = number
         try:
             getattr(self, f"_do_{what}")(line, phone, d)
+            return
         except CommandError as error:
-            line.say("problem", phone=phone, text=str(error))
+            wrong = str(error)
         except (KeyError, TypeError, ValueError, OSError):
-            line.say("problem", phone=phone, text="That did not work. Try it once more.")
+            wrong = "That did not work. Try it once more."
+        if d.get("ask"):                                         # the page waits for the answer to this question
+            line.say("answer", phone=phone, ask=str(d["ask"])[:32], problem=wrong)
+        else:
+            line.say("problem", phone=phone, text=wrong)
 
     def _mine(self, name):
         """Only a chat that the phone was shown."""
@@ -336,9 +348,7 @@ class Phone:
                 if busy:
                     continue
                 line.waits.pop(page, None)
-                address = next((p["push"] for p in self.saved["phones"] if p["key"] == line.key), "")
-                if address and (not line.pages or page in line.away):
-                    threading.Thread(target=self._push, args=(line.key, address), daemon=True).start()
+                self._nudge(line, page)
 
     def _push(self, key, address):
         try:
@@ -366,11 +376,104 @@ class Phone:
         if len(pictures) > 3 or sum(map(len, pictures)) > MOST_PICTURE:
             raise CommandError("Those pictures are too big.")
         files = self._files(d.get("files") or [])
-        found = self.talk.send(text, str(d.get("model", "")), self._mine(d.get("id")), bool(d.get("thinking")), images=pictures, files=files)
+        found = self.talk.send(text, str(d.get("model", "")), self._mine(d.get("id")), bool(d.get("thinking")), images=pictures, files=files, search=d.get("search") is True, tools=self._tools(d))
         line.watched[phone] = line.waits[phone] = found["id"]
         line.away.discard(phone)
         line.say("sent", phone=phone, id=found["id"], key=str(d.get("key", ""))[:32])
         self._send_chat(found["id"], line)
+
+    @staticmethod
+    def _tools(d):
+        """The tools of Chat that the phone wants. Never a connector: those reach other services in the name of the user."""
+        return [t for t in extras.valid(d.get("tools")) if t in extras.TOOLS]
+
+    # what takes longer has a thread of its own, so that the line goes on listening. The answer has the number of the question
+    def _later(self, line, phone, d, work):
+        which = str(d.get("ask", ""))[:32]
+        with line.lock:
+            if line.many >= MOST_WAITING:
+                return line.say("answer", phone=phone, ask=which, problem="That is too much at once. Wait a moment.")
+            line.many += 1
+
+        def go():
+            try:
+                with line.turn:
+                    if line.gone:
+                        return
+                    line.say("answer", phone=phone, ask=which, data=work())
+            except CommandError as error:
+                line.say("answer", phone=phone, ask=which, problem=str(error))
+            except (KeyError, TypeError, ValueError, OSError):
+                line.say("answer", phone=phone, ask=which, problem="That did not work. Try it once more.")
+            finally:
+                with line.lock:
+                    line.many -= 1
+        threading.Thread(target=go, daemon=True).start()
+
+    def _do_run(self, line, phone, d):
+        """Runs a program in the locked sandbox. Only one that a model wrote in a chat that the phone can see."""
+        name, code = self._mine(d["id"]), str(d["code"])
+        entries = self.talk.view(name)["talk"]["entries"] if name else []
+        if not code.strip() or not any(e["who"] != "you" and code in e.get("text", "").replace("\r", "") for e in entries):
+            raise CommandError("That program is not in this chat.")
+
+        def tell(m):
+            line.say("code", phone=phone, code={k: v for k, v in m.items() if k != "type"})
+            if m.get("done"):
+                line.programs.pop(m["id"], None)
+
+        def work():
+            ran = extras.start_python(code, tell)
+            if ran.get("live"):
+                line.programs[ran["live"]] = phone
+            return ran
+        self._later(line, phone, d, work)
+
+    def _do_type(self, line, phone, d):
+        """A line for a program that this page started. Without a text it is stopped."""
+        if line.programs.get(which := str(d.get("id", ""))) != phone:
+            raise CommandError("That program is not running any more.")
+        extras.type_in(which, None if d.get("text") is None else str(d["text"]))
+
+    def _do_find(self, line, phone, d):
+        """Where the places of a map are. Goes online, like every map."""
+        places = [str(p)[:200] for p in d["places"]][:maps.MOST]
+        self._later(line, phone, d, lambda: {"places": maps.find(places)})
+
+    def _do_piece(self, line, phone, d):
+        """A piece of a map. The phone itself never asks the map service."""
+        def work():
+            data, kind = maps.piece(str(d["address"]))
+            if len(data) > MOST_PIECE:
+                raise CommandError("That piece of the map is too big for the phone.")
+            return {"kind": kind, "piece": base64.b64encode(data).decode()}
+        self._later(line, phone, d, work)
+
+    def _do_timer(self, line, phone, d):
+        """The time of a recipe. The page counts by itself while it is open; this PC wakes the phone when it is not."""
+        key, end = str(d["key"])[:40], d.get("end")
+        with line.lock:
+            line.timers.pop(key, None)
+            if end is None:
+                return
+            if not isinstance(end, (int, float)) or not 0 < end - time.time() <= LONGEST_TIMER or len(line.timers) >= MOST_TIMERS:
+                raise CommandError("That timer cannot be set.")
+            line.timers[key] = (float(end), phone)
+
+    def _ring(self):
+        """Timers that are over: a message to a phone whose page is asleep."""
+        for line in list(self.lines.values()):
+            with line.lock:
+                over = [(key, page) for key, (end, page) in line.timers.items() if end <= time.time()]
+                for key, _ in over:
+                    del line.timers[key]
+            for _, page in over:
+                self._nudge(line, page)
+
+    def _nudge(self, line, page):
+        address = next((p["push"] for p in self.saved["phones"] if p["key"] == line.key), "")
+        if address and (not line.pages or page in line.away):
+            threading.Thread(target=self._push, args=(line.key, address), daemon=True).start()
 
     @staticmethod
     def _files(given):
@@ -438,7 +541,7 @@ class Phone:
 
     def _do_again(self, line, phone, d):
         name = self._mine(d["id"])
-        self.talk.again(name, str(d.get("model", "")), bool(d.get("thinking")))
+        self.talk.again(name, str(d.get("model", "")), bool(d.get("thinking")), d.get("search") is True, self._tools(d))
         line.waits[phone] = name
 
     def _do_stop(self, line, phone, d):
@@ -453,7 +556,7 @@ class Phone:
 
     def _state(self):
         return {"talks": [{k: t[k] for k in ("id", "title", "updated", "pinned", "state")} for t in self._talks()[:200]],
-                "models": [{**{k: m[k] for k in ("key", "name", "about", "thinks")}, "sees": bool(m["sees"] or self.talk.eye())} for m in self.talk.choices() if m["ready"]], "files": True, "painters": self._painters(), "work": self._work(), "sender": push.public(self.saved["sender"])}
+                "models": [{**{k: m[k] for k in ("key", "name", "about", "thinks")}, "sees": bool(m["sees"] or self.talk.eye())} for m in self.talk.choices() if m["ready"]], "files": True, "tools": extras.choices(), "painters": self._painters(), "work": self._work(), "sender": push.public(self.saved["sender"])}
 
     def _work(self):
         """What runs and waits, without what is nobody's business: private mode, and chats that stay on this PC."""
@@ -485,6 +588,7 @@ class Phone:
         looked = felt = asked = 0
         held = False
         while self.saved["on"] and not self.closing.wait(LOOK):
+            self._ring()
             if time.monotonic() - felt > POWER:
                 felt, want = time.monotonic(), self.saved["awake"] and self.state == "ready" and monitor.reading()["plugged_in"]
                 if want != held:

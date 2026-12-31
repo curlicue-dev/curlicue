@@ -92,7 +92,7 @@ export function line(canvas, parts) {
     const sharp = Math.min(devicePixelRatio || 1, 2), w = innerWidth, high = canvas.clientHeight || innerHeight; canvas.width = w * sharp; canvas.height = high * sharp; gl.viewport(0, 0, canvas.width, canvas.height); wide = w / high;
     gl.uniform1f(at.uWide, wide); gl.uniform1f(at.uPx, Math.max(1.5, high / 1000 * 2.5) * sharp * (w < 760 ? 0.95 : 1));
     const narrow = w < 900;
-    stops = parts.map((part) => { const box = part.getBoundingClientRect(), [x, y, size, glow] = ((narrow && part.dataset.narrow) || part.dataset.at).split(" ").map(Number); return { part, name: part.dataset.line, mid: box.top + scrollY + Math.min(box.height, high * 1.6) / 2, how: [x * wide, y, size, glow], flow: SHAPES[part.dataset.line].flow || (part.dataset.line === "galaxy" ? -1 : 0) }; });
+    stops = parts.filter((part) => part.getClientRects().length).map((part) => {      /* some parts are not shown at every level of detail */ const box = part.getBoundingClientRect(), [x, y, size, glow] = ((narrow && part.dataset.narrow) || part.dataset.at).split(" ").map(Number); return { part, name: part.dataset.line, mid: box.top + scrollY + Math.min(box.height, high * 1.6) / 2, how: [x * wide, y, size, glow], flow: SHAPES[part.dataset.line].flow || (part.dataset.line === "galaxy" ? -1 : 0) }; });
   }
   function frame(time) {
     if (document.hidden) { last = 0; return; }

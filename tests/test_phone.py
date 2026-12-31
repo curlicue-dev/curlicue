@@ -20,7 +20,7 @@ from unittest import mock
 
 import tests.helpers                                        # noqa: F401  (sets the import path)
 import config
-from harness import lock, push, wire
+from harness import extras, lock, maps, push, wire
 from harness.files import CommandError
 from harness.pages import PageResult, _Browser, _Tab
 from harness import phone as phones
@@ -69,6 +69,23 @@ class Meeting(http.server.SimpleHTTPRequestHandler):
             house.here.remove(me)
         self.tell(room)
         self.close_connection = True
+
+    def end_headers(self):
+        """The rules that the real server sends with a page, so that what they forbid is missed here too."""
+        if getattr(self, "path", "").startswith("/live/"):
+            return super().end_headers()
+        rules, on = {}, False
+        for row in (Path(self.directory) / "_headers").read_text("utf-8").splitlines():
+            if row and not row.startswith(" "):
+                on = self.path.startswith(row.rstrip("*"))
+            elif on and row.strip().startswith("! "):
+                rules.pop(row.strip()[2:], None)
+            elif on and row.strip():
+                name, value = row.strip().split(": ", 1)
+                rules[name] = value
+        for name, value in rules.items():
+            self.send_header(name, value)
+        super().end_headers()
 
     def hand_on(self, room, role, data):
         for r, other, who in list(self.server.here):
@@ -124,7 +141,8 @@ class Talk:
     def eye(self):
         return ""
 
-    def send(self, text, model, name="", thinking=False, images=(), files=()):
+    def send(self, text, model, name="", thinking=False, images=(), files=(), search=False, tools=()):
+        self.wanted = (search, list(tools))
         if text == "too much":
             raise CommandError("This chat is full.")
         talk = self.all[name or self.add(text[:30], [])]
@@ -327,6 +345,91 @@ class WhatAPhoneMayDo(Base):
         p.say("hello")
         p.hear("state")
         self.assertFalse(self.talk.halted)
+
+    def test_tools_and_search_go_with_a_message(self):
+        """The eight tools of Chat, and never a connector."""
+        p = self.pocket(self.ready())
+        self.assertEqual([t["key"] for t in self.first["tools"]], list(extras.TOOLS))
+        p.say("send", text="Hello", model="good", search=True, tools=["maps", "recipes", "mcp-0a1b2c3d", "nonsense"])
+        p.hear("sent")
+        self.assertEqual(self.talk.wanted, (True, ["recipes", "maps"]))
+        p.say("send", text="Hello", model="good", search="yes", tools="maps")
+        p.hear("sent")
+        self.assertEqual(self.talk.wanted, (False, []))
+        self.talk.all[self.talk.known]["entries"][1]["search"] = {"words": ["prawns"], "sources": [{"title": f"Page {n}", "address": "https://example.org"} for n in range(20)], "problem": ""}
+        p.say("open", id=self.talk.known)
+        while (d := p.hear("chat"))["id"] != self.talk.known:
+            pass
+        self.assertEqual((d["entries"][1]["search"]["words"], len(d["entries"][1]["search"]["sources"])), (["prawns"], 12))
+
+    def test_only_a_program_of_a_chat_runs(self):
+        chat = self.talk.add("Dice", [("you", "print('mine')"), ("model", "```python\nprint(6)\n```\n```python\nname = input()\n```")])
+        self.talk.all[self.talk.here]["entries"].append({"who": "model", "text": "print('secret')"})
+        p, ran = self.pocket(self.ready()), []
+
+        def run(code, live=None):
+            ran.append(code)
+            if live:
+                typed = []
+                live.begin(typed.append)
+                live.look("Your name?")
+                while not typed and not live.stop.wait(0.02):
+                    pass
+                return {"output": f"Hello {typed}", "good": True, "seconds": 1, "stopped": ""}
+            return {"output": "6", "good": True, "seconds": 0.1, "stopped": ""}
+        patch = mock.patch.object(extras, "run_python", run)
+        patch.start()
+        self.addCleanup(patch.stop)
+        p.say("run", id=chat, code="print(6)", ask="1")
+        d = p.hear("answer")
+        self.assertEqual((d["ask"], d["data"]["output"]), ("1", "6"))
+        for name, code in ((chat, "print(7)"), (chat, "print('mine')"), (chat, " "), (self.talk.here, "print('secret')"), ("", "print(6)")):
+            p.say("run", id=name, code=code, ask="2")
+            d = p.hear("answer")
+            self.assertEqual((d["ask"], "data" in d, bool(d["problem"])), ("2", False, True), (name, code))
+        self.assertEqual(ran, ["print(6)"])
+        p.say("run", id=chat, code="name = input()", ask="3")
+        got = [p.hear("answer", "code"), p.hear("answer", "code")]      # what it prints may be quicker than the answer that it runs
+        live = next(d for d in got if d["t"] == "answer")["data"]["live"]
+        self.assertEqual(next(d for d in got if d["t"] == "code")["code"], {"id": live, "output": "Your name?"})
+        p.say("type", id="another", text="x")
+        self.assertIn("not running", p.hear("problem")["text"])
+        p.say("type", id=live, text="Ada")
+        self.assertEqual((d := p.hear("code")["code"])["done"] and d["output"], "Hello ['Ada']")
+
+    def test_a_map_comes_through_the_pc(self):
+        p, asked = self.pocket(self.ready()), []
+        with mock.patch.object(maps, "find", lambda places: asked.append(places) or [{"lat": 1, "lon": 2, "address": "There"}]), mock.patch.object(maps, "_get", lambda address, seconds=20: (b"x" * (800_000 if "big" in address else 10), "image/png")), \
+                mock.patch.object(config, "DATA_DIR", self.box):
+            p.say("find", places=["Louvre, Paris"] * 40, ask="1")
+            self.assertEqual((p.hear("answer")["data"]["places"][0]["address"], len(asked[0])), ("There", maps.MOST))
+            p.say("piece", address="https://tiles.openfreemap.org/a", ask="2")
+            self.assertEqual(p.hear("answer")["data"], {"kind": "image/png", "piece": base64.b64encode(b"x" * 10).decode()})
+            for n, address in enumerate(("https://example.org/x", "file:///c:/x", "https://tiles.openfreemap.org/../x", "https://tiles.openfreemap.org/big")):
+                p.say("piece", address=address, ask=str(n))
+                self.assertTrue(p.hear("answer").get("problem"), address)
+        p.say("find", places=7, ask="9")
+        self.assertTrue(p.hear("answer")["problem"])
+
+    def test_a_timer_wakes_a_sleeping_phone(self):
+        p, woken = self.pocket(self.ready()), []
+        patch = mock.patch.object(self.phone, "_push", lambda key, address: woken.append(address))
+        patch.start()
+        self.addCleanup(patch.stop)
+        p.say("notify", address="https://web.push.apple.com/abc")
+        line = next(iter(self.phone.lines.values()))
+        p.say("timer", key="looked at", end=time.time() + 0.4)
+        self.assertTrue(self.until(lambda: line.timers) and self.until(lambda: not line.timers))
+        p.say("timer", key="stopped", end=time.time() + 60)
+        self.assertTrue(self.until(lambda: line.timers))
+        p.say("timer", key="stopped")
+        self.assertTrue(self.until(lambda: not line.timers))
+        p.say("away")
+        p.say("timer", key="asleep", end=time.time() + 0.4)
+        self.assertTrue(self.until(lambda: woken == ["https://web.push.apple.com/abc"]))
+        for end in (time.time() - 5, time.time() + 90_000, "soon"):
+            p.say("timer", key="wrong", end=end)
+            self.assertIn("cannot be set", p.hear("problem")["text"])
 
     def test_a_picture_goes_there_and_comes_back(self):
         real = "data:image/png;base64," + base64.b64encode((config.PROJECT_DIR / "docs" / "art" / "toys.png").read_bytes()).decode()
@@ -787,7 +890,7 @@ class ThePage(Base):
                 tab.pump(0.5)
                 tab.screenshot(Path(os.environ["PHONE_SHOT"]) / name)
         tab.open(link)
-        wait("document.querySelectorAll('.tabs button').length === 2")
+        wait("document.querySelectorAll('.tabs button').length === 3")
         self.assertTrue(js("document.querySelector('.work').hidden"))
         self.jobs = [{"key": "a", "to": "agent", "title": "Snake", "status": "Working", "part": 0.4, "state": "running"}, {"key": "b", "to": "models", "title": "Testing a model", "status": "Reading", "part": None, "state": "running"}]
         wait("document.querySelectorAll('.work b').length === 2")
@@ -808,6 +911,149 @@ class ThePage(Base):
         js("document.querySelectorAll('.tabs button')[0].click()")
         wait("document.querySelectorAll('.talks button').length === 1 && document.querySelector('footer').hidden")
         self.assertEqual([e for e in result.errors if "favicon" not in e], [])
+
+    def on_a_phone(self, link):
+        """A tab like a phone: (js, wait, shot, what went wrong)."""
+        class Site:
+            origin = self.server
+        result, browser = PageResult(), _Browser(self.server, (390, 780))
+        self.addCleanup(browser.close)
+        tab = _Tab(browser, result, Site)
+        tab.call("Emulation.setDeviceMetricsOverride", width=390, height=780, deviceScaleFactor=2, mobile=True)
+        tab.call("Emulation.setTouchEmulationEnabled", enabled=True)
+        js = lambda code: tab.evaluate(code, 20)
+
+        def wait(code, seconds=10):
+            end = time.monotonic() + seconds
+            while time.monotonic() < end and not js(f"Boolean({code})"):
+                tab.pump(0.1)
+            self.assertTrue(js(f"Boolean({code})"), (code, js("document.body.innerText")[:800], result.errors))
+
+        def shot(name):
+            if os.environ.get("PHONE_SHOT"):
+                tab.pump(0.6)
+                tab.screenshot(Path(os.environ["PHONE_SHOT"]) / f"{name}.png")
+        tab.open(link)
+        return js, wait, shot, result, tab
+
+    FAR = "Math.round(Math.max(innerWidth, ...[...document.querySelectorAll('header *, main .chat *, footer *, nav *')].filter((e) => !e.closest('.map-view, .kinds, pre, table, svg')).map((e) => e.getBoundingClientRect().right)))"
+
+    def test_the_tools_on_the_phone(self):
+        page = "<!doctype html><html><head><title>Little page</title></head><body style='font:22px sans-serif'><button onclick='this.textContent=1+1'>Add</button><p id=k></p><script>try { k.textContent = parent.localStorage.length } catch (e) { k.textContent = 'locked' } document.querySelector('button').click(); alert([document.title, k.textContent, document.querySelector('button').textContent].join())</script>" + "<!-- " + "x" * 400 + " --></body></html>"
+        chat = self.talk.add("Tools", [("you", "Everything"), ("model", "Here you are.\n\n```recipe\ntitle: Lemon pasta\nserves: 2\ntime: 15 min\ningredient: 200 g | spaghetti\ningredient: 1 | lemon\nstep: 9 | Boil the spaghetti in salted water.\nstep: - | Stir in the lemon juice.\n```"),
+            ("model", "```quiz\ntitle: Planets\nq: Which planet is the largest?\nright: Jupiter\nwrong: Mars\nwhy: It is bigger than all the others.\n```"),
+            ("model", "```sums\ntitle: Road trip\ndistance = 640 | km\nuse per 100 km = 7.5 | litres\nprice = 1.9 | $\nfuel cost = distance / 100 * use per 100 km * price | $\n```\n\n```checklist\ntitle: Camping\n## Kitchen\n[ ] Stove | with a full gas bottle\n[ ] Matches\n```"),
+            ("model", "```chart\ntitle: Rain\ntype: bar\nunit: mm\nlabels: Jan, Feb, Mar\nSydney: 90, 131, 120\nPerth: 17, 14, 16\n```\n\n```cards\ntitle: French\nle chat | the cat\nle chien | the dog\n```"),
+            ("model", f"```html\n{page}\n```\n\n```python\nprint(6 * 7)\n```\n\n```map\ntitle: A day in Paris\nplace: Louvre Museum, Paris, France | art, go early\n```")])
+        self.talk.all[chat]["entries"][1]["search"] = {"words": ["lemon pasta"], "sources": [{"title": "A page", "address": "https://example.org/a"}], "problem": ""}
+        self.talk.all[chat]["updated"] += 9
+        style = json.dumps({"version": 8, "sources": {}, "layers": [{"id": "background", "type": "background", "paint": {"background-color": "#000"}}]}).encode()
+        for patch in (mock.patch.object(extras, "run_python", lambda code, live=None: {"output": "42", "good": True, "seconds": 0.1, "stopped": ""}), mock.patch.object(config, "DATA_DIR", self.box),
+                      mock.patch.object(maps, "find", lambda places: [{"lat": 48.86, "lon": 2.33, "address": "Paris, France", "box": None}]), mock.patch.object(maps, "_get", lambda address, seconds=20: (style, "application/json"))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        js, wait, shot, result, tab = self.on_a_phone(self.ready())
+        open_ = "[...document.querySelectorAll('.talks button')].find((b) => b.textContent.startsWith('Tools')).click()"
+        wait("document.querySelectorAll('.talks button').length === 2")
+        js(open_)
+        wait("document.querySelectorAll('.tool-card').length === 7 && document.querySelector('.maplibregl-canvas') && document.querySelector('.map-said').hidden")
+        self.assertEqual(js(self.FAR), 390)
+        see = lambda what, name: (js(f"document.querySelector('{what}').scrollIntoView({{block: 'start'}})"), shot(name))
+        for what, name in ((".tool-recipe", "t1"), (".tool-quiz", "t2"), (".tool-list", "t3"), (".tool-chart", "t4"), (".tool-map", "t6")):
+            see(what, name)
+        # numbers, a tick and an answer stay while the chat changes
+        js("(() => { const i = document.querySelector('.tool-sums input'); i.value = 1000; i.dispatchEvent(new Event('input')); document.querySelector('.todo input').click(); window.map = document.querySelector('.maplibregl-canvas'); })()")
+        self.talk.tell({"type": "talk", "id": chat, "changed": True})
+        tab.pump(0.6)
+        self.assertEqual(js("[document.querySelector('.tool-sums .out b').textContent, document.querySelector('.todo input').checked, window.map.isConnected]"), ["$142.50", True, True])
+        # a program runs on the PC
+        js("document.querySelector('.run button').click()")
+        wait("document.querySelector('.ran pre')?.textContent === '42'")
+        # a page in its locked frame
+        js("document.querySelector('.sheet-card').click()")
+        wait("document.querySelector('.page-place iframe')")
+        tab.pump(1.2)
+        shot("t5")
+        self.assertEqual(js("(() => { try { return document.querySelector('.page-place iframe').contentWindow.document.title; } catch (e) { return e.name; } })()"), "SecurityError")
+        wait("document.getElementById('toasts').textContent.includes('Little page,locked,2')")      # what the page itself says: it runs, and gets at nothing of this one
+        js("document.querySelector('.page-viewer [aria-label=Close]').click()")
+        # cooking, with a timer
+        js("document.querySelector('.cook-start').click()")
+        wait("!document.querySelector('.cook').hidden")
+        shot("t7")
+        js("document.querySelector('.cook-arrow.next').click()")
+        js("document.querySelector('.cook .timer').click()")
+        wait("document.querySelector('#timers .running b').textContent.startsWith('8:5')")
+        self.assertTrue(self.until(lambda: any(line.timers for line in self.phone.lines.values())))
+        shot("t8")
+        js("document.querySelector('.cook header button').click()")
+        # the switches
+        js("document.querySelector('.box .think').click()")
+        self.assertEqual(js("document.querySelectorAll('.flip').length"), 9)
+        js("[...document.querySelectorAll('.flip')].filter((b) => /^(Search|Maps|Recipes)/.test(b.textContent)).forEach((b) => b.click())")
+        js("[...document.querySelectorAll('.flip')].filter((b) => /^(Maps|Recipes)/.test(b.textContent) && b.getAttribute('aria-checked') === 'false').forEach((b) => b.click())")
+        shot("t9")
+        js("document.querySelector('.sheet [aria-label=Close]').click()")
+        # a quiz sends its result by itself
+        js("[...document.querySelectorAll('.answers button')].find((b) => b.textContent === 'Jupiter').click()")
+        js("[...document.querySelectorAll('.tool-quiz button')].find((b) => /Submit/.test(b.textContent)).click()")
+        wait("document.querySelector('.result-card')")
+        self.assertEqual(self.talk.wanted, (True, ["recipes", "maps"]))
+        self.assertIn("1 of 1 right", next(e["text"] for e in self.talk.all[chat]["entries"][6:] if e["who"] == "you"))
+        self.talk.halted = True
+        # what is searched is off again in the next chat, the tools stay on
+        js("document.querySelector('[aria-label=\"All chats\"]').click()")
+        js("document.querySelector('[aria-label=\"New chat\"]').click()")
+        self.assertEqual(js("document.querySelector('.box .think').getAttribute('aria-label')"), "Tools, 2 on")
+        self.assertEqual([e for e in result.errors if "favicon" not in e], [])
+
+    def test_an_older_curlicue_on_the_pc(self):
+        """The page is new for everybody at once, and their PCs are not. What the PC does not know is not offered."""
+        old = Phone._state
+        with mock.patch.object(Phone, "_state", lambda phone: {k: v for k, v in old(phone).items() if k != "tools"}):
+            js, wait, _, result, _ = self.on_a_phone(self.ready())
+            wait("document.querySelectorAll('.talks button').length === 1")
+            js("document.querySelector('.talks button').click()")
+            wait("document.querySelector('.prose strong')")
+            self.assertTrue(js("document.querySelector('.box .think').hidden"))
+            self.assertEqual(result.errors, [])
+
+    def test_the_toys_and_their_switch(self):
+        js, wait, shot, result, tab = self.on_a_phone(self.ready())
+        wait("document.querySelectorAll('.tabs button').length === 2 || document.querySelectorAll('.tabs button').length === 3")
+        loaded = "performance.getEntriesByType('resource').filter((r) => /toys\\.js/.test(r.name)).length"
+        self.assertEqual(js(loaded), 0)
+        shot("y0")
+        toys = "[...document.querySelectorAll('.tabs button')].find((b) => b.textContent === 'Toys')"
+        js(f"{toys}.click()")
+        wait("document.querySelectorAll('.shelf button').length > 90")
+        self.assertEqual(js("Math.round(Math.max(...[...document.querySelectorAll('.shelf button')].map((e) => e.getBoundingClientRect().right))) <= 390"), True)
+        shot("y1")
+        painted = "(() => { const c = document.querySelector('.play canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 400) n += d[i] > 0; return n > 20; })()"
+        for name in ("Tetris", "Acorn run", "Endless fractal", "Pinball"):
+            js(f"[...document.querySelectorAll('.shelf button')].find((b) => b.textContent === '{name}').click()")
+            wait(painted)
+            pads = {"Tetris": 4, "Acorn run": 3, "Endless fractal": 1}.get(name, 0)
+            self.assertEqual(js("[document.querySelectorAll('.pad button').length, /click|mouse/i.test(document.querySelector('.play').textContent)]"), [pads, False], name)
+            if pads:
+                js("(() => { const b = document.querySelectorAll('.pad button'), go = (kind) => b[b.length - 1].dispatchEvent(new PointerEvent(kind, { pointerId: 1, bubbles: true })); try { go('pointerdown'); } finally { go('pointerup'); } })()")
+            shot(f"y-{name.split()[-1]}")
+            js("document.querySelector('.play [aria-label=Close]').click()")
+        # they also work while the PC is off
+        self.phone.switch(False)
+        wait("document.querySelector('.where').textContent === 'PC is off'")
+        self.assertGreater(js("document.querySelectorAll('.shelf button').length"), 90)
+        # off: no section, and nothing is fetched the next time
+        js("document.querySelector('[aria-label=\"This phone\"]').click()")
+        shot("y2")
+        js("[...document.querySelectorAll('.flip')].find((b) => b.textContent.startsWith('Toys')).click()")
+        self.assertEqual(js(f"[Boolean({toys}), document.querySelectorAll('.shelf').length, localStorage.getItem('toys')]"), [False, 0, "0"])
+        self.phone.switch(True)
+        js("location.reload()")
+        tab.pump(1)
+        wait("document.querySelectorAll('.talks button').length === 1")
+        self.assertEqual(js(f"[Boolean({toys}), {loaded}]"), [False, 0])
+        self.assertEqual([e for e in result.errors if "favicon" not in e and "pointer" not in e], [])
 
     def test_the_code_in_the_settings(self):
         """The square holds the link: three corners, the right size, and the same for the same words."""

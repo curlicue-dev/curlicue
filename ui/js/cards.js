@@ -90,7 +90,7 @@ function recipe(source, busy, { say, cook, chat, before } = {}) {
     asking = true;
     try { if (await say(swapWords([amount(i), goods[i][1]].filter(Boolean).join(" "), title, s.serves))) cook?.(null); } finally { asking = false; }
   } }, "Substitute");
-  const begin = (step) => cook({ title, goods, steps, tips, s, good, swap, flip: (list, i) => redraw.get(id)?.flip(list, i), used: (i) => usedIn(steps[i][1], goods.map(([, n]) => n)), plain: (i) => steps[i][1], timer: (i) => clock(i, (long) => `Start ${long} min timer`) }, step);
+  const begin = (step) => cook({ title, goods, steps, tips, s, good: line, swap, flip: (list, i) => redraw.get(id)?.flip(list, i), used: (i) => usedIn(steps[i][1], goods.map(([, n]) => n)), plain: (i) => steps[i][1], timer: (i) => clock(i, (long) => `Start ${long} min timer`) }, step);
   const flip = (list, i) => { s[list] = s[list].includes(i) ? s[list].filter((x) => x !== i) : [...s[list], i]; m.save(); draw(); };
   const people = (by) => { s.serves = Math.min(99, Math.max(1, s.serves + by)); m.save(); draw(); };
   function draw() {
@@ -447,7 +447,7 @@ function chart(source, busy) {
     const values = labels.map((_, i) => Math.max(0, series[0].values[i] || 0)), total = values.reduce((a, b) => a + b, 0) || 1, top = Math.max(...values), rows = labels.map((l, i) => [l, values[i]]).sort((a, b) => b[1] - a[1]);
     return frame("chart", "chart", p.title, h("div", { class: "plot" }, h("div", { class: "shares" }, rows.map(([l, v]) => h("div", { class: "share", title: full(v) }, h("span", { class: "clip" }, l), h("span", { class: "share-bar" }, h("i", { vars: { width: `${v / top * 100}%` } })), h("span", { class: "num" }, `${(v / total * 100).toFixed(v / total < 0.1 ? 1 : 0)}%`)))), table), tools);
   }
-  const W = 660, H = 270, left = 52, right = 14, topY = 12, low = H - 28, flat = series.flatMap((s) => s.values.slice(0, count).filter((v) => v !== null)), line = p.type === "line";
+  const slim = innerWidth < 560, W = slim ? 360 : 660, H = slim ? 230 : 270, left = 52, right = 14, topY = 12, low = H - 28, flat = series.flatMap((s) => s.values.slice(0, count).filter((v) => v !== null)), line = p.type === "line";
   const least = Math.min(...flat), most = Math.max(...flat), near = line && least > 0 && (most - least) < most * 0.35, marks = steps(near ? least : Math.min(0, least), Math.max(near ? most : 0, most)), a = marks[0], b = marks.at(-1), y = (v) => low - (v - a) / (b - a || 1) * (low - topY), band = (W - left - right) / count, x = (i) => left + band * (i + 0.5);
   const node = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${p.title || "Chart"}. The numbers are in the table below it.` }), every = Math.max(1, Math.ceil(Math.max(...labels.map((l) => l.length)) * 6.6 / band)), text = (words, tx, ty, anchor) => { const t = svg("text", { x: tx, y: ty, "text-anchor": anchor }); t.textContent = words; return t; };
   for (const v of marks) node.append(svg("line", { x1: left, x2: W - right, y1: y(v), y2: y(v), class: v === 0 || (v === a && a >= 0) ? "axis" : "grid" }), text(short(v), left - 8, y(v) + 4, "end"));

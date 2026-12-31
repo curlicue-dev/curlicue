@@ -23,6 +23,9 @@ export async function get(path, query = {}) {
   return data;
 }
 
+/** How a map gets its pieces: through the app. The page for the phone has a state.js of its own, where they come another way. */
+export const pieces = { from: (address) => ({ url: `${location.origin}/api/map-piece?u=${encodeURIComponent(address)}`, credentials: "same-origin" }), ready() {} };
+
 /** Like post, for what nobody pressed: it does not complain when it fails. */
 export const ask = (path, body) => post(path, body, true);
 /** quiet: true, or what is called with the problem instead of the usual note at the bottom. */

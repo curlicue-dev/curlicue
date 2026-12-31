@@ -34,6 +34,50 @@ thirst($("#thirst"), scrolled($("#rise")));
 let light = null; try { light = line($("#line"), all("[data-line]")); } catch (error) { console.warn(error); }
 if (!light) $("#line").replaceWith(Object.assign(document.createElement("img"), { id: "line", src: "/icon.svg", alt: "", style: "opacity:.12;object-fit:contain" }));
 
+// ---------------------------------------------------------------- how much the page says. The slider at the bottom changes it, see level.js
+const root = document.documentElement, level = () => Number(root.dataset.level), levelled = [];
+/** Runs now, and whenever another level is chosen. */
+const atLevel = (run) => { levelled.push(run); run(level()); };
+{
+  const bar = $("#levels"), slider = $("#level"), names = all("span", bar).map((s) => s.textContent), parts = all("main > section");
+  const label = () => { slider.value = level(); slider.setAttribute("aria-valuetext", names[level() - 1]); };
+  /** Another level, with the part that somebody is reading still in front of them. */
+  function put(to) {
+    const middle = innerHeight / 2, there = (p) => p.getClientRects().length > 0, box = (p) => p.getBoundingClientRect(), at = parts.findIndex((p) => there(p) && box(p).bottom > middle), was = scrollY > 60 && at >= 0 && box(parts[at]), far = was && (middle - was.top) / was.height, held = was && there(parts[at]) && parts[at];
+    root.dataset.level = to; label(); for (const run of levelled) run(to);
+    if (!was) return;
+    const now = there(held) ? held : parts.slice(at).find(there) || parts.findLast(there), next = box(now);
+    scrollTo({ top: scrollY + next.top + (now === held ? far * next.height - middle : -84), behavior: "instant" });
+  }
+  slider.addEventListener("input", () => {
+    const to = Number(slider.value); if (to === level()) return;
+    try { localStorage.setItem("detail", to); } catch { /* then until the page is closed */ }
+    if (location.search) history.replaceState(null, "", location.pathname + location.hash);
+    if (still || !document.startViewTransition) put(to); else document.startViewTransition(() => put(to)).ready.catch(() => { /* the slider was already moved on */ });
+  });
+  const away = () => bar.classList.toggle("away", scrollY > innerHeight * 0.35); addEventListener("scroll", away, { passive: true }); away(); label();
+}
+
+// ---------------------------------------------------------------- what somebody could ask, for people who never did
+{
+  const SAID = [
+    ["What can I cook with eggs and an onion?", "An omelette with soft onions. Slice the onion and let it go golden in butter, slowly, for ten minutes. Whisk three eggs with a pinch of salt, pour them over, and fold it when the middle is just set. Old bread? Toast it and put the omelette on top."],
+    ["Write a thank-you note to my neighbour", "Dear Anna,\n\nThank you for looking after the plants while we were away. We came home to flowers, which has never happened before.\n\nThere is cake on Saturday, and one piece has your name on it.\n\nShall I make it shorter, or a little more formal?"],
+    ["What does this letter want from me?", "Take a photo of it, or drop the file in here. I will tell you in plain words what it says, what you have to do, and by when.\n\nI can misread things, so check the date and the amount yourself before you pay anything."],
+    ["Explain fractions to my daughter", "Cut a pizza into four equal pieces. Eat one. You ate one of four, and that is written 1/4.\n\nNow cut another pizza into eight. Which piece is bigger, one of the four or one of the eight? The more pieces you cut, the smaller each one gets.\n\nWould you like a small quiz about it?"],
+    ["Plan a rainy Sunday with the kids", "Morning: build a den from blankets, and have breakfast inside.\nMidday: everybody picks one topping, and you make one strange pizza.\nAfternoon: a treasure hunt with six clues. I can write them, if you tell me where the hiding places are.\nEvening: the film that the youngest one chooses."],
+  ];
+  const q = $("#askq"), a = $("#aska"), row = $("#asks"); let turn = 0;
+  async function show(n) {
+    const mine = ++turn, [ask, answer] = SAID[n]; [...row.children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === n))); q.textContent = ask;
+    if (still) { a.textContent = answer; return; }
+    a.textContent = ""; a.setAttribute("aria-busy", "true"); await new Promise((ok) => setTimeout(ok, 420));
+    for (const word of answer.split(/(?<=\s)/)) { if (mine !== turn) return; a.textContent += word; await new Promise((ok) => setTimeout(ok, 34)); }
+    a.removeAttribute("aria-busy");
+  }
+  row.append(...SAID.map(([ask], n) => Object.assign(document.createElement("button"), { type: "button", textContent: ask, onclick: () => show(n) }))); [...row.children].forEach((b, i) => b.setAttribute("aria-pressed", String(!i)));
+}
+
 // ---------------------------------------------------------------- on a phone the download is of no use, but its address is
 if (matchMedia("(pointer: coarse)").matches && !/Windows/.test(navigator.userAgent)) for (const link of all('a.button[href="/download"]')) {
   const small = link.classList.contains("small"), name = link.textContent = small ? "Send to my PC" : "Send the link to my PC"; link.href = "/";
@@ -52,16 +96,20 @@ if (matchMedia("(pointer: coarse)").matches && !/Windows/.test(navigator.userAge
   words.forEach((word) => { const s = document.createElement("span"), size = 15 + chance() * 25; s.textContent = word; Object.assign(s.style, { fontSize: `clamp(12px, ${size / 13}vw, ${size}px)`, fontFamily: chance() > 0.45 ? "var(--mono)" : "", rotate: `${(chance() - 0.5) * 9}deg`, opacity: 0.45 + chance() * 0.55, transitionDelay: `${chance() * 0.35}s` }); s.dataset.turn = String((chance() - 0.5) * 160); s.dataset.side = String((chance() - 0.5) * 260); storm.append(s); });
   /** Each word where no other one is yet. Those that find no place stay away. */
   function scatter() {
-    const w = storm.clientWidth, high = storm.clientHeight, taken = [[w / 2 - 170, high - 215, w / 2 + 170, high]]; let dice = 11; const roll = () => (dice = dice * 16807 % 2147483647) / 2147483647;
+    const w = storm.clientWidth, high = storm.clientHeight, taken = [[w / 2 - 170, high - 215, w / 2 + 170, high], [w / 2 - 310, high - 112, w / 2 + 310, high]]; let dice = 11; const roll = () => (dice = dice * 16807 % 2147483647) / 2147483647;
     for (const s of storm.children) { const sw = s.offsetWidth + 14, sh = s.offsetHeight + 4; s.hidden = true; for (let k = 0; k < 90; k++) { const x = roll() * (w - sw), y = roll() * (high - sh - 10); if (taken.some(([a, b, c, d]) => x < c && x + sw > a && y < d && y + sh > b)) continue; taken.push([x, y, x + sw, y + sh]); s.style.left = `${x}px`; s.style.top = `${y}px`; s.hidden = false; break; } }
   }
   let last = 0; new ResizeObserver(() => { if (storm.clientWidth === last) return; last = storm.clientWidth; for (const s of storm.children) s.hidden = false; scatter(); }).observe(storm);
   let gone = false;
+  const label = () => {
+    $("#easyname").textContent = gone ? "This is what it looks like here." : level() === 3 ? "You know these words. You still have better things to do." : "This is what running your own AI usually looks like.";
+    said.textContent = gone ? "That's it. In the app, Curlicue looks at your computer, downloads a model that fits, and finds its fastest settings by itself. The words are still there for people who like them." : level() === 3 ? "Press it. The app does the search over settings, and shows you what it found." : "Press it. In the app it is one button too.";
+  };
+  atLevel(label);
   button.addEventListener("click", () => {
-    gone = !gone; storm.classList.toggle("gone", gone); light?.swap($("#easy"), "curl", innerWidth < 900 ? [0, 0.02, 0.46, 0.95] : [0.08, 0.0, 0.92, 1.05], gone); $("#easy h2").textContent = gone ? "This is what it looks like here." : "This is what running your own AI usually looks like.";
+    gone = !gone; storm.classList.toggle("gone", gone); light?.swap($("#easy"), "curl", innerWidth < 900 ? [0, 0.02, 0.46, 0.95] : [0.08, 0.0, 0.92, 1.05], gone); label();
     for (const s of storm.children) s.style.transform = gone && !still ? `translate(${s.dataset.side}px, ${innerHeight * 0.75}px) rotate(${s.dataset.turn}deg)` : "";
     button.textContent = gone ? "Bring the words back" : "Find my best model";
-    said.textContent = gone ? "That's it. In the app, Curlicue looks at your computer, downloads a model that fits, and finds its fastest settings by itself. The words are still there for people who like them." : "Press it. In the app it is one button too.";
   });
 }
 
@@ -80,9 +128,13 @@ if (matchMedia("(pointer: coarse)").matches && !/Windows/.test(navigator.userAge
   function set(name) {
     race = name; const r = races[name]; for (const b of all("[data-race]")) b.setAttribute("aria-pressed", String(b.dataset.race === name));
     lanes.forEach((l, i) => { l.speed.textContent = r.says[i]; l.pre.classList.toggle("code", Boolean(r.code)); }); $("#times").textContent = r.times; $("#timesof").textContent = r.of;
-    $("#method").textContent = `The text appears at the speeds that we measured. ${r.how}, on a laptop with 16 GB of memory and no graphics card of its own. The words are an example. Your computer will give other numbers. We compare a model with itself before tuning, not with other apps.`;
-    start();
+    method(); start();
   }
+  function method() {
+    const r = races[race]; $("#timesof").textContent = level() === 1 ? "as fast. It is the same AI on the same laptop, with nothing bought." : r.of;
+    $("#method").textContent = level() === 1 ? "Curlicue tries things out while you are away, and keeps what is quicker. The text appears at speeds that we measured, the words are an example, and your computer will give other numbers." : level() === 3 ? `Generation speed, replayed as measured. ${r.how}, the same file before and after, on a laptop with 16 GB of shared memory and integrated graphics. ${race === "hard" ? "The mean of eight hard tasks." : "The range over several tasks. How much guessing ahead brings depends on how predictable the text is."} The words are an example. Your hardware will give other numbers. We compare a model with itself before tuning, not with other apps.` : `The text appears at the speeds that we measured. ${r.how}, on a laptop with 16 GB of memory and no graphics card of its own. The words are an example. Your computer will give other numbers. We compare a model with itself before tuning, not with other apps.`;
+  }
+  atLevel((to) => { if (to === 1 && race !== "hard") set("hard"); else method(); });
   function start() {
     const r = races[race], parts = pieces(r.text), mine = ++asked, rates = [r.before, r.after]; begun = 0; running = true;
     const show = (l, n) => { const text = parts.slice(0, n).join(""); if (l.shown !== n) { l.shown = n; l.pre.textContent = text; l.pre.scrollTop = l.pre.scrollHeight; l.now.textContent = String((text.match(/\S+/g) || []).length); const over = n >= parts.length; if (over && !l.node.classList.contains("done") && !still) $("header p", l.node).lastChild.textContent = ` words, done in ${((performance.now() - begun) / 1000).toFixed(0)} seconds`; else if (!over) $("header p", l.node).lastChild.textContent = " words so far"; if (over && !l.node.classList.contains("done") && l === lanes[1] && !still) light?.burst(0.22); l.node.classList.toggle("done", over); } };
@@ -166,8 +218,9 @@ near($("#toys"), async () => {
   try {
     const gl = document.createElement("canvas").getContext("webgl"), about = gl?.getExtension("WEBGL_debug_renderer_info"), raw = about ? String(gl.getParameter(about.UNMASKED_RENDERER_WEBGL)) : "", found = cards.find(([sign]) => sign.test(raw));
     const name = raw.replace(/^ANGLE \([^,]*, /, "").replace(/ \(0x.*| Direct3D.*| \(TM\)|\(TM\)|\(R\)/g, "").replace(/^(NVIDIA|AMD|Intel) /, "").trim().slice(0, 44);
-    if (found && /Windows/.test(navigator.userAgent)) { gb.value = /Laptop/.test(raw) && found[1] > 2 ? found[1] - 1 : found[1]; set(); guess.textContent = found[1] ? `This looks like a ${name}. Yes, that will do nicely.` : `This looks like ${name}, which shares your computer's memory. It works, with smaller models.`; }
-    else if (!/Windows/.test(navigator.userAgent)) guess.textContent = "Curlicue needs a Windows PC. Move the slider to see what yours could run.";
+    if (found && /Windows/.test(navigator.userAgent)) { gb.value = /Laptop/.test(raw) && found[1] > 2 ? found[1] - 1 : found[1]; set(); atLevel((to) => { guess.textContent = to === 1 ? (found[1] ? "It looks like it. This computer has what it takes." : "Yes, it will run. On a computer like this one the answers come a little slower.") : found[1] ? `This looks like a ${name}. Yes, that will do nicely.` : `This looks like ${name}, which shares your computer's memory. It works, with smaller models.`; }); }
+    else if (!/Windows/.test(navigator.userAgent)) atLevel((to) => { guess.textContent = to === 1 ? "Curlicue needs a Windows PC. This device is something else, but most PCs at home will do." : "Curlicue needs a Windows PC. Move the slider to see what yours could run."; });
+    else atLevel((to) => { guess.textContent = to === 1 ? "Probably. Most PCs from the last years will do." : "Probably. It depends on the memory of your graphics card."; });
   } catch { /* then the slider alone */ }
 }
 

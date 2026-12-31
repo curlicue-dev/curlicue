@@ -2,6 +2,26 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.30.0
+
+Your phone has the tools, search and the toys now.
+
+### New
+
+- **Tools on the phone** (Phone is still a trial, off until you switch it on under Settings): recipes, quizzes and flash cards, charts, live sums, checklists, maps, web pages and Run Python work there as in Chat on your PC. Press the button with the sliders beside the paper clip.
+- **Search on the phone**: your PC looks things up, and the answer shows where. As on the PC, it is off again in the next chat.
+- **Cooking on the phone**: one step at a time, with big buttons. If you allow messages, your phone also tells you that a timer is over while its screen is off.
+- **Toys on the phone**: all of them, also while your PC is off. Games that need keys or a right click on the PC have buttons. If you do not want toys there, switch them off under the sliders at the top.
+
+### Changed
+
+- The sections on the phone are at the bottom now, where your thumb is.
+- Charts are easier to read in a narrow window.
+
+### Fixed
+
+- "Start cooking" showed an empty page instead of the ingredients.
+
 ## 1.29.0
 
 Pool against the fox, a squarer pinball table, and water you can shake.
