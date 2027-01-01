@@ -1,4 +1,4 @@
-// The water that data centres use, as water that rises. The numbers are those of Berkeley Lab (2024), joined by straight lines. After 2028 nobody has a number: there the line only bends as much again as it did in 2023, and the page says so.
+// The water that data centres use, as water that rises. The numbers are those of Berkeley Lab (2024), joined by straight lines. After 2028 nobody has a number: there the line only bends as much again as it did in 2023, and the small print says so.
 const still = matchMedia("(prefers-reduced-motion: reduce)"), SEEN = [[2014, 21.2], [2023, 66]], HIGH = 124, TOP = 196, END = 2030.4, DAY = 3, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /** Millions of people who can live on it for a year, with 3 litres a day to drink and in food: the upper end of what the Sphere handbook gives for survival. */
 const people = (billions) => Math.floor(billions * 1000 / (DAY * 365));
@@ -31,8 +31,7 @@ export function thirst(canvas, progress) {
       pen.globalAlpha = show; if (first) { pen.fillStyle = "rgb(244 239 228 / .35)"; pen.fillRect(x - 0.5, y - up + 34, 1, up - 34); } pen.fillStyle = "#f4efe4"; pen.beginPath(); pen.arc(x, y, 5, 0, 7); pen.fill();
       words(first ? x : x + 8, py(v) - up, `${Math.round(v)} billion${small ? "" : " litres"}`, small ? `litres in ${year}` : `in ${year}: drinking water for ${people(v)} million people`, first ? "left" : "right");
     }
-    const end = clamp((upto() - 2028) * 1.6, 0, 1); if (end) { pen.globalAlpha = end; pen.fillStyle = "#f4efe4"; pen.beginPath(); pen.arc(px(2028), py(HIGH) + wave(px(2028), t), 5, 0, 7); pen.fill(); words(small ? px(2026) : px(2028) + 8, small ? py(119) : py(HIGH) - 62, small ? "124 billion" : "up to 124 billion litres", small ? "at most, in 2028" : `expected in 2028: for ${people(HIGH)} million people`, "right");
-      if (!small) { pen.textAlign = "right"; pen.fillStyle = "#f4efe4"; pen.font = '15px "Segoe UI", system-ui, sans-serif'; pen.fillText("After 2028: no forecast,", w - pad(), F - 42); pen.fillText("just the same bend again", w - pad(), F - 21); } }
+    const end = clamp((upto() - 2028) * 1.6, 0, 1); if (end) { pen.globalAlpha = end; pen.fillStyle = "#f4efe4"; pen.beginPath(); pen.arc(px(2028), py(HIGH) + wave(px(2028), t), 5, 0, 7); pen.fill(); words(small ? px(2026) : px(2028) + 8, small ? py(119) : py(HIGH) - 62, small ? "124 billion" : "up to 124 billion litres", small ? "at most, in 2028" : `expected in 2028: for ${people(HIGH)} million people`, "right"); }
     pen.globalAlpha = 1; pen.fillStyle = "#161411"; pen.fillRect(0, F, w, high - F); pen.fillStyle = "#e6d6b4"; pen.fillRect(0, F, w * clamp(part * 1.6, 0, 1), 3);
     pen.textAlign = "left"; pen.font = `500 ${small ? 20 : 27}px Constantia, Georgia, serif`; pen.fillText("0", pad(), F + (small ? 32 : 42)); pen.fillStyle = "#c4bcab"; pen.font = `${small ? 14 : 17}px "Segoe UI", system-ui, sans-serif`; pen.fillText("litres of cooling water for your answers, on your own PC", pad() + (small ? 17 : 25), F + (small ? 31 : 41));
   }
