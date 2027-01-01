@@ -2025,6 +2025,13 @@ class Engine:
                 now = f"The test was wrong and has been {'corrected' if found['corrected_test'].strip() else 'removed'}. {found['reason']}"
             else:
                 now = f"The test is right, so the code must change. {found['reason']} {found['hint']}"
+                held = self.store.step(step["id"])
+                if held.get("to_fix"):                           # FOUND: a review wanted an enemy at the start and a test forbade it. Nobody wrote the decision down, so the next review asked again: four judgements, six minutes
+                    rule, rulings = f"The test “{name}” is right: {cut_middle(found['reason'], 400)} A wish that goes against this is not a bug.", held.get("rulings") or []
+                    if not any(f"“{name}”" in r for r in rulings):
+                        self.store.update_step(step["id"], rulings=rulings[-5:] + [rule])
+                    step["_asked_twice"] = True                  # leaving the wish out is right now, so "you changed nothing" would be wrong
+                    now += " If a point of the reviewer asks for the opposite, leave that point out."
             self.store.event(job["id"], "judged", {"claim": claim or f"{name} keeps failing", "right": "programmer" if changed else "test", "reason": found["reason"], "test": name}, step["id"])
             results.append(f"About the test “{name}”: {now}")
             if changed and found["corrected_test"].strip():

@@ -60,7 +60,7 @@ try:
     said["left"] = centre.anywhere.text
     tab.pump(0.5)
     if len(sys.argv) > 2: tab.screenshot(Path(sys.argv[2]))
-    js("document.querySelector('.composer .pill button').click()")
+    js("document.querySelector('.composer .pill button[aria-label^=Remove]').click()")
     tab.pump(1)
     chip = "[...document.querySelectorAll('.starters .chip')].find((c) => c.textContent === 'Fix the writing' && !c.parentNode.hidden)"
     said["after"] = js(f"Boolean({chip})")

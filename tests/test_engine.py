@@ -452,6 +452,36 @@ class Repeats(EngineTest):
         self.assertIn("float(a)", reviews[1])
         self.assertIn("float(a)", (Path(job["folder"]) / "calc.py").read_text())
 
+    def test_a_decision_against_the_reviewer_is_remembered(self):
+        """FOUND by a real job: a review wanted an enemy at the start, a test forbade it, and the judge was asked four times."""
+        reviews, judged = [], []
+
+        def review(messages, title):
+            reviews.append(messages[-1]["content"])
+            settled = "“test_add” is right" in reviews[-1] and "is not a bug" in reviews[-1]
+            return {"traced": [], "events": [], "problems": [] if settled else [{"file": "calc.py", "wrong": "The sum is one too small.", "fix": "Add one more."}]}
+
+        def judge(messages, title):
+            judged.append(1)
+            return {"expected": "5", "wrong": "code", "reason": "2 + 3 is 5.", "corrected_test": "", "hint": "Take the extra one out."}
+
+        def code(messages, title):
+            said, good = messages[-1]["content"], "# a note\n" * 30 + "def add(a, b):\n    return a + b"
+            if "leave that point out" in said:
+                return write("calc.py", good + "\n")
+            if "Add one more." in messages[1]["content"] and len(messages) == 2:
+                return write("calc.py", good + " + 1")
+            if "Add one more." in messages[1]["content"] and not judged:
+                return "<problem>\nThe reviewer wants one more, and test_add forbids it.\n</problem>"
+            return "<done>\nok\n</done>" if len(messages) > 2 else write("calc.py", good)
+        self.begin({"plan": {"steps": [PY_STEP]}, "write_tests": test_script, "code": code, "review_code": review, "judge_test": judge})
+        self.submit()
+        self.wait("approval")
+        self.engine.approve()
+        job = self.wait("finished")
+        self.assertEqual((len(judged), len(reviews)), (1, 2))
+        self.assertEqual(job["report"]["tests"]["passed"], 1)
+
     def test_answers_that_stay_unusable_end_the_waiting(self):
         """It went round for ever: every reply counted as a success, also one that could not be used."""
         asked = []

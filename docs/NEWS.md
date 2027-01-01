@@ -15,6 +15,7 @@ Long recordings, written down on your own PC.
 
 - **The Agent lets every game run on for a minute.** Until now only games made with its own kit. The clock is turned forward, so it takes a few seconds, and faults that come late are found.
 - **Games that are far too slow are noticed.** If enemies need minutes to cross the field, the Agent says so and mends it. It also clicks on the field now, as you would.
+- **The Agent does not argue about the same thing twice.** When a reviewer wants something that a test rightly forbids, the decision is now remembered. In one real job this cost six minutes.
 - **Toys:** the flock turns before the edge instead of squeezing against it, and the lava lamp glows softly.
 
 ## 1.51.0
