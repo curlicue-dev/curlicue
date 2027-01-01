@@ -202,8 +202,8 @@ class TestKeeper:
         self.locked = True
 
     # ------------------------------------------------------------ running
-    def run(self, names, python=None, limits=config.LIMITS, stop=None):
-        """Runs these test files and returns one TestReport."""
+    def run(self, names, python=None, limits=config.LIMITS, stop=None, alone=False):
+        """Runs these test files and returns one TestReport. alone: see run_page_tests."""
         self.restore()
         names = [n for n in names if (self.master / n).exists()]
         report = TestReport()
@@ -217,7 +217,7 @@ class TestKeeper:
             for row in report.rows:
                 row["file"] = row["file"].removeprefix("tests/")
         if page_files:
-            result = pages.run_page_tests(self.space, {n: self.read(n) for n in page_files})
+            result = pages.run_page_tests(self.space, {n: self.read(n) for n in page_files}, alone=alone)
             extra = [e for e in result.errors if not e.startswith("Missing file: favicon")]
             for row in result.tests:
                 if not row["ok"] and extra:

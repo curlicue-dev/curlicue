@@ -2,6 +2,14 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.4
+
+The Agent knows when one test got in the way of another.
+
+### Better
+
+- **A failing test of a page is tried once more by itself.** If it passes alone, the Agent hears that something from an earlier test was still there, and no longer searches for a fault in code that may be right.
+
 ## 1.53.3
 
 The Agent sees what a program prints.

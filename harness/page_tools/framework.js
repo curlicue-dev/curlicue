@@ -117,9 +117,11 @@
     },
     async run() {
       if (!tests.length) this.results.push({ name: "the test file", ok: false, error: "it defines no tests. " + this.loadErrors.join(" | ") });
+      const only = new URLSearchParams(location.search).get("only");      // one test by itself, on a page that no other test has touched
       for (const [turn, { name, run }] of tests.entries()) {
+        if (only !== null && turn !== Number(only)) continue;
         let timer;
-        const before = turn ? document.body?.innerText || "" : "";      // all tests of a file share one page
+        const before = turn && only === null ? document.body?.innerText || "" : "";      // all tests of a file share one page
         try { localStorage.clear(); } catch { /* not allowed here */ }      // FOUND twice: what one test had stored was counted by the next, and minutes went into code that was right
         wrong = []; right = 0; opened = null; stopped = new Set();
         try {

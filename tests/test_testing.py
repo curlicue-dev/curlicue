@@ -453,6 +453,19 @@ test('nothing', () => { click('#nobody'); });
         wrong = "test('two', () => { start(); assertEqual(left, 9); });\n"
         self.assertFalse(passes_alone(keeper, f"// page: index.html\n{one}{wrong}", wrong))
 
+    def test_a_failing_test_is_tried_by_itself(self):
+        """FOUND by a real job: a card that one test had added was counted by the next one."""
+        self.space.write("index.html", "<!DOCTYPE html><ul id=list></ul><script>function add() { list.append(document.createElement('li')); }</script>")
+        one = "test('one', () => { add(); assertEqual(list.children.length, 1); });\n"
+        two = "test('two', () => { add(); assertEqual(list.children.length, 1); });\n"
+        wrong = "test('wrong', () => { add(); assertEqual(list.children.length, 9); });\n"
+        fresh = "test('fresh', async () => { await reopen(); add(); assertEqual(list.children.length, 1); });\n"
+        code = {"t.js": f"// page: index.html\n{one}{two}{wrong}{fresh}"}
+        rows = run_page_tests(self.space, code, alone=True).tests
+        self.assertEqual([t["ok"] for t in rows], [True, False, False, True], rows)
+        self.assertEqual(["passes when it runs alone" in t.get("error", "") for t in rows], [False, True, False, False], rows)
+        self.assertNotIn("runs alone", run_page_tests(self.space, code).tests[1]["error"])
+
     def test_a_form_that_the_browser_stops_is_explained(self):
         """MEASURED: 15 minutes went by because nobody saw that the browser itself had stopped an email field that was not right, so the code never ran."""
         form = "<!doctype html><form id='f'%s><input type='email' id='mail'><button id='go'>Go</button></form><p id='said'></p><script>f.onsubmit = (e) => { e.preventDefault(); said.textContent = 'Invalid format'; };</script>"

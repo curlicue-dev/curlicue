@@ -166,7 +166,8 @@ def told(rows, limit):
 
 
 ALONE = ("\n\nTHIS TEST PASSES WHEN IT RUNS ALONE, and fails after the other tests. All tests share one page, so something that an earlier test changed was still there. A user sees the same after starting a second time. "
-         "Look at every variable that changes while the program runs: does the function that starts it set each of them back? If not, the code is wrong, not the test.")
+         "Look at every variable that changes while the program runs: does the function that starts it set each of them back? If not, the code is wrong, not the test. "
+         "But if the test only counts what earlier tests had added, such as cards or entries, the code is right, and the test should begin with: await reopen()")
 
 
 def passes_alone(keeper, code, block):

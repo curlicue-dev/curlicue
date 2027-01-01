@@ -38,5 +38,6 @@ If something can be dragged, at least one test uses dragTo and looks at the page
 If the page moves by itself, a wait never gives an exact number of moves. Call the function that makes one move, or check only that something changed.
 The page is already open when a test starts, so a value that you put in localStorage then does not show. To check what is kept or read when the page opens:
 (localStorage is emptied before every test, so a test stores what it needs itself.)
+All tests of a file share the open page. If a test counts things that other tests add, such as cards or entries, it begins with reopen() too.
 localStorage.setItem("best", "7"); const page = await reopen(); assertEqual(page.document.getElementById("best").innerText, "7");
 To check a change, keep the old value first: const before = counter.value; counter.add(); assertEqual(counter.value, before + 1);

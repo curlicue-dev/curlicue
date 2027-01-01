@@ -1079,7 +1079,7 @@ class Engine:
 
     def _run_tests(self, names):
         library.supply(self.space)
-        return self.keeper.run(names, self._python(), self._limits(), self.stop)
+        return self.keeper.run(names, self._python(), self._limits(), self.stop, alone=True)
 
     def _report(self, job, step, report, when=""):
         self.store.event(job["id"], "tests_run", {"ok": report.ok, "passed": report.passed, "total": len(report.rows), "when": when,

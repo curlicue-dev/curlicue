@@ -618,8 +618,29 @@ def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screen
     return result
 
 
-def run_page_tests(workspace: Workspace, tests: dict, timeout=45):
-    """Runs JavaScript test files ({name: code}), each in a fresh tab. Returns one PageResult."""
+ALONE = ("\n  This test passes when it runs alone on a fresh page, so something that an earlier test left behind was still there. If the page has a function that begins anew and this test calls it, "
+         "that function forgets to set something back, and the code is wrong. If the test only found what earlier tests had added, the code is right, and the test should begin with: await reopen()")
+
+
+def _run_alone(browser, site, name, rows, most=3):
+    """Says of a failing test whether it passes by itself. FOUND by a real job: cards that one test had added were counted by the next one, and minutes went into code that was right."""
+    failing = [n for n, row in enumerate(rows) if n and not row["ok"] and "took longer than" not in row["error"]][:most]
+    for n in failing:
+        result = PageResult()
+        tab = _Tab(browser, result, site)
+        tab.open(f"{site.origin}/__harness__/run/{name}?only={n}")
+        end = time.monotonic() + 10
+        while not tab.evaluate("!!(window.__harness && __harness.done)"):
+            tab.pump(0.1)
+            if time.monotonic() > end:
+                raise Froze(name)
+        again = tab.evaluate("__harness.results") or []
+        if len(again) == 1 and again[0]["ok"]:
+            rows[n]["error"] += ALONE
+
+
+def run_page_tests(workspace: Workspace, tests: dict, timeout=45, alone=False):
+    """Runs JavaScript test files ({name: code}), each in a fresh tab. Returns one PageResult. alone: tries a failing test once more by itself."""
     total, site = PageResult(), _Site(workspace, tests)
     browser = None
     try:
@@ -634,8 +655,15 @@ def run_page_tests(workspace: Workspace, tests: dict, timeout=45):
                     tab.pump(0.1)
                     if time.monotonic() > end:
                         raise Froze(name)
-                total.tests += [{"file": name, **t} for t in tab.evaluate("__harness.results") or []]
+                rows = [{"file": name, **t} for t in tab.evaluate("__harness.results") or []]
                 tab.pump()
+                total.tests += rows
+                if alone and len(rows) > 1:
+                    try:
+                        _run_alone(browser, site, name, rows)
+                    except Froze:                                # the results of the first run stand
+                        browser.close()
+                        browser = _Browser(site.origin)
             except Froze:
                 total.tests.append({"file": name, "name": name, "ok": False,
                                     "error": "it never finished. Look for an endless loop."})
