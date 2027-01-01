@@ -151,6 +151,7 @@ def graphics():
 
 _card, _by_program = _Counter(r"\GPU Adapter Memory(*)\Dedicated Usage"), _Counter(r"\GPU Process Memory(*)\Dedicated Usage")
 _shared = _Counter(r"\GPU Process Memory(*)\Shared Usage")
+HELD_MB, _held = 1000, {"least": 0, "again": 0.0}      # what Windows keeps of a card that cannot be looked at
 CARD_MB = 3500                       # a chip with this much memory of its own is a graphics card; others use the computer's memory
 NAMES = {"llama-server.exe": "The model", "sd-cli.exe": "The picture model", "curlicue.exe": "Curlicue", "msedge.exe": "Edge", "msedgewebview2.exe": "Edge parts in apps", "chrome.exe": "Chrome", 
          "vmmem": "Linux (WSL)", "vmmemwsl": "Linux (WSL)", "code.exe": "VS Code", "pycharm64.exe": "PyCharm", "pythonw.exe": "Python"}
@@ -228,13 +229,38 @@ def free_of(kind):
     return max(0, own_card() - (_card_used() or 0)) if kind == "VRAM" else free_mb()
 
 
+def model_use():
+    """(MB of the card, MB of the computer's memory that the card borrows) of the models that run now, or None without a card of its own or when Windows does not say."""
+    if not own_card():
+        return None
+    names = {pid: name.lower() for pid, _, name in processes()}
+    return tuple(round(sum(size for pid, size in _per_program(counter) if names.get(pid) in MODEL_PROGRAMS) / 2**20) for counter in (_by_program, _shared))
+
+
+def held_mb():
+    """MB of the card that Windows and the open programs keep. The least that was seen since the start, so that a game does not change what is suggested. Looked up once a minute."""
+    if time.monotonic() >= _held["again"]:
+        _held["again"] = time.monotonic() + 60
+        used, ours = _card_used(), model_use()
+        if used and ours is not None:
+            _held["least"] = min(_held["least"] or 1e9, max(500, min(2500, used - ours[0])))
+    return _held["least"] or HELD_MB
+
+
+def card_room(total, held=None):
+    """MB for a model on a card with so much memory. MEASURED on a card of 16 GB: 900 MB can never be used, and Windows kept 1.6 to 2.2 GB of the rest.
+    Whoever asks fills nine tenths of a room at most, and that last tenth is already there for Windows."""
+    most, held = total - 900, min(HELD_MB, total / 10) if held is None else held      # Windows keeps less of a small card
+    return round(min(most, (most - held) / 0.9))
+
+
 def model_room():
     """MB that a model may take on this computer, and whether the graphics chip has memory of its own."""
     memory = _Memory(C.sizeof(_Memory))
     k32.GlobalMemoryStatusEx(C.byref(memory))
     total, own = memory.total // 2**20, max((mb for _, mb in graphics()), default=0)
     if own >= CARD_MB:
-        return own - 900, True                               # the screen needs some
+        return card_room(own, held_mb()), True
     return min(config.GPU_LIMIT_MB or total * 0.57, total * 0.7), False      # 57%: what Windows lets such a chip have
 
 

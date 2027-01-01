@@ -12,7 +12,7 @@ from pathlib import Path
 import config
 from harness import gguf, monitor, strata
 from harness.files import CommandError
-from harness.shop import verdict
+from harness.shop import shares_well, verdict
 from harness.workshop import CODE_EXAM, EXAM
 
 FILE = config.DATA_DIR / "finder.json"
@@ -62,15 +62,15 @@ class Finder:
     @staticmethod
     def _shared(key):
         """Is it set up to keep a part in the computer's memory? Then it may be bigger than the graphics card."""
-        return key in config.MODELS and any("cpu-moe" in str(f) or str(f) in ("-ncmoe", "-ot", "--override-tensor") for f in config.MODELS[key].flags)
+        return key in config.MODELS and any("cpu-moe" in str(f) or str(f) in ("-ncmoe", "-ot", "--override-tensor", "--fit-target", "-fitt") for f in config.MODELS[key].flags)
 
     def here(self):
         """All that are here, the biggest first. over: bigger than the graphics memory, and not known to run well all the same. Some do, because
         they use only a small part of themselves for each word, so the user may compare those too."""
-        room, _ = monitor.model_room()
-        rows = [{"key": k, "name": name, "mb": round(self.shop.size_of(path))} for k, (name, path) in self._models().items()]
+        room, own = monitor.model_room()
+        rows = [{"key": k, "name": name, "mb": round(self.shop.card_size(path))} for k, (name, path) in self._models().items()]
         quick = lambda key: ((self.workshop.results.get(key) or {}).get("quick") or {}).get("writing") or 0
-        return sorted(({**r, "over": verdict(r["mb"], room) == "big" and not self._shared(r["key"]) and quick(r["key"]) < SLOW} for r in rows), key=lambda r: -r["mb"])
+        return sorted(({**r, "over": verdict(r["mb"], room) == "big" and not self._shared(r["key"]) and quick(r["key"]) < SLOW and not shares_well(r["mb"], self._experts(r["key"]), own)} for r in rows), key=lambda r: -r["mb"])
 
     def _big(self, mb):
         """Is a file of this size too big for the graphics card alone? Only then can Strata win anything, and only with a card."""
@@ -368,7 +368,7 @@ class Finder:
     def _row(self, item):
         had = self.workshop.results.get(item["key"], {})
         quick, tuned, quiz, code = had.get("quick") or {}, had.get("tuned") or {}, (had.get("quiz") or {}).get("rows"), (had.get("code") or {}).get("rows")
-        return {"key": item["key"], "name": item["name"], "speed": quick.get("writing") or 0, "right": quick.get("right", 0), "of": quick.get("of", 0),
+        return {"key": item["key"], "name": item["name"], "speed": quick.get("writing") or 0, "reads": quick.get("reading") or 0, "right": quick.get("right", 0), "of": quick.get("of", 0),
                 "gain": tuned.get("gain") if tuned.get("better") else None, "tuned": bool(tuned),
                 "knows": sum(r["right"] for r in quiz) / len(quiz) if quiz and not silent(quiz) else None,
                 "solved": min(1, sum(bool(r["passed_on"]) for r in code) / min(8, len(code))) if code else None, "graded": graded(code), "programs": sum(bool(r["passed_on"]) for r in code or ()), "asked": len(code or ()), "big": bool(had.get("big")), "tries": sum(r["passed_on"] or 3 for r in code or ()), "seconds": sum(r.get("seconds", 0) for r in code or ())}
@@ -432,12 +432,15 @@ def sense(row):
 def choose(rows):
     """The best key for each job: {chat, code, quick}. A small lead in a short test is chance, so then the quicker one wins.
     quick is not simply the fastest: a tiny model that answers nonsense at once helps nobody. Only those near the best answers take part, and good answers count twice as much as speed."""
+    timed = all(r.get("reads") for r in rows)
+    # MEASURED: a model shared between card and memory can write fast and still be slow, because it reads slowly. So what counts is a usual turn: 4,000 tokens read, 600 written
+    rows = [{**r, "pace": 600 / (4000 / r["reads"] + 600 / max(0.1, r["speed"])) if timed else r["speed"]} for r in rows]
     able = [r for r in rows if r["right"] >= 5] or rows
     pleasant = [r for r in able if r["speed"] >= SLOW] or able
     top = max(map(sense, pleasant))
-    chat = max((r for r in pleasant if sense(r) >= top - 0.07), key=lambda r: r["speed"])
+    chat = max((r for r in pleasant if sense(r) >= top - 0.07), key=lambda r: r["pace"])
     lead = max(map(skill, pleasant))
-    code = max((r for r in pleasant if skill(r) >= lead - 0.05), key=lambda r: (r["speed"], skill(r)))
+    code = max((r for r in pleasant if skill(r) >= lead - 0.05), key=lambda r: (r["pace"], skill(r)))
     best = max(map(sense, able))
-    quick = max((r for r in able if sense(r) >= best - 0.3), key=lambda r: (sense(r) ** 2 * r["speed"], r["speed"]))
+    quick = max((r for r in able if sense(r) >= best - 0.3), key=lambda r: (sense(r) ** 2 * r["pace"], r["pace"]))
     return {"chat": chat["key"], "code": code["key"], "quick": quick["key"]}

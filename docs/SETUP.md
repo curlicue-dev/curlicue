@@ -94,7 +94,7 @@ Videos stay on the computer that made them: they are too large for sync.
 | `python tests/flag_trial.py <key> "name: flags" ...` | Compares sets of flags |
 | `python tests/memory_trial.py` | Does it survive many long conversations? Run it after every change |
 
-A model with experts (a mixture of experts) may be bigger than the memory of your graphics card: the test then also tries how many layers leave their experts with the processor (`-ncmoe`), and a cache for them on the card (`--moe-cache-mib`). What usually helps: a newer llama.cpp, guessing ahead with a predictor, a small helper model (`--spec-type`, `--spec-draft-model`), and `-ctk q8_0 -ctv q8_0` for more context in the same memory. When a speed suddenly jumps, read the text too: a model that repeats itself is very fast.
+A model with experts (a mixture of experts) may be bigger than the memory of your graphics card: the test then tries to leave 2 or 3 GB of the card free (`--fit-target`) and to read in bigger pieces (`-ub`), and in a longer test also how many layers leave their experts with the processor (`-ncmoe`). On the card where this was measured, leaving room made seven such models write 1.3 to 2.2 times as fast. A model without experts has to fit the card completely, or it is slow whatever the settings. What usually helps: a newer llama.cpp, guessing ahead with a predictor, a small helper model (`--spec-type`, `--spec-draft-model`), and `-ctk q8_0 -ctv q8_0` for more context in the same memory. When a speed suddenly jumps, read the text too: a model that repeats itself is very fast.
 
 ## 5. Connectors
 

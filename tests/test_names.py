@@ -37,7 +37,7 @@ class Names(unittest.TestCase):
         self.assertEqual(set(starters), {"checked", "models", "pictures", "painter", "families", "beside"})
         self.assertEqual(set(starters["painter"]), {"name", "address", "bytes", "sha256", "licence"})
         for m in starters["models"]:
-            self.assertEqual(set(m) - {"helper", "predicts"}, {"name", "kind", "maker", "repo", "files", "sees", "about", "bytes", "licence"})
+            self.assertEqual(set(m) - {"helper", "predicts", "card"}, {"name", "kind", "maker", "repo", "files", "sees", "about", "bytes", "licence"})
             self.assertLessEqual(set(m.get("helper", {})), {"file", "bytes"})
             self.assertFalse(look.search(m["about"]), m["about"])
         for m in starters["pictures"]:

@@ -2,6 +2,31 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.33.0
+
+Curlicue finds better settings for your models, and tells more exactly which ones fit.
+
+### New
+
+- **Models that are bigger than your graphics card** can be much faster: tuning now tries to leave more of the card free and to read in bigger pieces. On the PC where this was measured, seven of them wrote 1.3 to 2.2 times as fast with more room. That works for models that use only a part of themselves for each word. For others Curlicue now says that a smaller size is the better choice, and does not spend an hour on them.
+- **A second chance for predictors**: if guessing ahead makes a model slower, because the card is full, it is tried once more with smaller pieces.
+- **Shared with memory**: the list of sizes says which ones are too big for the card and still good to use.
+- A new small and very quick model among the suggestions.
+
+### Better
+
+- **Does it fit?** now counts what Windows and your open programs keep of the card.
+- Settings that are quick in a short test and slow in a long conversation are not kept any more.
+- **Find my best model** also looks at how quickly a model reads, not only at how quickly it writes.
+- Models that always think get more room in the tests, and the official tests ask them in the way they are made for. Some of their scores were too low. If you start such a test again, it begins from the first question.
+
+### Fixed
+
+- Programs that draw over games could make a model crash while it was loading.
+- A model that always thinks could be marked as giving wrong answers, because it was cut off in the middle of a thought.
+
+If you tuned a model before, tune it again to get the new settings.
+
 ## 1.32.0
 
 Strata, the second engine, can be installed with one button.

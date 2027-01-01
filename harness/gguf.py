@@ -1,9 +1,11 @@
 """Reads the first part of a model file (GGUF): what kind of model it is, without loading it."""
 import mmap
+import re
 import struct
 from pathlib import Path
 
 _SIZES = {0: "B", 1: "b", 2: "H", 3: "h", 4: "I", 5: "i", 6: "f", 7: "?", 10: "Q", 11: "q", 12: "d"}
+_TABLE, _ON_DISK = re.compile(r"per_layer_token_embd|ple_embd", re.I), 4 * 2**30      # llama-server does this by itself for tables above 4 GB
 _KEPT = 200_000                      # letters of one value. Lists of words are skipped, they can be 10 MB
 
 
@@ -84,6 +86,28 @@ def template(path):
                 return ""
             file.seek(at + 12 + len(name))
             return _Reader(file).text()
+
+
+def table_bytes(path):
+    """Bytes of the big tables in this file from which only a few rows are read for each word. llama-server leaves those on the disk, so they take no room on a graphics card."""
+    with open(path, "rb", buffering=2**20) as file:
+        read = _Reader(file)
+        if file.read(4) != b"GGUF" or read.number("I") < 2:
+            raise NotAModel("This is not a GGUF file. Curlicue uses models in that format.")
+        many, step = read.number("Q"), 32
+        for _ in range(min(read.number("Q"), 4000)):
+            key, value = read.text(), read.value(read.number("I"))
+            if key == "general.alignment" and isinstance(value, int) and value > 0:
+                step = value
+        found = []
+        for _ in range(min(many, 100_000)):
+            name = read.text()
+            read.take(8 * read.number("I") + 4)                  # its shape and its kind
+            found.append((read.number("Q"), name))
+        begins = -(-file.tell() // step) * step
+    found.sort()
+    ends = [at for at, _ in found[1:]] + [Path(path).stat().st_size - begins]
+    return sum(end - at for (at, name), end in zip(found, ends) if _TABLE.search(name) and end - at > _ON_DISK)
 
 
 def facts(path):

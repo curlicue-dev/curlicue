@@ -112,11 +112,11 @@ class FirstModels(unittest.TestCase):
     def test_every_size_of_card_gets_something_that_fits(self):
         with mock.patch.object(monitor, "model_room", return_value=(9000, False)):
             for gb in (*Shop.starters()["cards"], 0):
-                room, found = gb * 1024 - 900 if gb else 9000, Shop.starters(gb)["picks"]
+                room, found = monitor.card_room(gb * 1024) if gb else 9000, Shop.starters(gb)["picks"]
                 self.assertTrue(found, gb)
                 self.assertEqual(len({p["kind"] for p in found}), len(found))
                 for p in found:
-                    self.assertNotEqual(verdict(p["bytes"] / 2**20, room), "big", (gb, p["name"]))
+                    self.assertNotEqual(verdict(Shop.needs(p, bool(gb)), room), "big", (gb, p["name"]))
                     self.assertTrue(Shop.repo_in(p["repo"]) and all(Shop._safe(f) for f in p["files"]))
                     self.assertEqual(p["fits_here"], verdict(p["bytes"] / 2**20, 9000))
                 if gb >= 8 or not gb:

@@ -115,19 +115,81 @@ class Tuning(unittest.TestCase):
 
     def test_the_experts_of_a_big_model_are_shared(self):
         self.assertIsNone(workshop.sharing(9000, 15400, 41))
-        some, cache = workshop.sharing(20000, 15400, 41)
-        self.assertTrue(12 < some < 20 and 10000 < cache < 12500, (some, cache))
-        self.assertEqual(workshop.sharing(200000, 8000, 41), (41, 0))             # hopeless, but never more layers than there are
+        self.assertTrue(12 < workshop.sharing(20000, 15400, 41) < 20)
+        self.assertEqual(workshop.sharing(200000, 8000, 41), 41)                  # hopeless, but never more layers than there are
         self.big()
-        # the cache is what helps, and then bigger pieces
-        self.speed = lambda flags, context: 10 * (2 if value(flags, "--moe-cache-mib") else 1.3 if value(flags, "-ncmoe") else 1) * (1.4 if value(flags, "-ub") == "2048" else 1) * (0.5 if value(flags, "--moe-cache-cpu-share") else 1)
+        # room on the card is what helps, and bigger pieces with it
+        self.speed = lambda flags, context: {None: 10, "2048": 18, "3072": 22}[value(flags, "--fit-target")] * (0.6 if value(flags, "-ncmoe") else 1) * (0.9 if "draft-mtp" in flags else 1)
+        for length in ("short", "medium"):
+            now = self.run_it("tune", length)
+            flags = now["better"]["flags"]
+            self.assertEqual([value(flags, f) for f in ("--fit-target", "-ub", "-b", "-ngl", "-ncmoe", "--spec-type")], ["3072", "2048", "2048", None, None, None], length)
+            self.assertEqual(any("xperts" in t["name"] for t in now["trials"]), length != "short")       # the other way is still measured in a longer test
+        first = next(m.flags for m in self.loads if value(m.flags, "--fit-target") == "2048")
+        self.assertEqual((value(first, "-ub"), value(first, "-ngl"), value(first, "-ncmoe")), ("1024", None, None))
+
+    def test_a_shared_model_can_have_its_helper_and_bigger_pieces(self):
+        self.big()
+        self.speed = lambda flags, context: 10 * (2 if value(flags, "--fit-target") else 1) * (1.5 if "draft-mtp" in flags else 1) * (1.2 if value(flags, "-ub") == "1024" else 1)
         flags = self.run_it("tune")["better"]["flags"]
-        self.assertEqual([value(flags, f) for f in ("-ngl", "-ncmoe", "--moe-cache-mib", "-ub", "--moe-cache-cpu-share")], ["all", "41", str(cache), "2048", None])
+        self.assertEqual([value(flags, f) for f in ("--fit-target", "-ub", "--spec-type", "--spec-draft-n-max")], ["3072", "1024", "draft-mtp", "2"])
+
+    def test_one_that_only_just_does_not_fit(self):
+        self.big(size=13900)
+        self.speed = lambda flags, context: 10 * (1.3 if value(flags, "--fit-target") == "2048" and value(flags, "-ub") in (None, "512") else 1)
+        now = self.run_it("tune", "short")
+        self.assertEqual([value(now["better"]["flags"], f) for f in ("--fit-target", "-ub", "-ngl")], ["2048", None, None])
+        self.assertFalse([t for t in now["trials"] if "3 GB" in t["name"]])
+
+    def test_a_big_one_without_experts_is_not_tried_for_long(self):
+        self.big()
+        with mock.patch.object(workshop.gguf, "facts", lambda p: {"context": 8192, "layers": 41, "experts": 0}):
+            now = self.run_it("tune", "long")
+        self.assertIn("A smaller size of it", now["advice"])
+        self.assertFalse([m for m in self.loads if value(m.flags, "--fit-target") or value(m.flags, "-ncmoe")])
+        self.assertLess(len(now["trials"]), 10)
+        self.assertEqual(Workshop().results[self.key]["tuned"]["advice"], now["advice"])
+
+    def test_a_helper_that_lost_gets_smaller_pieces(self):
+        """The card was full, so the helper made it slower. With smaller pieces both fit."""
+        with mock.patch.object(workshop.monitor, "model_room", lambda: (15400, True)):
+            self.speed = lambda flags, context: 20 * ((2 if value(flags, "-ub") == "256" else 0.4) if "draft-mtp" in flags else 1)
+            for length in ("short", "medium"):
+                flags = self.run_it("tune", length)["better"]["flags"]
+                self.assertEqual([value(flags, f) for f in ("--spec-type", "-ub")], ["draft-mtp", "256"], length)
+
+    def test_fast_settings_that_collapse_in_a_long_conversation_are_not_kept(self):
+        self.speed = lambda flags, context: 20 * (2 if "draft-mtp" in flags else 1)
+        chat = self.room.models.chat
+
+        def slow(messages, **options):
+            reply = chat(messages, **options)
+            return workshop.replace(reply, speed=4) if "secret numbers" in messages[0]["content"] else reply
+        self.room.models.chat = slow
+        now = self.run_it("tune")
+        self.assertIsNone(now["better"])
+        self.assertIn("became slow", now["problem"])
+
+    def test_one_that_always_thinks_is_not_cut_off(self):
+        """All of its words went into its thoughts, and the test said that its answers were wrong."""
+        model = workshop.replace(config.MODELS[self.key], always_thinks=True)
+        chat = self.room.models.chat
+
+        def thinks(messages, **options):
+            reply = chat(messages, **options)
+            return reply if (options.get("max_tokens") or 0) > 1000 or "shelf is item" in messages[0]["content"] else workshop.replace(reply, text="", thinking="Let me think about that")
+        self.room.models.chat = thinks
+        with mock.patch.dict(config.MODELS, {self.key: model}):
+            now = self.run_it("tune", "short")
+            self.assertEqual((now["trials"][0]["state"], now["problem"]), ("done", ""))
+            now, asked = self.exam(lambda n: f"#### {n}")
+        self.assertEqual({o["temperature"] for _, o in asked}, {None})            # its own one: always the likeliest word made some think in circles
+        self.assertTrue(self.room.results[self.key]["exams"]["exammaths"]["warm"])
 
     def test_the_best_share_is_looked_for(self):
         self.big()
-        some = workshop.sharing(20000, 15400, 41)[0]
-        self.speed = lambda flags, context: 5 if value(flags, "--moe-cache-mib") or not value(flags, "-ncmoe") else 40 - abs(int(value(flags, "-ncmoe")) - some - 3)
+        some = workshop.sharing(20000, 15400, 41)
+        self.speed = lambda flags, context: 5 if value(flags, "--moe-cache-mib") or not value(flags, "-ncmoe") else 60 - 5 * abs(int(value(flags, "-ncmoe")) - some - 3)
         self.assertEqual(value(self.run_it("tune")["better"]["flags"], "-ncmoe"), str(some + 3))
 
     def test_nothing_is_shared_where_it_is_no_use(self):
@@ -334,8 +396,8 @@ class Tuning(unittest.TestCase):
                 self.assertEqual(knowledge.right(pattern, answer), good)
 
     def test_the_best_number_of_words_ahead(self):
-        for best in (1, 2, 8):
-            self.speed = lambda flags, context: 30 * (1.5 if "draft-mtp" in flags else 1) * (1 - 0.06 * abs(workshop.AHEAD.index(int(value(flags, "--spec-draft-n-max") or 3)) - workshop.AHEAD.index(best)))
+        for best in (1, 2, 6):
+            self.speed = lambda flags, context: 30 * (1.5 if "draft-mtp" in flags else 1) * (1 - 0.06 * abs(workshop.AHEAD.index(min(6, int(value(flags, "--spec-draft-n-max") or 3))) - workshop.AHEAD.index(best)))
             with self.subTest(best=best):
                 self.assertEqual(value(self.run_it("tune", "long")["better"]["flags"], "--spec-draft-n-max"), str(best))
 

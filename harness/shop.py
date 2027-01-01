@@ -57,6 +57,29 @@ def _facts(path, *_):
     return gguf.facts(path)
 
 
+@functools.lru_cache(400)
+def _tables(path, *_):
+    return gguf.table_bytes(path)
+
+
+def _stamp(path):
+    return path.stat().st_size, path.stat().st_mtime
+
+
+# 35B-A3B in a name says: 35 billion numbers, of which 3 billion work on each word
+FEW_AT_ONCE = re.compile(r"(?<![a-z0-9])(\d+x\d+b|a\d+(\.\d+)?b|moe)(?![a-z0-9])", re.I)
+
+
+def name_of(file, repo):
+    return f"{repo.split('/')[-1]} {file}".replace("_", "-")
+
+
+def shares_well(mb, experts, own):
+    """Too big for the graphics card, and still good to use? Only if few of its parts work on each word, and if card and memory hold it together.
+    MEASURED: such models lose about half their speed on half the card, and any other falls to a fifth or less."""
+    return bool(experts and own and mb <= monitor.own_card() + monitor.reading()["ram_total"] * 0.5)
+
+
 class Lost(CommandError):
     """No connection: worth another try later."""
 
@@ -193,19 +216,27 @@ class Shop:
         models = [r for r in rows if r not in eyes and r not in helpers]
         for r in models:
             r["fits"] = verdict(r["bytes"] / 2**20, room)
+            r["shared"] = r["fits"] == "big" and shares_well(r["bytes"] / 2**20, FEW_AT_ONCE.search(name_of(r["name"], repo)), own)
         good = [r for r in models if r["fits"] == "good" and r["quant"] not in ("F16", "BF16", "F32")]
+        both = [r for r in good if helpers and verdict((r["bytes"] + helpers[0]["bytes"]) / 2**20, room) == "good"]
+        good = both or good                                      # MEASURED: a smaller file with its predictor beats a bigger one without
         if good:
             good[-1]["best"] = True
         return {"repo": repo, "models": models, "eyes": eyes, "helpers": helpers, "room": room, "own": own, "free": shutil.disk_usage(config.AI_DIR).free}
 
     @staticmethod
+    def needs(model, own):
+        """MB that a suggested model takes on a graphics card. Some leave a part of their file in the computer's memory: then the list says what was measured."""
+        return model["card"] if own and model.get("card") else model["bytes"] / 2**20
+
+    @staticmethod
     def starters(gb=0):
         """Up to three good first models for a graphics card with so many GB, or for this computer: one for everything, one for code, one that is small."""
         here, own = monitor.model_room()
-        room = gb * 1024 - 900 if gb in CARDS else here
+        room = monitor.card_room(gb * 1024) if gb in CARDS else here
         saved, picks = json.loads(STARTERS.read_text("utf-8")), []
         for kind in ("all", "code", "small"):
-            own_kind = [(m, verdict(m["bytes"] / 2**20, room)) for m in saved["models"] if m["kind"] == kind]
+            own_kind = [(m, verdict(Shop.needs(m, gb in CARDS or own), room)) for m in saved["models"] if m["kind"] == kind]
             fitting = [m for m, fits in own_kind if fits == "good"] or [m for m, fits in own_kind if fits == "tight"]
             if fitting:
                 best = max(fitting, key=lambda m: m["bytes"])
@@ -213,10 +244,10 @@ class Shop:
                 if extra and verdict((best["bytes"] + extra["bytes"]) / 2**20, room) == "good":
                     best = {**best, "files": [*best["files"], extra["file"]], "bytes": best["bytes"] + extra["bytes"]}
                 there = Shop._folder(best["repo"]) / Path(best["files"][0]).name
-                picks.append({**best, "quicker": bool(extra and extra["file"] in best["files"] or best.get("predicts")), "have": there.exists(), "fits_here": verdict(best["bytes"] / 2**20, here)})
+                picks.append({**best, "quicker": bool(extra and extra["file"] in best["files"] or best.get("predicts")), "have": there.exists(), "fits_here": verdict(Shop.needs(best, own), here)})
         if not picks:                                            # very little memory: the smallest, which may still run slowly
             least = min(saved["models"], key=lambda m: m["bytes"])
-            picks.append({**least, "fits_here": verdict(least["bytes"] / 2**20, here)})
+            picks.append({**least, "fits_here": verdict(Shop.needs(least, own), here)})
         return {"picks": picks, "cards": CARDS, "gb": gb if gb in CARDS else 0, "checked": saved["checked"], "room": round(here), "own": own, "chip": next((name for name, mb in sorted(monitor.graphics(), key=lambda c: -c[1])), ""),
                 "free": shutil.disk_usage(config.AI_DIR if config.AI_DIR.exists() else config.AI_DIR.anchor).free, "program": config.LLAMA_SERVER.exists()}
 
@@ -629,6 +660,16 @@ class Shop:
         files = path.parent.glob(PIECE.sub("-*-of-" + piece[2], path.name)) if piece else [path]
         return sum(f.stat().st_size for f in files if f.exists()) / 2**20
 
+    @classmethod
+    def card_size(cls, path):
+        """MB that a graphics card has to hold: without the big tables that stay on the disk."""
+        path, whole = Path(path), cls.size_of(path)
+        piece = PIECE.search(path.name)
+        try:
+            return whole - sum(_tables(f, *_stamp(f)) for f in (path.parent.glob(PIECE.sub("-*-of-" + piece[2], path.name)) if piece else [path])) / 2**20
+        except (OSError, ValueError):
+            return whole
+
     @staticmethod
     def _linked(path):
         """The key of the model with this file, or ""."""
@@ -701,7 +742,7 @@ class Shop:
         if not found:
             return {"why": "Its maker offers no predictor for it."}
         room, _ = monitor.model_room()
-        if verdict(self.size_of(path) + found[0]["bytes"] / 2**20, room) == "big":
+        if verdict(self.card_size(path) + found[0]["bytes"] / 2**20, room) == "big":
             return {"why": "There is a predictor, but both together are too big for this computer."}
         return {"repo": repo, "files": found[0]["files"], "bytes": found[0]["bytes"], "name": found[0]["name"]}
 
@@ -874,6 +915,14 @@ class Shop:
         fresh.write_text(json.dumps(saved, indent=2), "utf-8")
         fresh.replace(config.LINKED_FILE)
 
+    @staticmethod
+    def _first_flags(fits, experts):
+        """Too big: llama-server decides how much goes to the graphics chip. MEASURED: it fills the card too far. With 2 GB left free, models with experts wrote 1.3 to 2.2 times as fast."""
+        if fits == "good" or fits == "tight" and not experts:
+            return PLAIN
+        from harness import workshop                             # it needs this file first
+        return [*PLAIN[2:], *(("--fit-target", "2048") if experts and workshop.knows(config.LLAMA_SERVER, "--fit-target") else ())]
+
     def link(self, path):
         """Links a model file with settings that work almost everywhere. Tuning finds better ones. Answers its key."""
         path = Path(str(path).strip().strip('"'))
@@ -892,9 +941,10 @@ class Shop:
                                .get(role, "This file is not a model to chat with. For pictures, see docs/SETUP.md."))
         room, own = monitor.model_room()
         size, eyes = self.size_of(path), self.beside(path)["eyes"]
-        fits = verdict(size, room)
+        on_card = self.card_size(path)
+        fits = verdict(on_card, room)
         context = min(about["context"] or 8192, 16384 if fits == "good" else 8192)
-        table = {"name": about["name"].replace("_", " "), "path": str(path), "context": context, "flags": PLAIN if fits != "big" else PLAIN[2:],      # too big: llama-server decides how much goes to the graphics chip
+        table = {"name": about["name"].replace("_", " "), "path": str(path), "context": context, "flags": self._first_flags(fits, about.get("experts") and own),
                  "needs_free_mb": 2500 if own else round(max(1500, size + 600)), "temperature": round(min(1.5, max(0.1, about["temperature"] or 0.7)), 2),
                  "about": "Linked in the Models section", "chat_about": f"{quant(path.name) or 'Your model'}, {size / 1024:.1f} GB", "can_think": about["thinks"]}
         if eyes:

@@ -1,5 +1,5 @@
 {
- "checked": "2026-12-28",
+ "checked": "2027-01-01",
  "models": [
   {
    "name": "Qwen 3.5 2B",
@@ -28,6 +28,21 @@
    "about": "Small and quick, for short questions and simple jobs",
    "bytes": 3416507232,
    "licence": "apache-2.0"
+  },
+  {
+   "name": "Nemotron 3.5 Bolt E4B",
+   "kind": "small",
+   "maker": "NVIDIA",
+   "repo": "unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF",
+   "files": [
+    "NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf",
+    "mmproj-Q8_0.gguf"
+   ],
+   "sees": true,
+   "about": "Very quick, and good at code and sums for its size",
+   "bytes": 5620358016,
+   "card": 4250,
+   "licence": "openmdw-1.1"
   },
   {
    "name": "Gemma 4 12B",

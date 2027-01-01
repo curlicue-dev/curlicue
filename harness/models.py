@@ -53,6 +53,10 @@ KEEP_FROM = 1500                     # tokens: a shorter conversation is read ag
 HIDDEN_TOKENS = 200                  # a reply that shows nothing new for this long is over
 
 
+# Programs that draw over games hang themselves into everything that uses the graphics chip. MEASURED: one of them made llama-server crash while loading
+CLEAR = {"VK_LOADER_LAYERS_DISABLE": "~implicit~"}
+
+
 @dataclass
 class Reply:
     text: str
@@ -170,7 +174,7 @@ class ModelManager:
             if model.mmproj:
                 command += ["--mmproj", str(model.mmproj)]
 
-            environment = strata.surroundings(model, self.api_key) if model.engine == "strata" else {**os.environ, **model.environment, "LLAMA_API_KEY": self.api_key}      # not on the command line, where others can see it
+            environment = strata.surroundings(model, self.api_key) if model.engine == "strata" else {**CLEAR, **os.environ, **model.environment, "LLAMA_API_KEY": self.api_key}      # not on the command line, where others can see it
             log = config.LOGS_DIR / f"{key}-server.log"
             if not self.quiet and log.exists():                                     # the one before may show why it had to be started again
                 try:

@@ -37,7 +37,7 @@ class Shop:
         self.unfinished = [{"repo": PICK["repo"], "files": PICK["files"], "halted": True}]
 
     _id = staticmethod(lambda item: item["repo"])
-    size_of = staticmethod(lambda path: 3000)
+    size_of = card_size = staticmethod(lambda path: 3000)
     lying, helped, offers = (), {"a", "b"}, {}
 
     def predictor(self, path):
@@ -265,7 +265,7 @@ class FinderTests(Ready):
 
     def test_ten_models_and_which_take_part(self):
         sizes = {f"m{n}": 1000 + 400 * n for n in range(10)}
-        with mock.patch.object(self.finder, "_models", lambda: {k: (k, Path(k)) for k in sizes}), mock.patch.object(self.shop, "size_of", lambda path: sizes[path.name], create=True), mock.patch.object(monitor, "model_room", return_value=(15000, True)):
+        with mock.patch.object(self.finder, "_models", lambda: {k: (k, Path(k)) for k in sizes}), mock.patch.object(self.shop, "card_size", lambda path: sizes[path.name], create=True), mock.patch.object(monitor, "model_room", return_value=(15000, True)):
             offer = self.finder.offer()
             self.assertEqual((len(offer["here"]), [m["key"] for m in offer["here"] if m["chosen"]]), (10, ["m9", "m8", "m7", "m0"]))
             self.assertEqual(MOST, 4)

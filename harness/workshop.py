@@ -21,10 +21,11 @@ from harness.files import CommandError
 from harness.models import LowMemory, ModelError, Stopped
 from harness.room import Room
 from harness.sandbox import NO_WINDOW
-from harness.shop import HELPER, Shop
+from harness.shop import HELPER, Shop, verdict
 
 RESULTS = config.DATA_DIR / "model-tests.json"
 BETTER = 0.97                        # a change must save at least 3% of the time, or it is only chance
+SHARED_BETTER = 0.9                  # MEASURED: models that are shared between card and memory differ by up to 10% from one run to the next
 QUESTIONS = [("What is 17 + 26? Only the number.", r"\b43\b"), ("What is the capital of Australia? Only the name.", r"canberra"), ("Which planet is the largest in our solar system? Only the name.", r"jupiter"),
              ("Spell the word 'stone' backwards. Only the result.", r"\benots\b"), ("All cats in a house are black. Tom is a cat in that house. What colour is Tom? One word.", r"\bblack\b"),
              ('Answer only with JSON: {"city": ..., "country": ...} for the Eiffel Tower.', r'"city"\s*:\s*"paris"'), ("What does this Python print? print(len([x for x in range(10) if x % 3 == 0])). Only the number.", r"\b4\b"),
@@ -36,8 +37,9 @@ CODE = "import json\n\n\nclass Shelf:\n    def __init__(self, name, size):\n    
     f"\n    def {verb}_{thing}(self, {thing}, amount=1):\n        \"\"\"{verb.title()} some {thing} on this Shelf.\"\"\"\n        now = self.items.get({thing!r}, 0)\n        self.items[{thing!r}] = {how}\n        return self\n"
     for verb, thing, how in (("add", "books", "min(self.size, now + amount)"), ("take", "boxes", "max(0, now - amount)"), ("count", "jars", "now + len(str(amount))"))) + "\n\ndef load(path):\n    return [Shelf(**row) for row in json.load(open(path))]\n"
 SAME = {"-fa": ("--flash-attn",), "-ctk": ("--cache-type-k",), "-ctv": ("--cache-type-v",), "-ub": ("--ubatch-size",), "-b": ("--batch-size",), "--spec-draft-model": ("-md", "--model-draft"), "--spec-draft-ngl": ("-ngld", "--gpu-layers-draft"),
-        "--spec-type": (), "--spec-draft-n-max": (), "--spec-draft-p-min": (), "-ngl": ("--gpu-layers", "--n-gpu-layers"), "-ncmoe": ("--n-cpu-moe",), "--moe-cache-mib": (), "--moe-cache-cpu-share": ()}
-EXPERTS = ("-ncmoe", "--moe-cache-mib", "--moe-cache-cpu-share")      # sharing the experts of a big model between the graphics card and the processor
+        "--spec-type": (), "--spec-draft-n-max": (), "--spec-draft-p-min": (), "-ngl": ("--gpu-layers", "--n-gpu-layers"), "-ncmoe": ("--n-cpu-moe",), "--moe-cache-mib": (), "--moe-cache-cpu-share": (),
+        "--fit-target": ("-fitt",), "--load-mode": ("-lm",)}
+EXPERTS = ("-ncmoe", "--moe-cache-mib", "--moe-cache-cpu-share", "--fit-target")      # sharing the experts of a big model between the graphics card and the processor
 LENGTHS = ("short", "medium", "long")
 WRITING = {"Python": "Write a Python class LRUCache with get and put, without imports. Only code.", "JavaScript": "Write a JavaScript class TodoList with add, remove, toggle, count and saving to localStorage. Only code.",
            "C++": "Write a C++ class Matrix with add, multiply, transpose and print. Only code."}       # how well words can be guessed ahead differs from language to language
@@ -53,7 +55,7 @@ GIVE_UP = 3                          # programming tasks in a row that were not 
 CODE_EXAM = 3                        # the same for the programming tasks. 3: the first try is made with thinking too, and kept
 EXAM = 2                             # a new number when the questions or their checking change: older results cannot stand beside new ones
 FACTS = (("harbour", "4817"), ("violin", "2093"), ("glacier", "7756"), ("lantern", "3368"))
-AHEAD = (1, 2, 3, 4, 5, 8, 12)                                 # how many words to guess. MEASURED: the best number was 1 for one model, 2 for another and 5 for a third, and it differs between builds too
+AHEAD = (1, 2, 3, 4, 5, 6)                                     # how many words to guess. MEASURED: 3 was best, or within 7% of it, for nearly all that fit the card, and 2 for those with experts. 8 never won
 ROOM_LEFT = 600                      # MB that must stay free in a long conversation, or a small thing next to it stops the model
 GUESSING = ("--spec-type", "--spec-draft-model", "--spec-draft-ngl", "--spec-draft-n-max", "--spec-draft-p-min")
 
@@ -90,12 +92,12 @@ def knows(program, flag):
 
 
 def sharing(size, room, layers, talk=1000):
-    """(how many layers must leave their experts with the processor, MB of the card that are left for a cache when all of them do), or None when the model fits as it is.
+    """How many layers must leave their experts with the processor, or None when the model fits as it is.
     In a model with experts they are about nine tenths of the file, and only a few of them work on each word."""
     whole, most = size * 1.03, room * 0.95 - talk
     if whole <= most or not layers:
         return None
-    return min(layers, math.ceil((whole - most) / (whole * 0.9 / layers))), max(0, int(most - whole * 0.1) // 256 * 256)
+    return min(layers, math.ceil((whole - most) / (whole * 0.9 / layers)))
 
 
 @functools.cache
@@ -206,7 +208,7 @@ class Workshop(Room):
         with self.lock:
             self.check_free()
             self.models.quiet = key in config.PRIVATE_MODELS     # otherwise the log says why a setting did not work
-            self.now = {"key": key, "name": model.name, "mode": mode, "length": length if length in (*LENGTHS, "contest") else "medium", "begun": time.time(), "battery": not monitor.reading()["plugged_in"], "rows": [], "trials": [], "problem": "", "better": None}
+            self.now = {"key": key, "name": model.name, "mode": mode, "length": length if length in (*LENGTHS, "contest") else "medium", "begun": time.time(), "battery": not monitor.reading()["plugged_in"], "rows": [], "trials": [], "problem": "", "advice": "", "better": None}
             self.span = (0, 1)
             self.pushed = False
             self._begin(self._guarded, {"setup": self._set_up, "tune": self._tune, "code": self._code, "quiz": self._quiz, "context": self._context, exams.CODE: self._exam, exams.MATHS: self._exam}.get(mode, self._quick), model)
@@ -336,7 +338,7 @@ class Workshop(Room):
         begun, before = time.time(), monitor.free_mb()
         self.models.load(model.key, stop)
         loaded, rows = time.time() - begun, []
-        room = 400 if model.can_think or model.always_thinks else 80
+        room = 1200 if model.always_thinks else 400 if model.can_think else 80
         for number, (text, right) in enumerate(QUESTIONS):
             self._say(f"Question {number + 1} of {len(QUESTIONS)}", phase="writing", part=number / (len(QUESTIONS) + 3))
             reply = self._ask(stop, text, room, temperature=0.1)
@@ -367,16 +369,25 @@ class Workshop(Room):
             reply = write(WRITING[name], 80 if slow else 150)
             slow = slow or reply.speed < 6                       # then shorter pieces, or one try takes ten minutes
             pieces[name] = reply.speed
-            spoiled.append(reply.finish == "loop" or len(reply.text) < 5 or repeats(reply.text))
+            said = reply.text or reply.thinking
+            spoiled.append(reply.finish == "loop" or len(said) < 5 or repeats(said))
             if rival and 2000 / max(1, reading) + 400 / max(0.1, reply.speed) > rival * 1.3:
                 raise MuchSlower
         writing = round(len(pieces) / sum(1 / max(0.1, s) for s in pieces.values()), 1)
+        # One that always thinks does so here too. MEASURED: it was cut off in the middle of a thought, and looked as if its answers were wrong
+        more = {"effort": "low"} if model.always_thinks else {}
         think = self._ask(stop, PUZZLE, 30, thinking=True, budget=150 if slow or length == "short" else 400) if model.can_think or model.always_thinks else None
-        edit = write(f"Here is a file:\n```python\n{CODE}\n```\nRename the class Shelf to Rack everywhere and send the whole file back. Only code.", 160 if slow else 420)
+        edit = write(f"Here is a file:\n```python\n{CODE}\n```\nRename the class Shelf to Rack everywhere and send the whole file back. Only code.", (160 if slow else 420) + (800 if more else 0), **more)
         speeds = [s for s in (writing, edit.speed, think and think.speed) if s is not None]
         good = not any(spoiled) and "loop" not in (edit.finish, think and think.finish) and bool(re.search(r"class\s+Rack", edit.text))
         seconds = 2000 / max(1, reading) + sum(400 / max(0.1, s) for s in speeds) * 3 / len(speeds)
-        return {"reading": round(reading), "writing": writing, "thinking": think.speed if think else None, "editing": edit.speed, "languages": pieces, "free": monitor.free_mb(), "seconds": round(seconds, 1), "good": good, "shelf": "31" in found.text}
+        return {"reading": round(reading), "writing": writing, "thinking": think.speed if think else None, "editing": edit.speed, "languages": pieces, "free": monitor.free_mb(), **self._on_card(), "seconds": round(seconds, 1), "good": good, "shelf": "31" in found.text}
+
+    @staticmethod
+    def _on_card():
+        """What the card has left, and how much of the computer's memory the model borrows for it: a lot of that makes it slow."""
+        used = monitor.model_use()
+        return {"card": monitor.free_of("VRAM"), "borrowed": used[1]} if used else {}
 
     def _try(self, stop, model, name, rival=None):
         """One set of settings. Answers its row; seconds is None if it did not work."""
@@ -409,9 +420,14 @@ class Workshop(Room):
         if length == "short":                                    # the newest one for each kind of chip, and none that is only an older version of its own
             mine = next(((c, n) for _, c, n, p in builds() if p == (model.program or config.LLAMA_SERVER)), ("", 0))
             others = [b for b in others if b[2] == max(n for _, c, n, _ in others if c == b[1]) and (b[1] != mine[0] or b[2] > mine[1])]
-        self.now["plan"] = len(others) + len(helpers(model)) + {"short": 6, "medium": 15, "long": 20}[length]
+        ways, own = helpers(model), monitor.model_room()[1]
+        experts, self.fits = self._fit(model, own)
+        big = self.fits == "big"                                 # bigger than the card, so a part of it stays with the processor
+        self.now["plan"] = len(others) + 2 * len(ways) + {"short": 7, "medium": 15, "long": 20}[length] + (3 if experts and self.fits != "good" else 0)
         wanted = model.context
         first = start = self._try(stop, model, "As it is now")
+        if start["seconds"] is None and start.get("reading"):    # it runs, and its answers went wrong once. Less memory would not help that
+            first = start = self._try(stop, model, "As it is now, once more")
         if start["seconds"] is None:                             # it does not even run: ask less of the computer
             for name, other in (("A shorter memory", replace(model, context=4096)), ("Part of it on the processor", replace(model, context=4096, flags=("-np", "1", "--cache-ram", "0")))):
                 start = self._try(stop, other, name)
@@ -421,8 +437,9 @@ class Workshop(Room):
             else:
                 raise ModelError("It does not run here with any settings that were tried. " + first["note"])
         best, pace = {"model": model, "row": start}, {"since": 0}
+        margin = SHARED_BETTER if big else BETTER
 
-        def attempt(name, needed=BETTER, **changes):
+        def attempt(name, needed=margin, **changes):
             program = changes.pop("program", best["model"].program)
             other = replace(best["model"], program=program, context=changes.pop("context", best["model"].context), flags=with_flags(best["model"].flags, **changes))
             if program != best["model"].program:
@@ -445,43 +462,52 @@ class Workshop(Room):
 
         flags = model.flags
         tested = {}
+        if big and own and not experts:                          # MEASURED: on a card that is too small such a model wrote 5 to 17 tokens a second, whatever the settings
+            self.now["advice"] = "This model is bigger than your graphics card, and no setting changes much about that. A smaller size of it will be several times as fast."
+            others, ways, length = [], ways[:1], "short"
         for name, _, _, program in others:                       # first, because the other settings depend on it
             attempt(name, program=program)
             tested[program] = (self.now["trials"][-1] if self.now["trials"][-1]["name"] == name else self.now["trials"][-2], name)
-        ways, known = helpers(best["model"]), guessers(best["model"].program or config.LLAMA_SERVER)
-        if length == "short":
-            ways = ways[:2]
+        if best["model"].program != model.program:
+            ways = helpers(best["model"])
+        known, ways = guessers(best["model"].program or config.LLAMA_SERVER), ways[:2] if length == "short" else ways
         if value(flags, "-ctk") is None:                         # half the memory for the same conversation. As fast is good enough
             attempt("Conversation in half the memory", 1.02, fa="on", ctk="q8_0", ctv="q8_0")
-        self._share(best, attempt, length)
         now = value(flags, "--spec-type")
-        for name, way, file in ways:
-            if now and way in now.split(",") and (not file or file == value(flags, "--spec-draft-model")):
-                continue
-            attempt(f"Guessing ahead with {name}", spec_type=way, spec_draft_model=file, spec_draft_ngl="all" if file else None, spec_draft_n_max=3, spec_draft_p_min=None)
+        ways = [w for w in ways if not (now and w[1] in now.split(",") and (not w[2] or w[2] == value(flags, "--spec-draft-model")))]
+        if experts and own and self.fits != "good":
+            self._share(best["model"], best, attempt, length, ways)
+        for name, way, file in ways if not (big and experts and own) else ():
+            helper = {"spec_type": way, "spec_draft_model": file, "spec_draft_ngl": "all" if file else None, "spec_draft_n_max": 2 if experts else 3, "spec_draft_p_min": None}
+            if not attempt(f"Guessing ahead with {name}", **helper) and own and value(best["model"].flags, "-ub") != "256":
+                # MEASURED: with the card nearly full a helper made a model 2 to 7 times slower, and with smaller pieces it was 1.5 times as fast as without one
+                attempt(f"Guessing ahead with {name}, and smaller pieces", ub=256, **helper)
         chosen = value(best["model"].flags, "--spec-type") or ""
         if "ngram-mod" in known and "ngram-mod" not in chosen:
             attempt("Also guessing from words it saw before" if chosen else "Guessing from words it saw before", spec_type=f"{chosen},ngram-mod" if chosen else "ngram-mod")
         if "draft-" in (value(best["model"].flags, "--spec-type") or ""):
             have = int(value(best["model"].flags, "--spec-draft-n-max") or 3)
-            tries = {"short": 2, "medium": 4, "long": 7}[length]
+            tries = {"short": 2, "medium": 4, "long": 6}[length]
             higher, lower = [n for n in AHEAD if n > have], [n for n in reversed(AHEAD) if n < have]
-            for side in (higher, lower):                         # walks on until two in a row are no better, and then looks at the other side
+            for side in (lower, higher) if have > 2 else (higher, lower):      # walks on until it is no better, and then looks at the other side
                 won, missed = False, 0
                 for ahead in side:
-                    if not tries or missed == 2:
+                    if not tries or missed == (1 if side is lower and length != "long" else 2):
                         break
                     tries -= 1
                     better = attempt(f"Guessing {ahead} word{'s' if ahead > 1 else ''} ahead", spec_draft_n_max=ahead)
                     won, missed = won or better, 0 if better else missed + 1
                 if won:
                     break
-            if length != "short":                                # MEASURED: far ahead only pays when it stops at the first doubt
+            if length == "long":                                 # MEASURED: far ahead only pays when it stops at the first doubt, and then seldom
                 have = int(value(best["model"].flags, "--spec-draft-n-max") or 3)
                 attempt("Guessing further, but only when sure", spec_draft_n_max=max(8, have), spec_draft_p_min=0.8)
         have = int(value(best["model"].flags, "-ub") or 512)
-        for batch in (n for n in {"short": (), "medium": (256, 1024, 2048), "long": (128, 256, 1024, 2048)}[length] if n != have and not value(best["model"].flags, "-ncmoe")):
-            attempt(f"Reading in pieces of {batch}", ub=batch)
+        left = best["row"].get("card") if own else None          # MB of the card that are free with the best so far
+        sizes = {"short": (1024,), "medium": (*((256,) if own else ()), 1024, 2048), "long": (256, 1024, 2048)}[length]
+        for batch in (n for n in sizes if n != have and not (big and own)):
+            if left is None or (left < 2000 if batch == 256 else batch < 2048 or left > 2000 + 900):      # small ones only help a card that is full, and big ones need room
+                attempt(f"Reading in pieces of {batch}", ub=batch)
         second = sorted((row["seconds"], str(program), name) for program, (row, name) in tested.items() if row["seconds"] and program != best["model"].program)
         if best["model"].program != model.program and first["seconds"]:
             second = sorted([*second, (first["seconds"], str(model.program or config.LLAMA_SERVER), "The build of before")])
@@ -501,53 +527,64 @@ class Workshop(Room):
             row = self._try(stop, best["model"], "The best of these once more")
             old = self._try(stop, model, "The old settings once more")      # right after each other: this pair decides
             usual = old["seconds"] or first["seconds"]
-            changed = row["seconds"] is not None and (row["seconds"] <= usual * BETTER or best["model"].context > first["context"] and row["seconds"] <= usual * 1.04)
+            changed = row["seconds"] is not None and (row["seconds"] <= usual * margin or best["model"].context > first["context"] and row["seconds"] <= usual * 1.04)
         if length == "long" or changed and length == "medium":
             final = best["model"] if changed else model
+            # MEASURED: one was three times as fast as before with an empty memory, and slower than before with a full one
+            quick = lambda: not changed or ((self.now.get("held") or {}).get("speed") or 0) >= (first.get("writing") or 0) * 0.5
             held = self._fill(stop, final)
-            if not held and final.context > first["context"]:    # the longer memory is what does not fit
+            if not (held and quick()) and final.context > first["context"]:      # the longer memory is what does not fit
                 final = best["model"] = replace(final, context=first["context"])
                 held = self._fill(stop, final)
-            if not held and changed:
+            if changed and not (held and quick()):
                 changed = False
-                self.now["problem"] = "The faster settings ran out of memory in a long conversation, so nothing is changed."
+                self.now["problem"] = f"The faster settings {'became slow' if held else 'ran out of memory'} in a long conversation, so nothing is changed."
         if changed:
             self.now["better"] = {"program": str(best["model"].program or config.LLAMA_SERVER), "flags": list(best["model"].flags), "context": best["model"].context}
             self.now["gain"] = round((usual if first["seconds"] else start["seconds"]) / row["seconds"], 2)
-        self._keep(model.key, tuned={"trials": self.now["trials"], "better": self.now["better"], "gain": self.now.get("gain"), "length": length, "held": self.now.get("held")})
+        if experts and big and own and (row.get("free") or 1e6) < 1500:
+            self.now["advice"] = "This model fills nearly all memory of this computer. Close other programs while you use it."
+        self._keep(model.key, tuned={"trials": self.now["trials"], "advice": self.now["advice"], "better": self.now["better"], "gain": self.now.get("gain"), "length": length, "held": self.now.get("held")})
 
-    def _share(self, best, attempt, length):
-        """A model with experts that is too big for the card: which part of them stays with the processor, and is a cache on the card worth it?"""
-        model = best["model"]
-        program, (room, own) = model.program or config.LLAMA_SERVER, monitor.model_room()
+    @staticmethod
+    def _fit(model, own):
+        """(is it made of experts, of which only a few work on each word?, how it fits the graphics card: good, tight or big)"""
         try:
-            about, size = gguf.facts(model.path), Shop.size_of(model.path)
+            experts = bool(gguf.facts(model.path).get("experts"))
+            return experts, verdict(Shop.card_size(model.path), monitor.model_room()[0]) if own else "good"      # a chip that shares the computer's memory has nothing to share out
         except (OSError, ValueError):
-            return
-        plan = sharing(size, room, about.get("layers", 0)) if own and about.get("experts") and knows(program, "--n-cpu-moe") else None
-        if not plan:                                             # a chip that shares the memory of the computer gains nothing
-            return
-        (some, cache), layers = plan, about["layers"]
-        self.now["plan"] += {"short": 3, "medium": 6, "long": 9}[length]
-        # A bigger piece at a time costs memory, but text is read much faster when the experts come from the processor's side
-        attempt(f"Experts of {some} of {layers} layers on the processor", ngl="all", ncmoe=some)
-        if cache >= 512 and knows(program, "--moe-cache-mib"):
-            attempt(f"All experts on the processor, {cache / 1024:.1f} GB of the card as their cache", ngl="all", ncmoe=layers, moe_cache_mib=cache)
-        if not value(best["model"].flags, "-ncmoe") and some < layers:
-            attempt("All experts on the processor", ngl="all", ncmoe=layers)
-        now = best["model"].flags
-        if value(now, "--moe-cache-mib"):
-            have = int(value(now, "--moe-cache-mib"))
-            if length != "short":
-                attempt("The processor helps when the cache misses", moe_cache_cpu_share=0.5)
-            if length == "long":
-                attempt("A smaller cache", moe_cache_mib=max(256, have * 3 // 4))
-        elif value(now, "-ncmoe") and length != "short":         # one step to each side of what was reckoned
-            step, have = max(1, layers // 12), int(value(now, "-ncmoe"))
-            if not (have > step and attempt(f"Experts of {have - step} of {layers} layers on the processor", ncmoe=have - step)) and have < layers:
-                attempt(f"Experts of {min(layers, have + step)} of {layers} layers on the processor", ncmoe=min(layers, have + step))
-        for pieces in {"short": (2048,), "medium": (1024, 2048), "long": (1024, 2048, 4096)}[length]:
-            attempt(f"Reading in pieces of {pieces}", ub=pieces, **({"b": pieces} if pieces > 2048 else {}))
+            return False, "good"
+
+    def _share(self, model, best, attempt, length, ways):
+        """A model with experts that is too big for the card: how much of the card stays free, in which pieces it reads, and does guessing ahead still pay?
+        MEASURED on seven of them: llama-server fills the card too far by itself. With 2 or 3 GB left free they wrote 1.3 to 2.2 times as fast, and with bigger pieces read 2 to 4 times as fast."""
+        program = model.program or config.LLAMA_SERVER
+        alone = {"ngl": None, "ncmoe": None, "moe_cache_mib": None, "moe_cache_cpu_share": None, "load_mode": None}      # llama-server can only leave room when it may share out by itself
+        if knows(program, "--fit-target"):
+            if self.fits == "tight":
+                attempt("2 GB of the card stay free", fit_target=2048, **alone)
+                return
+            attempt("2 GB of the card stay free, and it reads in bigger pieces", fit_target=2048, ub=1024, b=2048, **alone)
+            attempt("3 GB of the card stay free, and it reads in even bigger pieces", fit_target=3072, ub=2048, b=2048, **alone)
+            if length == "long" and value(best["model"].flags, "--fit-target"):
+                attempt("The same, without the bigger pieces", ub=None, b=None)
+        about = gguf.facts(model.path)
+        layers, some = about["layers"], sharing(Shop.card_size(model.path), monitor.model_room()[0], about["layers"])
+        if some and knows(program, "--n-cpu-moe") and (length != "short" or not knows(program, "--fit-target")):
+            attempt(f"Experts of {some} of {layers} layers on the processor", ngl="all", ncmoe=some, fit_target=None, load_mode=None)
+            if value(best["model"].flags, "-ncmoe") and length != "short":       # one step to each side of what was reckoned
+                step, have = max(1, layers // 12), int(value(best["model"].flags, "-ncmoe"))
+                if not (have > step and attempt(f"Experts of {have - step} of {layers} layers on the processor", ncmoe=have - step)) and have < layers:
+                    attempt(f"Experts of {min(layers, have + step)} of {layers} layers on the processor", ncmoe=min(layers, have + step))
+            if value(best["model"].flags, "-ncmoe") and value(best["model"].flags, "-ub") != "2048":
+                attempt("Reading in pieces of 2048", ub=2048, b=2048)
+        pieces = {"ub": value(best["model"].flags, "-ub"), "b": value(best["model"].flags, "-b")}
+        room = {"fit_target": 3072} if value(best["model"].flags, "--fit-target") else {}      # MEASURED: the helper needs room of its own, so 3 GB were better than 2 with one
+        for name, way, file in ways:
+            helper = {**room, "spec_type": way, "spec_draft_model": file, "spec_draft_ngl": "all" if file else None, "spec_draft_n_max": 2, "spec_draft_p_min": None}
+            won = attempt(f"Guessing ahead with {name}", ub=None, b=None, **helper)
+            if length != "short" and pieces["ub"] and attempt(f"Guessing ahead with {name}, and bigger pieces", **pieces, **helper) or won:
+                break
 
     def _fill(self, stop, model):
         """Does it still work when its memory is nearly full? Settings that are fast and then stop in the middle of a long job are useless."""
@@ -586,7 +623,7 @@ class Workshop(Room):
         for number, (kind, question, pattern) in enumerate(asked):
             self._say(f"Question {number + 1} of {len(asked)}", phase="writing", part=number / len(asked))
             # one that always thinks needs room for that, or it is cut off before it has answered
-            ask = lambda: self.models.chat([{"role": "system", "content": knowledge.HOW}, {"role": "user", "content": question}], thinking=thinks, budget=800, max_tokens=400 if thinks else 120, stop=stop, temperature=0.1)
+            ask = lambda: self.models.chat([{"role": "system", "content": knowledge.HOW}, {"role": "user", "content": question}], thinking=thinks, budget=min(2000, model.context // 3), max_tokens=400 if thinks else 120, stop=stop, temperature=None if thinks else 0.1)
             reply = ask()
             if not reply.text.strip() and not thinks:            # MEASURED: one thought although it was told not to, never came to an answer, and got 0 of 54
                 thinks = True
@@ -608,6 +645,9 @@ class Workshop(Room):
         except CommandError as error:
             raise ModelError(str(error)) from None
         kept = self.results.get(model.key, {}).get("exams", {}).get(which) or {}
+        warm = bool(model.always_thinks)                         # MEASURED: always with the likeliest word, some think in circles until they are cut off. One lost a third of its score by it
+        if warm and not kept.get("warm"):
+            kept = {}
         rows, wrong = list(kept.get("rows", [])), list(kept.get("wrong", []))
         done = {r["id"] for r in rows}
         many = len(asked) if self.now["length"] == "long" else exams.SAMPLE
@@ -619,7 +659,7 @@ class Workshop(Room):
 
         def save():
             self.now["exam"] = exams.score(which, rows)
-            told = {**self.results.get(model.key, {}).get("exams", {}), which: {**self.now["exam"], "rows": rows, "wrong": wrong, "thinking": model.always_thinks, "file": model.path.name}}
+            told = {**self.results.get(model.key, {}).get("exams", {}), which: {**self.now["exam"], "rows": rows, "wrong": wrong, "thinking": model.always_thinks, "warm": warm, "file": model.path.name}}
             self._keep(model.key, exams=told)
 
         try:
@@ -628,7 +668,7 @@ class Workshop(Room):
             room = min(4000 if which == exams.CODE else 2000, model.context // 3)
             for number, task in enumerate(todo):
                 self._say(f"Question {len(rows) + 1} of {many}", phase="writing", part=number / len(todo))
-                reply = self.models.chat([{"role": "user", "content": exams.ask(which, task)}], thinking=model.always_thinks, budget=max(1000, min(8000, model.context - 2 * room)), max_tokens=room, temperature=0, stop=stop)
+                reply = self.models.chat([{"role": "user", "content": exams.ask(which, task)}], thinking=model.always_thinks, budget=max(1000, min(8000, model.context - 2 * room)), max_tokens=room, temperature=None if warm else 0, stop=stop)
                 marks, problem = exams.judge(which, task, reply.text, place, "model-test", stop)
                 if stop.is_set():                                # its program was stopped too, which is not its fault
                     raise Stopped
