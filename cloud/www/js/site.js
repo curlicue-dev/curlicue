@@ -14,20 +14,27 @@ function grown(node, seconds, begun = () => {}) {
   let since = 0; if (!still) near(node, () => { since = performance.now(); begun(); }, "-38% 0px -38% 0px");
   return () => still ? 1 : since && clamp((performance.now() - since) / seconds / 1000);
 }
-thirst($("#thirst"), grown($("#rise"), 5.5));
+thirst($("#thirst"), grown($("#rise"), 3.8));
 
-// who could drink the water: one figure is a million people
+// who could drink the water: one figure is five million people
 {
-  const PEOPLE = 60, crowd = $("#crowd"), many = $("#many"), far = grown($("#drink"), 4.5, () => requestAnimationFrame(show)), body = "M12 0a5 5 0 1 1 0 10a5 5 0 0 1 0-10M8 12h8a6 6 0 0 1 6 6v11a2 2 0 0 1-4 0V19h-1v29a2.3 2.3 0 0 1-4.6 0V32h-.8v16a2.3 2.3 0 0 1-4.6 0V19H6v10a2 2 0 0 1-4 0V18a6 6 0 0 1 6-6z", NS = "http://www.w3.org/2000/svg";
-  const all60 = Array.from({ length: PEOPLE }, () => { const one = document.createElementNS(NS, "svg"); one.setAttribute("viewBox", "0 0 24 51"); for (const kind of ["dry", "wet"]) { const p = document.createElementNS(NS, "path"); p.setAttribute("d", body); p.setAttribute("class", kind); one.append(p); } crowd.append(one); return one; });
+  const PEOPLE = 40, EACH = 5, crowd = $("#crowd"), many = $("#many"), far = grown($("#drink"), 3, () => requestAnimationFrame(show)), body = "M12 0a5 5 0 1 1 0 10a5 5 0 0 1 0-10M8 12h8a6 6 0 0 1 6 6v11a2 2 0 0 1-4 0V19h-1v29a2.3 2.3 0 0 1-4.6 0V32h-.8v16a2.3 2.3 0 0 1-4.6 0V19H6v10a2 2 0 0 1-4 0V18a6 6 0 0 1 6-6z", NS = "http://www.w3.org/2000/svg";
+  const figures = Array.from({ length: PEOPLE }, () => { const one = document.createElementNS(NS, "svg"); one.setAttribute("viewBox", "0 0 24 51"); for (const kind of ["dry", "wet"]) { const p = document.createElementNS(NS, "path"); p.setAttribute("d", body); p.setAttribute("class", kind); one.append(p); } crowd.append(one); return one; });
   function show() {
     const part = far(), now = part * (PEOPLE + 6);
-    all60.forEach((one, i) => { one.classList.toggle("up", now > i); one.lastChild.style.clipPath = `inset(${100 - 100 * clamp((now - i - 1) / 5)}% 0 0 0)`; });
-    many.textContent = `${clamp(Math.ceil(now), 1, PEOPLE)} million people`;
+    figures.forEach((one, i) => { one.classList.toggle("up", now > i); one.lastChild.style.clipPath = `inset(${100 - 100 * clamp((now - i - 1) / 5)}% 0 0 0)`; });
+    many.textContent = `${clamp(Math.ceil(now), 1, PEOPLE) * EACH} million people`;
     if (part > 0 && part < 1) requestAnimationFrame(show);
   }
   show();
 }
+
+// a click beside the words is for the background, and marks nothing. On the words themselves one can still mark them
+addEventListener("mousedown", (event) => {
+  if (event.target.closest("a, button, input, textarea, select, summary, label, canvas, pre")) return;
+  const here = [...event.target.childNodes].some((node) => { if (node.nodeType !== 3 || !node.data.trim()) return false; const range = document.createRange(); range.selectNodeContents(node); return [...range.getClientRects()].some((r) => event.clientX >= r.left - 3 && event.clientX <= r.right + 3 && event.clientY >= r.top && event.clientY <= r.bottom); });
+  if (!here) { event.preventDefault(); getSelection().removeAllRanges(); document.activeElement?.blur(); }
+});
 
 let light = null; try { light = line($("#line"), all("[data-line]")) || null; } catch (error) { console.warn(error); }
 if (!light) $("#line").replaceWith(Object.assign(document.createElement("img"), { id: "line", src: "/icon.svg", alt: "", style: "opacity:.12;object-fit:contain" }));

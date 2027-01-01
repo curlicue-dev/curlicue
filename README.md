@@ -31,7 +31,7 @@
 
 Your chats and pictures never leave your computer, unless you set up sync between your own computers, use Curlicue from your phone, or let a connector have something. Curlicue comes without models: it helps you choose and download them.
 
-**No data centre, no cooling water.** Data centres in the United States used 21 billion litres of water on site in 2014 and 66 billion in 2023, and the largest ones alone may use up to 124 billion in 2028 ([Berkeley Lab](https://escholarship.org/uc/item/32d6m0d1)). Those 66 billion litres are enough drinking water for 60 million people for a year, at 3 litres a day. Your answers need none of it: they come from the PC that you already have.
+**No data centre, no cooling water.** Data centres in the United States used 21 billion litres of water on site in 2014 and 66 billion in 2023, and the largest ones alone may use up to 124 billion in 2028 ([Berkeley Lab](https://escholarship.org/uc/item/32d6m0d1)). For the whole world, [Rystad Energy](https://www.rystadenergy.com/news/data-center-water-consumption-could-triple-by-2030) estimates 222 billion litres in 2025, for cooling alone: enough drinking water for 200 million people for a year, at 3 litres a day. Your answers need none of it: they come from the PC that you already have.
 
 ## Install
 

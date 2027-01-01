@@ -43,7 +43,7 @@ class Website(unittest.TestCase):
                 elif link.startswith("/"):
                     self.assertTrue(link in ("/", "/download") or (self.site / link[1:]).is_file() or (self.site / f"{link[1:]}.html").is_file(), f"{name}: {link}")
                 else:
-                    self.assertTrue(link.startswith(("https://github.com/curlicue-dev/", "https://curlicue.dev/")) or link in ("https://buymeacoffee.com/curlicue", "https://escholarship.org/uc/item/32d6m0d1", "https://sphereprototype.conted.ox.ac.uk/standards/watersupply/accessAndWaterQuantity.html"), f"{name}: {link}")
+                    self.assertTrue(link.startswith(("https://github.com/curlicue-dev/", "https://curlicue.dev/")) or link in ("https://buymeacoffee.com/curlicue", "https://escholarship.org/uc/item/32d6m0d1", "https://www.rystadenergy.com/news/data-center-water-consumption-could-triple-by-2030", "https://sphereprototype.conted.ox.ac.uk/standards/watersupply/accessAndWaterQuantity.html"), f"{name}: {link}")
             for tag in re.findall(r"<(?:script|link|img)[^>]*>", page):
                 self.assertTrue("https://" not in tag or 'rel="canonical"' in tag, "nothing is loaded from somebody else")
 
@@ -76,10 +76,11 @@ class Website(unittest.TestCase):
         graph, page, readme = ((cloud.HOME / f).read_text("utf-8") for f in ("cloud/www/js/thirst.js", "cloud/www/index.html", "README.md"))
         self.assertIn("SEEN = [[2014, 21.2], [2023, 66]], HIGH = 124", graph)
         self.assertIn("21 in 2014, 66 in 2023, and 60 to 124 expected in 2028", page)
-        for text in (page, readme):
-            self.assertIn("66 billion", text)
-            self.assertIn(f"{66e9 // (3 * 365) // 1e6:.0f} million people", text)
-        self.assertIn(f"PEOPLE = {66e9 // (3 * 365) // 1e6:.0f},", (cloud.HOME / "cloud/www/js/site.js").read_text("utf-8"))
+        for text in (page, readme):                          # the world in 2025, as Rystad Energy estimates it
+            self.assertIn("222 billion litres", text)
+            self.assertIn("rystadenergy.com", text)
+            self.assertIn(f"{222e9 // (3 * 365) // 1e7 * 10:.0f} million people", text)
+        self.assertIn("PEOPLE = 40, EACH = 5,", (cloud.HOME / "cloud/www/js/site.js").read_text("utf-8"))
         self.assertRegex(readme, r"21 billion litres .* 2014 and 66 billion in 2023, .* 124 billion in 2028")
 
     def test_the_totals_as_a_table(self):
@@ -112,14 +113,14 @@ class OnAScreen(unittest.TestCase):
     def grows(self, js, wait):
         """The people and the water grow by themselves, and nothing holds the page."""
         self.tab.open(js("location.origin") + "/index.html?detail=techy")
-        wait("document.querySelector('#crowd')?.children.length === 60")
+        wait("document.querySelector('#crowd')?.children.length === 40")
         js("document.documentElement.style.scrollBehavior = 'auto'")
         up = "document.querySelectorAll('#crowd .up').length"
         self.assertEqual(js(up), 0, "nobody is there to see it yet")
         js("document.querySelector('#drink').scrollIntoView({ block: 'center' })")
         where = js("scrollY")
-        wait(f"{up} > 5 && {up} < 55")
-        wait(f"{up} === 60 && document.querySelector('#many').textContent === '60 million people'")
+        wait(f"{up} > 5 && {up} < 36")
+        wait(f"{up} === 40 && document.querySelector('#many').textContent === '200 million people'")
         self.assertEqual(js("scrollY"), where)
         for name in ("#drink", "#rise"):
             self.assertLess(js(f"document.querySelector('{name}').parentElement.offsetHeight - document.querySelector('{name}').offsetHeight"), 2, name)
@@ -347,6 +348,12 @@ class OnAScreen(unittest.TestCase):
         # nothing of it can be marked
         js("(() => { const s = getSelection(); s.selectAllChildren(document.querySelector('.toybox')); })()")
         self.assertEqual(js("[getSelection().toString().trim(), getComputedStyle(document.querySelector('#toy')).userSelect]"), ["", "none"])
+        # a click beside the words marks nothing, on a word it still can
+        js("document.querySelector('#phone').scrollIntoView()")
+        press = "document.querySelector('%s').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: %s, clientY: %s }))"
+        self.assertFalse(js(press % ("#phone", 2, 2)))
+        spot = js("(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('#phone h2')); const b = r.getClientRects()[0]; return [b.left + 20, b.top + b.height / 2]; })()")
+        self.assertTrue(js(press % ("#phone h2", *spot)))
         # a word in light: typed fast, it is drawn here and sent nowhere
         js("document.querySelector('#write').scrollIntoView()")
         self.tab.pump(1)

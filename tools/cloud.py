@@ -83,7 +83,7 @@ def build_site(out=None):
     (out / "js" / "state.js").write_text("export const state = { latest: {}, private: false }, on = () => {}, tell = () => {}, simple = () => false; export const post = async () => null, get = async () => null;\n", "utf-8", newline="\n")
     shutil.copy(CLOUD / "site" / "icon-180.png", out / "icon-180.png")
     (out / "art").mkdir()
-    for name in ("chat.png", "cooking.png", "agent.png", "toys.png", "social.png"):
+    for name in ("chat.png", "cooking.png", "agent.png", "toys.png", "social.png", "phone-chat.png", "phone-cook.png", "phone-toy.png"):
         shutil.copy(HOME / "docs" / "art" / name, out / "art" / name)
     (out / "_headers").write_text(HEADERS.format(more="" if public else "  X-Robots-Tag: noindex\n", frames=""), "utf-8", newline="\n")
     return out

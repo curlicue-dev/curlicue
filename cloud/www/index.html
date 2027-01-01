@@ -32,7 +32,7 @@
 
 <header class="top" id="top">
   <a class="brand" href="#top"><img src="/icon.svg" alt="" width="34" height="34">Curlicue</a>
-  <nav aria-label="Main"><a href="#ask" data-for="1">Try it</a><a href="#speed" data-for="2 3">Speed</a><a href="#hood" data-for="3">Under the hood</a><a href="#private">Private</a><a href="#inside">What it does</a><a href="#mypc">My PC</a><a class="button small" href="/download">Download</a></nav>
+  <nav aria-label="Main"><a href="#ask" data-for="1">Try it</a><a href="#phone">Phone</a><a href="#speed" data-for="2 3">Speed</a><a href="#hood" data-for="3">Under the hood</a><a href="#private">Private</a><a href="#inside">What it does</a><a href="#mypc">My PC</a><a class="button small" href="/download">Download</a></nav>
 </header>
 
 <main id="main">
@@ -65,6 +65,15 @@
   </div>
 </section>
 
+<section class="phone" id="phone" data-line="rings" data-at="-0.5 0 1.5 1" data-narrow="0 0.5 1.1 0.6">
+  <div class="wrap"><div class="phones"><img src="/art/phone-toy.png" alt="Pinball on the phone" width="780" height="1560" loading="lazy"><img src="/art/phone-chat.png" alt="A chat on the phone, with a recipe for tomato and lentil soup" width="780" height="1560" loading="lazy"><img src="/art/phone-cook.png" alt="Cooking from the phone, one step at a time" width="780" height="1560" loading="lazy"></div>
+    <div class="words"><h2>Your PC's AI, in your pocket.</h2>
+    <p class="lead">Chat from your phone, wherever you are. Your PC at home does the thinking.</p>
+    <p data-for="1">Ask for a recipe on the train, and cook from your phone at home. There are little games in it too, and a switch to hide them. Point your phone at a square on the screen, press “Let it in”, and the two know each other. You can add a PIN or Face ID. Nobody else can read along, not even us. It is new, so it stays off until you want it.</p>
+    <p data-for="2">Search, recipes, maps, quizzes and the rest of the tools work there too, and so do the toys, which you can switch off. What passes between them is locked with a key that only your two devices have. Our server hands it on, and cannot read it. It is a trial: it is in the app, and stays off until you switch it on under Settings.</p>
+    <p data-for="3">A web app and a relay, no port to open. AES-256-GCM from end to end, with a key of its own for each direction, made from 256 random bits in the part of the link behind the #, which a browser never sends. The code on the screen only opens the door: you let the phone in at the PC, it gets a new key, and a photo of the code is worth nothing. A PIN is checked on the PC, and ten wrong ones put the phone out. Messages are counted, so a recorded one does nothing the second time. Search, map pieces and Python run on the PC, never on the phone. Pages that a model wrote get a frame with an origin of its own and no network. The relay is in the repository too.</p></div></div>
+</section>
+
 <section class="speed" id="speed" data-line="tracks" data-at="0 0 1.25 0.5" data-narrow="0 0 1 0.42">
   <div class="wrap">
     <h2 data-for="1">It makes itself quicker, so you wait less.</h2><h2 data-for="2 3">The same AI, on the same laptop. Curlicue tuned one of them.</h2>
@@ -82,15 +91,15 @@
 
 <section class="measure" data-for="2 3">
   <div class="wrap two">
-    <div><h2>It doesn't believe the manual. It measures.</h2>
-    <p class="lead">One maker recommended a setting for its own model. On our test laptop, that setting made it three times slower.</p>
-    <p data-for="2">So Curlicue tries the settings on your computer, one after another, while you are away from it. It keeps what wins, and checks that the answers stayed right. You do nothing.</p>
-    <p data-for="3">So the tuner treats every recommendation as a guess, also ours. It tries settings on your hardware and your build: how the layers are shared, batch sizes, the cache, speculative decoding where the model has something to guess with. A change stays only if it is really faster and the answers are still right. It stops when you come back to the keyboard, and goes on later.</p>
+    <div><h2>Fine-tuned to your setup.</h2>
+    <p class="lead">No two computers are the same, and a setting that is quick on one can be slow on another. Here is one that the maker of a model recommends, on our test machine. Curlicue measured it, and left it out.</p>
+    <p data-for="2">Press one button, and Curlicue tries the settings on your computer, one after another. It keeps what is quickest on yours, and checks that the answers stayed right.</p>
+    <p data-for="3">The tuner starts from what is recommended and measures on your hardware and your build: how the layers are shared, batch sizes, the cache, speculative decoding where the model has something to guess with. A change stays only if it is really faster and the answers are still right.</p>
     <p data-for="3">You see every result, and can overrule it.</p></div>
-    <figure aria-label="Tokens a second with and without the recommended setting: 8.7 without, 2.7 with">
-      <div class="bar good"><span>Without it</span><i data-w="100"></i><b>8.7</b></div>
-      <div class="bar bad"><span>The recommended setting</span><i data-w="31"></i><b>2.7</b></div>
-      <figcaption class="small">Tokens a second, 27B model. A token is about three quarters of a word.</figcaption>
+    <figure aria-label="Tokens a second on our test machine: 2.7 with the setting that the model's maker recommends, 8.7 with what Curlicue picked">
+      <div class="bar bad"><span>The model maker's recommended setting</span><i data-w="31"></i><b>2.7</b></div>
+      <div class="bar good"><span>What Curlicue picked for this machine</span><i data-w="100"></i><b>8.7</b></div>
+      <figcaption class="small">Tokens a second, 27B model, on our test machine. The upper setting comes from the maker of the model, not from us. A token is about three quarters of a word.</figcaption>
     </figure>
   </div>
 </section>
@@ -134,10 +143,10 @@
 <section class="thirst" id="water" data-line="rings" data-at="0.5 0 1 0" data-narrow="0 0 1 0">
   <div class="wrap"><div class="words"><h2>AI is thirsty. Yours doesn't drink.</h2>
     <p class="lead">Many data centres use water to stay cool, and AI makes them grow. Curlicue needs no data centre. Your answers come from the PC you already have.</p></div></div>
-  <div class="hold"><div class="stick wrap" id="drink"><div class="gulp"><p><strong>66 billion litres</strong> <span>of water went into data centres in the United States in 2023. That is enough drinking water for</span> <strong id="many">60 million people</strong> <span>for a whole year.</span></p>
-      <figure><div id="crowd" role="img" aria-label="60 small figures of people, filled with water. Each one stands for one million people."></div><figcaption>Each figure is one million people.</figcaption></figure></div></div></div>
+  <div class="hold"><div class="stick wrap" id="drink"><div class="gulp"><p><strong>222 billion litres</strong> <span>of water went into cooling the world's data centres in 2025, by one estimate. That is enough drinking water for</span> <strong id="many">200 million people</strong> <span>for a whole year.</span></p>
+      <figure><div id="crowd" role="img" aria-label="40 small figures of people, filled with water. Each one stands for five million people."></div><figcaption>Each figure is five million people.</figcaption></figure></div></div></div>
   <div class="hold"><div class="stick" id="rise"><canvas id="thirst" role="img" aria-label="Water used by data centres in the United States, in billions of litres a year: 21 in 2014, 66 in 2023, and 60 to 124 expected in 2028 for the largest ones alone. At 3 litres a day, that is enough to drink for 19, 60, and up to 113 million people for a year. Your own PC: 0 litres of cooling water."></canvas></div></div>
-  <div class="wrap"><p class="source">Billions of litres a year, used on site by data centres in the United States, for AI and everything else. For 2028, 60 to 124 billion are expected for the largest ones alone. Source: <a href="https://escholarship.org/uc/item/32d6m0d1">Berkeley Lab, 2024 United States Data Center Energy Usage Report</a>. People: 3 litres a day each, to drink and in food, the upper end of the survival needs in the <a href="https://sphereprototype.conted.ox.ac.uk/standards/watersupply/accessAndWaterQuantity.html">Sphere handbook</a>.</p></div>
+  <div class="wrap"><p class="source">The world in 2025: an estimate by <a href="https://www.rystadenergy.com/news/data-center-water-consumption-could-triple-by-2030">Rystad Energy</a>, for cooling alone. The graph: billions of litres a year, used on site by data centres in the United States, for AI and everything else. For 2028, 60 to 124 billion are expected for the largest ones alone. Source: <a href="https://escholarship.org/uc/item/32d6m0d1">Berkeley Lab, 2024 United States Data Center Energy Usage Report</a>. People: 3 litres a day each, to drink and in food, the upper end of the survival needs in the <a href="https://sphereprototype.conted.ox.ac.uk/standards/watersupply/accessAndWaterQuantity.html">Sphere handbook</a>.</p></div>
 </section>
 
 <section class="inside" id="inside" data-line="galaxy" data-at="0.75 0 1.7 0.16" data-narrow="0 0 1.2 0.2">
@@ -192,14 +201,6 @@
     <p data-for="1">You don't have to know what is in it. Curlicue looks for itself, and offers you something that fits. If your computer is from the last five years or so, try it. If it is too slow, remove it like any other program.</p>
     <p data-for="3">The rule of thumb: parameters times bits, divided by eight. 27 billion at 4.5 bits a weight are 15.2 GB, before the context. What does not fit on the card can stay with the processor, at a price that Curlicue measures for you.</p>
     <p class="small"><span data-for="2 3">In Windows: Task Manager, Performance, GPU, "Dedicated GPU memory".</span> <span data-for="1">To guess, this page looks at what kind of computer you have.</span><span data-for="2 3">This page looks at the name of your graphics card to make its guess.</span> That stays in your browser.</p></div></div>
-</section>
-
-<section class="phone" data-line="phone" data-at="-0.45 0 1.3 1" data-narrow="0 0.38 0.56 0.9">
-  <div class="wrap"><div class="words right"><h2>Your PC's AI, in your pocket.</h2>
-    <p class="lead">Chat from your phone, wherever you are. Your PC at home does the thinking.</p>
-    <p data-for="1">Ask for a recipe on the train, and cook from your phone at home. There are little games in it too, and a switch to hide them. Point your phone at a square on the screen, press “Let it in”, and the two know each other. You can add a PIN or Face ID. Nobody else can read along, not even us. It is new, so it stays off until you want it.</p>
-    <p data-for="2">Search, recipes, maps, quizzes and the rest of the tools work there too, and so do the toys, which you can switch off. What passes between them is locked with a key that only your two devices have. Our server hands it on, and cannot read it. It is a trial: it is in the app, and stays off until you switch it on under Settings.</p>
-    <p data-for="3">A web app and a relay, no port to open. AES-256-GCM from end to end, with a key of its own for each direction, made from 256 random bits in the part of the link behind the #, which a browser never sends. The code on the screen only opens the door: you let the phone in at the PC, it gets a new key, and a photo of the code is worth nothing. A PIN is checked on the PC, and ten wrong ones put the phone out. Messages are counted, so a recorded one does nothing the second time. Search, map pieces and Python run on the PC, never on the phone. Pages that a model wrote get a frame with an origin of its own and no network. The relay is in the repository too.</p></div></div>
 </section>
 
 <section class="sealed" id="sealed" data-for="2 3" data-line="padlock" data-at="0 0 1 1" data-narrow="0 0.1 0.8 0.28">
