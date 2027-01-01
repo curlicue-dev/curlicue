@@ -21,6 +21,13 @@ MAX_READ_CHARS = 24_000
 MAX_FILE_BYTES = 2_000_000
 
 
+def bare_script(name, content):
+    """A .js or .css file without the HTML tag around it. MEASURED: a small model put <script> into its .js file, was told of the error in line 2, and saved the same file four times."""
+    tag = {".js": "script", ".mjs": "script", ".css": "style"}.get(Path(name).suffix.lower())
+    found = tag and re.match(rf"((?:\s*(?://[^\n]*\n|/\*.*?\*/))*\s*)<{tag}\b[^>]*>[ \t]*\n?(.*?)\s*</{tag}>\s*\Z", content, re.S | re.I)
+    return f"{found[1]}{found[2]}\n" if found else content
+
+
 def closed_comments(name, text):
     """Comments of a script or a style sheet that were written the HTML way. MEASURED: one "-->" in place of "*/" made the rest of a script a
     comment. The model looked for the mistake for ten minutes, and right tests were thrown out for it."""
@@ -280,7 +287,7 @@ class Workspace:
             from harness.notes import MARKS
             before, after = MARKS.get(file.suffix.lower(), ("", ""))
             content = re.sub(r"\s*(@about[^\n]*)", lambda m: f"{before}{m[1].strip()}{after}", content, count=1)
-        content = closed_comments(file.name, content)
+        content = closed_comments(file.name, bare_script(file.name, content))
         before = self._peek(file)
         self._save(file, content)
         return Change(self.name(file), "changed" if before is not None else "created", before, content)

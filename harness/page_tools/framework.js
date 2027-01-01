@@ -62,6 +62,8 @@
       return opened;
     },
   });
+  // MEASURED: a small model wrote page.document in every test without opening the page again, so that none could pass. It means the page that is open.
+  Object.defineProperty(window, "page", { configurable: true, get: () => opened || window, set: (value) => Object.defineProperty(window, "page", { value, writable: true, configurable: true }) });
   window.__harness = {
     done: false, results: [], loadErrors: [],
     // Bare names in a test after reopen(): those of the new page, also its let, const and class. Never the test's own names, or the browser's.

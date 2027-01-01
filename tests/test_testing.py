@@ -267,6 +267,43 @@ class ClearPage(SandboxTest):
                             (wide, "#shop { width: 900px; } @media (max-width: 600px) { #shop { width: auto; } }"), ('<canvas width="900" height="500"></canvas>', "")):
             self.assertEqual(on_a_phone(body, style), [], style)
 
+    def test_something_that_lies_over_a_button_is_measured(self):
+        """FOUND: a pie chart covered the button under it. The look named the wrong neighbour and was not believed."""
+        def covered(body, style="", explore=False):
+            self.space.write("index.html", f"<!DOCTYPE html><html><head><style>body {{ margin: 0; }} {style}</style></head><body>{body}</body></html>")
+            return [u for u in open_page(self.space, keys=("x",) if explore else (), wait=0.2, explore=explore).unclear if "lies over" in u]
+        pie = '<div id="box"><svg id="pie"><circle cx="100" cy="100" r="90"></circle></svg></div><button id="add">Add Expense</button>'
+        found = covered(pie, "#box { height: 120px; } #pie { width: 300px; height: 300px; position: relative; } button { width: 200px; }")
+        self.assertEqual(len(found), 1)
+        self.assertIn("#pie lies over “Add Expense”", found[0])
+        narrow = covered('<div id="a">Prices of the week</div><button id="b">Buy now</button>', "@media (max-width: 600px) { #a { position: absolute; top: 0; left: 0; width: 100%; height: 200px; } }", True)
+        self.assertEqual([u.startswith("On a phone") for u in narrow], [True])
+        for body, style in ((pie, "#pie { width: 300px; height: 300px; }"),
+                            ('<button><svg width="20" height="20"></svg> Save it</button>', ""),
+                            ('<label>Dark<input type="checkbox" id="c"><span class="knob"></span></label>', "label { position: relative; display: block; } .knob { position: absolute; inset: 0; }"),
+                            ('<dialog id="d"><button>Close it</button></dialog><button>Behind it</button><script>d.showModal()</script>', ""),
+                            ('<div class="menu"><button>Not open yet</button></div><p>Hello there</p>', ".menu { height: 0; overflow: hidden; }"),
+                            ('<div class="row"><button>One thing</button><button>Two things</button></div><p>Hello there</p>', ".row { width: 120px; overflow: auto; display: flex; } button { flex: 0 0 200px; }"),
+                            ('<nav>Top</nav><button>Under the bar</button>', "nav { position: fixed; top: 0; left: 0; right: 0; height: 60px; background: #eee; }")):
+            self.assertEqual(covered(body, style), [], body)
+
+    def test_page_means_the_page_that_is_open(self):
+        self.space.write("index.html", "<!DOCTYPE html><p id='a'>7</p><script>function start() {}</script>")
+        code = "// page: index.html\ntest('one', () => { assertEqual(page.document.getElementById('a').textContent, '7'); });\ntest('two', async () => { const page = await reopen(); assertEqual(page.document.getElementById('a').textContent, '7'); });\n"
+        self.assertEqual([t["ok"] for t in run_page_tests(self.space, {"t.js": code}).tests], [True, True])
+        self.space.write("index.html", "<!DOCTYPE html><script>let page = 3;</script>")
+        said = run_page_tests(self.space, {"t.js": "// page: index.html\ntest('its own', () => { assertEqual(page, 3); });\n"})
+        self.assertEqual(([t["ok"] for t in said.tests], said.errors), ([True], []))
+
+    def test_a_script_file_loses_its_html_tag(self):
+        from harness.files import bare_script
+        self.assertEqual(bare_script("page.js", "// @about The rules\n<script>\nlet a = 1;\n</script>\n"), "// @about The rules\nlet a = 1;\n")
+        self.assertEqual(bare_script("look.css", '<style type="text/css">\np { margin: 0; }\n</style>'), "p { margin: 0; }\n")
+        for name, same in (("a.html", "<script>\nlet a;\n</script>"), ("a.js", 'const s = "<script>x</script>";\n'), ("a.js", "let a = 1;\n")):
+            self.assertEqual(bare_script(name, same), same)
+        self.space.write("page.js", "@about The rules\n<script>\nlet a = 1;\n</script>")
+        self.assertEqual(self.space.read_text("page.js"), "// @about The rules\nlet a = 1;\n")
+
     def test_what_an_earlier_test_left_behind_is_noticed(self):
         self.space.write("index.html", "<!DOCTYPE html><script>let left = 6; function start() {} function lose() { left -= 1; }</script>")
         one, two = "test('one', () => { start(); lose(); assertEqual(left, 5); });\n", "test('two', () => { start(); assertEqual(left, 6); });\n"

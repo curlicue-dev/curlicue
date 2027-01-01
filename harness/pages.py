@@ -480,6 +480,21 @@ UNCLEAR = r"""(() => { const out = [], words = /\p{L}{2,}/u, text = document.bod
 
 
 # What makes a page wider than a phone. Only a page that people read, never a game on a canvas
+# FOUND: a chart lay over the button under it, so a click in its middle did nothing. The look saw it, named the wrong neighbour, and was not believed.
+# Something that stays in front on purpose (a dialog, a fixed bar) does not count, nor does a place that is cut off or scrolled away.
+COVERED = r"""(() => { const out = [], name = (e) => { for (let n = e; n && n !== document.body; n = n.parentElement) { const c = (n.getAttribute('class') || '').trim().split(/\s+/)[0]; if (n.id) return '#' + n.id; if (c) return n.tagName.toLowerCase() + '.' + c; } return e.tagName.toLowerCase(); };
+  const ahead = (e) => { for (let n = e; n && n !== document.body; n = n.parentElement) if (n.tagName === 'DIALOG' || /fixed|sticky/.test(getComputedStyle(n).position)) return true; return false; };
+  const seen = (e, x, y) => { for (let n = e.parentElement; n && n !== document.documentElement; n = n.parentElement) if (n !== document.body && getComputedStyle(n).overflow !== 'visible') { const r = n.getBoundingClientRect(); if (x < r.left || x > r.right || y < r.top || y > r.bottom) return false; } return x > 0 && y > 0 && x < innerWidth && y < innerHeight; };
+  const sx = scrollX, sy = scrollY;
+  for (const e of [...document.querySelectorAll('button, a[href], input, select, textarea')].slice(0, 80)) {
+    if (out.length > 2) break; if (e.type === 'hidden' || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || getComputedStyle(e).pointerEvents === 'none') continue;
+    e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); const r = e.getClientRects()[0]; if (!r || r.width < 8 || r.height < 8) continue;
+    const over = new Map(); let all = 0, bad = 0, middle = false;
+    for (const fy of [0.25, 0.5, 0.75]) for (const fx of [0.1, 0.3, 0.5, 0.7, 0.9]) { const x = r.left + r.width * fx, y = r.top + r.height * fy; if (!seen(e, x, y)) continue; all++; const top = document.elementFromPoint(x, y); if (!top || top === e || e.contains(top) || top.contains(e) || [...(e.labels || [])].some((l) => l.contains(top)) || ahead(top)) continue; bad++; middle ||= fx === 0.5 && fy === 0.5; over.set(name(top), (over.get(name(top)) || 0) + 1); }
+    if (all && (middle || bad / all >= 0.3)) { const who = [...over].sort((a, b) => b[1] - a[1])[0][0], what = e.tagName === 'BUTTON' || e.tagName === 'A' ? `“${(e.innerText || e.getAttribute('aria-label') || name(e)).trim().slice(0, 40)}”` : name(e); out.push(`${who} lies over ${what} and takes its clicks (${Math.round(100 * bad / all)}% of it is covered)`); }
+  }
+  scrollTo({ left: sx, top: sy, behavior: 'instant' }); return out; })()"""
+MEND_COVERED = "Give what lies on top its own room: no fixed height that its content is bigger than, and no position: absolute or negative margin there."
 ON_A_PHONE = r"""(() => { const wide = innerWidth + 4; if (document.documentElement.scrollWidth <= wide || getComputedStyle(document.documentElement).overflowX === 'hidden') return '';
   const inside = (e) => { for (let n = e.parentElement; n && n !== document.body; n = n.parentElement) if (getComputedStyle(n).overflowX !== 'visible') return true; return false; };
   const over = [...document.body.querySelectorAll('*')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.right + scrollX > wide && !inside(e); });
@@ -527,6 +542,8 @@ def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screen
         result.info = tab.evaluate(DESCRIBE) or {}
         result.boxes = (tab.evaluate(BOXES) or "")[:4000]
         result.unclear = [str(line)[:500] for line in tab.evaluate(UNCLEAR) or []][:4] + [c for c in result.console if c.startswith("Bounce: ")][:1]      # the kit itself noticed it
+        covered = [] if game else [str(line)[:300] for line in tab.evaluate(COVERED) or []]
+        result.unclear = [f"{line}. {MEND_COVERED}" for line in covered] + result.unclear
         result.text = " ".join((tab.evaluate("document.body ? document.body.innerText : ''") or "").split())
         tab.pump()
         if explore and not game and not result.errors:
@@ -535,6 +552,8 @@ def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screen
             if over := tab.evaluate(ON_A_PHONE):
                 result.unclear.append(f"On a phone (390 pixels wide) the page is wider than the screen, so people have to push it sideways. These stick out on the right: {over}. Let them wrap or shrink, for example with flex-wrap: wrap, "
                                       "max-width: 100% or grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)), and put a wide table into a box with overflow-x: auto.")
+            if small := [] if covered else tab.evaluate(COVERED) or []:
+                result.unclear.append(f"On a phone (390 pixels wide): {'; '.join(small)[:500]}. {MEND_COVERED}")
             tab.call("Emulation.clearDeviceMetricsOverride")
         if play and not result.errors and tab.evaluate("Boolean(window.Play?.last)"):
             names = [n for n in tab.call("Runtime.globalLexicalScopeNames").get("names", []) if re.fullmatch(r"[A-Za-z_$][\w$]*", n)]
