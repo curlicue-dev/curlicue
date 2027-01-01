@@ -16,14 +16,14 @@ function grown(node, seconds, begun = () => {}) {
 }
 thirst($("#thirst"), grown($("#rise"), 3.8));
 
-// who could drink the water: one figure is five million people
+// who could drink the water: one figure is a million people
 {
-  const PEOPLE = 40, EACH = 5, crowd = $("#crowd"), many = $("#many"), far = grown($("#drink"), 3, () => requestAnimationFrame(show)), body = "M12 0a5 5 0 1 1 0 10a5 5 0 0 1 0-10M8 12h8a6 6 0 0 1 6 6v11a2 2 0 0 1-4 0V19h-1v29a2.3 2.3 0 0 1-4.6 0V32h-.8v16a2.3 2.3 0 0 1-4.6 0V19H6v10a2 2 0 0 1-4 0V18a6 6 0 0 1 6-6z", NS = "http://www.w3.org/2000/svg";
+  const PEOPLE = 200, crowd = $("#crowd"), many = $("#many"), far = grown($("#drink"), 3, () => requestAnimationFrame(show)), body = "M12 0a5 5 0 1 1 0 10a5 5 0 0 1 0-10M8 12h8a6 6 0 0 1 6 6v11a2 2 0 0 1-4 0V19h-1v29a2.3 2.3 0 0 1-4.6 0V32h-.8v16a2.3 2.3 0 0 1-4.6 0V19H6v10a2 2 0 0 1-4 0V18a6 6 0 0 1 6-6z", NS = "http://www.w3.org/2000/svg";
   const figures = Array.from({ length: PEOPLE }, () => { const one = document.createElementNS(NS, "svg"); one.setAttribute("viewBox", "0 0 24 51"); for (const kind of ["dry", "wet"]) { const p = document.createElementNS(NS, "path"); p.setAttribute("d", body); p.setAttribute("class", kind); one.append(p); } crowd.append(one); return one; });
   function show() {
-    const part = far(), now = part * (PEOPLE + 6);
-    figures.forEach((one, i) => { one.classList.toggle("up", now > i); one.lastChild.style.clipPath = `inset(${100 - 100 * clamp((now - i - 1) / 5)}% 0 0 0)`; });
-    many.textContent = `${clamp(Math.ceil(now), 1, PEOPLE) * EACH} million people`;
+    const part = far(), now = part * (PEOPLE + 20);
+    figures.forEach((one, i) => { const full = clamp((now - i - 2) / 18); if (one.full === full) return; one.full = full; one.lastChild.style.clipPath = `inset(${100 - 100 * full}% 0 0 0)`; }); figures.forEach((one, i) => one.classList.toggle("up", now > i));
+    many.textContent = `${clamp(Math.ceil(now), 1, PEOPLE)} million people`;
     if (part > 0 && part < 1) requestAnimationFrame(show);
   }
   show();
@@ -153,17 +153,6 @@ if (matchMedia("(pointer: coarse)").matches && !/Windows/.test(navigator.userAge
 }
 for (const bar of all(".bar i")) { bar.style.setProperty("--w", still ? bar.dataset.w : 0); if (!still) near(bar, () => bar.style.setProperty("--w", bar.dataset.w), "-12% 0px"); }
 
-// ---------------------------------------------------------------- a word in light. It is drawn here, and sent nowhere
-{
-  const part = $("#write"), field = $("#word"); let wait = 0;
-  if (!light) part.remove(); else {
-    $("#points").textContent = light.count.toLocaleString("en"); $("form", part).addEventListener("submit", (event) => { event.preventDefault(); field.blur(); });
-    near(part, () => { if (!field.value) light.write(part, "hello"); }, "60% 0px");
-    field.addEventListener("input", () => { clearTimeout(wait); wait = setTimeout(() => light.write(part, field.value.trim() || "hello"), 160); }); let wide = innerWidth;
-    addEventListener("resize", () => { if (innerWidth === wide) return; wide = innerWidth; clearTimeout(wait); wait = setTimeout(() => light.write(part, field.value.trim() || "hello"), 300); });
-  }
-}
-
 // ---------------------------------------------------------------- pull the plug
 {
   const talk = [["What can I make with eggs, rice and half a cabbage?", "Fried rice. Slice the cabbage thinly and fry it hot for three minutes, until the edges brown. Push it aside, scramble two eggs in the gap, then add cold rice, soy sauce and a little vinegar. Ten minutes, one pan."], ["Will you still answer without the internet?", "Yes. I run on your graphics card, and everything I know is in one file on your disk. I can't look up today's news without a connection, but I can keep talking all night."], ["Explain tides to a six-year-old.", "The Moon is so big that it pulls on the sea, like a very gentle magnet. The water piles up a little on that side. As the Earth turns, your beach moves into the pile, and then out again. That's the tide coming in and going out."]];
@@ -217,14 +206,14 @@ near($("#toys"), async () => {
 // ---------------------------------------------------------------- is my PC good enough
 {
   const gb = $("#gb"), fits = $("#fits"), out = $("#gbout"), guess = $("#guess"), steps = [
-    ["None", "It works, slowly. A laptop shares the computer's memory: with 16 GB, count on about 9 GB for a model."], ["4 to 6 GB", "A small, quick model for short questions."], ["8 to 12 GB", "A good all-rounder for chat, writing and pictures you show it."], ["16 GB", "A bigger one that is still quick, or a strong one for code."], ["24 GB", "Big, recent models, with room for long conversations."], ["32 GB and more", "Big, recent models, with room for long conversations and to spare."]];
+    ["Unified", "Unified memory: the graphics chip uses the memory of the computer. With 16 GB, count on about 9 GB for a model."], ["4 to 6 GB", "A small, quick model for short questions."], ["8 to 12 GB", "A good all-rounder for chat, writing and pictures you show it."], ["16 GB", "A bigger one that is still quick, or a strong one for code."], ["24 GB", "Big, recent models, with room for long conversations."], ["32 GB and more", "Big, recent models, with room for long conversations and to spare."]];
   const set = () => { const [name, says] = steps[gb.value]; out.textContent = name; gb.setAttribute("aria-valuetext", name); fits.textContent = says; light?.rush([0.6, 2, 4, 7, 11, 16][gb.value]); }; gb.addEventListener("input", set); set();
   // The usual amount of memory of a card with that name. The ones in laptops have less
   const cards = [[/RTX (5090)/, 5], [/RTX (4090|3090)|RX (7900 XTX)/, 4], [/RTX (5080|5070 Ti|4080)|RX (9070|7800 XT|6800|6900|6950|7900 GRE)/, 3], [/RTX (5070|4070|3080|3060)\b|RX (7700 XT|6700 XT|6750)|Arc.{0,8}B580/, 2], [/RTX (4060|3070|2080|2070|3050)|RX (7600|6600|6650)|GTX 1080/, 2], [/RTX 2060|GTX (1660|1060|1650|1070)/, 1], [/Intel.*(UHD|Iris|HD Graphics|Arc.{0,8}(Graphics|1[34]0[VT]))|Radeon.*(Graphics|7[68]0M|8[89]0M)|Vega/, 0]];
   try {
     const gl = document.createElement("canvas").getContext("webgl"), about = gl?.getExtension("WEBGL_debug_renderer_info"), raw = about ? String(gl.getParameter(about.UNMASKED_RENDERER_WEBGL)) : "", found = cards.find(([sign]) => sign.test(raw));
     const name = raw.replace(/^ANGLE \([^,]*, /, "").replace(/ \(0x.*| Direct3D.*| \(TM\)|\(TM\)|\(R\)/g, "").replace(/^(NVIDIA|AMD|Intel) /, "").trim().slice(0, 44);
-    if (found && /Windows/.test(navigator.userAgent)) { gb.value = /Laptop/.test(raw) && found[1] > 2 ? found[1] - 1 : found[1]; set(); atLevel((to) => { guess.textContent = to === 1 ? (found[1] ? "It looks like it. This computer has what it takes." : "Yes, it will run. On a computer like this one the answers come a little slower.") : found[1] ? `This looks like a ${name}. Yes, that will do nicely.` : `This looks like ${name}, which shares your computer's memory. It works, with smaller models.`; }); }
+    if (found && /Windows/.test(navigator.userAgent)) { gb.value = /Laptop/.test(raw) && found[1] > 2 ? found[1] - 1 : found[1]; set(); atLevel((to) => { guess.textContent = to === 1 ? (found[1] ? "It looks like it. This computer has what it takes." : "Yes, it runs on a computer like this one.") : found[1] ? `This looks like a ${name}. Yes, that will do nicely.` : `This looks like ${name}, which uses your computer's memory. That works, and Curlicue picks models that fit.`; }); }
     else if (!/Windows/.test(navigator.userAgent)) atLevel((to) => { guess.textContent = to === 1 ? "Curlicue needs a Windows PC. This device is something else, but most PCs at home will do." : "Curlicue needs a Windows PC. Move the slider to see what yours could run."; });
     else atLevel((to) => { guess.textContent = to === 1 ? "Probably. Most PCs from the last years will do." : "Probably. It depends on the memory of your graphics card."; });
   } catch { /* then the slider alone */ }
@@ -233,6 +222,11 @@ near($("#toys"), async () => {
 // ---------------------------------------------------------------- what the server sees: really locked, here in the browser
 if (crypto.subtle) {
   const field = $("#secret"), middle = $("#sealedtext"), opened = $("#opened"), note = $("#sealednote"), first = note.textContent, LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  // it grows with its text, like the one on the other side. Enter is not part of the words
+  const fit = () => { field.style.height = "auto"; if (field.scrollHeight) field.style.height = `${field.scrollHeight}px`; };
+  field.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); field.blur(); } });
+  field.addEventListener("input", () => { if (/[\r\n]/.test(field.value)) field.value = field.value.replace(/[\r\n]+/g, " "); fit(); });
+  new ResizeObserver(fit).observe(field.parentElement);
   const key = crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]); let round = 0, sealed = "", drawing = 0;
   const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
   /** Every letter turns over a few times before it stands, from left to right. */

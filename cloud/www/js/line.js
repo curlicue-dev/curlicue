@@ -18,19 +18,8 @@ const SHAPES = {
   card: { lines: [box(-0.78, -0.32, 1.5, 0.6, 0.05), ...[-0.4, 0.3].flatMap((x) => [arc(x, -0.02, 0.235, 0, TAU), arc(x, -0.02, 0.05, 0, TAU, 24), ...Array.from({ length: 9 }, (_, k) => Array.from({ length: 14 }, (_, i) => { const v = i / 13, a = k / 9 * TAU + v * 0.75, r = 0.055 + v * 0.165; return [x + Math.cos(a) * r, -0.02 + Math.sin(a) * r]; }))]), [[-0.84, -0.42], [-0.84, 0.42]], [[-0.5, 0.28], [-0.5, 0.36], [0.28, 0.36], [0.28, 0.28]], ...Array.from({ length: 16 }, (_, i) => [[-0.47 + i * 0.048, 0.29], [-0.47 + i * 0.048, 0.35]])], fat: 0.0055, turns: (k) => (k > 0 && k < 12 ? 1 : k > 11 && k < 23 ? 2 : 0) },
   phone: { lines: [box(-0.29, -0.6, 0.58, 1.2, 0.085), [[-0.07, -0.55], [0.07, -0.55]], box(-0.02, -0.4, 0.25, 0.12, 0.045), box(-0.23, -0.2, 0.36, 0.3, 0.045), ...[-0.13, -0.05, 0.03].map((y, i) => [[-0.19, y], [i === 2 ? -0.02 : 0.09, y]]), box(-0.23, 0.42, 0.46, 0.1, 0.05), spiral(0.17, 0.47, 0.004, 0.028, 1.5)], fat: 0.005 },
   padlock: { lines: [box(-0.4, -0.08, 0.8, 0.62, 0.09), [[-0.26, -0.08], [-0.26, -0.3], ...arc(0, -0.3, 0.26, Math.PI, TAU, 50), [0.26, -0.08]], [[-0.18, -0.08], [-0.18, -0.3], ...arc(0, -0.3, 0.18, Math.PI, TAU, 40), [0.18, -0.08]], spiral(0, 0.18, 0.01, 0.1, 2.1), [[0, 0.28], [0, 0.4]]], fat: 0.007 },
-  word0: { lines: [] }, word1: { lines: [] },
   rings: { lines: [0.17, 0.28, 0.39, 0.5, 0.61].map((r, i) => arc(0, 0, r, i * 1.3 + 0.7, i * 1.3 + 0.7 + TAU * 0.84, 120)), solid: [[0.04, 0.06, 0.045], [-0.07, -0.03, 0.04]], fat: 0.009, turns: () => 3 },
 };
-/** A word as dots, spread over its letters and in their order from left to right, so that one word flows into the next. At most `across` wide and `tall` high. */
-function letters(word, n, across, tall) {
-  const paper = document.createElement("canvas"), pen = paper.getContext("2d", { willReadFrequently: true }), face = '600 200px ui-serif, "New York", Constantia, Georgia, serif'; pen.font = face;
-  const w = paper.width = Math.max(40, Math.ceil(pen.measureText(word).width) + 40), high = paper.height = 300; pen.font = face; pen.textBaseline = "alphabetic"; pen.fillText(word, 20, 205);
-  const seen = pen.getImageData(0, 0, w, high).data, ink = []; for (let x = 0; x < w; x++) for (let y = 0; y < high; y++) if (seen[(y * w + x) * 4 + 3] > 110) ink.push(x * high + y);
-  const out = new Float32Array(n * 4); if (!ink.length) return out;
-  const scale = Math.min(across / w, tall / 200), picked = new Uint32Array(n).map(() => ink[Math.floor(Math.random() * ink.length)]).sort();
-  picked.forEach((at, i) => { const far = Math.random() < 0.05 ? 9 : 1; out.set([(Math.floor(at / high) + Math.random() - w / 2 + gauss() * far) * scale, -(at % high + Math.random() - 140 + gauss() * far) * scale, gauss() * 0.02 * far, Math.random() * 0.3 + (far > 1 ? 0.6 : 0)], i * 4); });
-  return out;
-}
 const gauss = () => (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 1.2;
 /** n dots along a shape: x, y, z, and where they stand between the two colours. */
 function dots({ lines, solid = [], fat, turns = () => 0, alive = [] }, n) {
@@ -86,7 +75,7 @@ export function line(canvas, parts) {
   const most = innerWidth < 760 ? 20000 : 52000; let n = most;
   // The dots of a shape are mixed within short stretches, so that fewer of them still draw the whole line
   const buffer = (data) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; };
-  const shapes = {}, shape = (name) => (shapes[name] ??= buffer(name.startsWith("word") ? letters("hello", most, 1.72 * wide, 0.62) : dots(SHAPES[name], most)));
+  const shapes = {}, shape = (name) => (shapes[name] ??= buffer(dots(SHAPES[name], most)));
   const chance = new Float32Array(most * 4).map(() => Math.random()), random = buffer(chance);
   gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1); gl.enableVertexAttribArray(2); gl.bindBuffer(gl.ARRAY_BUFFER, random); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR); gl.uniform3f(at.uWarm, 0.96, 0.86, 0.66); gl.uniform3f(at.uCool, 0.52, 0.68, 0.84);
@@ -107,7 +96,7 @@ export function line(canvas, parts) {
   function draw(drawn, dt) {
     const middle = scrollY + innerHeight / 2; let i = 0; while (i < stops.length - 2 && stops[i + 1].mid < middle) i++;
     let a = other(stops[i]), b = other(stops[i + 1] || stops[i]); const v = Math.max(0, Math.min(1, (middle - a.mid) / (b.mid - a.mid || 1))), swap = swaps.get(stops[i].part); let mix = Math.max(0, Math.min(1, (v - 0.28) / 0.44));
-    for (const s of swaps.values()) s.at = Math.max(0, Math.min(1, s.at + (s.on ? dt : -dt) / (s.quick || 1.5)));
+    for (const s of swaps.values()) s.at = Math.max(0, Math.min(1, s.at + (s.on ? dt : -dt) / 1.5));
     if (swap && swap.at > 0 && swap.at < 1 && mix < 0.02) { a = stops[i]; b = swapped(stops[i], swap); mix = swap.at; }
     const ease = 1 - Math.exp(-dt * 7); mouse.x += (mouse.tx - mouse.x) * ease; mouse.y += (mouse.ty - mouse.y) * ease; mouse.push += ((mouse.on ? 1 : 0) - mouse.push) * ease; burst *= Math.exp(-dt * 3.2);
     const aim = mouse.on ? [mouse.tx / wide * 0.32, mouse.ty * 0.2] : [Math.sin(now * 0.35) * 0.16, Math.sin(now * 0.27) * 0.06]; tilt[0] += (aim[0] - tilt[0]) * ease * 0.5; tilt[1] += (aim[1] - tilt[1]) * ease * 0.5;
@@ -120,19 +109,12 @@ export function line(canvas, parts) {
   }
   const point = (x, y) => { mouse.tx = (x / innerWidth * 2 - 1) * wide; mouse.ty = 1 - y / (canvas.clientHeight || innerHeight) * 2; if (!mouse.on) { mouse.x = mouse.tx; mouse.y = mouse.ty; } mouse.on = true; };
   measure(); addEventListener("resize", () => { measure(); if (still.matches) draw(1, 0); }); new ResizeObserver(measure).observe(document.body);
-  // The words of a part: the one that is not seen gets the new letters, and then they change places
-  let next = null, on = false; const put = (name, word) => { if (shapes[name]) gl.deleteBuffer(shapes[name]); shapes[name] = buffer(letters(word, most, 1.72 * wide, 0.62)); };
-  function write(part, word) {
-    const s = swaps.get(part), stop = stops.find((one) => one.part === part); if (!stop) return;
-    if (s && s.at > 0 && s.at < 1) { if (!next) setTimeout(function look() { const now = swaps.get(part); if (now.at > 0 && now.at < 1) return setTimeout(look, 80); const word = next; next = null; write(part, word); }, 80); next = word; return; }
-    on = !on; put(on ? "word1" : "word0", word); swaps.set(part, { at: on ? 0 : 1, name: "word1", how: [stop.how[0] / wide, ...stop.how.slice(1)], on, quick: 0.85 });
-  }
-  if (still.matches) { const paint = () => draw(1, 0); paint(); addEventListener("scroll", () => requestAnimationFrame(paint), { passive: true }); return { burst() {}, dust() {}, swap() {}, rush() {}, flow() {}, count: most, write(part, word) { put("word0", word); paint(); } }; }
+  if (still.matches) { const paint = () => draw(1, 0); paint(); addEventListener("scroll", () => requestAnimationFrame(paint), { passive: true }); return { burst() {}, dust() {}, swap() {}, rush() {}, flow() {}, count: most }; }
   addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") point(e.clientX, e.clientY); }, { passive: true }); document.documentElement.addEventListener("pointerleave", () => { mouse.on = false; });
   addEventListener("touchmove", (e) => { point(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true }); addEventListener("touchend", () => { mouse.on = false; });
-  addEventListener("pointerdown", (e) => { if (e.target.closest("a, button, input, summary, canvas, pre")) return; bangs.pop(); bangs.unshift([(e.clientX / innerWidth * 2 - 1) * wide, 1 - e.clientY / (canvas.clientHeight || innerHeight) * 2, 0]);      /* the oldest makes room */ }, { passive: true });
+  addEventListener("pointerdown", (e) => { if (e.target.closest("a, button, input, textarea, summary, canvas, pre")) return; bangs.pop(); bangs.unshift([(e.clientX / innerWidth * 2 - 1) * wide, 1 - e.clientY / (canvas.clientHeight || innerHeight) * 2, 0]);      /* the oldest makes room */ }, { passive: true });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { last = 0; requestAnimationFrame(frame); } });
   canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); canvas.hidden = true; });
   requestAnimationFrame(frame);
-  return { write, burst(strong = 0.5) { burst = strong; }, /** Blows all dots over the window, and lets them gather again. */ dust(on) { blown = on; }, /** Bends the shape of a part into another one, and back. */ swap(part, name, how, on) { swaps.set(part, { at: 0, ...swaps.get(part), name, how, on }); }, rush(v) { rush = v; }, flow(on) { pulling = on ? 1 : 0.015; }, get count() { return n; } };
+  return { burst(strong = 0.5) { burst = strong; }, /** Blows all dots over the window, and lets them gather again. */ dust(on) { blown = on; }, /** Bends the shape of a part into another one, and back. */ swap(part, name, how, on) { swaps.set(part, { at: 0, ...swaps.get(part), name, how, on }); }, rush(v) { rush = v; }, flow(on) { pulling = on ? 1 : 0.015; }, get count() { return n; } };
 }

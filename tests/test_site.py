@@ -72,16 +72,16 @@ class Website(unittest.TestCase):
         self.assertIn("8.3 to 22.5 tokens a second", facts)
 
     def test_the_water_is_the_same_everywhere(self):
-        """The figures of Berkeley Lab stand in the graph, in its description and in the README."""
+        """The figures of Rystad Energy stand in the graph, in its description and in the README."""
         graph, page, readme = ((cloud.HOME / f).read_text("utf-8") for f in ("cloud/www/js/thirst.js", "cloud/www/index.html", "README.md"))
-        self.assertIn("SEEN = [[2014, 21.2], [2023, 66]], HIGH = 124", graph)
-        self.assertIn("21 in 2014, 66 in 2023, and 60 to 124 expected in 2028", page)
+        self.assertIn("LOW = 222, NEXT = 2030, HIGH = 644", graph)
+        self.assertIn("222 in 2025, and up to 644 in 2030", page)
         for text in (page, readme):                          # the world in 2025, as Rystad Energy estimates it
             self.assertIn("222 billion litres", text)
             self.assertIn("rystadenergy.com", text)
             self.assertIn(f"{222e9 // (3 * 365) // 1e7 * 10:.0f} million people", text)
-        self.assertIn("PEOPLE = 40, EACH = 5,", (cloud.HOME / "cloud/www/js/site.js").read_text("utf-8"))
-        self.assertRegex(readme, r"21 billion litres .* 2014 and 66 billion in 2023, .* 124 billion in 2028")
+        self.assertIn("PEOPLE = 200,", (cloud.HOME / "cloud/www/js/site.js").read_text("utf-8"))
+        self.assertRegex(readme, r"222 billion litres of water in 2025, .* 644 billion in 2030")
 
     def test_the_totals_as_a_table(self):
         rows = [{"day": "2027-01-02", "what": "page home", "n": 12}, {"day": "2027-01-01", "what": "page home", "n": 5}, {"day": "2027-01-02", "what": "phone used", "n": 2}]
@@ -113,14 +113,14 @@ class OnAScreen(unittest.TestCase):
     def grows(self, js, wait):
         """The people and the water grow by themselves, and nothing holds the page."""
         self.tab.open(js("location.origin") + "/index.html?detail=techy")
-        wait("document.querySelector('#crowd')?.children.length === 40")
+        wait("document.querySelector('#crowd')?.children.length === 200")
         js("document.documentElement.style.scrollBehavior = 'auto'")
         up = "document.querySelectorAll('#crowd .up').length"
         self.assertEqual(js(up), 0, "nobody is there to see it yet")
         js("document.querySelector('#drink').scrollIntoView({ block: 'center' })")
         where = js("scrollY")
-        wait(f"{up} > 5 && {up} < 36")
-        wait(f"{up} === 40 && document.querySelector('#many').textContent === '200 million people'")
+        wait(f"{up} > 5 && {up} < 190")
+        wait(f"{up} === 200 && document.querySelector('#many').textContent === '200 million people'")
         self.assertEqual(js("scrollY"), where)
         for name in ("#drink", "#rise"):
             self.assertLess(js(f"document.querySelector('{name}').parentElement.offsetHeight - document.querySelector('{name}').offsetHeight"), 2, name)
@@ -354,18 +354,9 @@ class OnAScreen(unittest.TestCase):
         self.assertFalse(js(press % ("#phone", 2, 2)))
         spot = js("(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('#phone h2')); const b = r.getClientRects()[0]; return [b.left + 20, b.top + b.height / 2]; })()")
         self.assertTrue(js(press % ("#phone h2", *spot)))
-        # a word in light: typed fast, it is drawn here and sent nowhere
-        js("document.querySelector('#write').scrollIntoView()")
-        self.tab.pump(1)
-        asked = len(self.house.asked)
-        for word in ("A", "Al", "", "An acorn", "\U0001f43f", "W" * 24):
-            js(f"(() => {{ const w = document.querySelector('#word'); w.value = {json.dumps(word)}; w.dispatchEvent(new Event('input')); }})()")
-            self.tab.pump(0.25)
-        self.tab.pump(1.2)
-        js("document.querySelector('#write form').requestSubmit()")
-        self.assertEqual((len(self.house.asked), js("location.search"), [str(e) for e in self.result.errors]), (asked, "?detail=techy", []))
         # what the server sees: locked for real, and one changed letter is noticed
         js("document.querySelector('#sealed').scrollIntoView()")
+        asked = len(self.house.asked)
         say = lambda words: js(f"(() => {{ const w = document.querySelector('#secret'); w.value = {json.dumps(words)}; w.dispatchEvent(new Event('input')); }})()")
         sees = lambda: js("document.querySelector('#sealedtext').textContent")
         wait("document.querySelector('#sealedtext').children.length > 100")
@@ -376,6 +367,10 @@ class OnAScreen(unittest.TestCase):
             self.tab.pump(1.2)
             seen.add(sees())
         self.assertEqual((len(seen), {len(s) for s in seen}), (3, {120}))
+        say("Under the third oak tree\nbehind the old mill by the river, as ever")      # a long one wraps, and nothing of it is hidden
+        self.assertEqual(js("(() => { const w = document.querySelector('#secret'); return [w.scrollHeight - w.clientHeight, w.scrollWidth - w.clientWidth, w.clientHeight > 60, w.value.includes('\\n')]; })()"), [0, 0, True, False])
+        say("")
+        wait("document.querySelector('#opened').textContent === '\u2026'")
         js("document.querySelectorAll('#sealedtext button')[40].click()")
         wait("document.querySelector('#opened').classList.contains('bad')")
         say("Again")
