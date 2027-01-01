@@ -85,3 +85,10 @@ export function onFrame(run) {
     else requestAnimationFrame(go);
   };
 }
+
+/** How fast a model writes, as it is set now and with nothing set: {now, plain} in tokens a second. easy: in words, for people who do not count tokens (a word is about 1.3 of them). */
+export function speedWords(speed, easy) {
+  if (!speed?.now) return "";
+  const n = (v) => Math.max(1, Math.round(easy ? v / 1.3 : v)), unit = easy ? "words a second" : "tokens/s";
+  return speed.plain ? `${n(speed.now)} ${unit} optimised, ${n(speed.plain)} not optimised` : `${n(speed.now)} ${unit}`;
+}

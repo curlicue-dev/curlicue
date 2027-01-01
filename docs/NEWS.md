@@ -2,6 +2,21 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.35.0
+
+Simple is simpler, and Advanced is called Advanced.
+
+### Changed
+
+- **Simple** and **Advanced**: a choice of two in the corner, where a switch was before.
+- **How fast each model is** stands in the model menu of Chat and under Models: optimised, and not optimised as soon as that was measured. Tune a model again to measure it.
+- **Models opens at once** with the list of the last time, and checks your files behind it.
+- **Settings in Simple** show five things. The rest is there under More.
+
+### Fixed
+
+- **Presses inside Settings and other sheets** could do nothing: on links, on parts that fold open, and on switches.
+
 ## 1.34.0
 
 Curlicue now shows what its settings are worth.

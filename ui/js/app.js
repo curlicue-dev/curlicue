@@ -23,7 +23,7 @@ import "./room.js";
 import { closeDrawer } from "./step.js";
 import { squirrel } from "./squirrel.js";
 import { waiting } from "./waiting.js";
-import { addStepSheet, environmentSheet, settingsSheet } from "./sheets.js";
+import { addStepSheet, environmentSheet, settingsSheet, viewPicker } from "./sheets.js";
 
 const TABS = { chat: ["Chat", (view) => { view.replaceChildren(chat()); }], details: ["Details", (view) => { view.replaceChildren(side()); }], map: ["Map", map], activity: ["Activity", activity], files: ["Files", files], gallery: ["Gallery", gallery], timeline: ["Timeline", timeline] };
 const SECTIONS = { chat: ["Chat", "chat"], image: ["Image", "image"], agent: ["Agent", "hammer"], toys: ["Toys", "ball"], models: ["Models", "box"] };
@@ -41,7 +41,7 @@ async function renew() {
 function go(there, text = "") {
   if (there === "image") describe(text);
   if (there === "agent" && text) home.text = text;
-  if (there === "agent" && simple()) { state.settings.simple = false; viewed = false; post("settings", { simple: false }); toast("Agent belongs to the full view, so that is on now."); }
+  if (there === "agent" && simple()) { state.settings.simple = false; viewed = false; post("settings", { simple: false }); toast("Agent belongs to Advanced, so that is on now."); }
   section = there;
   drawAll();
 }
@@ -58,10 +58,10 @@ const slim = () => (recall(studio() ? "slim-studio" : "slim") ?? (studio() ? "1"
 const fold = () => { remember(studio() ? "slim-studio" : "slim", slim() ? "0" : "1"); drawNav(); };
 
 const mark = squirrel(30, "logo"), slot = h("div", { class: "slot" }), links = h("div", { class: "links" }), about = h("div", { class: "nav-about" }), tools = h("div", { class: "nav-tools" });
-const viewSwitch = h("input", { type: "checkbox", role: "switch", class: "switch", "aria-label": "Simple view", onchange: () => post("settings", { simple: viewSwitch.checked }) });
+const views = viewPicker((on) => post("settings", { simple: on }));
 let viewed;
 const folder = h("button", { class: "icon quiet fold", onclick: fold }, icon("panel"));
-nav.append(h("div", { class: "nav-top" }, h("button", { class: "brand", title: "Curlicue: start a new chat", onclick: () => { greet(); go("chat"); } }, mark, h("span", {}, "Curlicue")), folder), links, running, slot, h("div", { class: "nav-foot" }, about, h("label", { class: "view-switch small", title: "Simple shows what most people need. Without it you also get Agent, tests and all settings" }, h("span", { class: "grow" }, "Simple view"), viewSwitch), tools));
+nav.append(h("div", { class: "nav-top" }, h("button", { class: "brand", title: "Curlicue: start a new chat", onclick: () => { greet(); go("chat"); } }, mark, h("span", {}, "Curlicue")), folder), links, running, slot, h("div", { class: "nav-foot" }, about, h("div", { class: "view-switch" }, views.node), tools));
 
 function drawNav() {
   const job = state.job, busy = Boolean(job && BUSY.includes(job.state) && state.online), light = root.dataset.theme === "light", narrow = slim();
@@ -74,7 +74,7 @@ function drawNav() {
     key === "agent" && job && OPEN.includes(job.state) && h("i", { class: `live-dot ${tone}`, title: words }))));
   tools.replaceChildren(...(narrow && state.update?.state === "ready" ? [h("button", { class: "icon quiet update", title: "Update ready: restart", "aria-label": "Update ready: restart", onclick: renew }, icon("again"))] : []), h("button", { class: "icon quiet", title: light ? "Dark theme" : "Light theme", "aria-label": "Change theme", onclick: () => post("settings", { theme: light ? "dark" : "light" }) }, icon(light ? "moon" : "sun")),
     fullButton(), h("button", { class: "icon quiet", title: "Settings", "aria-label": "Settings", onclick: settingsSheet }, icon("gear")));
-  viewSwitch.checked = simple();
+  views.show();
   drawAbout();
 }
 

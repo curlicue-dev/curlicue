@@ -7,7 +7,7 @@ import threading
 import time
 
 import config
-from harness import connectors, contexts, effort, extras, web_search
+from harness import connectors, contexts, effort, extras, speeds, web_search
 from harness.files import CommandError
 from harness.models import ModelError, Stopped
 from harness.room import FAILED, Room, pictures_of, with_pictures
@@ -329,7 +329,7 @@ class TalkRoom(Room):
                 kept = config.REPLY_ROOM.get(key, 4096) + COMPACT_ROOM
                 kept = min(kept, m.context // 2)                 # a short context would have no room left for the chat
                 rows.append({"key": key, "name": m.name, "about": m.chat_about, "sees": m.mmproj is not None, "context": m.context, "contexts": contexts.options(key), "room": m.context - kept, "kept": kept,
-                             "thinks": m.can_think, "effort": effort.choices(m), "ready": m.path.exists()})
+                             "thinks": m.can_think, "effort": effort.choices(m), "ready": m.path.exists(), "speed": speeds.writing(key)})
         return rows
 
     # ------------------------------------------------------------ the saved conversations

@@ -21,14 +21,14 @@ function seen() {
 export function rebuild(change) {
   for (const node of current?.named || []) node.style.viewTransitionName = "";
   const mine = current = { named: new Set() }, give = (list) => { for (const node of list) { node.style.viewTransitionName = call(node); mine.named.add(node); } };
-  const before = seen(); let after = []; give(before);
+  const before = seen(), played = []; let after = []; give(before);
   const moving = document.startViewTransition(() => {
     change(); if (current !== mine) return;
     after = seen(); give(after);
     for (const node of before) if (!after.includes(node)) { node.style.viewTransitionName = ""; mine.named.delete(node); }
   });
   moving.ready.then(() => {
-    const play = (part, node, frames, timing) => document.documentElement.animate(frames, { fill: "both", pseudoElement: `::view-transition-${part}(${call(node)})`, ...timing });
+    const play = (part, node, frames, timing) => played.push(document.documentElement.animate(frames, { fill: "both", pseudoElement: `::view-transition-${part}(${call(node)})`, ...timing }));
     const apart = (far) => `translate(${some(-far, far)}px, ${some(-far * 0.7, far * 0.7)}px) rotate(${some(-14, 14)}deg) scale(${some(0.5, 0.8)})`, far = Math.min(190, innerWidth * 0.24);
     before.filter((n) => !after.includes(n)).forEach((node, i) => play("old", node, { opacity: [1, 0], transform: ["none", apart(far)] }, { duration: 300, delay: Math.min(i * 16, 130), easing: "cubic-bezier(.5,0,.9,.5)" }));
     after.filter((n) => !before.includes(n)).forEach((node, i) => play("new", node, { opacity: [0, 1, 1], transform: [apart(far), "none"] }, { duration: 540, delay: 150 + Math.min(i * 34, 260), easing: "cubic-bezier(.2,1.35,.4,1)" }));
@@ -38,6 +38,7 @@ export function rebuild(change) {
       play("image-pair", node, [{ transform: "none", easing: "cubic-bezier(.4,0,.5,1)" }, { transform: way, offset: 0.4, easing: "cubic-bezier(.3,1.3,.45,1)" }, { transform: "none" }], { duration: 740, delay });
     });
   }, () => { /* the slider was already moved on */ });
-  moving.finished.finally(() => { if (current !== mine) return; for (const node of mine.named) node.style.viewTransitionName = ""; current = null; });
+  moving.finished.finally(() => { for (const one of played) one.cancel();      // or the browser keeps them, and they meddle with the next change
+    if (current !== mine) return; for (const node of mine.named) node.style.viewTransitionName = ""; current = null; });
   return moving;
 }

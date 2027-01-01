@@ -124,7 +124,7 @@ export function easelRoom() {
       h("div", { class: "viewer-side" }, h("div", { class: "row" }, arrow("prev", "Newer (left arrow)", -1), arrow("next", "Older (right arrow)", 1), h("span", { class: "grow faint small num" }, `${at + 1} of ${view.pictures.length}`), h("button", { class: "icon quiet", "aria-label": "Close", onclick: close }, icon("cross"))), about(p, close)));
     sheet.replaceChildren(box);
     sheet.hidden = false;
-    sheet.onclick = (event) => event.target === sheet && close();
+    sheet.onclick = (event) => { if (event.target === sheet) close(); };
     box.focus({ preventScroll: true });
   }
 

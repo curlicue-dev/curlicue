@@ -64,7 +64,7 @@ Both ways download [llama.cpp](https://github.com/ggml-org/llama.cpp), which run
 2. While it loads, take the short tour.
 3. Press **Start chatting**.
 
-New copies start with the **Simple view**: switch it off in the corner to get Agent, tests and all settings. While you are away from the computer, Curlicue then finds the fastest settings for it by itself. **Models** shows what it found. To look around without a model, choose **Agent > Watch a demo**.
+New copies start with **Simple**. Choose **Advanced** in the corner to get Agent, tests, all numbers and all settings. While you are away from the computer, Curlicue then finds the fastest settings for it by itself. **Models** shows what it found. To look around without a model, choose **Agent > Watch a demo**.
 
 | Memory of the graphics card | What to expect |
 |---|---|

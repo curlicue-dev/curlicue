@@ -25,7 +25,7 @@ from harness.shop import HELPER, Shop, verdict
 
 RESULTS = config.DATA_DIR / "model-tests.json"
 BETTER = 0.97                        # a change must save at least 3% of the time, or it is only chance
-PLAINLY = "Plain llama.cpp, nothing set"
+PLAINLY = speeds.PLAINLY
 SHARED_BETTER = 0.9                  # MEASURED: models that are shared between card and memory differ by up to 10% from one run to the next
 QUESTIONS = [("What is 17 + 26? Only the number.", r"\b43\b"), ("What is the capital of Australia? Only the name.", r"canberra"), ("Which planet is the largest in our solar system? Only the name.", r"jupiter"),
              ("Spell the word 'stone' backwards. Only the result.", r"\benots\b"), ("All cats in a house are black. Tom is a cat in that house. What colour is Tom? One word.", r"\bblack\b"),

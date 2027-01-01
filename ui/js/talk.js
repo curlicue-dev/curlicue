@@ -1,5 +1,5 @@
 // The Chat section, and the first thing you see. Conversations are saved on this computer, except in private mode: then they only live in memory.
-import { h, icon, onFrame, plural, toast } from "./util.js";
+import { h, icon, onFrame, plural, speedWords, toast } from "./util.js";
 import { get, on, post, state, tell, simple } from "./state.js";
 import { copy, markdown } from "./markdown.js";
 import { picker } from "./menu.js";
@@ -577,7 +577,7 @@ export function talkRoom() {
       controlsKey = newControls;
       const left = [
         h("button", { class: "icon quiet", title: "Add files: pictures, PDF, Office, text, code or sound", "aria-label": "Add files: pictures, PDF, Office, text, code or sound", onclick: () => file.click() }, icon("clip")),
-        picker({ label: "Model", value: picked, pick: (key) => { picked = key; keep("model", key); draw(); }, options: view.models.map((m) => ({ ...m, off: !m.ready && "Not downloaded yet", group: m.only ? "Only in private mode" : "" })) }),
+        picker({ label: "Model", value: picked, pick: (key) => { picked = key; keep("model", key); draw(); }, options: view.models.map((m) => ({ ...m, about: [m.about, speedWords(m.speed, simple())].filter(Boolean).join(" · "), off: !m.ready && "Not downloaded yet", group: m.only ? "Only in private mode" : "" })) }),
         !simple() && !state.private && model?.contexts?.length > 1 && picker({ label: "How much it remembers", value: model.context, text: kilo(model.context), options: model.contexts.map((c) => ({ key: c.size, name: `${kilo(c.size)} tokens`, about: c.about })), pick: async (size) => { await post("talk-context", { model: model.key, size }); toast(`${model.name} remembers ${kilo(size)} tokens from your next message on.`); open(); } }),
         model?.thinks && h("div", { class: `think thinker ${thinking ? "on" : ""}` }, h("button", { class: "quiet", "aria-pressed": String(thinking), title: thinking ? "Thinks before it answers. Press to turn it off" : "Slower, but better at hard questions", onclick: () => setThinking(!thinking) }, icon("brain"), "Think"), model.effort && effortMenu(model)),
         !state.private && h("button", { class: `think brief ${online() ? "on" : "quiet"}`, disabled: !navigator.onLine, "aria-label": "Search", "aria-pressed": String(online()), title: navigator.onLine ? "Looks things up on the internet first. The search words leave this computer" : "You are offline", onclick: () => { searching = !searching; draw(); } }, icon("globe"), "Search"),

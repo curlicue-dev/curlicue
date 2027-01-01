@@ -11,7 +11,7 @@ export function showSheet(title, content, wide = false) {
   const box = h("div", { class: `sheet ${wide ? "wide" : ""}`, role: "dialog", "aria-modal": "true", "aria-label": title }, h("div", { class: "row" }, h("h2", { class: "grow" }, title), h("button", { class: "icon quiet", "aria-label": "Close", onclick: close }, icon("cross"))), ...[content].flat().filter(Boolean));
   holder.replaceChildren(box);
   holder.hidden = false;
-  holder.onclick = (event) => event.target === holder && close();
+  holder.onclick = (event) => { if (event.target === holder) close(); };      // with braces: an answer of false would cancel every press in the sheet
   box.querySelector("button, input")?.focus({ preventScroll: true });
   return { close, box };
 }
@@ -21,6 +21,13 @@ export function addStepSheet() {
   const sheet = showSheet("Add a step", [h("label", {}, "Name", title), h("label", {}, "What should it do?", goal), h("p", { class: "faint small" }, "It goes at the end of the plan. Click it on the map to set its files and checks."),
     h("div", { class: "row" }, h("button", { class: "main", onclick: async () => { if (await post("add-step", { title: title.value, goal: goal.value })) sheet.close(); } }, "Add step"))]);
   title.focus();
+}
+
+/** Simple or Advanced. show() marks the one that is on. */
+export function viewPicker(pick) {
+  const node = h("div", { class: "segments views", role: "group", "aria-label": "How much Curlicue shows" }, [[true, "Simple", "Only what most people need"], [false, "Advanced", "Also Agent, tests, all numbers and all settings"]].map(([on, name, about]) => h("button", { class: "small", title: about, "data-simple": String(on), onclick: () => on !== simple() && pick(on) }, name)));
+  const show = () => { for (const b of node.children) b.setAttribute("aria-pressed", (b.dataset.simple === "true") === simple()); }; show();
+  return { node, show };
 }
 
 export function settingsSheet() {
@@ -42,21 +49,23 @@ export function settingsSheet() {
   const syncState = h("div", { class: "muted small" }), tellSync = () => { syncState.textContent = syncWords(); };
   tellSync();
   watching = tellSync;
-  const all = !simple();
-  showSheet("Settings", [
-    row("Simple view", "Only what most people need. Without it you also get Agent, tests and all settings", h("input", { type: "checkbox", role: "switch", class: "switch", checked: !all, "aria-label": "Simple view", onchange: async (e) => { const on = e.target.checked; if (await post("settings", { simple: on })) { state.settings.simple = on; settingsSheet(); } } })),
-    row("Sync", syncState, h("button", { onclick: () => syncSheet() }, state.sync?.address ? "Change" : "Set up")),
-    state.phone?.possible && row("Phone", state.phone.on ? "On. Chat from your phone" : "Chat with the models of this PC from your phone", h("button", { onclick: async () => (await import("./phone.js")).phoneSheet() }, state.phone.on ? "Open" : "Set up")),
-    all && row("Connectors", "Tools of other services and programs, for Chat (MCP)", h("button", { onclick: async () => (await import("./connectors.js")).connectorSheet() }, "Open")),
+  const all = !simple(), thinks = toggle("thinking", "Let models think", "Better answers to hard questions, but slower"), known = [
     row("New versions", version, look),
     row("What is new", "What the last versions brought", h("button", { onclick: async () => (await import("./news.js")).newsSheet() }, "Read")),
     row("Tour", "What is where, in a minute", h("button", { onclick: () => welcome() }, "Show me")),
     row("Something not working?", "Write a report for whoever helps you. You read it first, and nothing is sent", h("button", { onclick: () => reportSheet() }, "Write one")),
-    toggle("updates", "Look for new versions by itself", "Now and then, online. A new version is tried out first and installed when you open the app."),
+    toggle("updates", "Look for new versions by itself", "Now and then, online. A new version is tried out first and installed when you open the app.")];
+  showSheet("Settings", [
+    row("How much Curlicue shows", all ? "Everything: Agent, tests, all numbers and all settings" : "Only what most people need. Advanced brings Agent, tests and all settings", viewPicker(async (on) => { if (await post("settings", { simple: on })) { state.settings.simple = on; settingsSheet(); } }).node),
+    row("Sync", syncState, h("button", { onclick: () => syncSheet() }, state.sync?.address ? "Change" : "Set up")),
+    state.phone?.possible && row("Phone", state.phone.on ? "On. Chat from your phone" : "Chat with the models of this PC from your phone", h("button", { onclick: async () => (await import("./phone.js")).phoneSheet() }, state.phone.on ? "Open" : "Set up")),
+    all && row("Connectors", "Tools of other services and programs, for Chat (MCP)", h("button", { onclick: async () => (await import("./connectors.js")).connectorSheet() }, "Open")),
+    all && known,
     toggle("anywhere", "Ask from any program", "Mark text anywhere, hold Ctrl and press C twice, quickly. It opens here, and you say what to do with it. Nothing is read on a single copy."),
     all && row("Persistence", "How many times a step is tried before it is given up", persistence),
     toggle("toys", "Toys while you wait", "A chat shows a toy while the model works. Off, the squirrel draws itself."),
-    toggle("thinking", "Let models think", "Better plans and fixes, but slower"),
+    all && thinks,
+    !all && h("details", { class: "more-settings" }, h("summary", {}, "More"), known, thinks),
     all && toggle("web", "Web access", "Models may search and read web pages. Scripts they write never get internet access."),
     all && toggle("notes", "Leave notes in projects", "Short descriptions in the scripts, and a map and a change log in the agent-notes folder. They help the next change."),
     all && number("step_seconds", "Time limit for a script", "Longer runs are stopped", [[30, "30 seconds"], [60, "1 minute"], [120, "2 minutes"], [300, "5 minutes"]]),

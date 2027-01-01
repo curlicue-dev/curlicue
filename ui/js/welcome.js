@@ -92,7 +92,7 @@ const PAGES = [
   ["eyeoff", "Private mode", "The switch in the corner of Chat and Image. Curlicue saves nothing in it, and leaving wipes it.",
     ["Everything else is kept on this computer until you delete it."]],
   ["hammer", "More rooms", "They are in the sidebar.",
-    ["Image draws pictures. It needs a model of its own: get one under Models > For pictures.", "Agent plans, writes and tests a small program for you. It is in the full view: switch off Simple view in the corner.", "Toys are for while you wait."]],
+    ["Image draws pictures. It needs a model of its own: get one under Models > For pictures.", "Agent plans, writes and tests a small program for you. It is there when you choose Advanced in the corner.", "Toys are for while you wait."]],
 ];
 
 /** first: the very first start, so it begins with the choice of a model. */

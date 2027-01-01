@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 import config
-from harness import contexts, devices, documents, environments, extras, ideas, make_room, maps, monitor, news, notes, report, scheduler, speech, strata, survey, taskbar, timers, trust, voice
+from harness import contexts, devices, documents, environments, extras, ideas, make_room, maps, monitor, news, notes, report, scheduler, speech, speeds, strata, survey, taskbar, timers, trust, voice
 from harness.anywhere import Anywhere
 from harness.coder import Coder
 from harness.computer import Computer
@@ -64,6 +64,18 @@ def _names(d):
     return names
 
 
+def keep_view(file, view):
+    """For the next start. It is only a convenience, so a full disk is no reason to fail."""
+    text = json.dumps(view)
+    try:
+        if not file.exists() or file.read_text("utf-8") != text:
+            fresh = file.with_suffix(f".{threading.get_ident()}")      # two windows may ask at the same time
+            fresh.write_text(text, "utf-8")
+            fresh.replace(file)
+    except OSError:
+        pass
+
+
 class ControlCentre(LocalSite):
     def __init__(self, store, engine, open_window=lambda: None, port=config.GUI_PORT, open_again=lambda: None):
         super().__init__(Handler, port)
@@ -84,6 +96,7 @@ class ControlCentre(LocalSite):
         self.easel = ImageRoom(store.broadcast, engine)
         self.workshop, self.shop = Workshop(store.broadcast, engine), Shop(store.broadcast)
         contexts.tested = lambda key: self.workshop.results.get(key, {}).get("limit")
+        speeds.results = lambda key: self.workshop.results.get(key)
         self.workshop.keep, self.shop.ready = self.shop.keep, self._set_up
         self.computer, self.coder = Computer(store.broadcast, engine), Coder(store.broadcast, engine)
         self.tasks = Tasks(store.broadcast, engine, self.connectors, taskbar.notify, store.folder)
@@ -750,10 +763,19 @@ class Handler(LocalHandler):
 
     # ------------------------------------------------------------ models
     def get_shop(self, query):
+        """old: the list as it was the last time, at once. MEASURED: after a start, reading all model files and asking every llama.cpp for its version took 3 seconds."""
+        last, bench = self.server.store.folder / "shop-view.json", self.server.workshop.view()
+        if query.get("old"):
+            try:
+                found = json.loads(last.read_text("utf-8"))
+                return {**found, "load": self.server.shop.load, "bench": {"working": bench["working"]}, "waiting": [], "unfinished": [], "restart": False} if found["version"] == config.VERSION else {}
+            except (OSError, ValueError, KeyError, TypeError):
+                return {}
         view = self.server.shop.view(self.server.workshop.results)
-        bench = self.server.workshop.view()
+        view["models"] = [{**m, "speed": speeds.writing(m["key"])} for m in view["models"]]
         if not query.get("private"):                             # those are nobody's business outside private mode
             view["models"] = [m for m in view["models"] if not m["private"]]
+            keep_view(last, {**view, "version": config.VERSION})
         return {**view, "bench": bench if query.get("private") or bench.get("key") not in config.PRIVATE_MODELS else {"working": bench["working"]}}
 
     def get_starters(self, query):
