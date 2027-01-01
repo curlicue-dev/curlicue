@@ -1,12 +1,30 @@
 // Files that go with a message. Pictures are made smaller, everything else becomes text. All of it happens on this computer.
 import { base64, pdf } from "./pdf.js";
 import { post } from "./state.js";
-import { wav } from "./voice.js";
+import { pack, parts } from "./voice.js";
 
 const TEXTS = /\.(txt|md|csv|tsv|json|jsonl|xml|ya?ml|toml|ini|cfg|log|py|pyw|js|mjs|ts|tsx|jsx|css|java|kt|c|h|cpp|hpp|cs|go|rs|rb|php|sh|bat|ps1|sql|r|lua|swift|tex|srt|vtt|svg)$/i;
 const SOUNDS = /\.(mp3|m4a|wav|ogg|oga|opus|flac|aac|webm|mp4|mov|m4v)$/i;
 const BIGGEST = 30 * 2 ** 20;                        // bytes of a document
 export const PICTURES = 8;
+const LONGEST = 2 * 3600;                            // seconds of a recording
+const clock = (s) => `${s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}` : Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+/** What is said in a recording, a paragraph for every half minute with its time in front. */
+async function listen(file, name, tell, wanted) {
+  tell("Opening the recording");
+  let sound; const begun = performance.now(), lines = [];
+  try { sound = await parts(file, LONGEST); } catch (error) { throw new Error(error.message === "long" ? `${name} is too long. Two hours is the most.` : `${name} has no sound that can be read.`); }
+  for (const [n, [from, samples]] of sound.parts.entries()) {
+    const left = n ? (performance.now() - begun) / 1000 / from * (sound.seconds - from) : 0;
+    tell(sound.parts.length < 2 ? "Listening to it" : `Listening, ${Math.round(from / 60)} of ${Math.round(sound.seconds / 60)} minutes${left > 50 ? `, about ${Math.round(left / 60)} min left` : ""}`);
+    const heard = await post("talk-voice", { sound: pack(samples()), times: true });
+    if (!heard || !wanted()) return "";
+    for (const [second, words] of heard.lines) { const last = lines.at(-1); if (last && from + second - last[0] < 30) last[1] += ` ${words}`; else lines.push([from + second, words]); }
+  }
+  if (!lines.length) throw new Error(`No words were heard in ${name}.`);
+  return `What is said in this recording of ${clock(sound.seconds)}, with the time each part begins at:\n${lines.map(([at, words]) => `[${clock(at)}] ${words}`).join("\n")}`;
+}
 
 /** Makes a picture small enough to send and for the model to read. */
 async function shrink(blob) {
@@ -18,7 +36,7 @@ async function shrink(blob) {
 }
 
 /** Reads one file: {images, file: {name, text, note}}. letters and pictures: how much still fits. Throws an Error that can be shown. */
-export async function attach(file, { letters, pictures, tell, hears }) {
+export async function attach(file, { letters, pictures, tell, hears, wanted = () => true }) {
   const name = file.name || "file", isText = TEXTS.test(name) || (file.type.startsWith("text/") && !/\.(html?|rtf)$/i.test(name));
   if (file.type.startsWith("image/") && file.type !== "image/svg+xml") {
     if (pictures < 1) throw new Error(`${PICTURES} pictures fit in a message.`);
@@ -29,12 +47,8 @@ export async function attach(file, { letters, pictures, tell, hears }) {
   let text;
   if (SOUNDS.test(name)) {
     if (!hears) throw new Error("Sound needs the speech model. Press the microphone to get it, then add the file again.");
-    tell("Listening to it");
-    let sound;
-    try { sound = await wav(file, 1200); } catch (error) { throw new Error(error.message === "long" ? `${name} is too long. Twenty minutes is the most.` : `${name} has no sound that can be read.`); }
-    const heard = await post("talk-voice", { sound });
-    if (!heard) return { images: [] };
-    text = `What is said in this recording:\n${heard.text}`;
+    text = await listen(file, name, tell, wanted);
+    if (!text) return { images: [] };
   } else if (isText) text = await file.text();
   else {
     if (file.size > BIGGEST) throw new Error(`${name} is too big. ${BIGGEST / 2 ** 20} MB is the most.`);

@@ -455,6 +455,38 @@ class Waiting(unittest.TestCase):
         self.tab.pump(0.6)
         self.assertEqual(self.js("document.querySelector('.answer .prose').innerText.trim() + document.querySelector('.flip').innerText.trim()"), "The first one1 of 2")
 
+    def test_a_long_recording_is_written_down_with_times(self):
+        """Eleven minutes: three parts, each cut where it is quiet, and the times of the second part count from the beginning of the recording."""
+        heard = []
+
+        def listen(sound, times=False):
+            heard.append((len(sound) * 3 // 4 - 44) / 32000)
+            return [[0, f"Part {len(heard)}."], [10, "More."], [40, "Later."]]
+        with mock.patch("harness.voice.listen", listen):
+            said = self.js("""(async () => { const { attach } = await import('/js/attach.js'), { pack } = await import('/js/voice.js'), n = 660 * 16000, s = new Float32Array(n), told = [];
+                for (let i = 0; i < n; i++) s[i] = (i / 16000 > 290 && i / 16000 < 291) || (i / 16000 > 580 && i / 16000 < 581) ? 0 : Math.sin(i / 9) * .4;
+                const file = new File([Uint8Array.from(atob(pack(s)), (c) => c.charCodeAt(0))], "talk.wav"), got = await attach(file, { letters: 9000, pictures: 0, tell: (t) => told.push(t), hears: true });
+                let stopped = 0; const none = await attach(file, { letters: 9000, pictures: 0, tell: () => {}, hears: true, wanted: () => { stopped++; return false; } });
+                return JSON.stringify([got.file.text, told, stopped, none]); })()""", 90)
+        text, told, stopped, none = json.loads(said)
+        first, second = heard[0], heard[0] + heard[1]
+        self.assertTrue(290 < first < 291 and 580 < second < 581, heard)
+        self.assertEqual(text.splitlines(), ["What is said in this recording of 11:00, with the time each part begins at:", "[0:00] Part 1. More.", "[0:40] Later.", "[4:50] Part 2. More.", "[5:30] Later.", "[9:40] Part 3. More.", "[10:20] Later."])
+        self.assertEqual((told[1], told[2][:28], stopped, none, len(heard)), ("Listening, 0 of 11 minutes", "Listening, 5 of 11 minutes", 1, {"images": []}, 4))
+
+    def test_what_the_model_reads_of_a_file_can_be_seen_and_saved(self):
+        self.centre.talk._save({"id": "c" * 16, "title": "A meeting", "created": 1, "updated": 2e9, "entries": [{"who": "you", "text": "Sum it up", "files": [{"name": "meeting.m4a", "text": "[0:00] We begin."}]}, {"who": "model", "model": "A", "text": "It began."}]})
+        self.centre.store.broadcast({"type": "talk", "changed": True})
+        self.js("location.hash = '#/talk'")
+        self.tab.pump(0.8)
+        self.js("[...document.querySelectorAll('.talk')].find((e) => e.textContent.includes('A meeting')).querySelector('button, a')?.click()")
+        self.tab.pump(0.6)
+        self.js("document.querySelector('.mine button.file').click()")
+        self.tab.pump(0.3)
+        self.assertEqual(self.js("document.querySelector('#sheet h2').innerText + ' ' + document.querySelector('#sheet .file-text').innerText"), "meeting.m4a [0:00] We begin.")
+        self.js("window.saved = null; HTMLAnchorElement.prototype.click = function () { window.saved = this.download; }; [...document.querySelectorAll('#sheet button')].find((b) => b.textContent === 'Save as text').click()")
+        self.assertEqual(self.js("window.saved"), "meeting.txt")
+
     def test_a_folder_is_asked_with_its_pdf(self):
         from tests.test_phone import small_pdf
         place = Path(tempfile.mkdtemp()) / "Flat papers"

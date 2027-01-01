@@ -46,7 +46,7 @@
 .talk .name { flex-direction: column; align-items: flex-start; gap: 0; } .talk .name .clip { max-width: 100%; }
 .mine { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; } .mine .bubble { align-self: flex-end; } .mine .tools, .answer .tools { opacity: 0; transition: opacity .15s; }
 :is(.mine, .answer):hover .tools, :is(.mine, .answer):focus-within .tools, .answer:last-child .tools { opacity: 1; }
-.file { display: flex; gap: 6px; align-items: center; color: var(--ink-2); font-size: 13px; }
+.file { display: flex; gap: 6px; align-items: center; color: var(--ink-2); font-size: 13px; } button.file { border: 0; background: none; padding: 0; min-height: 0; text-align: left; } button.file:hover { color: var(--ink); text-decoration: underline; } .file-text { max-height: 56vh; font: 14.5px/1.6 var(--sans); }
 .editor { display: grid; gap: 8px; background: var(--panel); border: 1px solid var(--accent); border-radius: 14px; padding: 10px; } .editor textarea { background: none; border: 0; font-size: 15.5px; }
 .to-end { position: absolute; left: 50%; translate: -50% 0; top: -40px; border-radius: 50%; box-shadow: var(--shadow); z-index: 2; }
 .added { flex-wrap: wrap; } .added .icon { width: 22px; height: 22px; padding: 3px; }

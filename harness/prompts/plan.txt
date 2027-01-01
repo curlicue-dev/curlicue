@@ -10,6 +10,7 @@ Rules for a good plan:
 - Put rules and calculations in their own file, separate from drawing and buttons, so they can be tested.
 - For a web page: index.html, style.css, one file with only the rules (no drawing, no page elements), and one file for drawing and input. Load scripts with normal <script src="..."> tags in the right order, not modules.
 - Make the rules first. Then make the page, its style and its drawing and input together in one step. A page with nothing working in it is not a step.
+- In a game, give every speed in pixels per second and say how big the field is, so that something crosses it in 3 to 15 seconds. Example: "The field is 800 by 560. Enemies walk 60 pixels per second."
 - For Python: one file with the logic, and main.py to start it.
 - Everything must work offline. No links to other websites or fonts, and no libraries except the ones listed above.
 - List depends only when a step really needs an earlier step.

@@ -2,6 +2,7 @@
 - Files that only hold rules must not touch the page (no document, no window) when they load.
 - Make it look good: a clear layout, pleasant colours and readable text. A tool or a game fits a 1100 by 760 window without scrolling. A website may be longer.
 - Every number on the page has a word beside it, such as "Score" and "Best". If tests read the number, keep the word in an element of its own.
+- Games: show everything the player decides by, with a word beside it: lives, level or wave, money, what each thing costs, and which one is chosen now. Show shots, and the range of a tower.
 - Games: show the score and the controls, a clear start and a clear game-over state with a way to play again. Draw something on the screen before the game starts, and stop arrow keys and space from scrolling the page.
 - Games: the key that starts a game also counts as its first move. A key takes effect on the very next move, so read the new direction before moving, not after. When the game is over, ignore keys for half a second, so that the player sees it.
 - A clock or countdown must not count the calls of setInterval: browsers slow it down when another tab is in front. At each call, work out with Date.now() how many whole seconds have really passed and do that many steps.

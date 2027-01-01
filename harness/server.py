@@ -654,7 +654,7 @@ class Handler(LocalHandler):
         return self._fetch_part(self.server.mouth, d["do"])
 
     def post_talk_voice(self, d):
-        return {"text": voice.listen(d["sound"])}
+        return {"lines": voice.listen(d["sound"], times=True)} if d.get("times") else {"text": voice.listen(d["sound"])}
 
     def post_talk_say(self, d):
         sound = self.server.speaker.say(d["text"], d.get("voice", ""), d.get("speed", 1))

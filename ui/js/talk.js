@@ -13,7 +13,7 @@ import { attach, PICTURES } from "./attach.js";
 import { folderOf, folderSheet, folderSources, folderWords, watchFolders } from "./folders.js";
 import { promptSheet, slash } from "./prompts.js";
 import { getEars, getVoice } from "./ears.js";
-import { searchNote } from "./sheets.js";
+import { searchNote, showSheet } from "./sheets.js";
 import { moveSheet, topicSheet } from "./topics.js";
 import { card, cookAt, forget, inPlace, placing, readReport, resultCard, runner, typeOut } from "./cards.js";
 import { kitchen } from "./cook.js";
@@ -118,6 +118,13 @@ let goback = "";                                                // the chat whos
 export function bring(text) { if (!state.private) current = ""; files = [{ name: "Copied text", text, note: `${text.split(/\s+/).length} words`, brought: true }]; images = []; aimed = null; }
 const HOME_TONGUE = (() => { try { return new Intl.DisplayNames(["en"], { type: "language" }).of(navigator.language.split("-")[0]); } catch { return "English"; } })();
 const WISHES = [["Explain it", "Explain this in simple words."], ["Fix the writing", "Correct the spelling and the grammar. Keep my words and my tone. Answer with the corrected text only."], ["Make it shorter", "Make this shorter, and keep what matters. Answer with the text only."], ["Make it friendlier", "Rewrite this in a warmer, friendlier tone. It stays a message from the same writer to the same person, and says the same things. Answer with the text only."], ["Write a reply", "Somebody sent me this. Write a short, friendly reply from me to them. Do not promise anything that I have not said. Answer with the reply only."], [`Into ${HOME_TONGUE}`, `Translate this into ${HOME_TONGUE}. Answer with the translation only.`]];
+/** What the model reads of a file: the text of a PDF, or what was said in a recording. */
+function fileSheet(f) {
+  const name = `${f.name.replace(/\.[^.]{1,5}$/, "")}.txt`, save = () => { const link = h("a", { href: URL.createObjectURL(new Blob([f.text], { type: "text/plain" })), download: name }); link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 9000); };
+  showSheet(f.name, [h("p", { class: "faint small" }, "This is what the model reads."), h("pre", { class: "file-text" }, f.text), h("div", { class: "row" }, h("button", { onclick: save }, icon("save"), "Save as text"), h("button", { class: "quiet", onclick: () => copy(f.text) }, icon("copy"), "Copy"))], true);
+}
+const fileChip = (f) => (f.text ? h("button", { class: "file", title: "See what the model reads", onclick: () => fileSheet(f) }, icon("file"), f.name) : h("div", { class: "file" }, icon("file"), f.name));
+
 /** Somebody who reads English needs no translation of an English text. */
 const athome = (text) => HOME_TONGUE === "English" && (text.match(/\b(the|and|is|are|to|of|you|for|it)\b/gi) || []).length > text.split(/\s+/).length / 12;
 export const greet = () => { if (!state.private) current = ""; };
@@ -201,7 +208,7 @@ function entry(e, last, i) {
   if (editing === i) return editor(e, i);
   const edit = tool("pencil", "Edit", () => { editing = i; draw(); });
   if (e.summary) return h("div", { class: "summed" }, h("div", { class: "row" }, icon("shrink"), h("b", { class: "grow" }, "Summary of the earlier chat"), !state.private && h("button", { class: "quiet small", onclick: () => open(e.from) }, "Open it"), !view.working && edit), h("details", { open: view.talk.entries.length < 2 }, h("summary", {}, "What it knows"), h("div", { class: "prose" }, markdown(e.text))));
-  if (e.who === "you") return h("div", { class: "mine" }, resultCard(e.text) || h("div", { class: "bubble you break" }, [e.image, ...(e.images || [])].filter(Boolean).map((src) => h("img", { src, alt: "Your picture" })), e.away && h("span", { class: "faint small block" }, `${plural(Object.keys(e.away).length, "picture")}, on your other PC`), e.seen && h("details", { class: "seen" }, h("summary", {}, `Described by ${e.seen.by}`), h("div", { class: "small" }, e.seen.told.join("\n\n"))), (e.files || []).map((f) => h("div", { class: "file" }, icon("file"), f.name)), e.text),
+  if (e.who === "you") return h("div", { class: "mine" }, resultCard(e.text) || h("div", { class: "bubble you break" }, [e.image, ...(e.images || [])].filter(Boolean).map((src) => h("img", { src, alt: "Your picture" })), e.away && h("span", { class: "faint small block" }, `${plural(Object.keys(e.away).length, "picture")}, on your other PC`), e.seen && h("details", { class: "seen" }, h("summary", {}, `Described by ${e.seen.by}`), h("div", { class: "small" }, e.seen.told.join("\n\n"))), (e.files || []).map(fileChip), e.text),
     h("div", { class: `row tools ${view.working ? "later" : ""}` }, tool("copy", "Copy", () => copy(e.text)), e.text && !state.private && tool("star", "Save as a prompt, to use it again with /", () => promptSheet(e.text)), edit, tool("back", "Roll back to before this message", () => rollBack(e, i)), tool("bin", "Delete this message", () => drop(i))));      // its place is kept, or everything below it would shift
   const busy = last && view.working;
   writing = busy; placing(`${current}:${i}`);
@@ -274,7 +281,7 @@ export function talkRoom() {
     const left = 385000 - files.reduce((all, f) => all + f.text.length, 0);      // more than the model can hold is read in passages (harness/reading.py)
     tell("Opening it");
     try {
-      const got = await attach(chosen, { letters: Math.max(0, left), pictures: PICTURES - images.length, tell, hears: view.hears });
+      const got = await attach(chosen, { letters: Math.max(0, left), pictures: PICTURES - images.length, tell, hears: view.hears, wanted: () => turn === reads });
       if (turn !== reads) return;
       images.push(...got.images);
       if (got.file) files.push(got.file);
@@ -644,13 +651,13 @@ export function talkRoom() {
     const addedNow = JSON.stringify([files.map((f) => [f.name, f.note]), images.length, images.at(-1)?.length, doing, blind && eye.key, aimed, asksFolder(), folderOf(asksFolder()), topicNow(), hostOf(link), opens === link]);
     if (addedNow !== addedKey) {
       addedKey = addedNow;
-      added.replaceChildren(...[...files.map((f, i) => h("span", { class: "pill" }, icon("file"), h("span", { class: "clip" }, f.name), f.note && h("span", { class: "faint" }, f.note), h("button", { class: "icon quiet", "aria-label": `Remove ${f.name}`, onclick: () => { files.splice(i, 1); draw(); } }, icon("cross")))),
+      added.replaceChildren(...[...files.map((f, i) => h("span", { class: "pill" }, icon("file"), h("button", { class: "link clip", title: "See what the model reads", onclick: () => fileSheet(f) }, f.name), f.note && h("span", { class: "faint" }, f.note), h("button", { class: "icon quiet", "aria-label": `Remove ${f.name}`, onclick: () => { files.splice(i, 1); draw(); } }, icon("cross")))),
         ...images.map((src, i) => h("span", { class: "thumb" }, h("img", { src, alt: "A picture to send" }), h("button", { class: "icon quiet", "aria-label": "Remove the picture", onclick: () => { images.splice(i, 1); draw(); } }, icon("cross")))),
         topicNow() && h("button", { class: "pill", title: "The topic of this chat. Its instructions count here", onclick: () => topicSheet(topicNow(), () => open()) }, icon("note"), h("span", { class: "clip" }, topicNow().name)),
         asksFolder() && h("span", { class: "pill", title: folderOf(asksFolder()) ? folderWords(folderOf(asksFolder())) : "" }, icon("files"), h("span", { class: "clip" }, folderOf(asksFolder()) ? `${folderOf(asksFolder()).name}: ${folderWords(folderOf(asksFolder()))}` : "A folder that is not in the list any more"), h("button", { class: "icon quiet", "aria-label": "Do not ask the folder", onclick: () => { folder = ""; draw(); } }, icon("cross"))),
         hostOf(link) && h("button", { class: `pill ${opens === link ? "on" : ""}`, "aria-pressed": String(opens === link), title: "Curlicue opens this one page and shows it to the model. The website sees your internet address. No search service is asked", onclick: () => { opens = opens === link ? "" : link; draw(); input.focus(); } }, icon("globe"), h("span", { class: "clip" }, opens === link ? `Reads the page at ${hostOf(link)}` : `Read the page at ${hostOf(link)}`)),
         aimed && h("span", { class: "pill" }, icon("aim"), h("span", { class: "clip" }, `About: ${aimed.text || aimed.tag}`), h("button", { class: "icon quiet", "aria-label": "Not about this part", onclick: () => { aimed = null; draw(); } }, icon("cross"))),
-        doing && h("span", { class: "pill reading" }, doing),
+        doing && h("span", { class: "pill" }, h("span", { class: "clip reading" }, doing), h("button", { class: "icon quiet", "aria-label": "Stop reading the file", onclick: () => { reads++; doing = ""; draw(); } }, icon("cross"))),
         blind && h("div", { class: "row small muted blind" }, icon("eyeoff"), h("span", {}, "This model cannot see, so"), seers.length > 1 ? picker({ label: "Describes pictures", value: eye.key, options: seers, pick: async (key) => { if (await post("settings", { eyes: key })) open(); } }) : h("b", {}, eye.name), h("span", {}, "describes the picture first. That takes longer: both are loaded in turn."))].filter(Boolean));
     }
   };

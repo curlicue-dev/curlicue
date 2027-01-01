@@ -29,6 +29,7 @@ Check what the step says, also about the moment the page opens.
 Use // load: for files that only have rules. Use // page: for steps about drawing, buttons, keys or layout. In a page, do not check exact pixels.
 
 Compare single values, such as player.x and player.y, and never a whole object, unless the step gives all its fields: a later step may add one.
+Test movement with the real speeds of the game. Never set a speed of your own so that something arrives: let time pass instead, 10 seconds in small steps, and check how far it got.
 In a game, also test what goes on: call the function that moves time on several times with the same things, and check that one hit counts once.
 
 If the page moves by itself, a wait never gives an exact number of moves. Call the function that makes one move, or check only that something changed.

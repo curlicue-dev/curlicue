@@ -624,8 +624,10 @@ class Listening(unittest.TestCase):
     def test_the_recording_is_deleted(self):
         sound = base64.b64encode(b"RIFF\0\0\0\0WAVEfmt ").decode()
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(config, "VOICE_DIR", Path(folder)), mock.patch.object(voice, "ready", lambda: True), \
-                mock.patch.object(voice.subprocess, "run", return_value=mock.Mock(returncode=0, stdout=b" Hello there.\n [BLANK_AUDIO]\n")):
+                mock.patch.object(voice.subprocess, "run", return_value=mock.Mock(returncode=0, stdout=b" Hello there.\n [BLANK_AUDIO]\n")) as run:
             self.assertEqual(voice.listen(sound), "Hello there.")
+            run.return_value.stdout = b"\n[00:00:00.000 --> 00:00:04.000]   Hello there.\n[00:00:04.000 --> 00:00:06.000]   [BLANK_AUDIO]\n[01:02:03.500 --> 01:02:09.000]   Good bye.\n"
+            self.assertEqual(voice.listen(sound, times=True), [[0, "Hello there."], [3723, "Good bye."]])
             self.assertEqual(list(Path(folder).glob("*")), [])
 
 

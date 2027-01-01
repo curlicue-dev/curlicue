@@ -17,8 +17,15 @@ def ready():
     return config.WHISPER.exists() and config.WHISPER_MODEL.exists()
 
 
-def listen(sound):
-    """sound: a WAV file (16,000 samples a second, one channel) as base64. Returns the words."""
+LINE = re.compile(r"\[(\d+):(\d\d):(\d\d)[.,]\d+ --> [^\]]*\]\s*(.*)")
+
+
+def tidy(text):
+    return re.sub(r"\[[A-Z_ ]+\]|\((?:silence|music|inaudible)[^)]*\)", "", " ".join(text.split()), flags=re.I).strip()
+
+
+def listen(sound, times=False):
+    """sound: a WAV file (16,000 samples a second, one channel) as base64. Returns the words, or with times a list of [second, words]."""
     if not ready():
         raise CommandError("The speech model is not downloaded.")
     try:
@@ -32,7 +39,7 @@ def listen(sound):
     with one_at_a_time:
         try:
             file.write_bytes(data)
-            done = subprocess.run([str(config.WHISPER), "-m", str(config.WHISPER_MODEL), "-f", str(file), "-nt", "-np", "-t", "4", "-l", "en"],
+            done = subprocess.run([str(config.WHISPER), "-m", str(config.WHISPER_MODEL), "-f", str(file), *([] if times else ["-nt"]), "-np", "-t", "4", "-l", "en"],
                                   capture_output=True, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=180 + len(data) // 32000)
         except subprocess.TimeoutExpired:
             raise CommandError("Understanding the recording took too long.") from None
@@ -40,5 +47,8 @@ def listen(sound):
             file.unlink(missing_ok=True)
     if done.returncode:
         raise CommandError("The recording could not be read.")
-    text = " ".join(done.stdout.decode("utf-8", "replace").split())
-    return re.sub(r"\[[A-Z_ ]+\]|\((?:silence|music|inaudible)[^)]*\)", "", text, flags=re.I).strip()
+    said = done.stdout.decode("utf-8", "replace")
+    if not times:
+        return tidy(said)
+    lines = [(int(h) * 3600 + int(m) * 60 + int(s), tidy(text)) for h, m, s, text in LINE.findall(said)]
+    return [[second, text] for second, text in lines if text]

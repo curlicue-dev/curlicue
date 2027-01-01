@@ -354,6 +354,8 @@ class _Tab:
             address = re.search(r"'((?:https?|wss?)://[^']+)'", data["entry"]["text"])
             self._add(errors, f"Blocked: {address[1][:150] if address else 'an outside address'} is on the internet. "
                               "The page must work offline, so put everything in the project.")
+        elif method == "Emulation.virtualTimeBudgetExpired":
+            self.expired = True
         elif method == "Page.javascriptDialogOpening":
             self._add(console, f"Pop-up box: {data.get('message', '')[:200]}")
             threading.Thread(target=lambda: self.call("Page.handleJavaScriptDialog", accept=True), daemon=True).start()
@@ -395,6 +397,38 @@ class _Tab:
             for kind in ("mousePressed", "mouseReleased"):
                 self.call("Input.dispatchMouseEvent", type=kind, x=spot[0], y=spot[1], button="left", clickCount=1)
         return spot[2][:60] + (" (which is outside the window, where no mouse can reach it)" if spot[3] else "") if spot else ""
+
+    def play_on(self, seconds=60, real=11.0):
+        """Lets a game run on with the clock of the browser turned forward, with keys and clicks as in real play. Returns what broke: [sentence]. Many faults only come after a while."""
+        found, end, passed = [], time.monotonic() + real, 0.0
+        known = list(self.result.errors)
+        keys = ("left", "space", "right", "up", "space", "left", "down", "right")
+        try:
+            for turn in range(seconds):
+                if time.monotonic() > end:
+                    break
+                if turn % 9 == 0:                               # it may be over, or still wait for somebody
+                    self.click_start()
+                    self.press("enter")
+                self.press(keys[turn % len(keys)])
+                self.expired = False
+                self.call("Emulation.setVirtualTimePolicy", policy="advance", budget=1000)
+                stop = time.monotonic() + 2
+                while not self.expired and time.monotonic() < stop:
+                    self.pump(0.01)
+                passed += 1
+                new = [e for e in self.result.errors if e not in known]
+                if new:
+                    found.append(f"After about {passed:g} seconds of playing, the game reports an error: {new[0]}")
+                    break
+                odd = self.evaluate(r"(/[^\n]{0,30}\b(?:NaN|undefined|Infinity)\b[^\n]{0,20}/.exec(document.body?.innerText || '') || [''])[0]") if turn % 4 == 3 else ""
+                if odd:
+                    found.append(f"After about {passed:g} seconds of playing, the page shows “{odd.strip()}”.")
+                    break
+        finally:
+            self.call("Emulation.setVirtualTimePolicy", policy="advance", budget=100_000)      # the rest of the visit runs on by itself
+        self.result.errors[:] = known
+        return found
 
     def screenshot(self, file, whole=False):
         options = {}
@@ -507,6 +541,8 @@ def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screen
             said = len(result.errors)
             result.played = [str(line)[:600] for line in tab.evaluate(f"({PLAYER.read_text('utf-8')})({json.dumps(names)})", 20) or []]
             del result.errors[said:]                             # what it broke on purpose does not count twice
+        elif play and game and not result.errors:
+            result.played = tab.play_on()
     except Froze:
         result.froze = True
         result.errors.append("The page froze and stopped answering.")

@@ -11,6 +11,20 @@ export async function wav(blob, longest = Infinity) {
   return pack((await maker.startRendering()).getChannelData(0));
 }
 
+/** A long recording in parts of about five minutes, each cut where it is quiet, so that no word is torn: {seconds, parts: [[the second it begins at, samples()]]}. */
+export async function parts(blob, longest) {
+  const sound = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await blob.arrayBuffer());
+  if (sound.duration > longest) throw new Error("long");
+  const channels = Array.from({ length: sound.numberOfChannels }, (_, n) => sound.getChannelData(n)), all = sound.length, list = [];
+  const cut = (from, to) => { const out = new Float32Array(to - from); for (const c of channels) for (let i = from; i < to; i++) out[i - from] += c[i] / channels.length; return out; };
+  for (let from = 0; from < all;) {
+    let to = Math.min(all, from + 300 * 16000);
+    if (to < all) { let least = Infinity, best = to; for (let at = to - 15 * 16000; at + 3200 <= to; at += 1600) { let loud = 0; for (let i = at; i < at + 3200; i += 4) loud += Math.abs(channels[0][i]); if (loud < least) { least = loud; best = at + 1600; } } to = best; }
+    const begin = from, end = to; list.push([begin / 16000, () => cut(begin, end)]); from = to;
+  }
+  return { seconds: sound.duration, parts: list };
+}
+
 /** The same from what is already 16,000 samples a second. */
 export function pack(samples) {
   const bytes = new DataView(new ArrayBuffer(44 + samples.length * 2));

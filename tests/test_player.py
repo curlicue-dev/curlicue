@@ -39,6 +39,12 @@ game.run("#game");
 """
 BREAKS = "const game = new Play.Game({ start(g) { g.n = 0; }, update(g, dt) { g.n += dt; if (g.n > 20) g.missing.push(1); }, draw() {} }); game.run('#game');"
 
+SLOW = """
+let enemies = [], towers = [], next = 0, lives = 5;
+const game = new Play.Game({ start(g) { enemies = []; towers = []; next = 0; lives = 5; }, update(g, dt) { next -= dt; if (next < 0) { next = 10; enemies.push({ x: 0, y: 280, speed: %s }); } for (const e of enemies) { e.x += e.speed * dt; if (e.x > 800) { e.gone = true; if (--lives < 1) g.end(); } } enemies = enemies.filter((e) => !e.gone); }, draw() {} });
+game.run("#game"); document.getElementById("game").addEventListener("mousedown", (e) => { towers.push({ x: e.offsetX, y: e.offsetY }); %s });
+"""
+
 
 class Player(unittest.TestCase):
     def play(self, script, above=""):
@@ -67,10 +73,28 @@ class Player(unittest.TestCase):
         self.assertIn("lives goes down twice within", said[0])
         self.assertIn("The score stands there twice", said[-1])
 
+    def test_enemies_that_hardly_move(self):
+        """FOUND by a real job: a tower defence game in which the first life was lost after ten minutes."""
+        said = self.play(SLOW % ("1.2", ""))
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("The things in enemies move only 1.2 pixels in a second, so they need 11 minutes", said[0])
+        self.assertEqual(self.play(SLOW % ("80", "")), [])
+        self.assertIn("the game stops with an error: Uncaught ReferenceError: money", self.play(SLOW % ("80", "money -= 5;"))[0])      # a listener of the page's own
+
     def test_an_error_that_comes_late(self):
         said = self.play(BREAKS)
         self.assertEqual(len(said), 1, said)
         self.assertRegex(said[0], "After 20[.\\d]* seconds of playing without touching anything, the game stops with an error")
+
+    def test_games_without_the_kit_run_on_too(self):
+        """With the clock of the browser turned forward: requestAnimationFrame, timers and Date.now() all follow."""
+        loop = """const c = document.getElementById("game"), pen = c.getContext("2d"); let begun = Date.now(), score = 0, last = performance.now(), time = 0; window.most = 0;
+function frame(now) { const dt = (now - last) / 1000; last = now; time += dt; window.most = Math.max(window.most, dt); pen.fillRect(time * 9 %% 300, 20, 9, 9); %s document.getElementById("score").textContent = "Score " + score; requestAnimationFrame(frame); }
+requestAnimationFrame(frame); setInterval(() => { score += 1; }, 1000);"""
+        above = '<p id="score"></p>'
+        self.assertEqual(self.play(loop % "", above), [])
+        self.assertRegex(self.play(loop % "if (Date.now() - begun > 20000) missing.push(1);", above)[0], r"After about (1\d|2\d)[.\d]* seconds of playing, the game reports an error: ReferenceError: missing is not defined")
+        self.assertRegex(self.play(loop % "if (score > 9) score = NaN;", above)[0], "the page shows “Score NaN”")
 
 
 if __name__ == "__main__":

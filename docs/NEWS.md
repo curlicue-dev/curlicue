@@ -2,6 +2,20 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.52.0
+
+Long recordings, written down on your own PC.
+
+### New
+
+- **Recordings of up to two hours.** Drop a meeting, a lecture or a voice memo into Chat. It is written down on this PC, with the time of each part, and you see how far it is. Then ask for a summary, the decisions, or when something was said. Before, twenty minutes was the most, and without times. English only for now.
+- **See what the model reads.** Click a file in a chat: the text of a PDF, or what was said in a recording. Copy it or save it as text.
+
+### Better
+
+- **The Agent lets every game run on for a minute.** Until now only games made with its own kit. The clock is turned forward, so it takes a few seconds, and faults that come late are found.
+- **Games that are far too slow are noticed.** If enemies need minutes to cross the field, the Agent says so and mends it. It also clicks on the field now, as you would.
+
 ## 1.51.0
 
 The Agent plays your game before it says finished, and sticks to what you asked for.
