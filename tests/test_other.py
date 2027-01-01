@@ -232,6 +232,18 @@ class Fetching(Home):
         self.assertEqual(self.get("music"), "")
 
 
+class TheSameSecond(Home):
+    def test_the_newer_one_comes_first(self):
+        for first, second in (("music", "solid"), ("solid", "music")):
+            for when, kind in enumerate((first, second)):
+                maker = makers.MAKERS[kind]
+                maker.made.mkdir(parents=True, exist_ok=True)
+                file = maker.made / f"2027-01-02 09.12.35{maker.ending}"
+                file.write_bytes(b"x")
+                os.utime(file, ns=(0, 10**18 + when * 10**6))
+            self.assertEqual([t["kind"] for t in other.OtherRoom.things()], [second, first])
+
+
 class TheList(unittest.TestCase):
     def test_what_stands_in_the_profile(self):
         rows = json.loads((config.PROJECT_DIR / "profiles" / "starters.json").read_text("utf-8"))["makers"]

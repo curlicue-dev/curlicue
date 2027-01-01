@@ -96,16 +96,17 @@ class OtherRoom(Room):
 
     @staticmethod
     def things():
-        found = []
+        found, made = [], {}
         for maker in MAKERS.values():
             for file in maker.made.glob(f"*{maker.ending}") if maker.made.exists() else ():
                 try:
                     about = json.loads(file.with_suffix(".json").read_text("utf-8"))
                 except (OSError, ValueError):
                     about = {}
+                made[file.name] = file.stat().st_mtime_ns
                 found.append({**about, "name": file.name, "kind": maker.key, "mb": round(file.stat().st_size / 1e6, 1), "picture": file.with_suffix(".png").exists()})
         number = lambda name: int(m[1]) if (m := re.search(r" \((\d+)\)\.\w+$", name)) else 1      # the second of the same moment
-        return sorted(found, key=lambda t: (t["name"][:19], number(t["name"])), reverse=True)[:300]
+        return sorted(found, key=lambda t: (t["name"][:19], number(t["name"]), made[t["name"]]), reverse=True)[:300]      # FOUND: a song and a 3D model of the same second, and the window never showed the newer one
 
     def view(self):
         card = monitor.own_card()
