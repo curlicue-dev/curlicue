@@ -12,10 +12,12 @@ import sys
 import threading
 import time
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 import config
-from harness import contexts, devices, documents, environments, extras, ideas, make_room, maps, monitor, news, notes, report, scheduler, share, speech, speeds, strata, survey, taskbar, timers, trust, voice
+from harness import contexts, devices, documents, environments, extras, ideas, make_room, maps, monitor, news, notes, report, scheduler, share, speech, speeds, strata, survey, taskbar, timers, trust, tryout, voice
 from harness.anywhere import Anywhere
+from harness.tryout import Tryout
 from harness.copilot import CopilotKey
 from harness.coder import Coder
 from harness.computer import Computer
@@ -110,6 +112,7 @@ class ControlCentre(LocalSite):
             room.others = [r for r in self.rooms if r is not room]
         engine.real_models.make_room = lambda: [room.release() for room in self.rooms]
         self.running = Running(self)
+        self.tryout = Tryout(store.broadcast, engine, lambda: self.address)
         self.strata = StrataStore(store.broadcast, lambda: self._occupied() or bool(engine.real_models.key))
         self.engines = EngineStore(store.broadcast)
         self.ears = EarStore(store.broadcast)
@@ -224,6 +227,39 @@ class Handler(LocalHandler):
            "/api/talk-voice": 60_000_000,                    # about twenty minutes of speech
            "/api/talk-send": 12_000_000, "/api/private-send": 12_000_000, "/api/read-file": 45_000_000, "/api/easel-make": 36_000_000, "/api/private-make": 36_000_000, "/api/sheet-show": 6_500_000, "/api/sheet-keep": 6_500_000}      # pictures and documents
     special = {"/api/live": "_live", "/api/picture": "_picture", "/api/sheet": "_sheet", "/api/map-piece": "_map_piece", "/api/private-picture": "_private_picture", "/api/easel-picture": "_easel_picture"}
+
+    def do_GET(self):
+        """What the Agent made asks for its own files from a locked frame: without our cookie, but with a secret in the address."""
+        path = unquote(urlsplit(self.path).path)
+        if not path.startswith("/run/"):
+            return super().do_GET()
+        if self.headers.get("Host") != self.server.address:
+            return self._send(403, b"wrong host", "text/plain")
+        status, kind, data, policy = self.server.tryout.file(path)
+        self.send_response(status)
+        for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Content-Security-Policy", policy), ("X-Content-Type-Options", "nosniff"),
+                            ("Referrer-Policy", "no-referrer"), ("Cross-Origin-Resource-Policy", "cross-origin"), ("Access-Control-Allow-Origin", "*"), ("Cache-Control", "no-store")):
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def get_run(self, _):
+        return self.server.tryout.view(self.server.engine.current())
+
+    def post_run(self, d):
+        """Runs what the Agent made, or stops it."""
+        job = self.server.engine.current()
+        if d.get("do") == "type":
+            return self.server.tryout.type_in(d.get("text", ""))
+        if d.get("do") != "start":
+            return self.server.tryout.stop()
+        if not job:
+            raise CommandError("Open a job first.")
+        if d.get("file"):
+            file, files = tryout.chosen(job, d["file"])
+            if file == d["file"] != job.get("run_file"):         # remembered for the next time
+                self.server.store.update_job(job["id"], run_file=file)
+        self.server.tryout.start(self.server.engine.current(), busy=job["state"] in AGENT_BUSY)
 
     # ------------------------------------------------------------ reading
     def _live(self, _):
@@ -685,6 +721,7 @@ class Handler(LocalHandler):
     def post_start(self, d):
         if config.NO_MODELS:
             raise CommandError(config.LINK_ONE)
+        self.server.tryout.stop()
         return {"job": self.server.engine.submit(d["request"], d.get("folder", ""), d.get("persistence"), d.get("environment", ""), models=d.get("models"))}
 
     def post_agent_models(self, d):
@@ -714,15 +751,18 @@ class Handler(LocalHandler):
         self.server.engine.pause()
 
     def post_resume(self, _):
+        self.server.tryout.stop()
         self.server.engine.resume()
 
     def post_stop(self, _):
         self.server.engine.stop_now()
 
     def post_close(self, _):
+        self.server.tryout.stop()
         self.server.engine.close_job()
 
     def post_open(self, d):
+        self.server.tryout.stop()
         self.server.engine.open_job(d["id"])
 
     def post_message(self, d):
@@ -749,6 +789,7 @@ class Handler(LocalHandler):
         self.server.engine.edit_assumption(int(d["index"]), d["text"])
 
     def post_undo(self, d):
+        self.server.tryout.stop()
         self.server.engine.undo(d["id"])
 
     def post_anywhere(self, d):

@@ -7,6 +7,7 @@ import { home, jobsSide } from "./home.js";
 import { chat } from "./chat.js";
 import { coder, computer, openCoder, openComputer } from "./computer.js";
 import { tasks } from "./tasks.js";
+import { tryout } from "./tryout.js";
 import { leaves, map } from "./map.js";
 import { side } from "./side.js";
 import { activity, files, gallery, timeline } from "./tabs.js";
@@ -206,7 +207,7 @@ function drawMain() {
   view = h("div", { class: "view" });
   bannerSpot = h("div");
   toySpot = h("div", { class: "studio-toy" });
-  main.replaceChildren(h("div", { class: "studio" }, !tiny.matches && chat(), h("section", { class: "column" }, tabBar, bannerSpot, view, toySpot), !small.matches && side()));
+  main.replaceChildren(h("div", { class: "studio" }, !tiny.matches && chat(), h("section", { class: "column" }, tabBar, bannerSpot, view, toySpot), !small.matches && side(), ...tryout()));
   drawBanner();
   showTab(state.tab);
 }

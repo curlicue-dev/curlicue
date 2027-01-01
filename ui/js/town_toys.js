@@ -1,5 +1,5 @@
 // Two toys that run like clockwork: a slime mould that builds a railway, and an airport. How a toy works is told at the top of toys.js.
-import { any, between, COLOURS, disc, sparks } from "./toybox.js";
+import { any, between, COLOURS, disc, sparks, rushing } from "./toybox.js";
 import { sfx } from "./sound.js";
 
 const clamp = (v, low, high) => Math.max(low, Math.min(high, v)), mix = (a, b, t) => a + (b - a) * t, soft = (t) => t * t * (3 - 2 * t);
@@ -229,7 +229,7 @@ function airportToy(w, tall) {
       if (wanted < 3) { wanted++; tell("Tower, one more plane is coming in."); }
     },
     frame(pen, dt, { mouse }) {
-      day = (day + dt / 150) % 1; const dark = soft(clamp((Math.sin(day * 6.2832 - 1.9) - 0.1) * 1.8, 0, 1)), quick = mouse?.down ? 2 : 1; sweep += dt * 1.6;
+      day = (day + dt / 150) % 1; const dark = soft(clamp((Math.sin(day * 6.2832 - 1.9) - 0.1) * 1.8, 0, 1)), quick = rushing(mouse) ? 2 : 1; sweep += dt * 1.6;
       next -= dt; const clear = !planes.some((p) => p.stage === "air" && (p.s < P * 3 || p.s > circle.long - P * 4));
       if ((next < 0 || wanted) && clear && planes.length < gates.length + (wanted ? 4 : 1)) { const p = plane("air"); p.alt = 1; p.v = 180 * U; next = between(4, 8); if (wanted) wanted--; tell(`${p.call} with you, inbound.`); }
       for (let k = 0; k < quick; k++) for (const p of [...planes]) move(p, dt);
@@ -261,5 +261,5 @@ function airportToy(w, tall) {
 
 export const TOWNS = {
   foodweb: { name: "Slime railway", hint: "It joins its food like a railway. Click to drop food, hold to shine a light: it hates light and finds a way around.", make: slimeToy },
-  airport: { name: "Airport", hint: "Click for one more plane. Click a plane in the air to send it round again. Hold for double speed.", make: airportToy },
+  airport: { name: "Airport", hint: "Click for one more plane. Click a plane in the air to send it round again. Hold the right button for double speed.", make: airportToy },
 };

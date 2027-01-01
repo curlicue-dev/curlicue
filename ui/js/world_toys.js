@@ -1,5 +1,5 @@
 // Toys that make something new every time: race courses, a railway landscape, dungeons and planets. How a toy works is told at the top of toys.js.
-import { any, between, COLOURS, disc, sparks } from "./toybox.js";
+import { any, between, COLOURS, disc, sparks, rushing } from "./toybox.js";
 import { sfx } from "./sound.js";
 
 const clamp = (v, low, high) => Math.max(low, Math.min(high, v)), mix = (a, b, t) => a + (b - a) * t, blend = (a, b, t) => a.map((v, i) => mix(v, b[i], t)), ink = (c) => `rgb(${c.map(Math.round).join()})`;
@@ -108,7 +108,7 @@ function trainToy(w, tall) {
   return {
     slow: true,
     frame(pen, dt, { mouse }) {
-      speed += ((mouse?.down ? 1.5 : 0.3) - speed) * dt * (mouse?.down ? 0.7 : 0.5); gone += speed * dt; day = (day + dt / 75) % 1; blow = Math.max(0, blow - dt);
+      speed += ((rushing(mouse) ? 1.5 : 0.3) - speed) * dt * (rushing(mouse) ? 0.7 : 0.5); gone += speed * dt; day = (day + dt / 75) % 1; blow = Math.max(0, blow - dt);
       let i = 0; while (SKY[i + 1][0] < day) i++; const t = (day - SKY[i][0]) / (SKY[i + 1][0] - SKY[i][0]), dark = clamp(Math.abs(day - 0.5) * 7 - 1.75, 0, 1), sky = pen.createLinearGradient(0, -tall / 2, 0, tall * 0.25); sky.addColorStop(0, ink(blend(SKY[i][1], SKY[i + 1][1], t))); sky.addColorStop(1, ink(blend(SKY[i][2], SKY[i + 1][2], t))); pen.fillStyle = sky; pen.fillRect(-w / 2, -tall / 2, w, tall);
       if (dark > 0.05) { pen.globalAlpha = dark; pen.drawImage(stars, -w / 2, -tall / 2); pen.globalAlpha = 1; }
       const arc = (p) => [(p - 0.5) * w * 1.1, tall * 0.2 - Math.sin(p * Math.PI) * tall * 0.56]; if (day > 0.2 && day < 0.82) { const [x, y] = arc((day - 0.2) / 0.62); pen.fillStyle = "#fff3cf44"; disc(pen, x, y, tall * 0.085); pen.fillStyle = "#fff0bd"; disc(pen, x, y, tall * 0.052); } else { const [x, y] = arc(((day + 0.18) % 1) / 0.38); pen.fillStyle = "#eef0f6"; disc(pen, x, y, tall * 0.038); pen.fillStyle = "#c9cede"; disc(pen, x - tall * 0.012, y + tall * 0.006, tall * 0.009); }
@@ -224,7 +224,7 @@ function planetToy(w, tall) {
 
 export const WORLDS = {
   marblerace: { name: "Marble race", hint: "A new course for every race. Click to push the marbles there.", make: raceToy },
-  train: { name: "Train ride", hint: "A land without end. Hold to go faster, click to whistle.", make: trainToy },
+  train: { name: "Train ride", hint: "A land without end. Hold the right button to go faster, click to whistle.", make: trainToy },
   dungeon: { name: "Dungeon", hint: "Every floor is new. Click to drop a coin for the hero.", make: dungeonToy },
   planetmaker: { name: "Planet maker", hint: "Click the planet to throw a rock, click beside it for a new one, drag to spin it.", make: planetToy },
 };

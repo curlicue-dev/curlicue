@@ -182,7 +182,7 @@ near($("#toys"), async () => {
     const [{ TOYS }, { listen, seat }, { sound, useContext }] = await Promise.all([import("/js/toys.js"), import("/js/toybox.js"), import("/js/sound.js")]); sound(false);
     const loud = $("#loud"), drop = $("#drop"); let wanted = true, speaker = null, lastX = 0;
     const pen = canvas.getContext("2d"), names = ["rings", "water", "slice", "race", "swirl", "sandtetris"].filter((n) => TOYS[n]); let chosen = "", toy = null, mouse = null, last = 0, begun = 0, seen = false, slow = 0, sharp = Math.min(devicePixelRatio || 1, 2);
-    const coarse = matchMedia("(pointer: coarse)").matches, words = (text) => (coarse ? text.replace(/\bClick\b/g, "Tap").replace(/\bclick\b/g, "tap").replace(/your mouse|the mouse/g, "your finger") : text);
+    const coarse = matchMedia("(pointer: coarse)").matches, words = (text) => (coarse ? text.replace(/\b(hold) the right button\b/gi, "$1").replace(/\bClick\b/g, "Tap").replace(/\bclick\b/g, "tap").replace(/your mouse|the mouse/g, "your finger") : text);
     // A finger has no right button: what that does gets a button of its own
     const THUMB = { sandtetris: ["Drop", "Tap a board to play your own game. Slide to move the piece, tap to turn it."], water: ["Shake", "Push it with your finger, hold to suck it up, tap to splash."] };
     const chair = seat();

@@ -1,5 +1,5 @@
 // Eleven more toys: music, fights, machines and games. How a toy works is told at the top of toys.js.
-import { any, between, cells, COLOURS, disc, rgb, sparks, ball, ink, streak, scores, narrow } from "./toybox.js";
+import { any, between, cells, COLOURS, disc, rgb, sparks, ball, ink, streak, scores, narrow, rushing } from "./toybox.js";
 import { nextSong } from "./songs.js";
 import { poolToy } from "./pool_toy.js";
 import { sfx } from "./sound.js";
@@ -200,7 +200,7 @@ function pipeToy(w, tall) {
   return {
     slow: true,
     frame(pen, dt, { mouse }) {
-      clock += dt; due += dt * (mouse?.down ? 3 : 1); look += dt * 0.16; const yaw = Math.sin(look) * 0.75 + (mouse ? mouse.x / w : 0), pitch = tilt + (mouse ? mouse.y / tall * 0.6 : 0.1 * Math.sin(clock * 0.3)), full = pieces.length > 170 || !heads.some(Boolean); if (full) { fade -= dt * 0.8; if (fade < 0) { reset(); sfx.whoosh(0.4); } }
+      clock += dt; due += dt * (rushing(mouse) ? 3 : 1); look += dt * 0.16; const yaw = Math.sin(look) * 0.75 + (mouse ? mouse.x / w : 0), pitch = tilt + (mouse ? mouse.y / tall * 0.6 : 0.1 * Math.sin(clock * 0.3)), full = pieces.length > 170 || !heads.some(Boolean); if (full) { fade -= dt * 0.8; if (fade < 0) { reset(); sfx.whoosh(0.4); } }
       for (const s of pieces) if (s.t < 1) s.t = Math.min(1, s.t + dt * 13); while (due > 0.075 && !full) { due -= 0.075; heads = heads.map((h) => { if (!h) return pieces.length < 145 ? pipe() : null; const go = (d) => h.p.map((v, i) => v + d[i]); let d = h.d; if (!free(go(d)) || Math.random() < 0.27) { const open = ways.filter((v) => free(go(v))); if (!open.length || h.long > 46) { pieces.push({ a: h.p, b: h.p, hue: h.hue, ball: 1.25, t: 1 }); return null; } const other = any(open); if (other !== d) { pieces.push({ a: h.p, b: h.p, hue: h.hue, ball: Math.random() < 0.3 ? 1.1 : 0, t: 1 }); sfx.tick(Math.round(h.hue / 36), 0.09); } d = other; } const p = go(d); taken.add(key(p)); const same = h.piece && d === h.d && h.run < 3; if (same) { h.piece.c = h.piece.b; h.piece.b = p; h.piece.t = 0; } else pieces.push({ a: h.p, b: p, c: h.p, hue: h.hue, ball: 0, t: 0 }); return { ...h, p, d, long: h.long + 1, piece: same ? h.piece : pieces.at(-1), run: same ? h.run + 1 : 1 }; }); }
       const cy = Math.cos(yaw), sy = Math.sin(yaw), ct = Math.cos(pitch), st = Math.sin(pitch), camera = 17, spot = ([a, b, c]) => { const x = a - (X - 1) / 2, y = b - (Y - 1) / 2, z = c - (Z - 1) / 2, p = x * cy + z * sy, q = -x * sy + z * cy, r = y * st + q * ct, k = u * camera / (camera - r); return [p * k, (y * ct - q * st) * k, k, r]; };
       const all = pieces.filter((s) => s.a !== taken).map((s) => { const a = spot(s.a), b = s.a === s.b ? a : spot(s.c.map((v, i) => v + (s.b[i] - v) * s.t)); return { s, a, b, deep: a[3] + b[3] }; }).sort((p, q) => p.deep - q.deep); pen.lineCap = "round"; for (const { s, a, b, deep } of all) { const wide = (a[2] + b[2]) * 0.24, light = 1 + deep * 0.045; pen.globalAlpha = Math.max(0, Math.min(1, fade)); if (a === b) { if (!s.ball) continue; const R = a[2] * 0.33 * s.ball; pen.fillStyle = ink(s.hue, 46 * light, 55); disc(pen, a[0], a[1], R); pen.fillStyle = ink(s.hue, 72 * light, 75); disc(pen, a[0] - R * 0.3, a[1] - R * 0.35, R * 0.35); continue; } for (const [t, off, l] of [[1, 0, 36], [0.66, -0.08, 52], [0.2, -0.2, 76]]) { pen.strokeStyle = ink(s.hue, Math.min(95, l * light), 60); pen.lineWidth = wide * t; pen.beginPath(); pen.moveTo(a[0] + off * wide, a[1] + off * wide); pen.lineTo(b[0] + off * wide + 0.01, b[1] + off * wide); pen.stroke(); } } pen.globalAlpha = 1;
@@ -263,6 +263,6 @@ export const ARCADE = {
   stack: { name: "Stack", hint: "Click to play yourself, then click at the right moment to lay down each slab.", make: narrow(stackToy, 1.05) },
   pool: { name: "Pool", hint: "Eight-ball against the fox, who gets better each time you win. Point to aim, hold and pull back, let go to shoot.", make: poolToy },
   space: { name: "Space visitors", hint: "Click to play yourself. Move to steer the ship, hold to shoot faster, click for a blast every six seconds.", make: spaceToy },
-  pipes: { name: "Pipes", hint: "Move to look around, hold to go faster, click to start again.", make: pipeToy },
+  pipes: { name: "Pipes", hint: "Move to look around, hold the right button to go faster, click to start again.", make: pipeToy },
   slime: { name: "Slime", hint: "They follow each other. Stir them, hold to call them, click to scatter.", make: slimeToy },
 };

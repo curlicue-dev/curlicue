@@ -1,5 +1,5 @@
 // Toys for the hands: a magnet, things that open for ever, and presents to unwrap. How a toy works is told at the top of toys.js.
-import { any, between, COLOURS, disc, sparks } from "./toybox.js";
+import { any, between, COLOURS, disc, sparks, rushing } from "./toybox.js";
 import { sfx } from "./sound.js";
 
 const clamp = (v, low, high) => Math.max(low, Math.min(high, v)), mix = (a, b, t) => a + (b - a) * t, soft = (t) => t * t * (3 - 2 * t), part = (t, a, b) => clamp((t - a) / (b - a), 0, 1);
@@ -160,7 +160,7 @@ function openToy(w, tall) {
     slow: true, dots: 2.2e6,
     poke() { wait = 0; if (t > 0) t = Math.max(t, 0.45); },
     frame(pen, dt, { time, mouse }) {
-      const quick = mouse?.down ? 2.6 : 1; wait -= dt * quick;
+      const quick = rushing(mouse) ? 2.6 : 1; wait -= dt * quick;
       if (wait <= 0) { if (!played) { played = true; KINDS[here.kind].sound(); } t = Math.min(1, t + dt * quick * 0.85); if (t > 0.62) z += dt * quick * 0.95; }
       if (z >= 1) { here = next; next = make(); z = 0; t = 0; wait = 0.55; played = false; sfx.bloop(here.floor % 10, 0.14); }
       const k = (1 / Q) ** soft(clamp(z, 0, 1)); pen.save(); pen.beginPath(); pen.rect(-w / 2, -tall / 2, w, tall); pen.clip(); pen.scale(k, k);
@@ -254,6 +254,6 @@ function wrapToy(w, tall) {
 
 export const HANDS = {
   magnet: { name: "Magnet", hint: "Move the magnet over the pile. Click to switch it off and drop everything.", make: magnetToy },
-  opening: { name: "Behind every door", hint: "Something always opens, and there is always more behind it. Click to open it now, hold to rush through.", make: openToy },
+  opening: { name: "Behind every door", hint: "Something always opens, and there is always more behind it. Click to open it now, hold the right button to rush through.", make: openToy },
   unwrap: { name: "Unwrapping", hint: "Pull the ribbon, then drag over the paper to tear it off. Every present has several layers.", make: wrapToy },
 };

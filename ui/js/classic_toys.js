@@ -1,5 +1,5 @@
 // Classics: chess against the computer, the logo that hopes for a corner, a laser between mirrors, a pinball machine, and pegs to clear.
-import { any, between, COLOURS, disc, sparks, inked, ball, streak, scores } from "./toybox.js";
+import { any, between, COLOURS, disc, sparks, inked, ball, streak, scores, rushing } from "./toybox.js";
 import { inCheck, ended, legal, LEVELS, keyOf, nameOf, play, setUp, undo } from "./chess.js";
 import { sfx } from "./sound.js";
 
@@ -114,7 +114,7 @@ function logoToy(w, tall) {
   }
   return {
     frame(pen, dt, { mouse }) {
-      const quick = mouse?.down ? 4 : 1; flash *= Math.exp(-dt * 2.2);
+      const quick = rushing(mouse) ? 4 : 1; flash *= Math.exp(-dt * 2.2);
       pen.fillStyle = "#0d0e11"; pen.fillRect(-w / 2, -tall / 2, w, tall); if (flash > 0.01) { pen.globalAlpha = flash * 0.5; pen.fillStyle = party; pen.fillRect(-w / 2, -tall / 2, w, tall); pen.globalAlpha = 1; }
       for (const b of all) {
         b.x += b.vx * dt * quick; b.y += b.vy * dt * quick; b.glow *= Math.exp(-dt * 3);
@@ -420,7 +420,7 @@ function pegShooterToy(w, tall) {
 
 export const CLASSICS = {
   chess: { name: "Chess", hint: "You are white: drag a piece, or click it and then where it goes. It plays by itself until you do.", make: chessToy },
-  corner: { name: "Corner logo", hint: "Will it hit the corner? Click for another one, or click a logo to nudge it. Hold to go faster.", make: logoToy },
+  corner: { name: "Corner logo", hint: "Will it hit the corner? Click for another one, or click a logo to nudge it. Hold the right button to go faster.", make: logoToy },
   laser: { name: "Laser room", hint: "Light all the crystals. Only mirrors turn the beam: click to put one down or to turn one. Hold for a steady hand.", make: inked(laserToy) },
   pegshooter: { name: "Peg shooter", hint: "Aim and click. Clear the orange pegs with ten balls; the bucket gives one back, green makes three.", make: inked(pegShooterToy) },
   pinball: { name: "Pinball", hint: "Hold and let go to shoot the ball. After that a click moves both flippers.", make: inked(pinballToy) },

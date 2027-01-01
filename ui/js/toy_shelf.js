@@ -3,7 +3,7 @@ import { state } from "./state.js";
 import { TOYS } from "./toys.js";
 
 export const GROUPS = {
-  Games: "slingshot golf guard blackjack poker lastleaf match hands chess patience dice run pinball pegshooter laser coins tetris sandtetris snake bricks space swing hole katamari pegs pool stack merge slice marblerace fight dungeon",
+  Games: "clicker slingshot golf guard blackjack poker lastleaf match hands chess patience dice run pinball pegshooter laser coins tetris sandtetris snake bricks space swing hole katamari pegs pool stack merge slice marblerace fight dungeon",
   Puzzles: "curllion pins curldle mahjong cupboard parking cube maze life opening unwrap border guess",
   Physics: "oval rings marbles trampoline dominoes cradle pendulums chaos chain press jelly cloth gears magnet ferro",
   Calm: "tiles fractal corner boat clocks snow rain mirror gold zen lava pond tree swirl water sand wrap popcorn fireworks spiro",
@@ -14,6 +14,7 @@ export const GROUPS = {
 };
 // Other words that somebody may look for
 const ALSO = {
+  clicker: "idle incremental cookie tycoon squirrel helpers upgrade",
   oval: "ellipse focus foci whispering gallery waves balls bounce maths",
   pet: "tamagotchi virtual pet acorn feed animal", garden: "plants pots flowers water grow seeds windowsill",
   curllion: "krillion rare answers quiz trivia questions words", tiles: "tessellation tessellating escher pattern hexagons interlocking",

@@ -377,4 +377,4 @@ class FakeModels:
 
     def _final_check(self, *_):
         return {"summary": "A Snake game that runs in your browser. Open index.html, press Start and steer with the arrow keys.",
-                "works": ["Steering with the arrow keys", "Eating, growing and scoring", "Game over and restart"], "missing": [], "fixes": []}
+                "works": ["Steering with the arrow keys", "Eating, growing and scoring", "Game over and restart"], "missing": [], "run": "index.html", "fixes": []}

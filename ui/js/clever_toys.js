@@ -1,5 +1,5 @@
 // Ten toys that play by themselves: games, puzzles and music. How a toy works is told at the top of toys.js.
-import { any, between, cells, COLOURS, disc, rgb, sparks, ball, ink, streak, scores, narrow } from "./toybox.js";
+import { any, between, cells, COLOURS, disc, rgb, sparks, ball, ink, streak, scores, narrow, rushing } from "./toybox.js";
 import { sfx } from "./sound.js";
 
 const PIECES = [[[0, 0], [1, 0], [2, 0], [3, 0]], [[0, 0], [1, 0], [0, 1], [1, 1]], [[0, 0], [1, 0], [2, 0], [1, 1]], [[1, 0], [2, 0], [0, 1], [1, 1]], [[0, 0], [1, 0], [1, 1], [2, 1]], [[0, 0], [1, 0], [2, 0], [0, 1]], [[0, 0], [1, 0], [2, 0], [2, 1]]];
@@ -264,7 +264,7 @@ export const CLEVER = {
   maze: { name: "Maze", hint: "Click to pour colour in from another spot.", make: mazeToy },
   ferro: { name: "Liquid magnet", hint: "The mouse is the magnet. Hold to pull harder, click for a shock.", make: ferroToy },
   life: { name: "Game of Life", hint: "Draw with the mouse. Click to plant a flower.", make: lifeToy },
-  spiro: { name: "Spirograph", hint: "Hold to draw faster. Click for a new pattern.", make: narrow(spiroToy, 1) },
+  spiro: { name: "Spirograph", hint: "Hold the right button to draw faster. Click for a new pattern.", make: narrow(spiroToy, 1) },
 };
 
 /** Two wheels and a pen. */
@@ -274,7 +274,7 @@ function spiroToy(w, tall) {
   const fresh = () => { do { R = Math.floor(between(60, 110)); r = Math.floor(between(18, R * 0.72)); } while (r / gcd(R, r) < 5 || r / gcd(R, r) > 26); d = r * between(0.5, 1.25); end = 6.2832 * r / gcd(R, r); a = 0; hue = between(0, 360); wait = 0; fade = 1; line.clearRect(-side, -side, side * 2, side * 2); }; fresh();
   return {
     frame(pen, dt, { mouse }) {
-      if (a < end) { const until = Math.min(end, a + dt * (mouse?.down ? 34 : 11)), lap = Math.floor(a / 6.2832); line.lineWidth = Math.max(1, tall * 0.0032); while (a < until) { const to = Math.min(until, a + 0.05); line.strokeStyle = ink(hue + a / end * 330, 65, 75); line.beginPath(); line.moveTo(...spot(a).slice(0, 2)); line.lineTo(...spot((a + to) / 2).slice(0, 2)); line.lineTo(...spot(to).slice(0, 2)); line.stroke(); a = to; } sfx.hold("rake", 0.07, 2300 + 500 * Math.sin(a * R / r)); if (Math.floor(a / 6.2832) !== lap) sfx.chime(lap % 12, 0.16); if (a >= end) { sfx.party(); copies = [1]; } }
+      if (a < end) { const until = Math.min(end, a + dt * (rushing(mouse) ? 34 : 11)), lap = Math.floor(a / 6.2832); line.lineWidth = Math.max(1, tall * 0.0032); while (a < until) { const to = Math.min(until, a + 0.05); line.strokeStyle = ink(hue + a / end * 330, 65, 75); line.beginPath(); line.moveTo(...spot(a).slice(0, 2)); line.lineTo(...spot((a + to) / 2).slice(0, 2)); line.lineTo(...spot(to).slice(0, 2)); line.stroke(); a = to; } sfx.hold("rake", 0.07, 2300 + 500 * Math.sin(a * R / r)); if (Math.floor(a / 6.2832) !== lap) sfx.chime(lap % 12, 0.16); if (a >= end) { sfx.party(); copies = [1]; } }
       else if ((wait += dt) > 2.6) { fade -= dt * 1.4; if (fade <= 0) fresh(); }
       const n = Math.max(1, Math.min(3, Math.floor(w / side))), grow = a >= end ? 1 + Math.sin(Math.min(1, wait * 2.5) * 3.1416) * 0.03 : 1; for (let k = 0; k < 1; k++) { pen.save(); pen.globalAlpha = Math.max(0, fade); pen.rotate(a >= end ? wait * 0.25 : 0); pen.scale(grow, grow); pen.drawImage(sheet, -side / 2, -side / 2, side, side); pen.restore(); }
       if (a < end) { const [x, y, cx, cy, scale] = spot(a); pen.strokeStyle = "#858b92"; pen.globalAlpha = 0.45; pen.lineWidth = Math.max(1, tall * 0.004); pen.beginPath(); pen.arc(0, 0, R * scale, 0, 6.2832); pen.stroke(); pen.beginPath(); pen.arc(cx, cy, r * scale, 0, 6.2832); pen.stroke(); pen.globalAlpha = 0.12; pen.fillStyle = "#858b92"; pen.fill(); pen.globalAlpha = 0.6; pen.beginPath(); pen.moveTo(cx, cy); pen.lineTo(x, y); pen.stroke(); pen.globalAlpha = 1; pen.fillStyle = "#fff1c9"; disc(pen, x, y, tall * 0.011); }

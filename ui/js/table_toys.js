@@ -1,6 +1,7 @@
-// Two things for the table: patience that plays itself and ends with the bouncing cards, and dice to throw.
-import { any, between, disc } from "./toybox.js";
+// Two things for the table: patience, which plays itself until you take over and ends with the bouncing cards, and dice to throw.
+import { any, between, disc, scores } from "./toybox.js";
 import { sfx } from "./sound.js";
+import { banner, buttons } from "./card_toys.js";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), PI = Math.PI, SERIF = 'Cambria, "Times New Roman", serif';
 export const plate = (pen, x, y, w, h, r) => { pen.beginPath(); pen.roundRect(x, y, w, h, r); };
@@ -58,16 +59,17 @@ function attempt() {
 }
 export function winnable() { for (;;) { const game = attempt(); if (game) return game; } }
 
-/** Patience with a deal that can be won. At the end the cards jump off their piles and leave their tracks, like in the old days. */
+/** Patience with a deal that can be won. It plays by itself until somebody clicks: then that person gets a new deal. Cards are pulled, or clicked to go where they fit. At the end the cards jump off their piles and leave their tracks, like in the old days. */
 function patienceToy(w, tall) {
   const cw = Math.min(w / 9.2, tall / 5.6), ch = cw * 1.42, gap = Math.min(cw * 0.26, (w - cw * 7) / 8), left = -(cw * 7 + gap * 6) / 2, top = -tall / 2 + Math.max(tall * 0.035, 8), sharp = Math.min(2, Math.max(1, 1000 / tall));
   const spotX = (i) => left + i * (cw + gap), second = top + ch + Math.max(tall * 0.045, 9);
   const look = cardLooks(cw, ch, sharp);
   const cloth = sheet(w, tall, Math.min(1.5, sharp), (p) => { p.fillStyle = "#2f5a49"; p.fillRect(0, 0, w, tall); for (let k = 0; k < w * tall / 26; k++) { p.fillStyle = k % 2 ? "#ffffff0a" : "#0000000d"; p.fillRect(Math.random() * w, Math.random() * tall, 1.3, 1.3); } const g = p.createRadialGradient(w / 2, tall * 0.42, tall * 0.25, w / 2, tall / 2, Math.hypot(w, tall) * 0.58); g.addColorStop(0, "#ffffff12"); g.addColorStop(1, "#00000059"); p.fillStyle = g; p.fillRect(0, 0, w, tall); });
   const tracks = sheet(w, tall, Math.min(1.5, sharp), () => {}), brush = tracks.getContext("2d"), TS = tracks.width / w;
-  let game, cards, step, wait, state, fly = [], order = [], due = 0, ended = 0, time = 0, count = 0, height = 0;
+  let game, cards, step, wait, state, fly = [], order = [], due = 0, ended = 0, time = 0, count = 0, height = 0, mine = false, held = null, past = [], hint = null, note = null, row = 0, ending = false;
+  const z = clamp(cw * 0.2, 11, 19), bar = z * 3, keys = buttons(z), record = scores("patience"), here = { x: 0, y: 0 };
   function begin() {
-    game = winnable(); cards = []; step = 0; wait = 0.5; state = "deal"; fly = []; ended = 0; height = 0; brush.setTransform(1, 0, 0, 1, 0, 0); brush.clearRect(0, 0, tracks.width, tracks.height);
+    held = hint = note = null; past = []; ending = false; game = winnable(); cards = []; step = 0; wait = 0.5; state = "deal"; fly = []; ended = 0; height = 0; brush.setTransform(1, 0, 0, 1, 0, 0); brush.clearRect(0, 0, tracks.width, tracks.height);
     const add = (c, place, up, late) => { const o = { ...c, up, flip: up ? 1 : 0, x: spotX(0), y: top, late, z: 0, place }; cards.push(o); return o; }, piles = game.deal.piles.map(() => []); let n = 0;
     for (let row = 0; row < 7; row++) for (let i = row; i < 7; i++) piles[i].push(add(game.deal.piles[i][row], i, i === row, 0.25 + n++ * 0.045));
     game.piles = piles; game.stock = game.deal.stock.map((c) => add(c, "stock", false, 0)); game.waste = []; game.done = [[], [], [], []]; wait = 0.25 + n * 0.045 + 0.7;
@@ -75,24 +77,60 @@ function patienceToy(w, tall) {
   begin();
   const upNow = (c) => { if (c && !c.up) { c.up = true; sfx.tick(5, 0.14); } };
   function act(m) {
-    count++; const list = m.from === "stock" ? game.stock : m.from === "waste" ? game.waste : game.piles[m.from];
+    count++; const list = m.from === "stock" ? game.stock : m.from === "waste" ? game.waste : typeof m.from === "string" ? game.done[+m.from[1]] : game.piles[m.from];
     if (m.from === "waste" && m.to === "stock") { game.stock.push(...game.waste.splice(0).reverse()); game.stock.forEach((c, k) => { c.up = false; c.z = ++height; c.late = Math.min(0.25, (game.stock.length - k) * 0.008); }); sfx.whoosh(0.2); return 0.5; }
     const moved = list.splice(-m.n); for (const c of moved) c.z = ++height; if (m.to === "waste") { moved[0].up = true; game.waste.push(...moved); sfx.tick(3, 0.16); return 0.2; }
     if (m.to === "up") { game.done[moved[0].suit].push(...moved); sfx.tock(2 + moved[0].rank % 12, 0.24); } else { game.piles[m.to].push(...moved); sfx.clack(0.22); } if (typeof m.from === "number") upNow(list[list.length - 1]); return m.to === "up" ? 0.27 : 0.4;
   }
   function aims() {
     game.stock.forEach((c, k) => { c.tx = spotX(0) - Math.min(3, k / 8) * cw * 0.012; c.ty = top - Math.min(3, k / 8) * cw * 0.012; }); game.waste.forEach((c, k) => { c.tx = spotX(1) + Math.max(0, k - Math.max(0, game.waste.length - 3)) * cw * 0.2; c.ty = top; }); game.done.forEach((pile, s) => pile.forEach((c) => { c.tx = spotX(3 + s); c.ty = top; }));
-    const room = tall / 2 - tall * 0.03 - second - ch; for (const [i, pile] of game.piles.entries()) { const shut = pile.filter((c) => !c.up).length, need = shut * 0.15 + (pile.length - shut) * 0.3, squeeze = Math.min(1, room / (need * ch || 1)); let y = second; for (const c of pile) { c.tx = spotX(i); c.ty = y; y += ch * (c.up ? 0.3 : 0.15) * squeeze; } }
+    const room = tall / 2 - (mine ? bar : tall * 0.03) - second - ch; for (const [i, pile] of game.piles.entries()) { const shut = pile.filter((c) => !c.up).length, need = shut * 0.15 + (pile.length - shut) * 0.3, squeeze = Math.min(1, room / (need * ch || 1)); let y = second; for (const c of pile) { c.tx = spotX(i); c.ty = y; y += ch * (c.up ? 0.3 : 0.15) * squeeze; } }
   }
   const draw = (pen, c, x, y, lift = 0) => { const face = Math.abs(c.flip * 2 - 1), W = cw * Math.max(0.03, face); if (lift > 0.01) { pen.fillStyle = `rgba(0,0,0,${0.22 * Math.min(1, lift)})`; plate(pen, x + cw * 0.05 * lift, y + cw * 0.08 * lift, cw, ch, cw * 0.08); pen.fill(); } pen.drawImage(look(c.flip > 0.5 ? c : null), x + (cw - W) / 2 - 1, y - 1 - lift * cw * 0.03, W + 2, ch + 2); };
   const launch = () => { const c = order.shift(); if (!c) return; c.gone = true; const far = between(0.28, 0.95) * cw * 3.4 * (Math.random() < 0.72 ? -1 : 1); fly.push({ c, x: c.x, y: c.y, vx: far, vy: between(-1.6, 0.4) * ch }); sfx.pop(0.8 + c.rank / 16); };
+  // ---- played by hand. A place is a pile (0 to 6), "stock", "waste", or "d0" to "d3" for the four piles at the top
+  const last = (list) => list[list.length - 1], listOf = (from) => (from === "waste" ? game.waste : typeof from === "string" ? game.done[+from[1]] : game.piles[from]);
+  const onPile = (c, i) => { const under = last(game.piles[i]); return under ? under.up && red(under) !== red(c) && under.rank === c.rank + 1 : c.rank === 13; }, onDone = (c) => game.done[c.suit].length === c.rank - 1;
+  const remember = () => { past.push({ piles: game.piles.map((p) => [...p]), stock: [...game.stock], waste: [...game.waste], done: game.done.map((d) => [...d]), up: new Set(cards.filter((c) => c.up)) }); if (past.length > 400) past.shift(); };
+  function undo() { const b = past.pop(); if (!b) return; for (const c of cards) { if (c.up !== b.up.has(c)) c.z = ++height; c.up = b.up.has(c); } Object.assign(game, { piles: b.piles, stock: b.stock, waste: b.waste, done: b.done }); held = hint = note = null; sfx.whoosh(0.16); }
+  function go(m) { remember(); hint = note = null; wait = act(m) * 0.5; }
+  const deal = () => { if (game.stock.length) go({ from: "stock", to: "waste", n: 1 }); else if (game.waste.length) go({ from: "waste", to: "stock", n: game.waste.length }); };
+  /** What lies under the mouse: a place, and how many cards from there on. */
+  function under(x, y) {
+    if (y >= top && y <= top + ch) { if (x >= spotX(0) && x <= spotX(0) + cw) return { from: "stock" }; const w0 = last(game.waste); if (w0 ? x >= w0.tx && x <= w0.tx + cw : false) return { from: "waste", n: 1 }; for (let s = 0; s < 4; s++) if (x >= spotX(3 + s) && x <= spotX(3 + s) + cw && game.done[s].length) return { from: `d${s}`, n: 1 }; }
+    for (let i = 0; i < 7; i++) { const pile = game.piles[i]; if (x < spotX(i) || x > spotX(i) + cw) continue; for (let k = pile.length - 1; k >= 0; k--) if (y >= pile[k].ty && y <= pile[k].ty + ch) return pile[k].up ? { from: i, n: pile.length - k } : null; }
+    return null;
+  }
+  /** Where a card goes by itself: to the top, else to the pile where it does most good. */
+  function best(from, n) {
+    const list = listOf(from), c = list[list.length - n]; if (n === 1 && typeof from !== "string" || from === "waste") if (onDone(c)) return "up"; if (typeof from === "string" && from[0] === "d") return -1;
+    const fits = [0, 1, 2, 3, 4, 5, 6].filter((i) => i !== from && onPile(c, i) && !(c.rank === 13 && n === list.length && typeof from === "number")); return fits.length ? fits[0] : -1;
+  }
+  /** One move that helps, or null: to the top, a run that uncovers a card, one from the open cards, or the next from the stack. */
+  function help() {
+    for (let i = 0; i < 7; i++) { const c = last(game.piles[i]); if (c && onDone(c)) return { from: i, to: "up", n: 1 }; } const w0 = last(game.waste); if (w0 && onDone(w0)) return { from: "waste", to: "up", n: 1 };
+    const kings = [...game.stock, ...game.waste, ...game.piles.flatMap((p) => p.filter((c, k) => k && c.up))].some((c) => c.rank === 13);
+    for (let i = 0; i < 7; i++) { const pile = game.piles[i], k = pile.findIndex((c) => c.up); if (k < 0 || (!k && (pile[0].rank === 13 || !kings))) continue; const to = game.piles.findIndex((_, j) => j !== i && onPile(pile[k], j)); if (to >= 0) return { from: i, to, n: pile.length - k }; }
+    if (w0) { const to = game.piles.findIndex((_, j) => onPile(w0, j)); if (to >= 0) return { from: "waste", to, n: 1 }; }
+    for (let i = 0; i < 7; i++) { const pile = game.piles[i]; for (let k = 1; k < pile.length; k++) if (pile[k - 1].up && onDone(pile[k - 1])) { const to = game.piles.findIndex((_, j) => j !== i && onPile(pile[k], j)); if (to >= 0) return { from: i, to, n: pile.length - k }; } }
+    return [...game.stock, ...game.waste].some((c) => onDone(c) || game.piles.some((_, j) => onPile(c, j))) ? { from: "stock" } : null;
+  }
+  function drop() {
+    const { from, n, moved, list } = held, c = list[0]; held = null; if (!moved) { const to = best(from, n); if (to === -1) return sfx.tick(0, 0.12); return go({ from, to, n }); }
+    const mx = c.x + cw / 2, my = c.y + ch / 2; if (my < top + ch * 1.25 && mx > spotX(3) - cw * 0.5 && n === 1 && onDone(c) && !(typeof from === "string" && from[0] === "d")) return go({ from, to: "up", n });
+    const near = [0, 1, 2, 3, 4, 5, 6].filter((i) => i !== from && Math.abs(spotX(i) + cw / 2 - mx) < cw * 0.85 && my > second && onPile(c, i)).sort((a, b) => Math.abs(spotX(a) + cw / 2 - mx) - Math.abs(spotX(b) + cw / 2 - mx)); if (near.length) go({ from, to: near[0], n }); else sfx.tick(0, 0.12);
+  }
+  /** Every card is open: the rest goes up by itself. */
+  function finish() { for (const from of [0, 1, 2, 3, 4, 5, 6, "waste"]) { const c = last(listOf(from)); if (c && onDone(c)) return act({ from, to: "up", n: 1 }) * 0.5; } return game.stock.length ? act({ from: "stock", to: "waste", n: 1 }) * 0.3 : act({ from: "waste", to: "stock", n: game.waste.length }) * 0.3; }
+  const win = () => { state = "fly"; due = 0.6; order = []; held = hint = note = null; for (let r = 13; r > 0; r--) for (let s = 0; s < 4; s++) order.push(game.done[s][r - 1]); sfx.party(); if (mine) record.offer(++row); };
   return {
     /** How it stands, for the tests. */
-    now: () => ({ state, moves: count, left: game.moves.length - step, up: game.done.reduce((n, d) => n + d.length, 0) }),
+    now: () => ({ mine, past: past.length, row, ending, note: note?.text || "", hint, help: state === "play" && mine ? help() : null, stock: game.stock.length, waste: game.waste.length, cards: cards.map((c) => [c.suit, c.rank, c.up, c.tx + cw / 2, c.ty + ch * 0.07]), spots: [0, 1, 2, 3, 4, 5, 6].map((i) => [spotX(i) + cw / 2, second + ch / 2]), top: top + ch / 2, buttons: keys.list().map((b) => [b.id, b.x, b.y, b.on]), state, moves: count, left: game.moves.length - step, up: game.done.reduce((n, d) => n + d.length, 0) }),
     frame(pen, dt, { mouse }) {
-      const quick = mouse?.down && state !== "fly" ? 5 : 1; time += dt;
-      if (state !== "fly") { wait -= dt * quick; if (wait <= 0) { state = "play"; if (step < game.moves.length) wait = act(game.moves[step++]); else { state = "fly"; due = 0.6; order = []; for (let r = 13; r > 0; r--) for (let s = 0; s < 4; s++) order.push(game.done[s][r - 1]); sfx.party(); } } aims(); }
-      for (const c of cards) { if (c.late > 0) { c.late -= dt * quick; if (c.late <= 0 && state === "deal") { c.z = ++height; sfx.tick(1, 0.07); } continue; } const go = Math.min(1, dt * 13 * Math.sqrt(quick)); c.x += (c.tx - c.x) * go; c.y += (c.ty - c.y) * go; c.flip = clamp(c.flip + (c.up ? 1 : -1) * dt * 6 * quick, 0, 1); }
+      const quick = 1; time += dt; if (mouse) { here.x = mouse.x; here.y = mouse.y; }
+      if (held) { if (Math.hypot(here.x - held.x, here.y - held.y) > cw * 0.09) held.moved = true; if (held.moved) held.list.forEach((c, k) => { c.x = held.at[k][0] + here.x - held.x; c.y = held.at[k][1] + here.y - held.y; }); if (!mouse?.down) drop(); }
+      if (state !== "fly") { wait -= dt * quick; if (wait <= 0) { state = "play"; if (game.done.every((d) => d.length === 13)) win(); else if (!mine) wait = act(game.moves[step++]); else { if (!ending && !held && game.piles.every((p) => p.every((c) => c.up))) { ending = true; past = []; hint = note = null; } if (ending) wait = finish(); } } aims(); }
+      for (const c of cards) { if (held?.moved && held.list.includes(c)) continue; if (c.late > 0) { c.late -= dt * quick; if (c.late <= 0 && state === "deal") { c.z = ++height; sfx.tick(1, 0.07); } continue; } const go = Math.min(1, dt * 13 * Math.sqrt(quick)); c.x += (c.tx - c.x) * go; c.y += (c.ty - c.y) * go; c.flip = clamp(c.flip + (c.up ? 1 : -1) * dt * 6 * quick, 0, 1); }
       if (state === "fly") {
         due -= dt; if (due <= 0 && order.length) { launch(); due = 0.42; }
         for (let left2 = Math.min(dt, 0.1); left2 > 0; left2 -= 1 / 60) for (const f of fly) {      // a picture stays at every step: that is the whole joke
@@ -106,8 +144,23 @@ function patienceToy(w, tall) {
       const moving = (c) => Math.hypot(c.tx - c.x, c.ty - c.y) / cw, shown = [];
       for (const list of [game.stock, game.waste, ...game.done]) { const n = list.length; let from = n - 1; while (from > 0 && (list === game.waste ? from > n - 4 : false || moving(list[from]) > 0.02)) from--; for (let k = Math.max(0, from - (list === game.stock ? 2 : 0)); k < n; k++) shown.push(list[k]); } for (const pile of game.piles) shown.push(...pile);
       const still = shown.filter((c) => moving(c) <= 0.04), going = shown.filter((c) => moving(c) > 0.04).sort((a, b) => a.z - b.z); for (const c of still) draw(pen, c, c.x, c.y); for (const c of going) draw(pen, c, c.x, c.y, Math.min(1, moving(c)));
+      if (!mine) return; if (!game.stock.length && game.waste.length) { pen.strokeStyle = "#ffffff66"; pen.lineWidth = cw * 0.05; pen.lineCap = "round"; pen.beginPath(); pen.arc(spotX(0) + cw / 2, top + ch / 2, cw * 0.2, -0.9, 4.3); pen.stroke(); }
+      if (hint && state === "play") { const list = hint.from === "stock" ? null : listOf(hint.from), c = list?.[list.length - hint.n], glow = 0.45 + 0.35 * Math.sin(time * 6), ring = (x, y, high) => { pen.strokeStyle = `rgb(244 210 122 / ${glow})`; pen.lineWidth = Math.max(2.5, cw * 0.05); plate(pen, x, y, cw, high, cw * 0.08); pen.stroke(); }; if (!c) ring(spotX(0), top, ch); else { ring(c.x, c.y, last(list).y - c.y + ch); const to = hint.to === "up" ? [spotX(3 + c.suit), top] : [spotX(hint.to), last(game.piles[hint.to])?.y ?? second]; ring(...to, ch); } if ((hint.t -= dt) < 0) hint = null; }
+      keys.set(pen, [["undo", "Undo", past.length > 0 && !ending], ["hint", "Hint", state === "play" && !ending], ["new", note?.sure ? "Press again to give up" : "New deal", true, Boolean(note?.sure)]], 0, tall / 2 - bar * 0.5, w * 0.94); keys.draw(pen, dt, mouse);
+      if (note) { if (note.text) banner(pen, note.text, 0, tall / 2 - bar * 1.45, Math.min(z, w / note.text.length * 1.9)); if ((note.t -= dt) < 0) note = null; }
     },
-    poke() { if (state === "fly" && order.length) { launch(); due = 0.42; } else if (state === "fly" && !order.length && ended > 0.3) begin(); },
+    /** The first click deals anew, for you. Then: pull cards, or click one to send it where it fits. */
+    poke(x, y) {
+      if (!mine) { mine = true; begin(); return; } if (state === "fly") return this.next(); here.x = x; here.y = y; const key = keys.hit(x, y);
+      if (key === "new") { if (note?.sure || !past.length && !ending) { if (past.length || ending) row = 0; begin(); } else note = { text: "", sure: true, t: 4 }; return; } if (ending || state !== "play" || held) return;
+      if (key === "undo") return undo(); if (key === "hint") { const m = help(); hint = m && { ...m, t: 3 }; if (!m) note = { text: "No easy move is left. Undo a few, or deal again", t: 5 }; else sfx.tick(6, 0.14); return; } if (key) return;
+      const on = under(x, y); if (!on) return; if (on.from === "stock") return deal(); const list = listOf(on.from).slice(-on.n); for (const c of list) c.z = ++height; held = { ...on, list, x, y, moved: false, at: list.map((c) => [c.x, c.y]) };
+    },
+    /** The right button sends everything up that can go. */
+    second() { if (!mine || ending || state !== "play" || held) return; let first = true; for (let more = true; more;) { more = false; for (const from of [0, 1, 2, 3, 4, 5, 6, "waste"]) { const c = last(listOf(from)); if (c && onDone(c)) { if (first) remember(); first = false; act({ from, to: "up", n: 1 }); more = true; } } } },
+    /** Does a move, for the tests. */
+    move: (m) => go(m),
+    next() { if (state === "fly" && order.length) { launch(); due = 0.42; } else if (state === "fly" && !order.length && ended > 0.3) begin(); },
   };
 }
 
@@ -211,5 +264,5 @@ function diceToy(w, tall) {
 
 export const TABLES = {
   dice: { name: "Dice", hint: "Click to throw. Click a die to keep it: it waits on the shelf, from low to high. Click it there to put it back. Choose how many with − and +.", make: diceToy },
-  patience: { name: "Solitaire", hint: "It plays by itself, and always wins. Hold to hurry it. When the cards fly, a click sends the next one.", make: patienceToy },
+  patience: { name: "Solitaire", hint: "Click to play it yourself. Pull the cards, or click one to send it where it fits. A right click sends up all that can go. Every deal can be won.", make: patienceToy },
 };

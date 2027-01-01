@@ -10,7 +10,7 @@ import traceback
 from pathlib import Path
 
 import config
-from harness import environments, library, notes, pages, sandbox, scheduler, survey, thinking as thoughts, web_search, watching
+from harness import environments, library, notes, pages, sandbox, scheduler, survey, thinking as thoughts, tryout, web_search, watching
 from harness.commands import luck, same_ids, HELP as COMMANDS, Command, Tools, cut_middle, finished, impossible_check, parse, split_args, started, syntax_problem
 from harness.context import commands_help, plan_text, prompt, shorten, step_context, step_text
 from harness.files import Change, CommandError, Refused, Workspace, check_project_folder
@@ -2080,13 +2080,14 @@ class Engine:
                               f"REQUEST\n{job['request']}\n" + "\n".join(f"The user also said: {i}" for i in job.get("instructions", [])) + f"\n\nBRIEF\n{job.get('brief')}\n\nSTEPS\n{rows}\n\nTESTS\n{tests}"
                               + (f"\nTests from before: {old_tests['passed']} of {old_tests['total']} still pass." if old_tests else "") + f"{page}\n\n"
                               + (f"WHAT CHANGED\n{self._diff(job['first_snapshot'], changes, 8000)}" if job.get("existing") else f"FILES\n{self.space.listing(limit=40)}"),
-                              obj(summary=TEXT, works=TEXTS, missing=TEXTS, fixes=step_list(0, 3)), job, thinking=True, pictures=shots)
+                              obj(summary=TEXT, works=TEXTS, missing=TEXTS, run=TEXT, fixes=step_list(0, 3)), job, thinking=True, pictures=shots)
         fixes = [s for s in map(clean_step, found["fixes"]) if not problems_with(s)]
         if fixes and found["missing"] and rounds < (3 if job["persistence"] == "relentless" else 0 if job["persistence"] == "quick" else 1):
             self.store.event(job["id"], "note", {"text": "The final check found something missing: " + "; ".join(found["missing"])})
             self._add_work(job, fixes)
             self.store.update_job(job["id"], finish_rounds=rounds + 1, state="working")
             return
+        self.store.update_job(job["id"], run_file=tryout.chosen({"folder": job["folder"]}, found["run"])[0])
         failed = [{"title": s["title"], "why": s.get("last_error", "")[:300] or s["summary"]} for s in steps if s["state"] in ("failed", "skipped")]
         warnings = [e["data"]["text"] for e in self.store.events(job["id"], kinds=("warning",), limit=20)]
         warnings += [f"The old test “{r['name']}” ({r['file']}) passed before and fails now: {r['error'][:200]}" for r in lost[:5]]

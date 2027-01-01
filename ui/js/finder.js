@@ -57,6 +57,7 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
 
   /** The models that Strata could help with: too big for the graphics card, and made of parts that can be shared out. */
   const theirs = () => { const s = offer?.strata; return s ? [...(s.pick && offer.pick ? [offer.pick.name] : []), ...offer.here.filter((m) => chosen.has(m.key) && s.for.includes(m.key)).map((m) => m.name)] : []; };
+  const helping = () => h("label", { class: "row small muted" }, h("input", { type: "checkbox", checked: helpers, onchange: (event) => { helpers = event.target.checked; } }), h("span", {}, "Look on Hugging Face for a helper for each: a small file that guesses ahead. With one, a model can be much faster."));
   /** Other programs to compare with. Few people need them, so they start off, and in Simple they are folded. */
   function engines() {
     const e = offer.engine, rows = [
@@ -65,15 +66,16 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
       theirs().length > 0 && h("label", { class: "row small muted" }, h("input", { type: "checkbox", checked: second, onchange: (event) => { second = event.target.checked; } }), h("span", {}, simple()
           ? `Also try ${theirs().join(", ")} with Strata, another program that runs models. It can be faster, or not. ` : `Also run ${theirs().join(", ")} with Strata, a second engine for models that are too big for the graphics card, and compare speed and answers. `,
           offer.strata.here ? "It is here already. Its first start can take long." : `It is free and comes from its makers on GitHub: ${offer.strata.megabytes} MB now, and ${offer.strata.engine} at the first start. You can remove it again under Models.`))];
-    if (!rows.some(Boolean)) return null;
-    const inside = [h("p", { class: "small" }, "If you don't know what these mean, leave them unchecked."), rows];
+    const some = rows.some(Boolean), help = simple() && chosen.size > 0;
+    if (!some && !help) return null;
+    const inside = [help && helping(), some && h("p", { class: "small" }, "If you don't know what these mean, leave them unchecked."), rows];
     return simple() ? h("details", { class: "more-engines" }, h("summary", { class: "small" }, "More options"), inside) : h("div", { class: "more-engines" }, inside);
   }
   function question() {
     if (closed() && !opened) return [h("div", { class: "row wrap" }, h("div", { class: "grow" }, h("h2", {}, "Which model is best here?"), h("p", { class: "muted small" }, "Curlicue can find out by itself, and make it as fast as it gets.")), again(), h("button", { class: "main", onclick: () => { opened = true; draw(true); } }, icon("fast"), "Find my best model"))];
     const more = shareCard(() => draw(true));                    // first of all, because it decides which models fit
     if (more) return more;
-    if (simple() && !asking) { if (looked && state.settings.picked) setTimeout(() => { if (!goal && now.state === "off") choose("all"); }); return [h("span", { class: "checking muted", role: "status" }, h("i"), "Looking at your computer")]; }      // one thing less to decide
+    if (simple() && !asking) { if (looked && (state.settings.picked || !document.querySelector(".tour"))) setTimeout(() => { if (!goal && now.state === "off") choose("all"); }); return [h("span", { class: "checking muted", role: "status" }, h("i"), "Looking at your computer")]; }      // one thing less to decide. Only the two cards of the first start are waited for: whoever came before them, or closed them, goes on
     return [h("h2", {}, "What do you want it for?"), h("p", { class: "muted" }, "Curlicue looks at your computer and finds the model that suits it. A model is the part that thinks. It stays on your computer."),
       h("div", { class: "goals" }, GOALS.map(([key, sign, name, about]) => h("button", { class: "goal", onclick: () => choose(key) }, icon(sign), h("b", {}, name), h("span", { class: "small muted" }, about)))), again()];
   }
@@ -92,7 +94,7 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
       p && twin && h("div", { class: "line warn small" }, icon("alert"), twin.how === "loose" ? `You seem to have this one already: ${twin.name}. Curlicue does not use it yet. Add it under Yours in Advanced instead of downloading it again.` : `You have ${twin.name} already, but that size is too big to run well here. This one is smaller.`),
       all.length > 1 && h("div", {}, h("p", { class: "small muted" }, "Choose which to compare. Each takes 10 to 30 minutes, and the slow part waits until you are away."), h("div", { class: "row wrap", role: "group", "aria-label": "Models to compare" }, all.map((m) => h("button", { class: "chip", "aria-pressed": String(chosen.has(m.key)), onclick: () => { if (!chosen.delete(m.key)) chosen.add(m.key); draw(true); } }, m.name, m.over && h("span", { class: "faint" }, " (big)")))), all.some((m) => m.over) && h("p", { class: "small faint" }, "(big): larger than the graphics memory. Some of these are still quick, others are slow.")),
       all.length < 2 && have.length > 0 && h("p", { class: "muted" }, p ? `It is compared with what you have: ${have.map((m) => m.name).join(", ")}.` : have.length > 1 ? `Curlicue finds out which is best for what: ${have.map((m) => m.name).join(", ")}.` : `Curlicue makes ${have[0].name} as fast as it can be here.`),
-      have.length > 0 && h("label", { class: "row small muted" }, h("input", { type: "checkbox", checked: helpers, onchange: (event) => { helpers = event.target.checked; } }), h("span", {}, "Look on Hugging Face for a helper for each: a small file that guesses ahead. With one, a model can be much faster.")),
+      !simple() && have.length > 0 && helping(),
       engines(),
       have.length + (p ? 1 : 0) > 1 && own() && h("label", { class: "row small muted" }, h("input", { type: "checkbox", checked: send, onchange: (event) => { send = event.target.checked; } }), h("span", {}, "Put everything they answer and write in the test into my private repository, so I can read it later.")),
       !offer.program && h("div", { class: "line warn" }, icon("alert"), "The program that runs models is missing. Run the installer again while you are online."),

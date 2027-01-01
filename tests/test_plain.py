@@ -72,6 +72,12 @@ try:
         tab.pump(0.4)
     said["there"] = js("document.querySelector('.shop-room h1')?.textContent || ''")
     look("models")
+    if ready:
+        if js("Boolean([...document.querySelectorAll('.finder button')].find((b) => b.textContent.trim() === 'Find my best model'))"):
+            press(".finder button", "Find my best model")
+        js("document.querySelector('.finder').scrollIntoView()")
+        look("finder")
+        said["helper"] = js("(() => { const box = document.querySelector('.finder details.more-engines'), label = [...document.querySelectorAll('.finder label')].filter((l) => l.textContent.includes('guesses ahead')); return [label.length, Boolean(box && label[0] && box.contains(label[0])), Boolean(box?.open), Boolean(label[0]?.querySelector('input').checked)]; })()")
     go("Image")
     look("image")
     if ready:
@@ -131,6 +137,7 @@ class SimpleView(unittest.TestCase):
     def test_an_answer_that_failed_offers_what_helps(self):
         said = self.walk(True)
         self.assertEqual((said["first"], said["folded"], said["asked"], said["there"]), ("", True, ["a" * 16], "Models"))
+        self.assertEqual(said["helper"], [1, True, False, True], "the technical choice is folded away, and stays on")
 
 
 class Names(unittest.TestCase):

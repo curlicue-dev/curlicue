@@ -943,6 +943,51 @@ class Waiting(unittest.TestCase):
         said = self.toy("""const t = TOYS.patience.make(900, 600), seen = []; let up = 0; for (let k = 0; k < 60 * 400; k++) { frame(t); const n = t.now(); if (seen[seen.length - 1] !== n.state) seen.push(n.state); up = Math.max(up, n.up); if (seen.length > 3) break; } return [seen, up];""")
         self.assertEqual(said, [["deal", "play", "fly", "deal"], 52])
 
+    def test_solitaire_by_hand(self):
+        """A robot clicks what the hint says until the game is won; then cards are pulled, a wrong place refuses them, and undo brings all back."""
+        said = self.toy("""const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), out = { won: 0, stuck: 0, moves: 0 }; localStorage.removeItem('toy-patience');
+            const calm = (t) => { for (let k = 0; k < 400 && t.now().state === 'deal'; k++) frame(t); for (let k = 0; k < 30; k++) frame(t); };
+            const count = (t) => t.now().cards.map((c) => c.slice(0, 3).join()).sort().join(' ');
+            for (let n = 0; n < 6; n++) { const t = TOYS.patience.make(900, 600); frame(t); t.poke(0, 0); calm(t); let tries = 0;
+                while (tries++ < 700) { const s = t.now(); if (s.state === 'fly' || s.ending) break; const m = s.help; if (!m) { out.stuck++; break; } const before = s.past; if (m.from === 'stock') t.poke(s.cards.length && t.now().spots[0][0], s.top); else t.move(m); for (let k = 0; k < 14; k++) frame(t); if (t.now().past !== before + 1 && !t.now().ending && t.now().state === 'play') { out.refused = [m, before, t.now().past]; break; } out.moves++; }
+                for (let k = 0; k < 9000 && t.now().ending && t.now().state !== 'fly'; k++) frame(t); if (t.now().state === 'fly') { out.won++; out.up = t.now().up; out.row = t.now().row; } }
+            out.best = localStorage.getItem('toy-patience'); return out;""")
+        self.assertNotIn("refused", said, said)
+        self.assertGreaterEqual(said["won"], 1, said)
+        self.assertEqual((said["won"] + said["stuck"], said["up"], said["row"], said["best"]), (6, 52, 1, "1"), said)
+
+    def test_solitaire_pulls_and_undoes(self):
+        said = self.toy("""const t = TOYS.patience.make(900, 600), out = {}; t.poke(0, 0); for (let k = 0; k < 400 && t.now().state === 'deal'; k++) frame(t); for (let k = 0; k < 60; k++) frame(t);
+            const all = () => t.now().cards.map((c) => c.map((v) => (typeof v === 'number' ? Math.round(v) : v)).join()).join(' '), first = all(), at = (c) => [c[3], c[4]], open = () => t.now().cards.filter((c) => c[2]);
+            const pull = (a, b) => { const m = { x: a[0], y: a[1], down: true }; frame(t, m); t.poke(...a); for (let k = 1; k <= 8; k++) frame(t, { x: a[0] + (b[0] - a[0]) * k / 8, y: a[1] + (b[1] - a[1]) * k / 8, down: true }); frame(t, { x: b[0], y: b[1], down: false }); for (let k = 0; k < 60; k++) frame(t); };
+            const press = (id) => { const b = t.now().buttons.find((k) => k[0] === id); t.poke(b[1], b[2]); for (let k = 0; k < 60; k++) frame(t); };
+            pull(at(open()[0]), [at(open()[0])[0], 260]); out.nowhere = all() === first && t.now().past === 0;
+            for (let n = 0; n < 40 && !out.pulled; n++) { const cards = open(), piles = cards.filter((c) => c[4] > t.now().top + 60); for (const c of cards) for (const d of piles) if (!out.pulled && c !== d && d[1] === c[1] + 1 && d[0] % 2 !== c[0] % 2 && Math.abs(c[3] - d[3]) > 20 && (c[4] > t.now().top + 60 || n && !cards.some((o) => o[4] < t.now().top + 60 && o[3] > c[3] && o[3] < c[3] + 45))) { const before = all(), past = t.now().past; pull(at(c), [d[3], d[4] + 30]); if (t.now().past === past + 1) { const now = t.now().cards.find((k) => k[0] === c[0] && k[1] === c[1]); out.pulled = Math.round(Math.abs(now[3] - d[3])); press('undo'); out.undone = all() === before; } } if (!out.pulled) t.poke(t.now().spots[0][0], t.now().top); for (let k = 0; k < 60; k++) frame(t); }
+            while (t.now().past) press('undo'); out.start = all() === first; press('hint'); out.hint = Boolean(t.now().hint) || t.now().note.startsWith('No easy'); return out;""")
+        self.assertEqual(said, {"nowhere": True, "pulled": 0, "undone": True, "start": True, "hint": True})
+
+    def test_the_right_button_speeds_up(self):
+        """Ten toys run faster while the right button is held, or a finger. The left button only clicks."""
+        said = self.js("""(async () => { const { rushing } = await import('/js/toybox.js'), { TOYS } = await import('/js/toys.js');
+            return [rushing(null), rushing({ down: true }), rushing({ right: true }), rushing({ down: true, touch: true }),
+                ['pipes', 'flap', 'cars', 'guess', 'corner', 'spiro', 'opening', 'airport', 'pendulums', 'train'].filter((n) => !/hold the right button/i.test(TOYS[n].hint))]; })()""")
+        self.assertEqual(said, [False, False, True, True, []])
+
+    def test_the_clicker(self):
+        said = self.toy("""const C = await import('/js/clicker_toy.js'), { state } = await import('/js/state.js'), real = Date.now, out = {}; let now = real(); Date.now = () => now; localStorage.removeItem('toy-clicker-save'); localStorage.removeItem('toy-clicker');
+            const live = (t, s) => { for (let k = 0; k < s * 60; k++) { now += 16.7; frame(t); } }, at = (t, id) => t.now().rows.find((r) => r[0] === id).slice(1, 3);
+            try { let t = TOYS.clicker.make(900, 570); live(t, 20); out.alone = [t.now().mine, t.now().game.total > 400, localStorage.getItem('toy-clicker-save')];
+                t.poke(...t.now().acorn); out.first = [t.now().mine, t.now().game.acorns]; for (let k = 0; k < 14; k++) t.poke(...t.now().acorn); t.poke(...at(t, 'squirrel')); out.bought = [t.now().game.own.squirrel, t.now().game.acorns, t.now().rate]; t.poke(...at(t, 'squirrel')); out.poor = t.now().game.own.squirrel;
+                live(t, 10); out.earned = Math.round(t.now().game.acorns * 10) / 10; live(t, 9); t = TOYS.clicker.make(900, 570); out.kept = t.now().game.own.squirrel; const before = t.now().game.acorns; now += 3600e3; t = TOYS.clicker.make(900, 570); out.hour = Math.round(t.now().game.acorns - before); now += 90 * 3600e3; const b2 = t.now().game.acorns; t = TOYS.clicker.make(900, 570); out.cap = Math.round(t.now().game.acorns - b2); now -= 5000e3; frame(t); out.back = t.now().game.acorns >= b2;
+                const rich = { ...C.fresh(), acorns: 3e7, total: 2.8e7, ever: 2.8e7, at: now }; rich.own.squirrel = 9; localStorage.setItem('toy-clicker-save', JSON.stringify(rich)); t = TOYS.clicker.make(900, 570); const r9 = t.now().rate; t.poke(...at(t, 'squirrel')); out.double = Math.round(t.now().rate / r9 * 100) / 100; frame(t); const plant = t.now().buttons[0]; t.poke(plant[1], plant[2]); out.asked = t.now().game.seeds; frame(t); t.poke(...t.now().buttons[0].slice(1)); out.forest = [t.now().game.seeds, t.now().game.acorns, t.now().game.ever > 2.7e7]; t.poke(...t.now().acorn); out.better = Math.round(t.now().game.acorns * 10) / 10;
+                state.private = true; const kept = localStorage.getItem('toy-clicker-save'); live(t, 10); out.private = localStorage.getItem('toy-clicker-save') === kept; state.private = false;
+                localStorage.setItem('toy-clicker-save', '{"acorns":"x"}'); out.broken = TOYS.clicker.make(900, 570).now().mine; out.words = [999, 1234.5, 1.5e6, 2e9].map((n) => C.many(n));
+                let g = C.fresh(), s = 0; const when = {}; while (s < 6 * 3600 && !when.moon) { s++; const add = C.rate(g) + C.click(g) * 3; g.acorns += add; g.total += add; const ids = ['paw', ...Object.keys(C.HELPERS)], can = ids.filter((id) => C.cost(g, id) <= g.acorns).pop(); if (can) { g.acorns -= C.cost(g, can); if (can === 'paw') g.paw++; else { g.own[can]++; when[can] ||= Math.round(s / 60); } } } out.when = when;
+            } finally { Date.now = real; state.private = false; localStorage.removeItem('toy-clicker-save'); localStorage.removeItem('toy-clicker'); } return out;""")
+        when = said.pop("when")
+        self.assertEqual(said, {"alone": [False, True, None], "first": [True, 1], "bought": [1, 0, 0.2], "poor": 1, "earned": 2, "kept": 1, "hour": 720, "cap": 5760, "back": True, "double": 2.22, "asked": 0, "forest": [3, 0, True], "better": 1.3, "private": True, "broken": False, "words": ["999", "1,234", "1.50 million", "2.00 billion"]})
+        self.assertTrue(list(when) == sorted(when, key=when.get) and when["oak"] <= 12 and 20 <= when["moon"] <= 240, when)
+
     def test_the_buttons_of_the_mouse(self):
         said = self.js("""(async () => { const { listen } = await import('/js/toybox.js'), c = document.createElement('canvas'), log = []; document.body.append(c); c.setPointerCapture = () => {}; let mouse = null;
             listen(c, () => ({ x: 1, y: 2 }), (m) => { mouse = m; }, () => ({ poke: () => log.push('poke'), second: () => log.push('second') })); const say = (kind, button, buttons) => { const e = kind.startsWith('pointer') ? new PointerEvent(kind, { button, buttons, pointerId: 1, pointerType: 'mouse' }) : new MouseEvent(kind, { button, buttons }); c.dispatchEvent(e); log.push(mouse && `${mouse.down ? 'L' : '-'}${mouse.right ? 'R' : '-'}`); };

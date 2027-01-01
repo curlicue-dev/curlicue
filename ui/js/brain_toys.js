@@ -1,5 +1,5 @@
 // Toys with a real little neural network that learns while you watch. How a toy works is told at the top of toys.js.
-import { any, between, cells, COLOURS, disc, rgb, sparks, inked } from "./toybox.js";
+import { any, between, cells, COLOURS, disc, rgb, sparks, inked, rushing } from "./toybox.js";
 import { sfx } from "./sound.js";
 
 const clamp = (v, low, high) => Math.max(low, Math.min(high, v)), INK = "#858b92";
@@ -53,7 +53,7 @@ function flapToy(w, tall, under) {
   }
   return {
     frame(pen, dt, { mouse }) {
-      flash *= Math.exp(-dt * 5); if (pause) { pause += dt; if (pause > 0.7) { if (score >= 90) fresh(); else { generation++; birds = breed(birds, birth); begin(); } } } else for (let k = 0, n = mouse?.down ? 8 : 1; k < n && !pause; k++) tick(Math.min(0.02, dt));
+      flash *= Math.exp(-dt * 5); if (pause) { pause += dt; if (pause > 0.7) { if (score >= 90) fresh(); else { generation++; birds = breed(birds, birth); begin(); } } } else for (let k = 0, n = rushing(mouse) ? 8 : 1; k < n && !pause; k++) tick(Math.min(0.02, dt));
       pen.save(); pen.beginPath(); pen.rect(left, -tall / 2, wide, tall); pen.clip(); pen.globalAlpha = 0.16; pen.fillStyle = "#62b5e0"; for (let i = 0; i < 9; i++) { const x = left + (((i * wide * 0.17 - scroll * 0.25) % (wide * 1.4)) + wide * 1.4) % (wide * 1.4) - wide * 0.2; pen.fillRect(x, tall * (0.47 - 0.1 - (i * 37 % 11) * 0.02), wide * 0.1, tall * 0.5); }
       pen.globalAlpha = 1; for (const p of pipes) for (const s of [-1, 1]) { const y = p.y + s * p.gap / 2, far = s * tall; pen.fillStyle = "#5da05a"; pen.fillRect(p.x - pipeW * 0.44, Math.min(y, far), pipeW * 0.88, Math.abs(far - y)); pen.fillStyle = "#8fcf86"; pen.fillRect(p.x - pipeW * 0.34, Math.min(y, far), pipeW * 0.13, Math.abs(far - y)); pen.fillStyle = "#74bb6e"; pen.beginPath(); pen.roundRect(p.x - pipeW * 0.54, s > 0 ? y : y - tall * 0.035, pipeW * 1.08, tall * 0.035, tall * 0.006); pen.fill(); } pen.fillStyle = "#6b5a44"; pen.fillRect(left, tall * 0.47, wide, tall * 0.03);
       for (const b of [...birds.filter((o) => o !== leader), leader]) { if (!b.on) continue; pen.save(); pen.translate(X, b.y); pen.rotate(clamp(b.v / tall * 0.8, -0.5, 0.9)); pen.globalAlpha = b === leader ? 1 : 0.3; pen.fillStyle = b === leader ? "#ffd166" : `hsl(${b.hue} 70% 62%)`; disc(pen, 0, 0, r); if (b === leader) { pen.fillStyle = "#f0584a"; pen.beginPath(); pen.moveTo(r * 0.8, -r * 0.2); pen.lineTo(r * 1.6, r * 0.1); pen.lineTo(r * 0.8, r * 0.4); pen.fill(); pen.fillStyle = "#fff"; disc(pen, r * 0.4, -r * 0.35, r * 0.32); pen.fillStyle = "#17191d"; disc(pen, r * 0.5, -r * 0.35, r * 0.16); pen.fillStyle = "#fff1c9"; pen.beginPath(); pen.ellipse(-r * 0.4, r * 0.1 - b.flap * r * 0.5, r * 0.6, r * 0.35, -b.flap, 0, 6.2832); pen.fill(); } pen.restore(); }
@@ -81,7 +81,7 @@ function carToy(w, tall, under) {
   }
   return {
     frame(pen, dt, { mouse }) {
-      if (pause) { pause += dt; if (pause > 0.8) { generation++; if (leader.fit >= 3) lay(); cars = breed(cars, birth); begin(); } } else for (let k = 0, n = mouse?.down ? 4 : 1; k < n && !pause; k++) tick(Math.min(0.02, dt));
+      if (pause) { pause += dt; if (pause > 0.8) { generation++; if (leader.fit >= 3) lay(); cars = breed(cars, birth); begin(); } } else for (let k = 0, n = rushing(mouse) ? 4 : 1; k < n && !pause; k++) tick(Math.min(0.02, dt));
       pen.drawImage(road, cx - wide / 2, -tall / 2, wide, tall); if (leader.on) { pen.strokeStyle = "#ffd166"; pen.globalAlpha = 0.45; pen.lineWidth = 1.4; pen.beginPath(); eyes.forEach((e, i) => { pen.moveTo(leader.x + cx, leader.y); pen.lineTo(leader.x + cx + Math.cos(leader.a + e) * leader.see[i] * reach, leader.y + Math.sin(leader.a + e) * leader.see[i] * reach); }); pen.stroke(); }
       const long = tall * 0.036, thick = tall * 0.019; for (const c of [...cars.filter((o) => o !== leader), leader]) { pen.save(); pen.translate(c.x + cx, c.y); pen.rotate(c.a); pen.globalAlpha = c.on ? (c === leader ? 1 : 0.6) : 0.13; pen.fillStyle = c === leader ? "#ffd166" : `hsl(${c.hue} 65% 60%)`; pen.fillRect(-long / 2, -thick / 2, long, thick); pen.fillStyle = "#17191d"; pen.fillRect(long * 0.05, -thick * 0.36, long * 0.18, thick * 0.72); pen.restore(); } pen.globalAlpha = 1; bits.draw(pen, dt);
       if (under) { below(pen, w, tall, under, `Generation ${generation}`, `${cars.filter((c) => c.on).length} driving`, leader.net, ["left", "", "ahead", "", "right", "speed"], [{ data: chart.mean, colour: "#4668d6", alpha: 0.7 }, { data: chart.best, colour: "#ffd166" }], `Laps, now ${leader.fit.toFixed(1)}`); return; }
@@ -126,7 +126,7 @@ function guessToy(w, tall) {
   const teach = (end) => { const from = line[end - 1], out = net.run(line.slice(end - PAST, end).map((v) => (v - from) * 1.5)), wrong = new Float32Array(AHEAD); for (let k = 0; k < AHEAD; k++) wrong[k] = out[k] - (line[end + k] - from); net.learn(wrong); };
   return {
     frame(pen, dt, { mouse }) {
-      clock += dt; due += dt * (mouse?.down ? 60 : 17); while (due >= 1) { due--; line.push(signal(t++)); if (line.length > 420) line.shift(); guesses = guesses.map((g) => ({ ...g, age: g.age + 1 })).filter((g) => g.age < SHOW); const old = guesses.find((g) => g.age === AHEAD); if (old) { let sum = 0; for (let k = 0; k < AHEAD; k++) sum += Math.abs(old.to[k] - line[line.length - AHEAD + k]); const e = sum / AHEAD; off.push(e); if (off.length > 700) off.shift(); close += ((e < 0.09 ? 1 : 0) - close) * 0.06; if (e < 0.05) sfx.chime(Math.floor((line.at(-1) + 1) * 5), 0.06); } const from = line.at(-1), out = net.run(line.slice(-PAST).map((v) => (v - from) * 1.5)); guesses.push({ age: 0, to: Array.from(out, (v) => v + from) }); }
+      clock += dt; due += dt * (rushing(mouse) ? 60 : 17); while (due >= 1) { due--; line.push(signal(t++)); if (line.length > 420) line.shift(); guesses = guesses.map((g) => ({ ...g, age: g.age + 1 })).filter((g) => g.age < SHOW); const old = guesses.find((g) => g.age === AHEAD); if (old) { let sum = 0; for (let k = 0; k < AHEAD; k++) sum += Math.abs(old.to[k] - line[line.length - AHEAD + k]); const e = sum / AHEAD; off.push(e); if (off.length > 700) off.shift(); close += ((e < 0.09 ? 1 : 0) - close) * 0.06; if (e < 0.05) sfx.chime(Math.floor((line.at(-1) + 1) * 5), 0.06); } const from = line.at(-1), out = net.run(line.slice(-PAST).map((v) => (v - from) * 1.5)); guesses.push({ age: 0, to: Array.from(out, (v) => v + from) }); }
       for (let k = 0; k < 3; k++) { for (let i = 0; i < 12; i++) teach(PAST + Math.floor(Math.random() * (line.length - PAST - AHEAD + 1))); net.step(0.004, 12); }
       const seen = line.slice(-SHOW), y = (v) => mid - clamp(v, -1.5, 1.5) * high, slide = -due * step, stroke = (points, colour, thick, alpha) => { pen.globalAlpha = alpha; pen.strokeStyle = colour; pen.lineWidth = thick; pen.beginPath(); points.forEach((p) => pen.lineTo(...p)); pen.stroke(); }; pen.lineJoin = pen.lineCap = "round"; const thick = Math.max(1.6, tall * 0.0065); pen.save(); pen.beginPath(); pen.rect(left, -tall / 2, wide, tall); pen.clip();
       const now = X(SHOW - 1) + slide; pen.globalAlpha = 0.1; pen.fillStyle = "#ffb27a"; pen.fillRect(now, mid - high * 1.55, wide, high * 3.1); pen.globalAlpha = 0.3; pen.strokeStyle = INK; pen.lineWidth = 1; pen.setLineDash([4, 6]); pen.beginPath(); pen.moveTo(now, mid - high * 1.55); pen.lineTo(now, mid + high * 1.55); pen.stroke(); pen.setLineDash([]);
@@ -139,8 +139,8 @@ function guessToy(w, tall) {
 }
 
 export const BRAINS = {
-  flap: { name: "Bird school", hint: "50 birds learn to fly. The best ones get children. Hold to go faster, click to start again.", make: upright(flapToy) },
-  cars: { name: "Driving school", hint: "Cars learn to drive with five feelers. Hold to go faster, click for a new track and new brains.", make: upright(carToy) },
+  flap: { name: "Bird school", hint: "50 birds learn to fly. The best ones get children. Hold the right button to go faster, click to start again.", make: upright(flapToy) },
+  cars: { name: "Driving school", hint: "Cars learn to drive with five feelers. Hold the right button to go faster, click for a new track and new brains.", make: upright(carToy) },
   border: { name: "Colour borders", hint: "It learns which colour belongs where. Click to add dots.", make: upright(borderToy) },
-  guess: { name: "Fortune teller", hint: "It guesses how the line goes on. Click for another line, hold to go faster.", make: inked(guessToy) },
+  guess: { name: "Fortune teller", hint: "It guesses how the line goes on. Click for another line, hold the right button to go faster.", make: inked(guessToy) },
 };

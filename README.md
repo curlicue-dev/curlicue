@@ -97,7 +97,7 @@ These are tokens a second. A token is about three quarters of a word. Your compu
 | **From any program** | Mark text anywhere, hold Ctrl and press C twice. It opens in Curlicue: explain it, fix the writing, make it shorter, write a reply. Off until you switch it on, and a single copy is never read |
 | **Tools in Chat** | Recipes you cook from, with timers. Quizzes, charts, maps, checklists, small apps, and Python that runs in a sandbox. Each one is a switch |
 | **Image** | Make pictures, change a picture or only a part of it, and make short videos |
-| **Agent** | Describe a program. It asks what it needs to know, shows a plan, writes tests, and codes until they pass. Everything can be undone |
+| **Agent** | Describe a program. It asks what it needs to know, shows a plan, writes tests, and codes until they pass. Everything can be undone, and **Run** tries the result right there |
 | **Code** | Changes a project that you have already, step by step, with [opencode](https://opencode.ai) as its engine |
 | **Computer** | Does things on this computer for you: finds, sorts and changes files, runs commands, opens programs. It asks before it changes anything outside of its own folder |
 | **Tasks** | Something at a set time: the morning news, a page to watch, a price to write down each day |

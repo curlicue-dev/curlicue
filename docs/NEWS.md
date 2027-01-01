@@ -2,6 +2,20 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.45.0
+
+### New
+
+- **Run and Stop for the Agent.** A button in the corner runs what was made: a page right there in the window, or a Python program with its output and a line to type in. The Agent names the file to run, and you can choose another. Pages have no internet and programs run in the sandbox.
+- **Acorn clicker**, a new toy. Click, hire squirrels, build barns, and come back later: it goes on for up to 8 hours while Curlicue is closed.
+- **Solitaire can be played.** Click it for a deal that can be won. Pull the cards or click them, with Undo and Hint.
+
+### Better
+
+- **Find my best model no longer hangs** at "Looking at your computer" in Simple. That happened to everybody who had Curlicue before the choice between Simple and Advanced.
+- **Toys that only speed up do it with the right button**, so a click no longer does two things. On a phone you hold as before.
+- **Simple asks less**: the technical choice about helpers is under "More options".
+
 ## 1.44.0
 
 ### Better

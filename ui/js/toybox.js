@@ -76,7 +76,7 @@ function saving() {
 }
 
 /** The games that count something, and what. */
-const COUNTS = { pinball: "points", pegshooter: "points", run: "acorns", stack: "floors", tetris: "lines", sandtetris: "grains", chain: "%", merge: "points", slice: "points", hole: "points", bricks: "bricks in a row", swing: "levels in a row", space: "points", match: "points", hands: "wins in a row", blackjack: "chips", poker: "chips", lastleaf: "wins in a row", pool: "wins in a row", curldle: "words in a row", mahjong: "boards cleared", cupboard: "cupboards in one go", golf: "strokes for nine holes", guard: "waves", slingshot: "levels in a row", pins: "levels in a row", curllion: "points" };
+const COUNTS = { clicker: "acorns", patience: "wins in a row", pinball: "points", pegshooter: "points", run: "acorns", stack: "floors", tetris: "lines", sandtetris: "grains", chain: "%", merge: "points", slice: "points", hole: "points", bricks: "bricks in a row", swing: "levels in a row", space: "points", match: "points", hands: "wins in a row", blackjack: "chips", poker: "chips", lastleaf: "wins in a row", pool: "wins in a row", curldle: "words in a row", mahjong: "boards cleared", cupboard: "cupboards in one go", golf: "strokes for nine holes", guard: "waves", slingshot: "levels in a row", pins: "levels in a row", curllion: "points" };
 const LOW = ["golf"];                                             // fewer is better there
 /** The best that the person has reached in a game. A toy only offers what was played by hand from the start: what it reaches by itself is never kept. In private mode nothing is kept either. */
 export function scores(name) {
@@ -153,6 +153,8 @@ export function seat() {
   };
 }
 
+/** Toys that only speed up do so with the right button, so that a click never does two things. A finger has one way to hold, so it does it too. */
+export const rushing = (mouse) => Boolean(mouse?.right || (mouse?.touch && mouse.down));
 /** Tells a toy about the mouse. The left button pokes and holds, the right one calls the toy's own second(), if it has one, also while the left one is held.
  * set gets { x, y, down, right, touch }, or null when the mouse has left or the finger is up. */
 export function listen(canvas, place, set, toy, first = () => {}) {

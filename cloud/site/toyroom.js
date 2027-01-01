@@ -6,11 +6,11 @@ import { find, groups, inGroup, isLoved, keepGroup, lastGroup, love } from "./js
 import { lucky, TOYS } from "./js/toys.js";
 
 // The toys say what to do with a mouse. Here it is a finger
-const tap = (text) => String(text).replace(/\bA click\b/g, "A tap").replace(/\bClick\b/g, "Tap").replace(/\bCLICK\b/g, "TAP").replace(/\bclick/g, "tap").replace(/\b(your|the) mouse\b/gi, (m) => (m[0] < "a" ? "Your finger" : "your finger"));
+const tap = (text) => String(text).replace(/\b(hold) the right button\b/gi, "$1").replace(/\bA click\b/g, "A tap").replace(/\bClick\b/g, "Tap").replace(/\bCLICK\b/g, "TAP").replace(/\bclick/g, "tap").replace(/\b(your|the) mouse\b/gi, (m) => (m[0] < "a" ? "Your finger" : "your finger"));
 for (const name of ["fillText", "strokeText", "measureText"]) { const real = CanvasRenderingContext2D.prototype[name]; CanvasRenderingContext2D.prototype[name] = function (text, ...rest) { return real.call(this, /click|mouse/i.test(text) ? tap(text) : text, ...rest); }; }
 const HINTS = { water: "Push it with your finger, hold to suck it up, tap to splash.", run: "Hold the screen or the arrow to run. A longer press on Jump jumps higher.", fractal: "Hold to dive in where your finger is. Left alone, it finds its own way.", tetris: "It plays by itself. Tap the board to play your own game: then a tap turns the piece.", sandtetris: "One colour from wall to wall disappears. Tap the board to play your own game: then a tap turns the piece." };
 /** Buttons for what needs keys or a second mouse button on the PC: [sign, what it does, the key, or "second" or "right"]. */
-const BLOCKS = [["prev", "Left", "a"], ["again", "Turn", "w"], ["next", "Right", "d"], ["down", "Drop", "s"]], PADS = { tetris: BLOCKS, sandtetris: BLOCKS, run: [["prev", "Back", "a"], ["next", "Run", "d"], ["up", "Jump", " "]], water: [["spark", "Shake", "second"]], fractal: [["back", "Zoom out", "right"]] };
+const BLOCKS = [["prev", "Left", "a"], ["again", "Turn", "w"], ["next", "Right", "d"], ["down", "Drop", "s"]], PADS = { tetris: BLOCKS, sandtetris: BLOCKS, run: [["prev", "Back", "a"], ["next", "Run", "d"], ["up", "Jump", " "]], water: [["spark", "Shake", "second"]], fractal: [["back", "Zoom out", "right"]], patience: [["up", "Send up", "second"]] };
 const WIDE = ["pool", "golf", "guard"];                         // these lie on their side
 const may = soundChoice("toys-sound", false);                    // off at first: a phone is often used among other people
 power.free = true;                                               // as sharp as the screen, until the phone cannot keep up

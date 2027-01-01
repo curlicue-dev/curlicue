@@ -1,0 +1,152 @@
+"""Run and Stop in the corner of the Agent: which file it is, a page that works but reaches nothing of ours, and a program that asks and is stopped."""
+import http.client
+import json
+import os
+import shutil
+import tempfile
+import time
+import unittest
+import uuid
+from pathlib import Path
+from unittest import mock
+
+import tests.helpers                                        # noqa: F401  (sets the import path)
+import config
+import main
+from harness import tryout
+from harness.pages import PageResult, _Browser, _Tab
+
+PAGE = """<!doctype html><html><head><title>Mine</title><link rel="stylesheet" href="/style.css"></head><body><a href="second.html">more</a><script type="module">
+import { two } from "./part.js";
+const out = { two, colour: getComputedStyle(document.body).color, data: (await (await fetch("data.json")).json()).n };
+localStorage.setItem("best", 7); out.kept = localStorage.getItem("best");
+const closed = async (work) => { try { await work(); return false; } catch { return true; } };
+out.api = await closed(() => fetch("/api/everything").then((r) => { if (!r.ok) throw 1; }));
+out.web = await closed(() => fetch("https://example.com/"));
+out.parent = await closed(async () => parent.document.title);
+alert(JSON.stringify(out));
+</script></body></html>"""
+
+
+class Which(unittest.TestCase):
+    def test_the_file_to_run(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            put = lambda name, text="": ((root / name).parent.mkdir(parents=True, exist_ok=True), (root / name).write_text(text, "utf-8"))
+            job = {"folder": str(root)}
+            self.assertEqual(tryout.chosen(job), ("", []))
+            put("tests/test_a.py", "if __name__ == '__main__': pass")
+            put("helper.py", "x = 1")
+            self.assertEqual(tryout.chosen(job)[0], "helper.py")         # the only one
+            put("make.py", "if __name__ == '__main__':\n    print(1)")
+            self.assertEqual(tryout.chosen(job), ("make.py", ["make.py"]))
+            put("about.html")
+            put("pages/index.html")
+            put("index.html")
+            self.assertEqual(tryout.chosen(job), ("index.html", ["index.html", "about.html", "make.py", "pages/index.html"]))
+            self.assertEqual(tryout.chosen({**job, "run_file": "`.\\make.py`"})[0], "make.py")      # as a model may write it
+            self.assertEqual(tryout.chosen({**job, "run_file": "gone.py"})[0], "index.html")
+            self.assertEqual(tryout.chosen({**job, "run_file": "make.py"}, "about.html")[0], "about.html")
+            self.assertEqual(tryout.chosen({**job, "run_file": "../secret.py"})[0], "index.html")
+
+
+@unittest.skipUnless(config.EDGE.exists(), "needs Edge")
+class InTheCorner(unittest.TestCase):
+    def setUp(self):
+        box = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(box.cleanup)
+        self.root = config.PROJECTS_DIR / f"_test-{uuid.uuid4().hex[:8]}"
+        self.root.mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, self.root, True)
+        for name, text in (("index.html", PAGE), ("style.css", "body { color: rgb(1, 2, 3) }"), ("part.js", "export const two = 2;"), ("data.json", '{"n": 5}'), ("second.html", "<script>alert('second page')</script>"),
+                           ("ask.py", "name = input('Name? ')\nprint('Hello ' + name)\nif __name__ == '__main__':\n    import time\n    while name == 'stay': time.sleep(0.1)\n")):
+            (self.root / name).write_text(text, "utf-8")
+        for change in (mock.patch.object(config, "TALKS_DIR", Path(box.name) / "talks"), mock.patch.object(tryout.Tryout, "visible", False)):
+            change.start()
+            self.addCleanup(change.stop)
+        harness = main.Harness(Path(box.name) / "w.db", port=0)
+        self.addCleanup(harness.stop)
+        self.centre = harness.centre
+        harness.start()
+        harness.store.set_settings({"toured": True, "simple": False})
+        self.job = harness.store.add_job("A page", self.root, persistence="normal", environment="")
+        harness.store.update_job(self.job, state="finished", title="A page")
+        harness.engine.job_id = self.job
+        site = type("Site", (), {"origin": f"http://{self.centre.address}"})
+        browser = _Browser(site.origin, (1300, 900))
+        self.addCleanup(browser.close)
+        self.tab = _Tab(browser, PageResult(), site)
+        self.tab.open(self.centre.launch_address())
+        self.tab.pump(1)
+        self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Agent').click()")
+        self.tab.pump(1)
+
+    def js(self, code):
+        return self.tab.evaluate(code, 20)
+
+    def until(self, code, seconds=8):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end and not self.js(code):
+            self.tab.pump(0.1)
+        self.assertTrue(self.js(code), f"{code}\n{self.js('document.querySelector(`.try-room`)?.innerText')}\n{self.tab.result.errors}")
+
+    def shot(self, name):
+        if os.environ.get("SHOT"):
+            self.tab.screenshot(Path(os.environ["SHOT"]) / name)
+
+    def get(self, path, host=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.centre.server_address[1], timeout=5)
+        connection.request("GET", path, headers={"Host": host or self.centre.address})
+        answer = connection.getresponse()
+        answer.read()
+        connection.close()
+        return answer.status
+
+    def test_a_page_runs_and_reaches_only_its_own_files(self):
+        self.until("document.querySelector('.try-go')?.textContent === 'Run'")
+        self.shot("corner.png")
+        self.js("window.told = []; addEventListener('message', (e) => e.data?.curlicue?.alert && told.push(e.data.curlicue.alert)); document.querySelector('.try-go').click()")
+        self.until("told.length === 1")
+        self.assertEqual(json.loads(self.js("told[0]")), {"two": 2, "colour": "rgb(1, 2, 3)", "data": 5, "kept": "7", "api": True, "web": True, "parent": True})
+        self.assertEqual(self.js("document.querySelector('.try-go').textContent"), "Stop")
+        self.shot("corner-page.png")
+        address = self.centre.tryout.now["address"]
+        secret = address.rpartition("/")[0]
+        self.assertEqual([self.get(p) for p in (address, f"{secret}/second.html", f"{secret}/../../main.py", f"{secret}/%2e%2e/x", f"{secret}/C:/Windows/win.ini", "/run/wrong/index.html", "/api/everything")], [200, 200, 404, 404, 404, 404, 403])
+        self.assertEqual(self.get(address, host="example.com"), 403)
+        self.js("document.querySelector('.try-go').click()")
+        self.until("document.querySelector('.try-go').textContent === 'Run' && document.querySelector('.try-room').hidden")
+        self.assertEqual(self.get(address), 404)                 # the secret is worth nothing any more
+
+    def test_a_program_asks_and_is_stopped(self):
+        run = lambda: self.js("(() => { document.querySelector('.try-corner .pick').click(); [...document.querySelectorAll('.try-corner [role=option]')].find((o) => o.textContent.includes('ask.py')).click(); })()")
+        answer = lambda text: self.js(f"(() => {{ const line = document.querySelector('.try-place input'); line.value = '{text}'; line.form.requestSubmit(); }})()")
+        self.until("!!document.querySelector('.try-corner .pick')")
+        run()
+        self.until("document.querySelector('.try-output')?.textContent.includes('Name?')", 20)
+        answer("Ada")
+        self.until("document.querySelector('.try-output').textContent.includes('Hello Ada') && document.querySelector('.try-go').textContent === 'Run'", 20)
+        self.shot("corner-program.png")
+        self.assertEqual(self.centre.store.job(self.job)["run_file"], "ask.py")
+        self.js("document.querySelector('.try-room [aria-label=\"Stop and close\"]').click()")
+        self.until("document.querySelector('.try-room').hidden && document.querySelector('.try-go').title === 'Run ask.py'")
+        self.js("document.querySelector('.try-go').click()")
+        self.until("document.querySelector('.try-output')?.textContent.includes('Name?')", 20)
+        answer("stay")
+        self.until("document.querySelector('.try-output').textContent.includes('Hello stay')", 20)
+        thread = self.centre.tryout.program.thread
+        self.js("document.querySelector('.try-go').click()")
+        self.until("document.querySelector('.try-room').hidden", 15)
+        self.assertFalse(thread.is_alive())
+
+    def test_the_agent_gets_its_folder_back(self):
+        self.centre.store.update_job(self.job, state="working")
+        job = self.centre.store.job(self.job)
+        with self.assertRaisesRegex(Exception, "Pause it first"):
+            self.centre.tryout.start(job, "ask.py", busy=True)
+        self.centre.tryout.start(job, "index.html", busy=True)   # looking at a page disturbs nobody
+        self.assertEqual(self.centre.tryout.now["state"], "on")
+
+
+if __name__ == "__main__":
+    unittest.main()
