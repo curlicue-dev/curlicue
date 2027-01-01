@@ -16,7 +16,9 @@
   };
   const fail = (message) => { throw new Error(message); };
   // Checks of values do not stop the test: the ones after it run too, and all their real values are reported. Whoever has to find the mistake then need not work them out.
-  let wrong = [], right = 0;
+  let wrong = [], right = 0, stopped = new Set();
+  // MEASURED: an email field without novalidate cost 15 minutes. The browser stopped the form itself, the code never ran, and the text of the test before was still there.
+  const watch = (page) => page.addEventListener("invalid", (e) => { const f = e.target; stopped.add(`${f.id ? "#" + f.id : f.name ? `[name=${f.name}]` : f.localName} ("${f.validationMessage}")`); }, true);
   const line = (error) => /([\w.-]+\.js):(\d+)/.exec((error && error.stack || "").replace(/framework\.js:\d+/g, ""));
   const check = (good, message) => { if (good) right += 1; else if (wrong.length < 6) wrong.push(new Error(message())); };
   const CODES = { " ": "Space", Enter: "Enter", Escape: "Escape", ArrowUp: "ArrowUp", ArrowDown: "ArrowDown", ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight" };
@@ -55,6 +57,7 @@
       await ready;
       await new Promise((done) => setTimeout(done, 50));
       opened = frame.contentWindow;
+      watch(opened);
       return opened;
     },
   });
@@ -85,16 +88,18 @@
       if (!tests.length) this.results.push({ name: "the test file", ok: false, error: "it defines no tests. " + this.loadErrors.join(" | ") });
       for (const { name, run } of tests) {
         let timer;
-        wrong = []; right = 0; opened = null;
+        wrong = []; right = 0; opened = null; stopped = new Set();
         try {
           await Promise.race([Promise.resolve().then(run), new Promise((_, no) => { timer = setTimeout(() => no(new Error("took longer than 5 seconds")), 5000); })]);
         } catch (error) { wrong.push(error); } finally { clearTimeout(timer); }
         const [first, ...more] = wrong.map((error) => { const at = line(error); return String(error && error.message || error) + (at ? ` (${at[1]} line ${at[2]})` : ""); });
         if (first === undefined) this.results.push({ name, ok: true });
-        else this.results.push({ name, ok: false, error: first + more.map((m) => `\n  Also in this test: ${m}`).join("") + (right ? `\n  ${right} other ${right === 1 ? "check was" : "checks were"} right` : "") });
+        else this.results.push({ name, ok: false, error: first + more.map((m) => `\n  Also in this test: ${m}`).join("") + (right ? `\n  ${right} other ${right === 1 ? "check was" : "checks were"} right` : "")
+          + (stopped.size ? `\n  The browser stopped the form itself, because these fields are not valid: ${[...stopped].slice(0, 4).join(", ")}. No submit event came, so the code that checks the form never ran. If the page checks it with its own messages, the form needs novalidate.` : "") });
       }
       this.done = true;
     },
   };
+  watch(window);
   window.addEventListener("error", (e) => window.__harness.loadErrors.push(`${e.message || "could not load " + (e.target && (e.target.src || e.target.href))}`), true);
 })();

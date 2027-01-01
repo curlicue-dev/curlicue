@@ -57,6 +57,13 @@ class TheFolder(unittest.TestCase):
         self.assertEqual(index.find([("zebra", 1)], 2500), ([], []))
         self.assertEqual(Index([]).find([("rent", 1)], 2500), ([], []))
 
+    def test_extra_words_never_push_out_the_question(self):
+        """FOUND with a real model: small files that hold several of its extra words took all the room, and the passage with the rent was not there."""
+        small = [(f"note{n}.txt", "Miete Euro Monat Kosten payment amount price") for n in range(30)]
+        index = Index([("lease.txt", LEASE), *small])
+        chosen, _ = index.find([("How much is the rent and when is it due?", 1), ("Miete Euro Monat Kosten payment amount price", 0.4)], 1200)
+        self.assertIn("due on the third", " ".join(p for _, _, p in chosen))
+
     def test_only_what_changed_is_read_again(self):
         (self.place / "old" / "boiler.md").unlink()
         (self.place / "new.txt").write_text("The cellar key hangs in the kitchen.", "utf-8")

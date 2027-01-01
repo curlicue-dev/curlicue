@@ -226,6 +226,17 @@ class ClearPage(SandboxTest):
         wrong = "test('two', () => { start(); assertEqual(left, 9); });\n"
         self.assertFalse(passes_alone(keeper, f"// page: index.html\n{one}{wrong}", wrong))
 
+    def test_a_form_that_the_browser_stops_is_explained(self):
+        """MEASURED: 15 minutes went by because nobody saw that the browser itself had stopped an email field that was not right, so the code never ran."""
+        form = "<!doctype html><form id='f'%s><input type='email' id='mail'><button id='go'>Go</button></form><p id='said'></p><script>f.onsubmit = (e) => { e.preventDefault(); said.textContent = 'Invalid format'; };</script>"
+        code = "// page: index.html\ntest('it says so', () => { mail.value = 'nonsense'; click('#go'); assertEqual(said.textContent, 'Invalid format'); });\n"
+        self.space.write("index.html", form % "")
+        error = run_page_tests(self.space, {"t.js": code}).tests[0]["error"]
+        self.assertIn("The browser stopped the form itself", error)
+        self.assertIn("#mail", error)
+        self.space.write("index.html", form % " novalidate")
+        self.assertTrue(run_page_tests(self.space, {"t.js": code}).tests[0]["ok"])
+
     def test_a_page_can_be_opened_again(self):
         self.space.write("index.html", '<!DOCTYPE html><b id="best"></b><button id="up" onclick="up()">Up</button><script src="page.js"></script>')
         self.space.write("page.js", "let best = Number(localStorage.getItem('best') || 0); const show = () => { document.getElementById('best').innerText = best; };\n"

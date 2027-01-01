@@ -56,4 +56,8 @@ export function folderSheet(chosen, choose) {
 }
 
 /** Under an answer: where it looked. */
-export const folderSources = (f) => f && h("div", { class: "faint small from-folder" }, f.files.length ? [`From ${f.name}: `, ...f.files.map((name, i) => [h("button", { class: "quiet small", title: `Show ${name} in its folder`, onclick: () => post("folders", { do: "show", id: f.id, file: name }) }, name.split("/").at(-1))]).flat()] : `Nothing in ${f.name} fits the question`);
+export const folderSources = (f, text) => {
+  if (!f) return null;
+  const names = f.files.filter((n) => text.includes(n.split("/").at(-1))), files = names.length ? names : f.files.slice(0, 3);      // those that the answer names, or else where it looked first
+  return h("div", { class: "faint small from-folder" }, files.length ? [names.length ? `From ${f.name}:` : `Looked in ${f.name}:`, ...files.map((name, i) => [h("button", { class: "quiet small", title: `Show ${name} in its folder`, onclick: () => post("folders", { do: "show", id: f.id, file: name }) }, name.split("/").at(-1))]).flat()] : `Nothing in ${f.name} fits the question`);
+};

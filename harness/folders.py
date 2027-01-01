@@ -6,6 +6,7 @@ again when it is used, and only what is new or changed. PDFs are read in the win
 import base64
 import contextlib
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -29,6 +30,19 @@ SECRET = re.compile(r"(^|[-_. ])(passwords?|secrets?|credentials?|id_rsa|id_ed25
 FILES, LETTERS, ONE, BIGGEST, FOLDERS = 2000, 12_000_000, 400_000, 30 * 2**20, 30      # files of a folder, letters of all and of one, bytes of one, folders
 
 
+def _terms(text, asked=False):
+    """As in reading.py, and words of three letters too: in a whole folder "due" or "tax" can say a lot. asked: without the words that only make a question."""
+    words = [w for w in reading.WORD.findall(text.lower()) if len(w) == reading.SMALL and w.isascii() and w.isalpha()]
+    found = reading.terms(text) + words
+    if not asked:
+        return found
+    plain = {t for w in reading.WORD.findall(text.lower()) if w in reading.PLAIN for t in reading.terms(w)} | FILLING
+    return [t for t in found if t not in plain] or found
+
+
+FILLING = set("the and for are was you how who why all any can did does get got had has her him his its not now our out she too use way what when which will with your whom whose where there their they them this that".split())
+
+
 class Index:
     """Finds the passages that fit. The same way to rank as in reading.py, but ready for many questions."""
 
@@ -36,7 +50,7 @@ class Index:
         self.rows, self.sizes, self.terms = [], array("I"), defaultdict(lambda: array("I"))
         for name, text in texts:
             for n, piece in enumerate(reading.pieces(text)):
-                count = Counter(reading.terms(f"{Path(name).stem} {piece}" if not n else piece))
+                count = Counter(_terms(f"{Path(name).stem} {piece}" if not n else piece))
                 for term, many in count.items():
                     self.terms[term].extend((len(self.rows), many))
                 self.sizes.append(sum(count.values()))
@@ -45,17 +59,8 @@ class Index:
 
     def find(self, wanted, letters):
         """([(file, number, passage)] in the order of the documents, [files, the best first])."""
-        weight, scores = {}, defaultdict(float)
-        for words, much in wanted:
-            for term in reading.terms(words):
-                weight[term] = max(weight.get(term, 0), much * (0.25 if term.endswith("*") else 1))
-        for term, much in weight.items():
-            found = self.terms.get(term, ())
-            rare = math.log(1 + (len(self.rows) - len(found) / 2 + 0.5) / (len(found) / 2 + 0.5))
-            for at in range(0, len(found), 2):
-                i, many = found[at], found[at + 1]
-                scores[i] += much * rare * many * 2.2 / (many + 1.2 * (0.25 + 0.75 * self.sizes[i] / self.usual))
-        best = sorted(scores, key=lambda i: -scores[i])[:60]
+        own, every = self._best(wanted[:1]), self._best(wanted)
+        best = list(dict.fromkeys(i for pair in itertools.zip_longest(own, every) for i in pair if i is not None))[:60]      # what fits the question itself always gets in: words that a model added once pushed it out
         order, taken, left, files = [], set(), letters, []
         for place, i in enumerate(best):                         # around the best ones the sentence often goes on
             order += [i, *(j for j in (i + 1, i - 1) if place < 4 and 0 <= j < len(self.rows) and self.rows[j][0] == self.rows[i][0])]
@@ -66,6 +71,20 @@ class Index:
                 if self.rows[i][0] not in files:
                     files.append(self.rows[i][0])
         return [self.rows[i] for i in sorted(taken)], files
+
+    def _best(self, wanted):
+        """Numbers of passages, the best first."""
+        weight, scores = {}, defaultdict(float)
+        for words, much in wanted:
+            for term in _terms(words, asked=True):
+                weight[term] = max(weight.get(term, 0), much * (0.25 if term.endswith("*") else 1))
+        for term, much in weight.items():
+            found = self.terms.get(term, ())
+            rare = math.log(1 + (len(self.rows) - len(found) / 2 + 0.5) / (len(found) / 2 + 0.5))
+            for at in range(0, len(found), 2):
+                i, many = found[at], found[at + 1]
+                scores[i] += much * rare * many * 2.2 / (many + 1.2 * (0.25 + 0.75 * self.sizes[i] / self.usual))
+        return sorted(scores, key=lambda i: -scores[i])[:60]
 
 
 class Folders:

@@ -204,7 +204,7 @@ function entry(e, last, i) {
     called(e.calls),
     e.text && cite(h("div", { class: "prose" }, markdown(e.text, block, below)), e.search?.sources),
     busy && view.meter?.phase === "memory" && h("div", { class: "faint small typing" }, "Making a note"),
-    searched(e.search), wasRead(e.read), !state.private && folderSources(e.folder),
+    searched(e.search), wasRead(e.read), !state.private && folderSources(e.folder, e.text || ""),
     remembered(e.memory),
     !busy && trouble(e, last ? () => order("again", { id: current, model: picked, thinking: think(), search: online(), tools: using(), folder: asksFolder() }) : null),
     !busy && !view.working && last && e.text && goback && goback === current && h("div", { class: "row" }, h("button", { class: "main", onclick: async () => { if (await copy(e.text)) post("anywhere-back"); } }, icon("copy"), "Copy and go back"), h("span", { class: "faint small" }, "Then press Ctrl+V")),

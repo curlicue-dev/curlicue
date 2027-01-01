@@ -78,7 +78,7 @@ def desk_tools(sees):
     return [
         _tool("see_window", "Shows which windows are open, and what is in the one in front: each button, link and field with a number. window: brings the one with these words in its title to the front first.", window=TEXT),
         _tool("click", f"Clicks on the thing with this number.{where} double: twice, such as on a file. right: for its menu.", number=NUMBER, **spot, double=YES, right=YES),
-        _tool("type_text", "Types on the keyboard. number: clicks in this field first. replace: instead of what is there. enter: presses Enter at the end.", ["text"], text=TEXT, number=NUMBER, replace=YES, enter=YES),
+        _tool("type_text", "Types on the keyboard. number: clicks in this field first. replace: instead of what is there. enter: presses Enter at the end, only when that is needed.", ["text"], text=TEXT, number=NUMBER, replace=YES, enter=YES),
         _tool("press_keys", "Presses keys together, such as ctrl+s, alt+left, enter or f5.", ["keys"], keys=TEXT),
         _tool("scroll", "Turns the mouse wheel in the window. times: about 5 for one page. number: over this thing.", up=YES, times=NUMBER, number=NUMBER),
         *([_tool("drag", "Holds the mouse button down from one spot to another. All from 0 to 1000 across and down the screen.", ["x", "y", "x2", "y2"], x=NUMBER, y=NUMBER, x2=NUMBER, y2=NUMBER)] if sees else []),
@@ -89,6 +89,26 @@ def desk_tools(sees):
 DESK = {t["function"]["name"] for t in desk_tools(True)}
 NAMES = {t["function"]["name"] for t in [*TOOLS, SCREEN]} | DESK
 LOCAL = {"look_in", "find_files", "find_text", "read_file", "run_command", "about_computer", "look_at_screen", *DESK}      # after these it knows something private
+
+
+NOTHING = "Nothing in this list changed."
+
+
+def labelled(things):
+    """Gives a field without a name the words that stand beside or above it, as a person reads it. Many programs do not say which label belongs to which field."""
+    words = [t for t in things if t["type"] == "text" and t["name"].strip() and "w" in t]
+    for f in things:
+        if f["type"] not in ("field", "text area", "list to choose from") or "w" not in f or f["name"] and f["name"] != f.get("value"):
+            continue
+        near = []
+        for t in words:
+            if abs((t["y"] + t["h"] / 2) - (f["y"] + min(f["h"], 40) / 2)) < 16 and -6 <= f["x"] - (t["x"] + t["w"]) < 260:
+                near.append((f["x"] - (t["x"] + t["w"]), t["n"] if "n" in t else 0, t))
+            elif -6 <= f["y"] - (t["y"] + t["h"]) < 30 and t["x"] < f["x"] + f["w"] and t["x"] + t["w"] > f["x"] and abs(t["x"] - f["x"]) < 60:
+                near.append((60 + f["y"] - (t["y"] + t["h"]), t["n"] if "n" in t else 0, t))      # beside it counts more than above it
+        if near:
+            label = min(near, key=lambda row: row[:2])[2]
+            f["name"], label["label"] = _short(label["name"].strip().rstrip(":*").strip(), 60), True
 
 
 def folders():
@@ -551,6 +571,16 @@ class Hands:
         if VAULTS.search(f"{window.get('program', '')} {window.get('title', '')}"):
             raise CommandError("That window holds passwords or protects this computer, so it is closed for you. Tell the user if you need it.")
 
+    def meant(self, name, d):
+        """(the tool, its words). The tools for web pages and for windows are alike. With a window in front and no page open, only one of them can be meant."""
+        if not self.view or self.surfer.tab:
+            return name, d
+        if name in ("press", "tap", "left_click", "double_click") and "number" in d:
+            return "click", {"number": d["number"], **({"double": True} if name == "double_click" else {})}
+        if name == "fill_in" and "text" in d:
+            return "type_text", {**d, "replace": True}
+        return name, d
+
     def _look(self, most=7000):
         """What the window in front shows, in words."""
         self.view = {}
@@ -558,7 +588,10 @@ class Hands:
         self._open_to_it(view)
         self.view, rows, last = view, [], ""
         others = [f"{_short(w['title'], 60)} ({w['program']})" for w in self.desk.ask("windows")["windows"] if not w["own"] and w["window"] != view["window"]]
+        labelled(view["things"])
         for t in view["things"]:
+            if t.get("label"):                                   # MEASURED: a model typed into the words beside the field
+                continue
             if t["type"] == "text" and t["name"] and t["name"] in last:      # the words on a button come a second time by themselves
                 continue
             marks = [m for m, on in (("a password: only the user types here", t.get("secret")), ("chosen", t.get("on")), ("not chosen", t.get("on") is False), ("has the keyboard", t.get("focus")), ("switched off", t.get("off"))) if on]
@@ -583,7 +616,14 @@ class Hands:
         if self.more:
             return "Done."
         time.sleep(seconds)
-        return "Done. Now it looks like this, with new numbers:\n" + self._look()
+        was, what = self._state(), self._look()
+        same = "" if not was or was != self._state() else f"\n\n{NOTHING} Some things cannot be seen here, like the tick in a few older programs. Do not do the same again: a second click could take it back. Tell the user if you cannot see whether it worked."
+        return "Done. Now it looks like this, with new numbers:\n" + what + same
+
+    def _state(self):
+        """What the window shows, without where the keyboard is."""
+        things = self.view.get("things")
+        return things and [self.view.get("window"), *((t["type"], t["name"], *map(t.get, ("value", "on", "off", "x", "y"))) for t in things)]
 
     def _spot(self, d):
         if d.get("number") is not None:
@@ -602,6 +642,9 @@ class Hands:
         text = str(d["text"])
         if len(text) > 8000:
             raise CommandError("That is too long to type. Write it in a file and open that.")
+        if d.get("number") is not None and (thing := self._thing(int(d["number"]))).get("type") in ("text", "button", "link", "picture", "tab", "column"):
+            fields = ", ".join(f"[{t['n']}] “{_short(t['name'], 40)}”" for t in self.view.get("things", ()) if t["type"] in ("field", "text area", "number"))
+            raise CommandError(f"Number {d['number']} is a {thing['type']}, nothing can be typed there. " + (f"The fields are: {fields[:600]}" if fields else "There is no field in the list."))
         talks = bool(TALKS.search(f"{self.view.get('program', '')} {self.view.get('title', '')}"))      # there Enter sends, so a new line needs Shift
         self.desk.ask("type", text=text, **(self._spot(d) if d.get("number") is not None else {}), over=bool(d.get("replace")), enter=bool(d.get("enter")), soft=talks)
         return self._after(1.0 if d.get("enter") else 0.3)

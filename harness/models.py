@@ -171,7 +171,7 @@ class ModelManager:
                 if old.stem not in self.kept:
                     old.unlink(missing_ok=True)
             self.api_key = secrets.token_urlsafe(24)
-            command = self._strata(model) if model.engine == "strata" else [str(model.program or config.LLAMA_SERVER), "-m", str(model.path), "-c", str(model.context), *watch.flags(model),
+            command = self._strata(model) if model.engine == "strata" else [str(model.program or config.LLAMA_SERVER), "-m", str(model.path), "--alias", key, "-c", str(model.context), *watch.flags(model),
                        "--host", config.HOST, "--port", str(config.MODEL_PORT), "--no-ui",
                        "--cors-origins", "localhost", "--no-slots", *(() if self.quiet else ("--slot-save-path", str(config.CHATS_DIR)))]
             if model.mmproj:

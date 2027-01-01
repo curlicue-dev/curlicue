@@ -1377,7 +1377,13 @@ class Engine:
         """Who writes the code. The other one takes over when a step keeps failing, or when there is too much code for the planner."""
         limit = config.MODELS[self.cast.coder].code_chars
         too_long = limit and len(text) > limit
-        return self.cast.second_coder if too_long or step["attempts"] >= config.SECOND_CODER_FROM else self.cast.coder
+        return self.cast.second_coder if too_long or step["attempts"] >= config.SECOND_CODER_FROM or self._in_a_rut(step) else self.cast.coder
+
+    @staticmethod
+    def _in_a_rut(step):
+        """The last two tries ended with the same failure. MEASURED: one coder met the same message 17 times in 15 minutes, the other one saw the cause in 14 seconds."""
+        plain = [re.sub(r"\W+|\d+", " ", note.partition(":")[2])[:300].strip() for note in step.get("notes", [])[-2:]]
+        return step["attempts"] >= 3 and len(plain) == 2 and plain[0] == plain[1] != ""
 
     def _code_lines(self, step):
         return sum(self._peek(f).count("\n") for f in step["files"] if f.endswith((".js", ".py")))

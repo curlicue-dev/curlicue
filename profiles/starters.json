@@ -1494,7 +1494,7 @@
     "off"
    ],
    "needs_mb": 6000,
-   "card_mb": 6144,
+   "card_mb": 4096,
    "limit": 5400,
    "levels": [
     "quick"

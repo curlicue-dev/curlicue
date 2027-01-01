@@ -151,6 +151,36 @@ class Doing(Case):
             self.assertLess(time.monotonic() - began, 10)
 
 
+class Reading(unittest.TestCase):
+    def test_a_field_is_called_what_stands_beside_it(self):
+        thing = lambda kind, name, x, y, w=300, h=30, **more: {"type": kind, "name": name, "x": x, "y": y, "w": w, "h": h, **more}
+        things = [thing("text", "Subject:", 20, 64, 60, 20), thing("field", "", 90, 60), thing("text", "To", 20, 24, 60, 20), thing("field", "anna@example.com", 90, 20, value="anna@example.com"),
+                  thing("text", "Your message *", 90, 100, 120, 18), thing("text area", "", 90, 120, 300, 200), thing("field", "Search", 90, 400), thing("field", "", 500, 400), thing("button", "", 90, 450)]
+        hands.labelled(things)
+        self.assertEqual([t["name"] for t in things if t["type"] != "text"], ["Subject", "To", "Your message", "Search", "", ""])
+        self.assertTrue(all(t["label"] for t in things if t["type"] == "text"))      # so they are not listed as things of their own
+
+    def test_nothing_is_typed_into_a_button(self):
+        h = Hands(Path("."), Path("."), threading.Event(), desk=mock.Mock())
+        h.view = {"title": "Mail", "things": [{"n": 1, "type": "button", "name": "Send"}, {"n": 2, "type": "field", "name": "Subject"}]}
+        with self.assertRaisesRegex(CommandError, r"is a button.*\[2\] “Subject”"):
+            h._type_text({"number": 1, "text": "Hello"})
+        h.desk.ask.assert_not_called()
+
+    def test_a_call_written_as_an_answer_is_not_shown(self):
+        self.assertEqual(computer.CALL.sub("", "Saved.\n<tool_call>\n<function=press>\n</function>\n</tool_call>").strip(), "Saved.")
+        self.assertEqual(computer.CALL.sub("", "<tool_call>\n<function=press>"), "")
+
+    def test_the_tools_for_pages_and_windows_are_told_apart(self):
+        h = mock.Mock(view={"title": "Mail"}, surfer=mock.Mock(tab=None))
+        meant = lambda *a: hands.Hands.meant(h, *a)
+        self.assertEqual(meant("press", {"number": 7}), ("click", {"number": 7}))
+        self.assertEqual(meant("fill_in", {"number": 2, "text": "x"}), ("type_text", {"number": 2, "text": "x", "replace": True}))
+        self.assertEqual(meant("press_keys", {"keys": "enter"}), ("press_keys", {"keys": "enter"}))
+        h.surfer.tab = object()                                  # a page is open, so it can be meant
+        self.assertEqual(meant("press", {"number": 7}), ("press", {"number": 7}))
+
+
 class Talking(Case):
     def setUp(self):
         super().setUp()
@@ -207,6 +237,36 @@ class Talking(Case):
         self.assertTrue((self.docs / "1.txt").exists())
         self.assertIn("keep it", self.room.models.heard[-1][0][-1]["content"])
 
+    def test_a_no_is_asked_once_and_said_by_the_app(self):
+        """MEASURED: a model asked the same three times, and then said "sent successfully". What was not done must not depend on the model."""
+        bin_ = say("", ("to_bin", {"paths": ["Documents/a.txt"]}))
+        (self.docs / "a.txt").write_text("x")
+        key = self.ask(bin_, bin_, say("All done, the file is gone."))
+        self.until(lambda: self.room.asking)
+        title = self.room.asking["title"]
+        self.room.answer(self.room.asking["id"], False)
+        last = self.done(key)[-1]                                # the second time it is not asked, so nothing waits
+        self.assertEqual([s["state"] for s in last["steps"]], ["no", "no"])
+        self.assertEqual(last["note"], f"You said no, so this was not done: {title}.")
+        self.assertIn("no to exactly this", self.room.models.heard[-1][0][-1]["content"])
+
+    def test_without_enter_the_words_are_still_typed(self):
+        """MEASURED: a model typed every field with Enter, and after a no the mail stayed empty."""
+        typed = []
+        step, h = {}, mock.Mock(letters=5000, undo="", picture="", view={}, surfer=mock.Mock(tab=None))
+        h.meant = lambda name, d: (name, d)
+        h.words = lambda name, d: "Typing"
+        h.need = lambda name, d: {"title": "Type this and press Enter", "rule": "", "kind": "text", "detail": ""} if d.get("enter") else {"title": "Use your mouse and keyboard", "rule": "hands"}
+        self.room.now, self.room.allowed = "a" * 12, {"a" * 12: {"hands"}}      # allowed for the chat
+        h.do = lambda name, d: typed.append(d) or "Done."
+        self.room.chat = {"id": "a" * 12, "live": True, "entries": []}
+        self.room.entries, self.room.refused, self.room.hands = [{"who": "model", "steps": []}], {}, None
+        self.room._ask = lambda ask, step, stop: {"yes": False, "note": ""}
+        said, _ = self.room._use("type_text", '{"text": "Hello", "number": 1, "enter": true}', h, threading.Event(), {})
+        self.assertEqual(typed, [{"text": "Hello", "number": 1, "enter": False}])
+        self.assertIn("without it", said)
+        self.assertEqual(self.room.entries[-1]["steps"][-1]["state"], "ok")
+
     def test_stop_while_it_asks(self):
         key = self.ask(say("", ("run_command", {"command": "Get-Date", "why": "time"})))
         self.until(lambda: self.room.asking)
@@ -219,6 +279,14 @@ class Talking(Case):
         last = self.done(key)[-1]
         self.assertEqual([s["state"] for s in last["steps"]], ["bad", "bad", "ok", "ok", "ok"])
         self.assertIn("three times", self.room.models.heard[-1][0][-1]["content"])
+
+    def test_it_ends_when_it_only_repeats_itself(self):
+        """MEASURED with a small model: it called the same tool about forty times, and its last words were the call once more."""
+        look = say("", ("look_in", {"folder": "."}))
+        last = self.done(self.ask(*[look] * 6, say("<tool_call>\n<function=look_in>\n</function>\n</tool_call>")))[-1]
+        self.assertEqual((len(last["steps"]), self.room.how), (3, "ready"))
+        self.assertIn("could not finish", last["text"])
+        self.assertEqual(self.room.models.heard[-1][1]["extra"]["tool_choice"], "none")
 
     def trial(self, chat):
         """Tests the one model there is, with a stand-in for it."""

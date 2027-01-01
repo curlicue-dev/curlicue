@@ -23,7 +23,7 @@ PORT = 8099                          # the same each time, because it is typed i
 MOST, WAITING = 60_000_000, 8        # letters in a request, and how many may stand in line
 # What a program may set. Everything else is left out: the program that runs models knows wishes that are not for guests
 MAY = ("messages", "stream", "stream_options", "temperature", "top_p", "top_k", "min_p", "stop", "max_tokens", "max_completion_tokens", "tools", "tool_choice", "parallel_tool_calls",
-       "response_format", "seed", "presence_penalty", "frequency_penalty", "repeat_penalty", "chat_template_kwargs")
+       "response_format", "seed", "presence_penalty", "frequency_penalty", "repeat_penalty", "chat_template_kwargs", "reasoning_effort")
 
 
 def lendable():
@@ -46,7 +46,11 @@ def checked(wish):
                 address = picture.get("url") if isinstance(picture, dict) else picture
                 if not isinstance(address, str) or not address.startswith("data:image/"):
                     raise ValueError("Send the picture itself, as data:image/..., and not an address.")
-    return {k: wish[k] for k in MAY if k in wish}
+    asked = {k: wish[k] for k in MAY if k in wish}
+    effort, own = asked.pop("reasoning_effort", None), asked.get("chat_template_kwargs")
+    # MEASURED: a model that thinks used up a small max_tokens with its thoughts, and the program got an empty answer. So it only thinks when it is asked to
+    asked["chat_template_kwargs"] = {"enable_thinking": effort not in (None, "none", "minimal"), **({"reasoning_effort": effort} if effort in ("low", "medium", "high") else {}), **(own if isinstance(own, dict) else {})}
+    return asked
 
 
 class _Door(http.server.ThreadingHTTPServer):

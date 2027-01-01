@@ -118,7 +118,7 @@ function build(kind) {
     steps.slice(told.steps).forEach((s) => s.say && call.speak(s.say)); told.steps = Math.max(steps.length, told.steps === Infinity ? 0 : told.steps);
     call.status(busy ? view.status || "Working" : "");
     if (busy && view.asking && view.asking.id !== told.ask) { told.ask = view.asking.id; call.speak(view.asking.kind === "command" ? "I want to run a command. Please look at it in Curlicue." : `${view.asking.title}? Yes or no?`); }
-    if (!busy && !told.done) { told.done = true; call.speak(e.text || (e.note === "Stopped." ? "" : e.note) || ""); }
+    if (!busy && !told.done) { told.done = true; call.speak(e.note?.startsWith("You said no") ? e.note : e.text || (e.note === "Stopped." ? "" : e.note) || ""); }
   }
 
   // -------------------------------------------------------------- the conversation

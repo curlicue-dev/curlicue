@@ -41,6 +41,11 @@ public static class Desk {
   [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr w, uint how);
   [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr how);
   [DllImport("user32.dll")] static extern short VkKeyScan(char c);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr w, uint what, IntPtr a, StringBuilder b, uint how, uint ms, out IntPtr done);
+  [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr w);
+  [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr w, uint how);
+  [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr m, int kind, out uint x, out uint y);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr w, uint what, IntPtr a, IntPtr b, uint how, uint ms, out IntPtr done);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr w, int what, out int value, int size);
 
   static readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 60000000 };
@@ -170,10 +175,10 @@ public static class Desk {
     }, IntPtr.Zero);
     roots.Add(w);
     var ask = new CacheRequest { TreeScope = TreeScope.Element, AutomationElementMode = AutomationElementMode.Full, TreeFilter = Automation.ControlViewCondition };
-    foreach (var p in new[] { AutomationElement.NameProperty, AutomationElement.ControlTypeProperty, AutomationElement.BoundingRectangleProperty, AutomationElement.IsEnabledProperty, AutomationElement.IsPasswordProperty, AutomationElement.HasKeyboardFocusProperty, AutomationElement.HelpTextProperty, AutomationElement.AutomationIdProperty, AutomationElement.ClassNameProperty, AutomationElement.IsKeyboardFocusableProperty,
+    foreach (var p in new[] { AutomationElement.NameProperty, AutomationElement.ControlTypeProperty, AutomationElement.BoundingRectangleProperty, AutomationElement.IsEnabledProperty, AutomationElement.IsPasswordProperty, AutomationElement.HasKeyboardFocusProperty, AutomationElement.HelpTextProperty, AutomationElement.AutomationIdProperty, AutomationElement.ClassNameProperty, AutomationElement.NativeWindowHandleProperty, AutomationElement.IsKeyboardFocusableProperty,
       AutomationElement.IsInvokePatternAvailableProperty, TogglePattern.ToggleStateProperty, SelectionItemPattern.IsSelectedProperty, ExpandCollapsePattern.ExpandCollapseStateProperty }) ask.Add(p);
     var wanted = new AndCondition(new PropertyCondition(AutomationElement.IsOffscreenProperty, false), new OrCondition(Names.Keys.Select(t => (Condition)new PropertyCondition(AutomationElement.ControlTypeProperty, t)).ToArray()));
-    var things = new List<object>();
+    var things = new List<object>(); var once = new HashSet<string>();
     foreach (var root in roots) {
       AutomationElementCollection found;
       RECT r; GetWindowRect(root, out r);
@@ -186,17 +191,26 @@ public static class Desk {
         bool can = (bool)e.GetCachedPropertyValue(AutomationElement.IsInvokePatternAvailableProperty);
         if (type == ControlType.Pane && ((c.ClassName ?? "").IndexOf("button", StringComparison.OrdinalIgnoreCase) < 0 || name.Length == 0)) continue;      // older programs do not say what their buttons are
         if (type == ControlType.Button && Bars.IsMatch(c.AutomationId ?? "")) continue;
+        if (type == ControlType.MenuItem && InTitle(e)) continue;      // the menu behind the small picture: a model took it for a button
+        if (type == ControlType.Pane || type == ControlType.Button) Older(e, ref name);
+        if (type == ControlType.ComboBox && value.Length == 0) value = Picked(e);
         if (name.Length == 0) name = (c.HelpText ?? "").Trim();
         if ((type == ControlType.Custom || type == ControlType.Group || type == ControlType.Image) && (!can || name.Length == 0)) continue;
         if (type == ControlType.Text && name.Length == 0) continue;
-        var row = new Dictionary<string, object> { { "type", Names[type] }, { "name", Cut(name, 300) }, { "x", (int)b.X }, { "y", (int)b.Y }, { "w", (int)b.Width }, { "h", (int)b.Height } };
+        if (value.Length == 0 && type == ControlType.Edit && !c.IsPassword) value = Whole(e, 300);
+        if (value.Length > 0 && value == name) name = "";         // some programs call a field like what it holds
+        string kind = Names[type]; bool? ticked = null;
+        if (type == ControlType.Pane || type == ControlType.Button) Ticks(e, ref kind, ref ticked);
+        var row = new Dictionary<string, object> { { "type", kind }, { "name", Cut(name, 300) }, { "x", (int)b.X }, { "y", (int)b.Y }, { "w", (int)b.Width }, { "h", (int)b.Height } };
         if (c.IsPassword) row["secret"] = true;                     // and its value is never read
         else if (!string.IsNullOrEmpty(value) && value != name) row["value"] = Cut(value, type == ControlType.Document ? 3000 : 300);
         else if (type == ControlType.Document || type == ControlType.Edit) { string said = Whole(e, 3000); if (said.Length > 0 && said != name) row["value"] = said; }
         if (!c.IsEnabled) row["off"] = true;
         if (c.HasKeyboardFocus) row["focus"] = true;
         var tick = e.GetCachedPropertyValue(TogglePattern.ToggleStateProperty, true); if (tick is ToggleState) row["on"] = (ToggleState)tick == ToggleState.On;
+        if (ticked.HasValue) row["on"] = ticked.Value;
         var chosen = e.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty, true); if (chosen is bool && (bool)chosen) row["on"] = true;
+        if (!once.Add(type.Id + " " + name + " " + b)) continue;      // an open list is found twice: as a window, and as a part of its field
         seen.Add(e); row["n"] = seen.Count; things.Add(row);
       }
     }
@@ -205,6 +219,37 @@ public static class Desk {
   }
 
   static readonly HashSet<ControlType> Holds = new HashSet<ControlType> { ControlType.Edit, ControlType.Document, ControlType.ComboBox, ControlType.Spinner, ControlType.Slider };
+  static bool InTitle(AutomationElement e) {
+    try { for (int n = 0; n < 3 && e != null; n++) { if (e.Current.ControlType == ControlType.TitleBar || e.Current.AutomationId == "SystemMenuBar" || e.Current.AutomationId == "TitleBar") return true; e = TreeWalker.RawViewWalker.GetParent(e); } } catch { }
+    return false;
+  }
+  // MEASURED: in an older program a button was called like the label before it ("Save draft" was "Priority:"). Its own window knows better.
+  static void Older(AutomationElement e, ref string name) {
+    try {
+      var w = new IntPtr(e.Cached.NativeWindowHandle);
+      if (w == IntPtr.Zero || Class(w).IndexOf("button", StringComparison.OrdinalIgnoreCase) < 0) return;
+      var t = new StringBuilder(300); GetWindowText(w, t, 300);
+      string own = t.ToString().Replace("&&", "\u0001").Replace("&", "").Replace("\u0001", "&").Trim();
+      if (own.Length > 0) name = own;
+    } catch { }
+  }
+  static void Ticks(AutomationElement e, ref string kind, ref bool? ticked) {      // older boxes to tick say what they are only in their style
+    try {
+      var w = new IntPtr(e.Cached.NativeWindowHandle); IntPtr on;
+      if (w == IntPtr.Zero || Class(w).IndexOf("button", StringComparison.OrdinalIgnoreCase) < 0) return;
+      int how = GetWindowLong(w, -16) & 0xF;
+      if (how != 2 && how != 3 && how != 5 && how != 6 && how != 4 && how != 9) return;
+      kind = how == 4 || how == 9 ? "choice" : "tick box";
+      if (SendMessageTimeout(w, 0xF0, IntPtr.Zero, IntPtr.Zero, 2, 300, out on) != IntPtr.Zero) ticked = on.ToInt64() == 1;
+    } catch { }
+  }
+  static string Picked(AutomationElement e) {                       // what an older list to choose from has chosen
+    try {
+      var w = new IntPtr(e.Cached.NativeWindowHandle); IntPtr done; var t = new StringBuilder(300);
+      if (w != IntPtr.Zero && Class(w).IndexOf("combo", StringComparison.OrdinalIgnoreCase) >= 0) SendMessageTimeout(w, 0x000D, (IntPtr)300, t, 2, 300, out done);
+      return t.ToString().Trim();
+    } catch { return ""; }
+  }
   static string Value(AutomationElement e) { try { object p; if (e.TryGetCurrentPattern(ValuePattern.Pattern, out p)) return ((ValuePattern)p).Current.Value ?? ""; } catch { } return ""; }
   static readonly System.Text.RegularExpressions.Regex Bars = new System.Text.RegularExpressions.Regex("^(Vertical|Horizontal)?(Small|Large)(Decre|Incre)|^(Up|Down)(Page|Button)");      // the arrows of a scroll bar: scroll does that
   static string Cut(string text, int most) { return text.Length > most ? text.Substring(0, most) + "…" : text; }
@@ -245,11 +290,24 @@ public static class Desk {
     GetCursorPos(out left); placed = true;
   }
 
+  // MEASURED at 150%: the rows of a list in an older program come in their size without magnification, so "High" was a click on "Normal"
+  static System.Windows.Rect Magnified(System.Windows.Rect b) {
+    try {
+      var w = WindowFromPoint(new POINT { X = (int)b.X + 1, Y = (int)b.Y + 1 });
+      string kind = Class(w); uint own = GetDpiForWindow(w), real = GetDpiForMonitorOf(w); RECT r;
+      if (own == 0 || real <= own || (kind.IndexOf("LBox", StringComparison.OrdinalIgnoreCase) < 0 && kind.IndexOf("LISTBOX", StringComparison.OrdinalIgnoreCase) < 0) || !GetWindowRect(w, out r)) return b;
+      double by = (double)real / own;
+      return new System.Windows.Rect(r.L + (b.X - r.L) * by, r.T + (b.Y - r.T) * by, b.Width * by, b.Height * by);
+    } catch (EntryPointNotFoundException) { return b; }
+  }
+  static uint GetDpiForMonitorOf(IntPtr w) { uint x, y; return GetDpiForMonitor(MonitorFromWindow(w, 2), 0, out x, out y) == 0 ? y : 0; }
+
   static POINT Place(Dictionary<string, object> d, string n, string x, string y) {
     if (d.ContainsKey(n) && d[n] != null) {
       var e = Thing(Number(d, n, 0)); var b = e.Current.BoundingRectangle;
       if (b.IsEmpty || e.Current.IsOffscreen) { object p; if (e.TryGetCurrentPattern(ScrollItemPattern.Pattern, out p)) { ((ScrollItemPattern)p).ScrollIntoView(); Thread.Sleep(200); b = e.Current.BoundingRectangle; } }
       if (b.IsEmpty || double.IsInfinity(b.X)) throw new Problem("That is not visible now. Scroll to it, or look at the window again.");
+      if (e.Current.ControlType == ControlType.ListItem) b = Magnified(b);
       return new POINT { X = (int)(b.X + Math.Min(b.Width / 2, e.Current.ControlType == ControlType.Document ? b.Width / 2 : 400)), Y = (int)(b.Y + b.Height / 2) };
     }
     var s = Screen.PrimaryScreen.Bounds;                            // in thousandths of the main screen
@@ -308,6 +366,14 @@ public static class Desk {
   }
   static INPUT Letter(char c, bool up) { return new INPUT { type = 1, u = new BOTH { k = new KEY { scan = c, flags = 4u | (up ? 2u : 0) } } }; }
 
+  static void All() {                                              // MEASURED: fields of older programs do not know Ctrl+A, so "instead of what is there" came behind it
+    try {
+      var w = new IntPtr(AutomationElement.FocusedElement.Current.NativeWindowHandle); IntPtr done;
+      if (w != IntPtr.Zero && Class(w).IndexOf("edit", StringComparison.OrdinalIgnoreCase) >= 0 && SendMessageTimeout(w, 0xB1, IntPtr.Zero, new IntPtr(-1), 2, 500, out done) != IntPtr.Zero) return;
+    } catch { }
+    Send(Press(0x11, false), Press(0x41, false), Press(0x41, true), Press(0x11, true));
+  }
+
   static Dictionary<string, object> Type(Dictionary<string, object> d) {
     Ready();
     if (d.ContainsKey("n") && d["n"] != null) {
@@ -319,7 +385,7 @@ public static class Desk {
     if (now != null) {
       if (now.Current.IsPassword) throw new Problem("That is a field for a password. Only the user types there.");
     }
-    if (Yes(d, "over")) { Send(Press(0x11, false), Press(0x41, false), Press(0x41, true), Press(0x11, true)); Thread.Sleep(40); }
+    if (Yes(d, "over")) { All(); Thread.Sleep(40); }
     IntPtr front = GetForegroundWindow();
     int k = 0;
     foreach (char c in Text(d, "text").Replace("\r\n", "\n")) {
@@ -336,8 +402,10 @@ public static class Desk {
   static readonly Dictionary<string, ushort> Called = new Dictionary<string, ushort> { { "ctrl", 0x11 }, { "control", 0x11 }, { "shift", 0x10 }, { "alt", 0x12 }, { "win", 0x5B }, { "enter", 0x0D }, { "return", 0x0D }, { "esc", 0x1B }, { "escape", 0x1B }, { "tab", 0x09 }, { "space", 0x20 }, { "backspace", 0x08 }, { "delete", 0x2E }, { "del", 0x2E },
     { "up", 0x26 }, { "down", 0x28 }, { "left", 0x25 }, { "right", 0x27 }, { "home", 0x24 }, { "end", 0x23 }, { "pageup", 0x21 }, { "pagedown", 0x22 }, { "insert", 0x2D }, { "plus", 0xBB }, { "minus", 0xBD }, { "playpause", 0xB3 }, { "nexttrack", 0xB0 }, { "previoustrack", 0xB1 }, { "volumeup", 0xAF }, { "volumedown", 0xAE }, { "mute", 0xAD } };
 
+  static readonly System.Text.RegularExpressions.Regex Everything = new System.Text.RegularExpressions.Regex(@"^\s*(ctrl|control|strg)\s*\+\s*a\s*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
   static Dictionary<string, object> Keys(string combo) {
     Ready();
+    if (Everything.IsMatch(combo)) { All(); return null; }
     var all = new List<ushort>();
     foreach (string part in combo.ToLower().Replace(" ", "").Split('+')) {
       ushort vk; int f;

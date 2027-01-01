@@ -5,7 +5,7 @@ from unittest import mock
 from types import SimpleNamespace
 
 from tests.helpers import config                             # noqa: F401  (sets the paths up)
-from harness.engine import complete_part                      # noqa: E402
+from harness.engine import Engine, complete_part                   # noqa: E402
 from harness.planner import TEXTS, obj, rewritten, Planner, clean_step, faults, is_detailed, problems_with, wants_picture, whole_page
 
 
@@ -103,6 +103,15 @@ class Plans(unittest.TestCase):
         self.assertTrue(problems_with(step(goal="Do it")))
         self.assertTrue(problems_with(step(files=[])))
         self.assertTrue(problems_with(step(must=[])))
+
+
+class SecondCoder(unittest.TestCase):
+    def test_it_comes_sooner_when_two_tries_end_the_same_way(self):
+        rut = lambda tries, *notes: Engine._in_a_rut({"attempts": tries, "notes": list(notes)})
+        self.assertTrue(rut(3, "Try 1: expected 5, got 4 (a.js line 3)", "Try 2: expected 5, got 4 (a.js line 9)"))
+        self.assertFalse(rut(3, "Try 1: expected 5, got 4", "Try 2: start is not defined"))
+        self.assertFalse(rut(2, "Try 1: x", "Try 2: x"))
+        self.assertFalse(rut(3))
 
 
 class WhoDoesWhat(unittest.TestCase):

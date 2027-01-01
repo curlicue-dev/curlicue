@@ -243,8 +243,8 @@ class TalkRoom(Room):
         except (ModelError, ValueError, KeyError):
             more = []
         rest = self.models.catalogue[model].context - config.REPLY_ROOM.get(model, 4096) - 700 - len(self.system + extras.teach(self.tools)) // 3
-        letters = max(2500, min(45_000, int(rest * 0.5 * 3)) - len(self.passages))
-        chosen, files = index.find([(question, 1), (" ".join(map(str, more)), 0.6), (" ".join(asked[-3:-1]), 0.25)], letters)
+        letters = max(3500, min(45_000, int(rest * 0.6 * 3)) - len(self.passages))
+        chosen, files = index.find([(question, 1), (" ".join(map(str, more)), 0.4), (" ".join(asked[-3:-1]), 0.25)], letters)
         places = list(dict.fromkeys(name for name, _, _ in chosen))
         found = reading.written([(n, "") for n in places], [(places.index(name), n, piece) for name, n, piece in chosen])
         self.entries[-1]["folder"] = {"id": row["id"], "name": row["name"], "files": files[:8], "of": len(names)}

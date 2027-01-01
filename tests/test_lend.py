@@ -60,7 +60,9 @@ class Lending(unittest.TestCase):
 
     def test_who_has_the_key_gets_an_answer(self):
         self.assertEqual(self.ask(), (200, "data: one\n\ndata: two\n\n"))
-        self.assertEqual((self.loaded, self.sent), (["small"], [{"top_k": 20, "messages": HELLO["messages"]}]))
+        self.assertEqual((self.loaded, self.sent), (["small"], [{"top_k": 20, "messages": HELLO["messages"], "chat_template_kwargs": {"enable_thinking": False}}]))
+        self.assertEqual([lend.checked({**HELLO, **more})["chat_template_kwargs"] for more in ({"reasoning_effort": "high"}, {"reasoning_effort": "none"}, {"chat_template_kwargs": {"enable_thinking": True}}, {"chat_template_kwargs": 3})],
+                         [{"enable_thinking": True, "reasoning_effort": "high"}, {"enable_thinking": False}, {"enable_thinking": True}, {"enable_thinking": False}])
         self.assertEqual([m["id"] for m in json.loads(self.ask("GET", "/v1/models")[1])["data"]], ["big", "small"])
         self.ask(body={**HELLO, "model": "gpt-something"})
         self.assertEqual(self.loaded[-1], "big")
@@ -87,7 +89,7 @@ class Lending(unittest.TestCase):
         for wrong in ([], {}, {"messages": []}, {"messages": ["x"]}, {"messages": [{"content": [{"type": "file"}]}]}):
             with self.assertRaises(ValueError):
                 checked(wrong)
-        self.assertEqual(checked({**HELLO, "id_slot": 1, "lora": [], "api_key": "x"}), {"messages": HELLO["messages"]})
+        self.assertEqual(checked({**HELLO, "id_slot": 1, "lora": [], "api_key": "x"}), {"messages": HELLO["messages"], "chat_template_kwargs": {"enable_thinking": False}})
 
     def test_everybody_waits_for_their_turn(self):
         self.hold.clear()

@@ -17,7 +17,7 @@ import config
 from harness import claw_test, effort, gguf
 from harness.files import CommandError
 from harness.desk import Desk
-from harness.hands import DESK, LOCAL, NAMES, SCREEN, TOOLS, Hands, desk_tools, take_back, tidy
+from harness.hands import DESK, LOCAL, NAMES, NOTHING, SCREEN, TOOLS, Hands, desk_tools, take_back, tidy
 from harness.models import ModelError, Stopped
 from harness.room import Room
 
@@ -46,6 +46,9 @@ The user lets you use the screen, the mouse and the keyboard, and watches what y
 - When the user says something in between, that counts more than what they said before."""
 SPOKEN = """
 - You talk with the user by voice. Say one short sentence before a longer piece of work, and one or two short sentences at the end. No lists, no signs, no addresses."""
+AGAIN = "You did exactly this three times already, and it will not come out different. Do something else, or tell the user what is in the way."
+CALL = re.compile(r"<tool_call>.*?(?:</tool_call>|\Z)|<function=.*?(?:</function>|\Z)", re.S)      # a call that a model writes as its answer when it may not call any more
+ECHO = re.compile(r"\n*\(What you did for this:.*\Z", re.S)      # a model copied how the harness tells it about its earlier steps
 STEPS_LIVE = 120                                                 # clicks are small steps
 
 
@@ -267,7 +270,8 @@ class Computer(Room):
         messages = self._messages(self._told(), model, options.context)
         level, spare = effort.asked(think, options), min(config.REPLY_ROOM.get(model, 4096), options.context // 4)
         thoughts = (level.get("budget") or options.thinks) if think else 0
-        before, looks = {}, []                                   # looks: the answers that show a window. Only the newest two stay whole
+        self.refused = {}                                        # what the user said no to, in this answer
+        before, looks, stuck, idle = {}, [], 0, 0                                   # looks: the answers that show a window. Only the newest two stay whole
         try:
             if live:                                             # the line with Stop is there from the first moment
                 with contextlib.suppress(CommandError):
@@ -277,7 +281,9 @@ class Computer(Room):
                 self._say("Thinking" if think else "Working")
                 used = self._fit(messages, options.context - spare - min(thoughts, options.context // 4), think, listed)
                 now = {**level, "budget": max(256, min(thoughts, options.context - used - spare))} if thoughts else level
-                last = turn == rounds
+                last = turn == rounds or stuck >= 3 or idle >= 8              # MEASURED: a small model pressed the same button forty times
+                if last:
+                    messages.append({"role": "user", "content": "Use no more tools. Say in one or two sentences what is done, and what is not done and why."})
                 reply = self.models.chat(messages, thinking=think, stop=stop, max_tokens=spare, **now, extra={"tools": listed, "tool_choice": "none" if last else "auto"})
                 if stop.is_set():
                     raise Stopped()
@@ -287,8 +293,10 @@ class Computer(Room):
                     continue
                 if not reply.calls or last:
                     with self.lock:
-                        self.entries[-1]["text"] = reply.text.strip()
-                    if not reply.text.strip():
+                        self.entries[-1]["text"] = ECHO.sub("", CALL.sub("", reply.text)).strip() or ("I could not finish this, so I stopped. Look at the steps above to see how far I came." if last else "")
+                        if self.refused:                         # MEASURED: a model said "sent successfully" after three times no. So it does not depend on the model
+                            self.entries[-1]["note"] = "You said no, so this was not done: " + "; ".join(dict.fromkeys(self.refused.values())) + "."
+                    if not self.entries[-1]["text"]:
                         raise ModelError("The model gave no answer. Say it in other words, or try another model.")
                     return
                 self._next(reply.text)
@@ -298,6 +306,9 @@ class Computer(Room):
                 for n, call in enumerate(calls):
                     hands.more = call["function"]["name"] in DESK and any(c["function"]["name"] in DESK for c in calls[n + 1:])      # the numbers stay the same until the last one
                     said, picture = self._use(call["function"]["name"], call["function"]["arguments"], hands, stop, before)
+                    stuck = stuck + 1 if said == AGAIN else 0
+                    if call["function"]["name"] not in ("scroll", "wait"):      # MEASURED: one pressed Backspace for minutes, in other words each time, and nothing came of it
+                        idle = idle + 1 if hands.desk.process and (NOTHING in said or self.entries[-1]["steps"] and self.entries[-1]["steps"][-1].get("state") in ("bad", "no")) else 0
                     messages.append({"role": "tool", "tool_call_id": call["id"], "content": said})
                     if "\nIn front: " in said or said.startswith("In front: "):
                         looks.append(messages[-1])
@@ -348,12 +359,16 @@ class Computer(Room):
                 raise ValueError
         except ValueError:
             return "The arguments were not a JSON object. Try again.", ""
+        if live := bool(self.chat.get("live")):                  # MEASURED: a small model used the tool for web pages on a window, four times in a row
+            name, d = hands.meant(name, d)
         if name not in NAMES:
-            return "There is no tool with that name.", ""
+            return "There is no tool with that name." + (" To press a button in a window, use click with its number." if live else ""), ""
         same = f"{name} {json.dumps(d, sort_keys=True)}"
+        if name in DESK:                                         # the same number can be another button, and the same button can be right many times, as in a calculator
+            same += json.dumps([[t["type"], t["name"], t.get("value"), t.get("on")] for t in hands.view.get("things", ())])
         before[same] = before.get(same, 0) + 1
         if before[same] > (12 if name in ("scroll", "wait", "see_window", "press_keys") else 3):
-            return "You did exactly this three times already, and it will not come out different. Do something else, or tell the user what is in the way.", ""
+            return AGAIN, ""
         step, picture = {"tool": name, "what": name.replace("_", " "), "state": "now"}, ""
         said = ""
         try:
@@ -363,10 +378,19 @@ class Computer(Room):
             self._say(step["what"])
             self._show(changed=True)
             hands.desk.tell(step["what"])
-            if (ask := hands.need(name, d)) and ask["rule"] not in self.allowed.get(self.now, ()):
+            open_ = lambda d: (ask := hands.need(name, d)) and ask["rule"] not in self.allowed.get(self.now, ()) and ask
+            if ask := open_(d):
+                plain = {**d, "enter": False} if name == "type_text" and d.get("enter") else None
+                if same in self.refused:                         # MEASURED: a model asked the same three times over
+                    step["state"] = "no"
+                    return "The user said no to exactly this already. It was not done. Go on without it, and say so in your answer.", ""
                 reply = self._ask(ask, step, stop)
                 if not reply["yes"]:
                     step["state"] = "no"
+                    self.refused[same] = ask["title"]
+                    if plain and not reply["note"] and not open_(plain):      # only Enter was refused, the words are harmless
+                        said, step["state"] = hands.do(name, plain), "ok"
+                        return f"The user did not allow Enter, so the text was typed without it. Go on without Enter.\n\n{said}", ""
                     return "The user did not allow this." + (f" They said: {reply['note']}" if reply["note"] else " Do not try it in another way. Go on without it, or ask what they want instead."), ""
                 self._say(step["what"])
             said, picture = hands.do(name, d), hands.picture
