@@ -82,6 +82,20 @@ class Website(unittest.TestCase):
         self.assertIn(f"PEOPLE = {66e9 // (3 * 365) // 1e6:.0f},", (cloud.HOME / "cloud/www/js/site.js").read_text("utf-8"))
         self.assertRegex(readme, r"21 billion litres .* 2014 and 66 billion in 2023, .* 124 billion in 2028")
 
+    def test_the_totals_as_a_table(self):
+        rows = [{"day": "2027-01-02", "what": "page home", "n": 12}, {"day": "2027-01-01", "what": "page home", "n": 5}, {"day": "2027-01-02", "what": "phone used", "n": 2}]
+        lines = cloud.table(rows, [("v1.33.0", 7, 3)]).splitlines()
+        self.assertEqual([line.split() for line in lines[1:4]], [["2027-01-02", "12", "2"], ["2027-01-01", "5", "0"], ["Together", "17", "2"]])
+        self.assertEqual((lines[-1].split(), cloud.table([])), (["v1.33.0", "7", "3"], "Nothing is counted yet."))
+
+    def test_counting_says_what_it_does(self):
+        """A counter that the privacy page does not mention would be a lie."""
+        page = (config.PROJECT_DIR / "cloud" / "www" / "privacy.html").read_text("utf-8")
+        self.assertIn("We count how often each page is opened", page)
+        self.assertIn("how many phones are linked and used each day", page)
+        code = (config.PROJECT_DIR / "cloud" / "count.js").read_text("utf-8")
+        self.assertNotRegex(code, r"(?i)cf-connecting-ip|cookie\b|request\.cf|referer")
+
     def test_the_site_is_closed_until_it_is_opened(self):
         """The word is nowhere in the code, and without one nobody gets in."""
         worker, settings = ((config.PROJECT_DIR / "cloud" / name).read_text("utf-8") for name in ("site-worker.js", "site.wrangler.jsonc"))
@@ -111,7 +125,8 @@ class OnAScreen(unittest.TestCase):
         box = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(box.cleanup)
         site = cloud.build_site(Path(box.name) / "www")
-        (site / "worker.js").write_text((config.PROJECT_DIR / "cloud" / "site-worker.js").read_text("utf-8"), "utf-8")
+        for name, file in (("worker.js", "site-worker.js"), ("count.js", "count.js")):
+            (site / name).write_text((config.PROJECT_DIR / "cloud" / file).read_text("utf-8"), "utf-8")
         house = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Files, directory=site))
         house.asked, house.handle_error = [], lambda *a: None
         threading.Thread(target=house.serve_forever, args=(0.05,), daemon=True).start()
@@ -188,6 +203,13 @@ class OnAScreen(unittest.TestCase):
             self.tab.pump(0.3)
             self.choose(js, wait, after)
             self.assertTrue(js("(() => { const b = document.querySelector('#toys').getBoundingClientRect(); return b.top < innerHeight / 2 && b.bottom > innerHeight / 2; })()"), (before, after))
+        # it takes itself apart and builds itself again: in about a second, and nothing of that stays behind
+        js("document.querySelector('#private').scrollIntoView()")
+        self.tab.pump(0.3)
+        js("(() => { const s = document.querySelector('#level'); s.value = 3; s.dispatchEvent(new Event('input')); })()")
+        wait("document.getAnimations().some((a) => /image-pair.piece/.test(a.effect?.pseudoElement))")
+        self.assertLess(js("Math.max(...document.getAnimations().filter((a) => /view-transition/.test(a.effect?.pseudoElement)).map((a) => a.effect.getComputedTiming().endTime))"), 1100)
+        wait("!document.getAnimations().some((a) => /view-transition/.test(a.effect?.pseudoElement)) && !document.querySelector('[style*=view-transition-name]')")
         # one that is not there at the other level: the next one, and not the end of the page
         self.choose(js, wait, 3)
         js("document.querySelector('#hood').scrollIntoView()")
@@ -355,6 +377,14 @@ class OnAScreen(unittest.TestCase):
         self.assertEqual(js("(() => { const v = document.querySelector('#film video'); return [v.videoWidth, v.videoHeight, v.duration > 25 && v.duration < 35, v.error]; })()"), [1600, 1000, True, None])
         js("document.querySelector('#film button').click()")
         wait("!document.querySelector('#film').open && document.querySelector('#film video').paused", 10)
+        # what the server counts: visits of people to pages that are there, and a phone once a day
+        self.assertEqual([], js("""(async () => { const { visit, phoneCame } = await import("/count.js"), wrong = [], browser = "Mozilla/5.0 (Windows NT 10.0) Chrome/140 Edg/140", day = 86400000, now = Date.UTC(2027, 0, 2, 12);
+          const same = (name, a, b) => { if (JSON.stringify(a) !== JSON.stringify(b)) wrong.push([name, a]); }, ask = (ua, more = {}, method = "GET") => ({ method, headers: new Headers({ "User-Agent": ua, ...more }) });
+          same("home", visit(ask(browser), "/", 200, "text/html; charset=utf-8"), "page home"); same("again", visit(ask(browser), "/ai", 304, null), "page ai"); same("download", visit(ask(browser), "/download", 302, null), "download button");
+          for (const [name, ...a] of [["picture", ask(browser), "/icon.svg", 200, "image/svg+xml"], ["lost", ask(browser), "/nothing", 404, "text/html"], ["ahead", ask(browser, { "Sec-Purpose": "prefetch" }), "/", 200, "text/html"], ["head", ask(browser, {}, "HEAD"), "/", 200, "text/html"], ["robot", ask("GPTBot/1.2"), "/", 200, "text/html"], ["nobody", ask(""), "/", 200, "text/html"]]) same(name, visit(...a), "");
+          same("the code on the screen", phoneCame({ born: now - 60000 }, now).counts, []); same("first", phoneCame({ born: now - day / 2 }, now), { counts: ["phone linked", "phone used"], keep: "2027-01-02" });
+          same("same day", phoneCame({ born: now - 9 * day, used: "2027-01-02" }, now).counts, []); same("next day", phoneCame({ born: now - 9 * day, used: "2027-01-01" }, now).counts, ["phone used"]);
+          return wrong; })()"""))
         # an iPhone asks for it in pieces
         js("""(async () => { const { part } = await import("/worker.js"), file = () => new Response(new Uint8Array(100).map((_, i) => i), { headers: { "Content-Type": "video/mp4" } }), out = [];
             for (const range of ["bytes=0-1", "bytes=90-", "bytes=-5", "bytes=50-900", "bytes=100-", null]) { const r = await part(new Request("/film.mp4", range ? { headers: { Range: range } } : {}), file()), d = new Uint8Array(await r.arrayBuffer()); out.push([r.status, r.headers.get("Content-Range"), d.length, d[0] ?? -1]); } window.pieces = out; })()""")

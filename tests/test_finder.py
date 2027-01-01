@@ -70,7 +70,7 @@ class Bench:
             self.how, self.now = "failed", {"problem": "It broke"}
         else:
             self.how = "ready"
-            self.results.setdefault(key, {}).update({"quick": {"quick": {"right": 8, "of": 8, "writing": 20}}, "setup": {"tuned": {"better": {"x": 1}, "gain": 2.5}}, "quiz": {"quiz": {"exam": EXAM, "length": "medium", "rows": [{"right": True}]}},
+            self.results.setdefault(key, {}).update({"quick": {"quick": {"right": 8, "of": 8, "writing": 20}}, "setup": {"tuned": {"better": {"x": 1}, "gain": 2.5, "plain": {"gain": 3.1}}}, "quiz": {"quiz": {"exam": EXAM, "length": "medium", "rows": [{"right": True}]}},
                                                      "code": {"code": {"exam": CODE_EXAM, "length": "contest", "rows": [{"passed_on": 1, "seconds": 9}] * 8}}}[mode])
         self.working = False
 
@@ -124,7 +124,7 @@ class FinderTests(Ready):
 
     def test_several_are_compared_and_nothing_is_measured_twice(self):
         self.models.update(a=("A", Path("a/a.gguf")), b=("B", Path("b/b.gguf")))
-        self.bench.results["a"] = {"quick": {"right": 8, "of": 8, "writing": 30}, "tuned": {"better": None}}
+        self.bench.results["a"] = {"quick": {"right": 8, "of": 8, "writing": 30}, "tuned": {"better": None, "plain": {"gain": 1.5}}}
         self.finder.start("all", get=False)
         self.run_all()
         self.assertEqual(self.shop.asked, [])
@@ -144,7 +144,7 @@ class FinderTests(Ready):
     def test_a_helper_is_fetched_for_those_that_have_none(self):
         for key in "abcd":
             self.models[key] = (key.upper(), Path(f"{key}/{key}.gguf"))
-            self.bench.results[key] = {"quick": {"right": 8, "of": 8, "writing": 30}, "tuned": {"better": None}}
+            self.bench.results[key] = {"quick": {"right": 8, "of": 8, "writing": 30}, "tuned": {"better": None, "plain": {"gain": 1.5}}}
         self.shop.helped, self.shop.offers = {"a"}, {"b": "yes", "c": "lost"}
         self.finder.start("all", get=False, keys=list("abcd"), helpers=True)
         self.assertEqual([["guess" in [s["id"] for s in m["steps"]]] for m in self.finder.view()["models"]], [[m["key"] != "a"] for m in self.finder.view()["models"]])
@@ -157,9 +157,17 @@ class FinderTests(Ready):
         self.assertEqual([m for m in self.bench.ran if m[1] == "setup"], [("b", "setup")], "only what has a new helper is tuned again")
         self.assertEqual(self.finder.view()["state"], "done")
 
+    def test_what_was_tuned_before_gets_its_plain_run(self):
+        """An older version did not run a model without any settings, so nobody knows what they are worth."""
+        self.bench.results["a"] = {"quick": {"right": 8, "of": 8, "writing": 30}, "tuned": {"better": None, "gain": 1.4}}
+        known = self.finder._known
+        self.assertEqual((known("a", "check"), known("a", "tune")), (True, False))
+        self.bench.results["a"]["tuned"]["plain"] = {"note": "It does not fit"}      # tried, and that is an answer too
+        self.assertTrue(known("a", "tune"))
+
     def test_answers_to_older_questions_do_not_count(self):
         self.models.update(a=("A", Path("a/a.gguf")), b=("B", Path("b/b.gguf")))
-        old = {"quick": {"right": 8, "of": 8, "writing": 30}, "tuned": {"better": None}, "quiz": {"length": "short", "rows": [{"right": True}]}, "code": {"length": "short", "rows": [{"passed_on": 0}]}}
+        old = {"quick": {"right": 8, "of": 8, "writing": 30}, "tuned": {"better": None, "plain": {"gain": 1.5}}, "quiz": {"length": "short", "rows": [{"right": True}]}, "code": {"length": "short", "rows": [{"passed_on": 0}]}}
         self.bench.results.update(a=dict(old), b=dict(old))
         self.finder.start("all", get=False)
         self.run_all()

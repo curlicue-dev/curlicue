@@ -1,7 +1,8 @@
 // The small server of Curlicue. It does two things, and can read neither.
-// Room: passes messages between a phone and a PC. The key is only in the link, behind the #, which a browser never sends. What is kept: a hash of the pass, and when the PC was last here.
+// Room: passes messages between a phone and a PC. The key is only in the link, behind the #, which a browser never sends. What is kept: a hash of the pass, when the PC was last here, when the room began, and the last day on which a phone came.
 // Vault (vault.js): keeps the locked chats of one person, so that their PCs have the same ones.
 import { DurableObject } from "cloudflare:workers";
+import { count, phoneCame } from "./count.js";
 import { vault } from "./vault.js";
 export { Vault, Register } from "./vault.js";
 
@@ -34,10 +35,15 @@ export class Room extends DurableObject {
     const known = await this.ctx.storage.get("pass"), mine = await hash(pass);
     if (known ? known !== mine : role !== "pc") return new Response("This link is not in use.", { status: 403 });
     if (role === "pc") {
-      if (!known) await this.ctx.storage.put("pass", mine);
+      if (!known) await this.ctx.storage.put({ pass: mine, born: Date.now() });
       await this.ctx.storage.setAlarm(Date.now() + FORGET);
       for (const old of this.ctx.getWebSockets("pc")) old.close(4001, "Another copy took over");
     } else if (this.ctx.getWebSockets("phone").length >= PHONES) return new Response("Too many phones.", { status: 429 });
+    else {
+      const { counts, keep } = phoneCame(Object.fromEntries(await this.ctx.storage.get(["born", "used"])));
+      if (keep) await this.ctx.storage.put("used", keep);
+      for (const what of counts) this.ctx.waitUntil(count(this.env, what));
+    }
     const [theirs, ours] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(ours, [role]);
     ours.serializeAttachment({ role });

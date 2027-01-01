@@ -1,6 +1,7 @@
 // What moves on the page. Without it, everything that is to be read is there all the same.
 import { line } from "./line.js";
 import { plug } from "./plug.js";
+import { rebuild } from "./rebuild.js";
 import { thirst } from "./thirst.js";
 
 const $ = (s, from = document) => from.querySelector(s), all = (s, from = document) => [...from.querySelectorAll(s)], still = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -54,7 +55,7 @@ const atLevel = (run) => { levelled.push(run); run(level()); };
     try { localStorage.setItem("detail", to); } catch { /* then until the page is closed */ }
     if (location.search) history.replaceState(null, "", location.pathname + location.hash);
     if (still || !document.startViewTransition) { put(to); return; }
-    const mine = moving = document.startViewTransition(() => put(to)); mine.ready.catch(() => { /* the slider was already moved on */ }); mine.finished.finally(() => { if (moving === mine) moving = null; });
+    const mine = moving = rebuild(() => put(to)); mine.finished.finally(() => { if (moving === mine) moving = null; });
   });
   // While the page changes, the browser holds still pictures over it, and a press reaches only the page as a whole. One on the slider counts all the same
   let pulled = false;

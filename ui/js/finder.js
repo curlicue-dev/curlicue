@@ -20,7 +20,7 @@ on("shop", (message) => { if (message.load) { load = message.load; redraw(); } }
 
 /** How fast, in words that need no explaining. */
 export const pace = (speed) => speed >= 25 ? "Answers faster than you can read" : speed >= 10 ? "Answers about as fast as you read" : speed >= 5 ? "Answers a little slower than you read" : "Answers slowly";
-const faster = (r) => r?.gain > 1.05 ? `${r.gain.toFixed(1).replace(/\.0$/, "")} times as fast as when it arrived` : "It was already as fast as it gets here";
+const faster = (r) => r?.plain > 1.05 ? `${r.plain.toFixed(1).replace(/\.0$/, "")} times as fast as without any settings` : r?.gain > 1.05 ? `${r.gain.toFixed(1).replace(/\.0$/, "")} times as fast as when it arrived` : "It was already as fast as it gets here";
 /** Is there a private repository of their own? Only that gets the answers of the tests. */
 const own = () => Boolean(state.sync?.address && !state.sync.locked);
 const named = (key) => now.models.find((m) => m.key === key)?.name || "";
@@ -29,7 +29,7 @@ const named = (key) => now.models.find((m) => m.key === key)?.name || "";
 function resultText() {
   const g = state.gauges, own = g?.gpu_own ? `, ${size(g.gpu_total * 2 ** 20)} on the graphics card` : "", jobs = { chat: "chatting", code: "writing code", quick: "speed" };
   return [`Curlicue ${state.settings.news || ""}: the best model here`.replace(" :", ":"), g && `Memory: ${size(g.ram_total * 2 ** 20)}${own}`, `Asked for: ${GOALS.find(([key]) => key === now.goal)?.[2] || now.goal}`, ...Object.entries(jobs).map(([key, what]) => now.chosen[key] && `Best for ${what}: ${named(now.chosen[key])}`), "",
-    ...now.models.map((m) => { const r = now.found[m.key]; return m.failed ? `${m.name}: ${m.big ? "too big to run" : "did not run well"}` : `${m.name}: ${[r?.speed && `${Math.round(r.speed)} tokens a second`, r?.gain && `${r.gain}x as fast as when it arrived`, r?.of && `${r.right} of ${r.of} right`, r?.knows != null && `knowledge ${Math.round(r.knows * 100)}%`, r?.solved != null && `coding ${Math.round(r.solved * 100)}%`].filter(Boolean).join(", ")}`; })].filter((line) => line || line === "").join("\n");
+    ...now.models.map((m) => { const r = now.found[m.key]; return m.failed ? `${m.name}: ${m.big ? "too big to run" : "did not run well"}` : `${m.name}: ${[r?.speed && `${Math.round(r.speed)} tokens a second`, r?.plain ? `${r.plain}x as fast as plain llama.cpp` : r?.gain && `${r.gain}x as fast as when it arrived`, r?.of && `${r.right} of ${r.of} right`, r?.knows != null && `knowledge ${Math.round(r.knows * 100)}%`, r?.solved != null && `coding ${Math.round(r.solved * 100)}%`].filter(Boolean).join(", ")}`; })].filter((line) => line || line === "").join("\n");
 }
 
 /** others: draws the full list, for "Show others". chat(key): opens the chat. begun(): something is on its way. */
@@ -99,7 +99,7 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
     const { chat: talk, code, quick } = now.chosen, one = new Set([talk, code, quick]).size === 1, jobs = one ? [[talk, "For everything"]] : [[talk, "For chatting"], [code, "For writing code"], [quick, "For speed"]];
     return [h("h2", {}, "This is best on your computer"),
       h("div", { class: "firsts" }, jobs.map(([key, what]) => { const r = now.found[key]; return h("article", { class: "first-card" }, h("span", { class: "small muted" }, what), h("h3", {}, named(key)), h("p", { class: "small" }, `${pace(r?.speed || 0)}.`),
-        r?.tuned && h("p", { class: "small find-gain" }, r.gain > 1.05 && icon("fast"), `${faster(r)}.`), h("div", { class: "row card-foot" }, h("button", { class: key === talk ? "main" : "", onclick: () => chat(key) }, icon("chat"), "Chat"))); })),
+        r?.tuned && h("p", { class: "small find-gain" }, Math.max(r.gain || 0, r.plain || 0) > 1.05 && icon("fast"), `${faster(r)}.`), h("div", { class: "row card-foot" }, h("button", { class: key === talk ? "main" : "", onclick: () => chat(key) }, icon("chat"), "Chat"))); })),
       !one && h("p", { class: "small faint" }, "Found with 54 questions and up to 16 programs that they had to write on this computer. The programs get harder one by one. A model gets two tries at each, and stops at the first that it cannot solve. Right at once counts twice as much. When two are nearly equal, the faster one is chosen. For speed, only models with good answers count."),
       now.models.length > 1 && everyone(),
       h("div", { class: "row wrap" }, !one && h("button", { onclick: async () => { if (await act("use")()) { localStorage.setItem("talk-model", talk); localStorage.setItem("coder-model", code); toast("Chat and Code use these now."); } } }, icon("check"), "Use these everywhere"), h("button", { class: "quiet", onclick: () => copy(resultText()) }, icon("copy"), "Copy result"), own() && h("button", { class: "quiet", title: "Everything the models answered in this test, into your own private repository.", onclick: async (e) => { const b = e.currentTarget; b.disabled = true; const done = await post("send-answers"); b.disabled = false; if (done) toast(done.sent ? "The full answers are in your private repository." : "No connection just now. They go along with the next sync."); } }, icon("send"), "Send full answers to my sync"), h("button", { class: "quiet", onclick: act("forget") }, "Look for another"))];

@@ -25,6 +25,7 @@ from harness.shop import HELPER, Shop, verdict
 
 RESULTS = config.DATA_DIR / "model-tests.json"
 BETTER = 0.97                        # a change must save at least 3% of the time, or it is only chance
+PLAINLY = "Plain llama.cpp, nothing set"
 SHARED_BETTER = 0.9                  # MEASURED: models that are shared between card and memory differ by up to 10% from one run to the next
 QUESTIONS = [("What is 17 + 26? Only the number.", r"\b43\b"), ("What is the capital of Australia? Only the name.", r"canberra"), ("Which planet is the largest in our solar system? Only the name.", r"jupiter"),
              ("Spell the word 'stone' backwards. Only the result.", r"\benots\b"), ("All cats in a house are black. Tom is a cat in that house. What colour is Tom? One word.", r"\bblack\b"),
@@ -423,7 +424,7 @@ class Workshop(Room):
         ways, own = helpers(model), monitor.model_room()[1]
         experts, self.fits = self._fit(model, own)
         big = self.fits == "big"                                 # bigger than the card, so a part of it stays with the processor
-        self.now["plan"] = len(others) + 2 * len(ways) + {"short": 7, "medium": 15, "long": 20}[length] + (3 if experts and self.fits != "good" else 0)
+        self.now["plan"] = len(others) + 2 * len(ways) + {"short": 9, "medium": 17, "long": 22}[length] + (3 if experts and self.fits != "good" else 0)
         wanted = model.context
         first = start = self._try(stop, model, "As it is now")
         if start["seconds"] is None and start.get("reading"):    # it runs, and its answers went wrong once. Less memory would not help that
@@ -523,11 +524,13 @@ class Workshop(Room):
             pass                                                 # a longer memory for nearly the same speed is a win too
         row = best["row"]
         changed = best["model"].flags != flags or best["model"].program != model.program or best["model"].context != first["context"] or first["seconds"] is None
+        last = None
         if changed and first["seconds"] is not None:             # once more, so that a lucky try does not win
             row = self._try(stop, best["model"], "The best of these once more")
             old = self._try(stop, model, "The old settings once more")      # right after each other: this pair decides
             usual = old["seconds"] or first["seconds"]
             changed = row["seconds"] is not None and (row["seconds"] <= usual * margin or best["model"].context > first["context"] and row["seconds"] <= usual * 1.04)
+            last = row if changed else old if old["seconds"] else None
         if length == "long" or changed and length == "medium":
             final = best["model"] if changed else model
             # MEASURED: one was three times as fast as before with an empty memory, and slower than before with a full one
@@ -544,7 +547,26 @@ class Workshop(Room):
             self.now["gain"] = round((usual if first["seconds"] else start["seconds"]) / row["seconds"], 2)
         if experts and big and own and (row.get("free") or 1e6) < 1500:
             self.now["advice"] = "This model fills nearly all memory of this computer. Close other programs while you use it."
-        self._keep(model.key, tuned={"trials": self.now["trials"], "advice": self.now["advice"], "better": self.now["better"], "gain": self.now.get("gain"), "length": length, "held": self.now.get("held")})
+        found = {"trials": self.now["trials"], "advice": self.now["advice"], "better": self.now["better"], "gain": self.now.get("gain"), "length": length, "held": self.now.get("held")}
+        self._keep(model.key, tuned=found)                       # before the last comparison, so that stopping it loses nothing
+        self.now["plain"] = self._plain(stop, best["model"] if changed else model, wanted, last)
+        self._keep(model.key, tuned={**found, "trials": self.now["trials"], "plain": self.now["plain"]})
+
+    def _plain(self, stop, model, context, beside=None):
+        """How much all the settings together are worth: the same file in llama-server as it comes, with nothing set but the length of the conversation.
+        context: the length of before. Never a longer one that was only found now, because that alone could slow the plain one down and make the gain look bigger.
+        beside: the row of the chosen settings, if it was measured just now. They run again right after it too, and the middle of both counts: MEASURED: the same settings took 74 and then 86 seconds
+        on a laptop that got warm, which is more than some settings bring."""
+        was = self._try(stop, replace(model, program=None, flags=(), environment={}, context=min(context, model.context)), PLAINLY)
+        if was["seconds"] is None:
+            return {"note": was["note"]}
+        after = self._try(stop, model, "The chosen settings beside it")
+        rows = [row for row in (beside, after) if row and row["seconds"]]
+        if not rows:
+            return {"note": after["note"]}
+        middle = lambda name: sum(row.get(name) or 0 for row in rows) / len(rows)
+        times = {name: round(middle(name) / was[name], 2) for name in ("writing", "reading", "editing", "thinking") if middle(name) and was.get(name)}
+        return {"gain": round(was["seconds"] / middle("seconds"), 2), **times}
 
     @staticmethod
     def _fit(model, own):

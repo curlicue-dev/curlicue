@@ -77,9 +77,39 @@ class Tuning(unittest.TestCase):
         better = now["better"]
         self.assertEqual((value(better["flags"], "--spec-type"), value(better["flags"], "--spec-draft-n-max"), better["context"]), ("draft-mtp", "5", 16384))
         self.assertGreater(now["gain"], 2)
-        self.assertEqual([t["name"] for t in now["trials"][-3:-1]], ["The best of these once more", "The old settings once more"])
-        self.assertIn("Held", now["trials"][-1]["note"])
+        names = [t["name"] for t in now["trials"]]
+        self.assertEqual([names[i] for i in (-5, -4, -2, -1)], ["The best of these once more", "The old settings once more", workshop.PLAINLY, "The chosen settings beside it"])
+        self.assertIn("Held", now["trials"][-3]["note"])
         self.assertEqual(config.MODELS[self.key].flags, ("-ngl", "all"))           # nothing is changed until the user says so
+
+    def test_all_settings_against_none(self):
+        """Also for a model that was tuned long ago: then the button finds nothing better, and the gain over the plain program is still shown."""
+        self.speed = lambda flags, context: 10 if not flags else 30
+        for mode, length in (("tune", "medium"), ("tune", "short"), ("setup", "medium")):
+            now = self.run_it(mode, length)
+            plain = next(m for m in self.loads if m.flags == ())
+            self.assertEqual((plain.program, plain.environment, plain.context), (None, {}, 8192))
+            self.assertEqual((now["plain"]["writing"], now["plain"]["editing"], now["plain"]["gain"] > 2), (3, 3, True), (mode, length))
+            self.assertEqual(Workshop().results[self.key]["tuned"]["plain"], now["plain"])
+
+    def test_a_warm_computer_does_not_spoil_the_comparison(self):
+        """Every run is a little slower than the one before, and the settings bring nothing: then the gain is one."""
+        self.speed = lambda flags, context: 60 * 0.9 ** len(self.loads)
+        for length in ("short", "medium"):
+            self.loads.clear()
+            plain = self.run_it("tune", length)["plain"]
+            self.assertAlmostEqual(plain["gain"], 1, delta=0.13, msg=length)
+
+    def test_plain_that_does_not_run_says_so(self):
+        real = self.room.models.load
+
+        def load(key, stop=None):
+            real(key, stop)
+            if not self.model.flags:
+                raise LowMemory("full")
+        self.room.models.load = load
+        now = self.run_it("tune")
+        self.assertEqual((now["problem"], now["plain"]), ("", {"note": "Not enough memory for this"}))
 
     def test_set_up_does_it_all(self):
         self.speed = lambda flags, context: 20 * (2 if "draft-mtp" in flags else 1)
@@ -147,7 +177,7 @@ class Tuning(unittest.TestCase):
             now = self.run_it("tune", "long")
         self.assertIn("A smaller size of it", now["advice"])
         self.assertFalse([m for m in self.loads if value(m.flags, "--fit-target") or value(m.flags, "-ncmoe")])
-        self.assertLess(len(now["trials"]), 10)
+        self.assertLess(len(now["trials"]), 11)
         self.assertEqual(Workshop().results[self.key]["tuned"]["advice"], now["advice"])
 
     def test_a_helper_that_lost_gets_smaller_pieces(self):
@@ -416,7 +446,7 @@ class Tuning(unittest.TestCase):
         with mock.patch.object(workshop.monitor, "free_mb", lambda: 400):
             now = self.run_it("tune")
         self.assertIsNone(now["better"])
-        self.assertIn("too little", now["trials"][-1]["note"])
+        self.assertIn("too little", now["trials"][-3]["note"])
 
     def test_no_better_settings(self):
         with mock.patch.object(workshop.gguf, "facts", lambda p: {"context": 8192}):

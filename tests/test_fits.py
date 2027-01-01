@@ -140,7 +140,8 @@ try:
     tab.open(centre.launch_address())
     tab.pump(1)
     centre.workshop.now = {"key": "big", "name": "Big One", "mode": "tune", "length": "medium", "begun": 0, "rows": [], "problem": "", "better": {}, "advice": "A smaller size of it will be several times as fast.",
-                           "trials": [{"name": "As it is now", "seconds": 20, "reading": 100, "writing": 20, "editing": 20, "free": 5000, "state": "done"}]}
+                           "trials": [{"name": "As it is now", "seconds": 20, "reading": 100, "writing": 20, "editing": 20, "free": 5000, "state": "done"}, {"name": "Plain llama.cpp, nothing set", "seconds": 62, "reading": 40, "writing": 7, "editing": 6, "free": 5200, "state": "done"}],
+                           "plain": {"gain": 3.1, "writing": 2.86, "reading": 2.5, "editing": 3.33}}
     js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Models').click()")
     tab.pump(1.2)
     look("advice")
@@ -172,6 +173,7 @@ class InTheWindow(unittest.TestCase):
         said = json.loads(done.stdout.split("SAID")[1])
         self.assertEqual(said["errors"], [])
         self.assertIn("several times as fast", said["advice"])
+        self.assertIn("3.1× as fast as plain llama.cpp with nothing set, for the same work. Writes 2.86×, reads 2.5×, edits 3.33×.", said["advice"])
         self.assertEqual([pill for _, pill in said["sizes"]].count("Shared with memory"), 1, said["sizes"])
         self.assertIn("The best one for this computer", said["sizes"][0][0])
         self.assertIn("Q2", said["sizes"][0][0], "with its predictor the smaller file fits well, and the two together are faster")

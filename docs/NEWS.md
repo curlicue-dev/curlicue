@@ -2,6 +2,20 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.34.0
+
+Curlicue now shows what its settings are worth.
+
+### New
+
+- **Against no settings at all**: tuning a model, and **Find my best model**, also run it once in plain llama.cpp with nothing set, and then tell you how many times as fast it is now: all together, and for writing, reading, editing and thinking. A model that was tuned by an older version gets this run the next time you tune it or look for the best model. The plain run keeps the length of conversation that the model had before, so the comparison is fair.
+
+- **Simple view**: each model says how much of a chat it remembers, in pages.
+
+### Changed
+
+- **Phone**: the small server now counts how many phones are linked and used each day. These are two numbers, without a word about which phones. The app itself still reports nothing.
+
 ## 1.33.0
 
 Curlicue finds better settings for your models, and tells more exactly which ones fit.

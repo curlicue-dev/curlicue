@@ -9,6 +9,8 @@
   "assets": { "directory": "built", "run_worker_first": ["/live/*", "/vault/*", "/pair/*"], "not_found_handling": "none" },
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }, { "name": "VAULTS", "class_name": "Vault" }, { "name": "REGISTER", "class_name": "Register" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }, { "tag": "v2", "new_sqlite_classes": ["Vault", "Register"] }],
+  // How many phones a day, and nothing about which: count.js
+  "d1_databases": [{ "binding": "TOTALS", "database_name": "curlicue-totals", "database_id": "94cc724f-9c64-4665-ab51-3fb8f5b8cbbf" }],
   "ratelimits": [{ "name": "LIMIT", "namespace_id": "4101", "simple": { "limit": 40, "period": 60 } }, { "name": "VISITS", "namespace_id": "4102", "simple": { "limit": 90, "period": 60 } }],
   "observability": { "enabled": false }
 }

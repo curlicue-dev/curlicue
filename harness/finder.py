@@ -249,7 +249,9 @@ class Finder:
         if step in ("know", "code"):                             # only the same questions say who is better
             last = had.get(MODES[step][0]) or {}
             return last.get("exam") == (EXAM if step == "know" else CODE_EXAM) and last.get("length") == MODES[step][1] and not (step == "know" and silent(last.get("rows")))
-        return bool(had.get({"check": "quick", "tune": "tuned"}[step]))
+        if step == "tune":                                       # tuned by an older version: then nobody knows yet how it runs without any settings
+            return "plain" in (had.get("tuned") or {})
+        return bool(had.get("quick"))
 
     def _tick_off(self, item, step):
         with self.lock:
@@ -369,7 +371,7 @@ class Finder:
         had = self.workshop.results.get(item["key"], {})
         quick, tuned, quiz, code = had.get("quick") or {}, had.get("tuned") or {}, (had.get("quiz") or {}).get("rows"), (had.get("code") or {}).get("rows")
         return {"key": item["key"], "name": item["name"], "speed": quick.get("writing") or 0, "reads": quick.get("reading") or 0, "right": quick.get("right", 0), "of": quick.get("of", 0),
-                "gain": tuned.get("gain") if tuned.get("better") else None, "tuned": bool(tuned),
+                "gain": tuned.get("gain") if tuned.get("better") else None, "plain": (tuned.get("plain") or {}).get("gain"), "tuned": bool(tuned),
                 "knows": sum(r["right"] for r in quiz) / len(quiz) if quiz and not silent(quiz) else None,
                 "solved": min(1, sum(bool(r["passed_on"]) for r in code) / min(8, len(code))) if code else None, "graded": graded(code), "programs": sum(bool(r["passed_on"]) for r in code or ()), "asked": len(code or ()), "big": bool(had.get("big")), "tries": sum(r["passed_on"] or 3 for r in code or ()), "seconds": sum(r.get("seconds", 0) for r in code or ())}
 

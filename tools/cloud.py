@@ -1,4 +1,4 @@
-"""Puts the page for the phone together, and publishes it with the small server: python tools/cloud.py [folder of wrangler] [deploy | dev | build | www | www-dev]
+"""Puts the page for the phone together, and publishes it with the small server: python tools/cloud.py [folder of wrangler] [deploy | dev | build | www | www-dev | totals]
 Only for whoever runs the server. The app itself never needs this."""
 import json
 import os
@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 HOME = Path(__file__).resolve().parent.parent
@@ -87,16 +88,51 @@ def build_site(out=None):
     return out
 
 
+def table(rows, downloads=()):
+    """The totals as a table: a line for each day, the newest first. rows: [{day, what, n}]; downloads: [(version, by hand, as an update)] from GitHub."""
+    names = sorted({r["what"] for r in rows})
+    wide = [max(len(n), 6) for n in names]
+    line = lambda first, cells: f"{first:12}" + "  ".join(f"{c:>{w}}" for c, w in zip(cells, wide))
+    of = {(r["day"], r["what"]): r["n"] for r in rows}
+    out = [line("Day", names), *(line(day, [of.get((day, n), 0) for n in names]) for day in sorted({r["day"] for r in rows}, reverse=True)),
+           line("Together", [sum(r["n"] for r in rows if r["what"] == n) for n in names])] if rows else ["Nothing is counted yet."]
+    if downloads:
+        out += ["", "Downloads, counted by GitHub     by hand   updates", *(f"{version:30}{hand:>10}{update:>10}" for version, hand, update in downloads)]
+    return "\n".join(out)
+
+
+def totals(tools):
+    """Prints what was counted. Only whoever may sign in to the server can ask for it."""
+    done = subprocess.run([*_wrangler(tools), "d1", "execute", "curlicue-totals", "--remote", "--json", "--command", "SELECT day, what, n FROM totals ORDER BY day DESC LIMIT 2000"], cwd=CLOUD, env=_world(tools), capture_output=True, text=True, encoding="utf-8")
+    if done.returncode:
+        print(done.stdout + done.stderr)
+        return 1
+    with urllib.request.urlopen(urllib.request.Request("https://api.github.com/repos/curlicue-dev/curlicue/releases?per_page=30", headers={"User-Agent": "curlicue"}), timeout=30) as answer:
+        releases = json.load(answer)
+    many = lambda r, end: sum(a["download_count"] for a in r["assets"] if a["name"].endswith(end))
+    print(table(json.loads(done.stdout)[0]["results"], [(r["tag_name"], many(r, "-windows.zip"), many(r, "-update.zip")) for r in releases]))
+    return 0
+
+
+def _wrangler(tools):
+    return [str(tools / "node" / "node.exe"), str(tools / "node_modules" / "wrangler" / "bin" / "wrangler.js")]
+
+
+def _world(tools):
+    return {**os.environ, "PATH": f"{tools / 'node'}{os.pathsep}{os.environ['PATH']}", "WRANGLER_SEND_METRICS": "false"}
+
+
 def main():
-    """what: deploy, dev or build for the phone, www or www-dev for the website"""
+    """what: deploy, dev or build for the phone, www or www-dev for the website, totals to read what was counted"""
     what, site = sys.argv[-1], sys.argv[-1].startswith("www")
+    if what == "totals":
+        return totals(Path(sys.argv[1]).resolve())
     print(build_site() if site else build())
     if what == "build":
         return 0
     tools, port = Path(sys.argv[1]).resolve(), ["--port", sys.argv[2]] if len(sys.argv) > 3 else []
     order = ["dev", *port] if what.endswith("dev") else ["deploy"]
-    return subprocess.call([str(tools / "node" / "node.exe"), str(tools / "node_modules" / "wrangler" / "bin" / "wrangler.js"), *order, *(["--config", "site.wrangler.jsonc"] if site else [])],
-                           cwd=CLOUD, env={**os.environ, "PATH": f"{tools / 'node'}{os.pathsep}{os.environ['PATH']}", "WRANGLER_SEND_METRICS": "false"})
+    return subprocess.call([*_wrangler(tools), *order, *(["--config", "site.wrangler.jsonc"] if site else [])], cwd=CLOUD, env=_world(tools))
 
 
 if __name__ == "__main__":

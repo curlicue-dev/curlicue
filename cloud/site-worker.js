@@ -1,4 +1,5 @@
 // The website: files, one address that always leads to the newest download, and a door while the site is not public yet.
+import { count, visit } from "./count.js";
 const HOME = "https://github.com/curlicue-dev/curlicue/releases", LONG = 14 * 24 * 3600;
 const text = new TextEncoder(), hex = (data) => [...new Uint8Array(data)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const sign = async (secret, words) => hex(await crypto.subtle.sign("HMAC", await crypto.subtle.importKey("raw", text.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]), text.encode(words)));
@@ -36,8 +37,13 @@ export async function part(request, found) {
 }
 
 export default {
-  async fetch(request, env) {
-    const at = new URL(request.url);
+  async fetch(request, env, ctx) {
+    const at = new URL(request.url), answer = await this.answer(request, env, at);
+    const seen = visit(request, at.pathname, answer.status, answer.headers.get("Content-Type")); if (seen && env.DOOR === "open") ctx.waitUntil(count(env, seen));
+    return answer;
+  },
+
+  async answer(request, env, at) {
     if (at.hostname.startsWith("www.")) { at.hostname = at.hostname.slice(4); return Response.redirect(at.href, 301); }
     if (env.DOOR !== "open") { const stopped = await guard(request, env, at); if (stopped) return stopped; }
     if (at.pathname !== "/download") {
