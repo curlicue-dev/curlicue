@@ -2,7 +2,11 @@
 import shutil
 from types import SimpleNamespace
 import time
+import os
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 from harness import survey
 from harness.engine import BROKEN_SCRIPT
@@ -29,6 +33,43 @@ class Testing(SandboxTest):
 
     def tearDown(self):
         shutil.rmtree(config.JOBS_DIR / ("test-" + self.id), ignore_errors=True)
+
+    def test_what_a_program_prints_reaches_the_coder(self):
+        """FOUND by a real job: the server printed why it answered with 500, nobody saw it, and the coder searched for 41 minutes."""
+        self.space.write("app.py", "import sys, threading\ndef work(n):\n    print('opening', n)\n    t = threading.Thread(target=lambda: print('127.0.0.1 - - [02/Jan/2027 09:10:11] POST Error: no such folder', file=sys.stderr))\n    t.start(); t.join()\n    return n\n")
+        self.keeper.save("test_app.py", "import io, unittest\nfrom unittest.mock import patch\nfrom app import work\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(work(1), 1)\n    def test_b(self):\n        self.assertEqual(work(2), 3)\n"
+                                        "    def test_c(self):\n        with patch('sys.stdout', new_callable=io.StringIO) as out:\n            work(3)\n        self.assertEqual(out.getvalue(), 'opening 3\\n')\n    def test_d(self):\n        self.fail('no')\n")
+        rows = {r["name"]: r for r in self.keeper.run(["test_app.py"]).rows}
+        self.assertEqual([rows[f"test_{n}"]["ok"] for n in "abcd"], [True, False, True, False], rows)
+        said = rows["test_b"]["error"]
+        self.assertIn("2 != 3", said)
+        self.assertTrue(said.endswith("PRINTED DURING THIS TEST (the last lines)\nopening 2\n127.0.0.1 POST Error: no such folder"), said)
+        self.assertNotIn("PRINTED", rows["test_d"]["error"], "what another test printed is not its business")
+
+    def test_a_test_cannot_harm_the_project(self):
+        """FOUND by a real job: a test wrote its own index.html and deleted it afterwards, and the finished project had no page."""
+        self.space.write("index.html", "<!DOCTYPE html><h1>Right</h1>")
+        self.space.write("app.py", "import json\ndef keep():\n    open('links.json', 'w').write(json.dumps([1]))\n")
+        self.keeper.save("test_app.py", "import os, unittest\nfrom app import keep\nclass T(unittest.TestCase):\n    def setUp(self):\n        open('index.html', 'w').write('<form>...</form>')\n    def tearDown(self):\n        os.remove('index.html')\n"
+                                        "    def test_a(self):\n        keep()\n    def test_b(self):\n        self.fail('no')\n")
+        rows = {r["name"]: r for r in self.keeper.run(["test_app.py"]).rows}
+        self.assertEqual(self.space.read_text("index.html"), "<!DOCTYPE html><h1>Right</h1>")
+        self.assertEqual((self.space.root / "links.json").read_text("utf-8"), "[1]", "what the program stores is its own business")
+        self.assertTrue(rows["test_a"]["ok"], rows)
+        self.assertIn("changed or deleted index.html of the project", rows["test_b"]["error"])
+
+    def test_nothing_is_put_back_through_a_link(self):
+        with tempfile.TemporaryDirectory() as outside:
+            (self.space.root / "pages").mkdir()
+            (self.space.root / "pages" / "a.html").write_text("mine", "utf-8")
+            kept = self.keeper._own_files()
+            shutil.rmtree(self.space.root / "pages")
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(self.space.root / "pages"), outside], capture_output=True, check=True)
+            try:
+                self.assertEqual(self.keeper._put_back(kept), [])
+                self.assertEqual(list(Path(outside).iterdir()), [])
+            finally:
+                os.rmdir(self.space.root / "pages")
 
     def test_a_finished_window_is_used_once(self):
         """FOUND by a real job: each part passed its tests, with made-up data for the window. Together, choosing a folder always ended in an error, and nobody saw it."""

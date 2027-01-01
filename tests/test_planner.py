@@ -112,6 +112,15 @@ class Plans(unittest.TestCase):
                                         ("I type the bill and the percentage", "Any percentage is allowed.", ""), ("It shows cats, dogs or birds and a button", "Any button works.", "")):
             self.assertEqual(beyond_the_choices(wishes, decision), found, decision)
 
+    def test_a_statement_holds_a_result_and_no_thoughts(self):
+        from harness.planner import clean_step, without_thoughts
+        odd = "After 10 letters in 30 seconds, getStats().wpm is 20 (since (10/5)/(30/60) = 2/0.5 = 4, wait: that is wrong. Calculation check: 2 / 0.5 = 4 WPM."
+        good = ["await wait(100) is enough for one step.", "The page says 'Please wait' while it loads.", "wait(5) returns a promise.", "Mistakes start at 0."]
+        self.assertEqual(without_thoughts([odd, *good]), good)
+        self.assertEqual(without_thoughts([odd]), [odd], "a step without any statement would be worse")
+        step = {"title": "a", "goal": "b", "files": ["a.js"], "role": "code", "test": "page", "interface": "x", "must": [odd, good[0]], "depends": []}
+        self.assertEqual(clean_step(step)["must"], good[:1])
+
 
 class SecondCoder(unittest.TestCase):
     def test_it_comes_sooner_when_two_tries_end_the_same_way(self):
@@ -120,6 +129,12 @@ class SecondCoder(unittest.TestCase):
         self.assertFalse(rut(3, "Try 1: expected 5, got 4", "Try 2: start is not defined"))
         self.assertFalse(rut(2, "Try 1: x", "Try 2: x"))
         self.assertFalse(rut(3))
+
+    def test_it_comes_after_the_first_try_that_went_in_circles(self):
+        circles = lambda *notes: Engine._turned_in_circles({"attempts": 2, "notes": list(notes)})
+        self.assertTrue(circles("Try 1: Many changes in a row did not help: the same tests still fail."))
+        self.assertFalse(circles("Try 1: Many changes in a row did not help: x", "Try 2: start is not defined"))
+        self.assertFalse(circles())
 
 
 class WhoDoesWhat(unittest.TestCase):

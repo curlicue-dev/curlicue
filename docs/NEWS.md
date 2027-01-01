@@ -2,6 +2,18 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.3
+
+The Agent sees what a program prints.
+
+### Better
+
+- **What a program prints during a failing test is shown to whoever repairs it.** One job searched for 41 minutes for a cause that the program had printed all along.
+- **Tests can no longer harm the project.** If a test changes or deletes a file of the program, the file is put back.
+- **The second coder is asked sooner,** as soon as the first one has gone round in circles once.
+- **Plans hold results and no thoughts.** A statement in which the model still doubts its own sum no longer gets into a plan, and a plan with a time limit is asked what happens to somebody who is done early.
+- **Servers** are tested on a free port and stopped again, and they listen on this computer only, unless you want others in.
+
 ## 1.53.2
 
 Dragging is tested as you do it.

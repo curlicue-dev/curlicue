@@ -6,6 +6,7 @@ Check these one at a time:
 2. Impossible values: work out every number for real settings. Example: the middle of 20 cells is not a whole number if it is written as (20 - 1) / 2.
 3. Missing pieces: something the user asked for that no statement or name covers.
 4. Play it from the user's side with the real starting values: open it, start it, wait without pressing anything, use it, lose, start again. Does the user have time to react? Does every part happen, by itself where it should? Is everything reachable? In a game that moves by itself: what becomes of things that leave the field, is a shot gone when it hits, does one touch cost one life only, and what comes after the last wave or the boss?
+   With a time limit or a limited number of questions, words or levels: what does somebody see who is done before the time is up? Is there always something new to do? Which result would a perfect user get with these numbers, and is that sensible?
 5. Names: anything a statement uses that no interface gives, or a class that another step uses as if it were a ready object.
 6. Statements no program can check, also because the interface gives no property or method to set up the situation. Add the property, for example: snake is a plain property that tests may set.
 

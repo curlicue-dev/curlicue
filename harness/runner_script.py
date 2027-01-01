@@ -7,6 +7,7 @@ import importlib.util
 import inspect
 import json
 import os
+import re
 import sys
 import time
 import traceback
@@ -20,12 +21,46 @@ def tidy(text, root):
     return "\n".join(lines[-14:])[-1500:]
 
 
+class Heard:
+    """Lets everything through and keeps the end of it. FOUND by a real job: the program printed why it failed, nobody saw it, and the coder searched for 41 minutes."""
+
+    def __init__(self, stream, kept):
+        self._stream, self._kept = stream, kept
+
+    def write(self, text):
+        self._kept.append(str(text))
+        del self._kept[:-200]
+        return self._stream.write(text)
+
+    def writelines(self, lines):
+        for line in lines:
+            self.write(line)
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+
+PRINTED = []
+
+
+def printed(root):
+    """What the program said during this test, without the times in the lines of a web server: they would make every run look different."""
+    text = re.sub(r" - - \[[^\]\n]{10,30}\]", "", "".join(list(PRINTED))).replace(root + os.sep, "")
+    lines = [line for line in text.splitlines() if line.strip()][-12:]
+    return "\nPRINTED DURING THIS TEST (the last lines)\n" + "\n".join(lines)[-900:] if lines else ""
+
+
 class Collector(unittest.TestResult):
     def __init__(self, file, root):
         super().__init__()
         self.file, self.root, self.rows = file, root, []
 
+    def startTest(self, test):
+        super().startTest(test)
+        PRINTED.clear()
+
     def add(self, test, ok, error=""):
+        error += "" if ok else printed(self.root)
         name = test._testFunc.__name__ if isinstance(test, unittest.FunctionTestCase) else getattr(test, "_testMethodName", str(test))
         self.rows.append({"file": self.file, "name": name, "ok": ok, "error": error})
 
@@ -105,6 +140,7 @@ def main():
     sys.path[0] = root
     if os.path.isdir(os.path.join(root, "src")):
         sys.path.append(os.path.join(root, "src"))
+    sys.stdout, sys.stderr = Heard(sys.stdout, PRINTED), Heard(sys.stderr, PRINTED)
     rows = []
     for file in files:
         name, shown = os.path.basename(file), os.path.relpath(file, root).replace(os.sep, "/")

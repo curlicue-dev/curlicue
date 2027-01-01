@@ -262,15 +262,49 @@ class TestKeeper:
                 rows[row["file"].replace("~", "/"), row["name"]] = "" if row["ok"] else (row["error"] or "it fails")
         return rows
 
+    def _own_files(self):
+        """The program itself, as it was before its tests ran. What it stores, such as a .json file, is its own business."""
+        kept = {}
+        for file in self.space.walk():
+            name = self.space.name(file)
+            if file.suffix.lower() in (".py", ".js", ".html", ".css") and not name.startswith("tests/") and len(kept) < 400:
+                try:
+                    if not file.is_symlink() and file.stat().st_size < 1_000_000:
+                        kept[name] = file.read_bytes()
+                except OSError:
+                    continue
+        return kept
+
+    def _put_back(self, kept):
+        """FOUND by a real job: a test wrote "<form>...</form>" over index.html and deleted it afterwards. The finished project had no page any more."""
+        harmed = []
+        for name, content in kept.items():
+            try:
+                file = self.space.resolve(name, write=True)      # a test may have put a link there that leads out of the project
+                if file.is_file() and file.read_bytes() == content:
+                    continue
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(content)
+                harmed.append(name)
+            except (OSError, CommandError, Refused):
+                continue
+        return harmed
+
     def _run_python(self, names, report, python, limits, stop):
         runner = lent(RUNNER)
         marker = f"@@{secrets.token_hex(8)}@@"
         folder = self.space.root
+        kept = self._own_files()
         result = sandbox.run(python, [runner, folder, marker, *(folder / n for n in names)],
                              self.project_id, folder, limits=limits, stop=stop)
+        harmed = self._put_back(kept)
         before, found, data = result.output.rpartition(marker)
         if found:
-            report.rows += json.loads(data.strip().split("\n")[0])
+            rows = json.loads(data.strip().split("\n")[0])
+            for row in rows:
+                if harmed and not row["ok"]:
+                    row["error"] += f"\nThis run of the tests changed or deleted {', '.join(harmed[:4])} of the project. That was put back. A test makes its files in a tempfile.TemporaryDirectory() and never writes into the project."
+            report.rows += rows
             return
         reason = f"The tests were stopped because {result.stopped}." if result.stopped else (
             f"The program ended with code {result.exit_code} before the tests finished.")

@@ -5,7 +5,7 @@ What this computer can build:
 {{abilities}}
 
 Rules for a good plan:
-- Use as few steps as possible. A small game needs 2 to 4 steps. Never make steps for setting up folders, planning, testing or documentation.
+- Use as few steps as possible. A small game needs 2 to 4 steps. Never make steps for setting up folders, planning, testing or documentation, also if the user asks for tests: they are written for every step anyway.
 - Each step makes something that works on its own and can be checked.
 - Put rules and calculations in their own file, separate from drawing and buttons, so they can be tested.
 - For a web page: index.html, style.css, one file with only the rules (no drawing, no page elements), and one file for drawing and input. Load scripts with normal <script src="..."> tags in the right order, not modules.

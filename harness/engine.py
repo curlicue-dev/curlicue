@@ -761,7 +761,7 @@ class Engine:
             used = self.models.count_tokens([{"role": "system", "content": system}, {"role": "user", "content": text}], thinking)
             if used > room:
                 text = cut_middle(text, max(2000, int(len(text) - (used - room) * 1.1 * len(system + text) / used)))
-        content = [*map(picture, pictures), {"type": "text", "text": text}] if pictures else text
+        content = [*map(picture, pictures), {"type": "text", "text": text}] if pictures else text      # MEASURED: with the pictures last it no longer takes our question for words on the page, but it also passes an empty page, 10 times of 10
         messages = [{"role": "system", "content": system}, {"role": "user", "content": content}]
         problem = ""
         for number in range(3):
@@ -1414,13 +1414,18 @@ class Engine:
         """Who writes the code. The other one takes over when a step keeps failing, or when there is too much code for the planner."""
         limit = config.MODELS[self.cast.coder].code_chars
         too_long = limit and len(text) > limit
-        return self.cast.second_coder if too_long or step["attempts"] >= config.SECOND_CODER_FROM or self._in_a_rut(step) else self.cast.coder
+        return self.cast.second_coder if too_long or step["attempts"] >= config.SECOND_CODER_FROM or self._in_a_rut(step) or self._turned_in_circles(step) else self.cast.coder
 
     @staticmethod
     def _in_a_rut(step):
         """The last two tries ended with the same failure. MEASURED: one coder met the same message 17 times in 15 minutes, the other one saw the cause in 14 seconds."""
         plain = [re.sub(r"\W+|\d+", " ", note.partition(":")[2])[:300].strip() for note in step.get("notes", [])[-2:]]
         return step["attempts"] >= 3 and len(plain) == 2 and plain[0] == plain[1] != ""
+
+    @staticmethod
+    def _turned_in_circles(step):
+        """MEASURED in two real jobs: one coder changed this and that for 41 minutes, and the other one saw the cause in two. So it is called after the first try that ends like this."""
+        return "Many changes in a row did not help" in "".join(step.get("notes", [])[-1:])
 
     def _code_lines(self, step):
         return sum(self._peek(f).count("\n") for f in step["files"] if f.endswith((".js", ".py")))

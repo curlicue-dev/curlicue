@@ -88,7 +88,7 @@ def clean_step(raw):
         name = str(name).strip().strip("`'\"").replace("\\", "/").removeprefix("./").lstrip("/")
         if name and not name.startswith("tests/") and not library.is_one(name) and name not in files:
             files.append(name)
-    step = {**raw, "files": files, "interface": no_bodies(raw.get("interface") or ""), "must": [m.strip() for m in raw.get("must", []) if m.strip()]}
+    step = {**raw, "files": files, "interface": no_bodies(raw.get("interface") or ""), "must": without_thoughts([m.strip() for m in raw.get("must", []) if m.strip()])}
     if step["role"] == "write" and any(f.endswith(CODE_FILES) for f in files):       # code is always written by the coder and tested
         step["role"] = "code"
     if step["role"] == "code" and step["test"] == "none" and files and all(f.endswith(".py") for f in files):
@@ -202,6 +202,14 @@ def beyond_the_choices(wishes, decision):
         if thing not in ("and", "for", "with", "that", "how", "when", "the", "which", "from", "then", "but") and any(w.startswith(thing[:7].rstrip("s")) for w in words):
             return f"{m[0]} {m[1]}"
     return ""
+
+
+MUSING = re.compile(r"\bwait\s*[:,.!]|\b(?:calculation check|let me|let's (?:see|check|recalculate)|hmm+|recalculat\w+|on second thought)\b", re.I)
+
+
+def without_thoughts(must):
+    """Leaves out statements that hold thinking. FOUND by a real job: "wpm is 20 (since (10/5)/(30/60) = 2/0.5 = 4, wait: ...". It said 20 and 4, and only 4 was right, so no part of such a line can be kept."""
+    return [text for text in must if not MUSING.search(text)] or list(must)
 
 
 def meant_for(found, n, count):
@@ -441,7 +449,7 @@ class Planner:
         for item in items:
             must = [m.strip() for text in item["must"] for m in re.split(r"\n\s*[-*]\s+", text) if m.strip()]      # sometimes a whole list comes as one item
             if 0 < item["number"] <= len(group) and item["interface"].strip() and must:
-                self.store.update_step(group[item["number"] - 1]["id"], interface=item["interface"].strip(), must=must)
+                self.store.update_step(group[item["number"] - 1]["id"], interface=item["interface"].strip(), must=without_thoughts(must))
 
     def add_steps(self, job, raw_steps, parent=None, extra_depends=(), after=None):
         """Saves steps, turning "depends on number 2" into real ids."""

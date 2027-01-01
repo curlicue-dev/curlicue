@@ -30,7 +30,7 @@ class Recipes(unittest.TestCase):
                 self.assertEqual(space["taken"](file), said)
 
     def test_when_it_is_given(self):
-        for text, fits in (("rename all photos in a folder by the date they were taken", 3), ("sort my pictures by month", 1), ("a snake game", 0), ("a quiz app about planets", 1), ("a 3d maze i can walk through with the keyboard", 2), ("walk me through my budget", 0), ("count the words in all files", 1)):
+        for text, fits in (("rename all photos in a folder by the date they were taken", 3), ("sort my pictures by month", 1), ("a snake game", 0), ("a quiz app about planets", 1), ("a 3d maze i can walk through with the keyboard", 2), ("walk me through my budget", 0), ("a small web server that shortens links, with tests", 1), ("count the words in all files", 1)):
             self.assertEqual(sum(r[1] in recipes.for_request(text) for r in recipes.RECIPES), fits, text)
 
 
