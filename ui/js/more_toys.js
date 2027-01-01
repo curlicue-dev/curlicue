@@ -196,9 +196,9 @@ function flockToy(w, tall) {
       age += dt; const gx = Math.sin(age * 0.41) * w * 0.3, gy = Math.sin(age * 0.67) * tall * 0.24;
       for (const b of birds) {
         let cx = 0, cy = 0, vx = 0, vy = 0, ax = 0, ay = 0, many = 0;
-        for (const o of birds) { if (o === b) continue; const dx = o.x - b.x, dy = o.y - b.y, d2 = dx * dx + dy * dy; if (d2 > near * near) continue; many++; cx += dx; cy += dy; vx += o.vx; vy += o.vy; if (d2 < near * near * 0.1) { const f = 1 / (d2 + 4); ax -= dx * f * tall * 5; ay -= dy * f * tall * 5; } }
-        if (many) { ax += cx / many * 4 + (vx / many - b.vx) * 3.2; ay += cy / many * 4 + (vy / many - b.vy) * 3.2; }
-        ax += (gx - b.x) * 0.9; ay += (gy - b.y) * 1.4;
+        for (const o of birds) { if (o === b) continue; const dx = o.x - b.x, dy = o.y - b.y, d2 = dx * dx + dy * dy; if (d2 > near * near) continue; many++; cx += dx; cy += dy; vx += o.vx; vy += o.vy; if (d2 < near * near * 0.16) { const f = 1 / (d2 + 4); ax -= dx * f * tall * 5; ay -= dy * f * tall * 5; } }
+        if (many) { ax += cx / many * 2.4 + (vx / many - b.vx) * 3.2; ay += cy / many * 2.4 + (vy / many - b.vy) * 3.2; }
+        ax += (gx - b.x) * 0.9; ay += (gy - b.y) * 1.4; const ox = Math.abs(b.x) - w / 2 + tall * 0.16, oy = Math.abs(b.y) - tall / 2 + tall * 0.14; if (ox > 0) ax -= Math.sign(b.x) * ox * 26; if (oy > 0) ay -= Math.sign(b.y) * oy * 26;      // they turn before the edge
         if (mouse) { const dx = b.x - mouse.x, dy = b.y - mouse.y, far = Math.hypot(dx, dy) || 1; if (mouse.down) { ax -= dx / far * tall * 3.5; ay -= dy / far * tall * 3.5; } else if (far < tall * 0.24) { ax += dx / far * tall * 7; ay += dy / far * tall * 7; b.scare = 1; } }
         b.scare *= Math.exp(-dt * 2); b.vx += ax * dt; b.vy += ay * dt; const speed = Math.hypot(b.vx, b.vy) || 1, want = Math.max(tall * 0.33, Math.min(tall * (0.62 + b.scare * 0.5), speed)); b.vx *= want / speed; b.vy *= want / speed;
       }
