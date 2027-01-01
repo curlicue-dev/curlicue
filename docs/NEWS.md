@@ -2,6 +2,12 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.41.0
+
+### New
+
+- **Curlicue can read to you, on every PC.** If no voice is installed yet, pressing the speaker in Chat offers the download: 150 MB, once. The voice is made on your PC, and nothing of it is saved or sent.
+
 ## 1.40.0
 
 ### New

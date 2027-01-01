@@ -10,7 +10,7 @@ import { BUSY, JOB, OPEN } from "./words.js";
 import { stream, waiting } from "./waiting.js";
 import { recorder } from "./voice.js";
 import { attach, PICTURES } from "./attach.js";
-import { getEars } from "./ears.js";
+import { getEars, getVoice } from "./ears.js";
 import { searchNote } from "./sheets.js";
 import { card, cookAt, forget, inPlace, placing, readReport, resultCard, runner, typeOut } from "./cards.js";
 import { kitchen } from "./cook.js";
@@ -91,7 +91,7 @@ function hear(message) {
 on("talk", (message) => state.private || hear(message));
 on("private", (message) => state.private && hear(message));
 on("job reload finder engines", () => redraw());
-on("ears-here", () => open());
+on("ears-here", () => open()); on("mouth-here", () => open());
 on("connectors", () => { if (draw && !state.private) open(); });
 let syncing = "";
 on("sync", () => { const now = `${state.sync?.state}${state.sync?.last}`; if (now !== syncing && state.sync?.state !== "working" && draw && !state.private) open(); syncing = now; });      // the signs beside the chats
@@ -197,7 +197,7 @@ function entry(e, last, i) {
     !busy && h("div", { class: "row tools" },
       e.text && tool("copy", "Copy", () => copy(e.text)), e.text && edit,
       last && tool("again", "Answer again, with the model picked below", () => order("again", { id: current, model: picked, thinking: think(), search: online(), tools: using() })),
-      e.text && view.voices?.length > 0 && tool("speaker", "Read aloud, or stop", () => { reading = null; readAloud(e.text); }), !state.private && tool("split", "New chat from here", () => branch(i)),
+      e.text && view.voices && tool("speaker", "Read aloud, or stop", () => { if (!view.voices.length) return getVoice(); reading = null; readAloud(e.text); }), !state.private && tool("split", "New chat from here", () => branch(i)),
       !view.working && !last && tool("back", "Roll back to here: what comes after goes", () => rollBack(e, i)), !view.working && tool("bin", "Delete this message", () => drop(i)),
       h("span", { class: "faint small" }, [e.model, e.edited ? "edited by you" : e.speed && (simple() ? "" : `${e.speed} tokens/s`)].filter(Boolean).join(" · "))));
 }
@@ -593,7 +593,7 @@ export function talkRoom() {
         view.tools?.length > 0 && toolbox.update(view.tools, tools, (next) => { tools = next; keep("tools", JSON.stringify(next)); draw(); }),
       ], right = [
         !state.private && ring,
-        view.voices?.length > 0 && (speaking() ? h("button", { class: "icon talking", title: "Stop talking", "aria-label": "Stop talking", onclick: () => { reading = null; hush(); } }, icon("speaker")) : h("button", { class: "icon quiet", title: "Voice: when it reads aloud, and how it sounds", "aria-label": "Voice", onclick: () => voiceSheet(view.voices) }, icon("speaker"))),
+        view.voices && (speaking() ? h("button", { class: "icon talking", title: "Stop talking", "aria-label": "Stop talking", onclick: () => { reading = null; hush(); } }, icon("speaker")) : h("button", { class: "icon quiet", title: "Voice: when it reads aloud, and how it sounds", "aria-label": "Voice", onclick: () => view.voices.length ? voiceSheet(view.voices) : getVoice() }, icon("speaker"))),
         view.hears !== undefined && mic.node,                    // not in private mode
         view.busy && h("button", { class: "icon", title: "Stop", "aria-label": "Stop", onclick: () => { reading = null; if (speaking()) hush(); order("stop"); } }, icon("stop")),
         h("button", { class: "main icon", title: view.busy && !state.private ? "Send: it waits for its turn" : "Send", "aria-label": "Send", onclick: send }, icon("send")),

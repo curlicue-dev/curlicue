@@ -25,6 +25,7 @@ HOSTS = (".github.com", ".githubusercontent.com", ".huggingface.co", ".hf.co")
 
 class EarStore(EngineStore):
     TYPE = "ears"
+    HOSTS = HOSTS
 
     def install(self):
         if voice.ready():
@@ -65,11 +66,10 @@ class EarStore(EngineStore):
             self._move(program.parent, target)
         shutil.rmtree(box, ignore_errors=True)
 
-    @staticmethod
-    def _open(address, start=0):
+    def _open(self, address, start=0):
         answer = urllib.request.urlopen(urllib.request.Request(address, headers={"User-Agent": "curlicue", **({"Range": f"bytes={start}-"} if start else {})}), timeout=40)
         host = urllib.parse.urlsplit(answer.url)
-        if host.scheme != "https" or not ("." + (host.hostname or "")).endswith(HOSTS):
+        if host.scheme != "https" or not ("." + (host.hostname or "")).endswith(self.HOSTS):
             answer.close()
             raise CommandError("The download was sent on to an unknown place, so it was stopped.")
         return answer

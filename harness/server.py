@@ -31,6 +31,7 @@ from harness.sandbox import NO_WINDOW
 from harness.talk import TalkRoom
 from harness.finder import Finder
 from harness.ears import EarStore
+from harness.mouth import VoiceStore
 from harness.engines import EngineStore
 from harness.strata_store import StrataStore
 from harness.shop import Shop, verdict
@@ -112,6 +113,7 @@ class ControlCentre(LocalSite):
         self.strata = StrataStore(store.broadcast, lambda: self._occupied() or bool(engine.real_models.key))
         self.engines = EngineStore(store.broadcast)
         self.ears = EarStore(store.broadcast)
+        self.mouth = VoiceStore(store.broadcast)
         self.finder = Finder(self.shop, self.workshop, store.broadcast, self._occupied, strata=self.strata, engines=self.engines)
         self.open_again = open_again                         # closes the app and starts it once more
         self.updater = Updater(tell=store.broadcast)
@@ -528,6 +530,10 @@ class Handler(LocalHandler):
     def post_ears(self, d):
         """What turns speech into text, when it is missing."""
         self.server.ears.stop() if d["do"] == "stop" else self.server.ears.install()
+
+    def post_mouth(self, d):
+        """What reads answers aloud, when it is missing."""
+        self.server.mouth.stop() if d["do"] == "stop" else self.server.mouth.install()
 
     def post_talk_voice(self, d):
         return {"text": voice.listen(d["sound"])}

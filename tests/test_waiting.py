@@ -510,6 +510,29 @@ class Waiting(unittest.TestCase):
         self.tab.pump(0.3)
         self.assertIsNone(self.js("document.querySelector('.sheet')"), "once is enough")
 
+    def test_the_speaker_offers_a_voice(self):
+        mouth, asked = self.centre.mouth, []
+        with mock.patch("harness.speech.voices", lambda: [["light_m1", "A voice"]] if "here" in asked else []), mock.patch.object(mouth, "install", lambda: asked.append("get")):
+            self.js("location.hash = '#chat'; 1")
+            self.js("location.reload(); 1")
+            self.tab.pump(1.5)
+            self.js("document.querySelector('.talk-box [aria-label=Voice]').click()")
+            self.tab.pump(0.3)
+            self.assertIn("150 MB", self.js("document.querySelector('.sheet .mouth').textContent"))
+            self.js("document.querySelector('.mouth .main').click()")
+            self.tab.pump(0.5)
+            self.assertEqual(asked, ["get"])
+            mouth.tell({"type": "mouth", "doing": {"kind": "mouth", "doing": "Downloading", "part": 0.4, "left": 9}, "problem": ""})
+            self.tab.pump(0.4)
+            asked.append("here")
+            mouth.tell({"type": "mouth", "doing": None, "problem": ""})
+            self.tab.pump(0.6)
+            self.assertIsNone(self.js("document.querySelector('.mouth')"))
+            self.js("document.querySelector('.talk-box [aria-label=Voice]').click()")
+            self.tab.pump(0.3)
+            self.assertIn("Read answers aloud", self.js("document.querySelector('.sheet').textContent"))
+            self.js("[...document.querySelectorAll('.sheet button')].at(-1).click()")
+
     def test_the_number_of_toys_is_told_roughly(self):
         """It changes all the time, so the texts say "over 100", and that has to be true."""
         many = self.toy("return Object.keys(TOYS).length;")
