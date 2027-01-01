@@ -5,7 +5,7 @@ const people = (billions) => Math.floor(billions * 100 / (DAY * 365)) * 10;
 /** progress: gives 0 to 1, how far the water has risen. The last piece has the angle that one sees: what the second has more than the first, once more. */
 export function thirst(canvas, progress) {
   const pen = canvas.getContext("2d"); let w = 0, high = 0, small = false, part = still.matches ? 1 : 0, seen = false, last = 0, drops = [], pokes = [];
-  const pad = () => Math.max(20, w * 0.04, (w - 1240) / 2), floor = () => high - (small ? 74 : 84), px = (year) => pad() + (year - FIRST) / (END - FIRST) * (w - pad() * 2), py = (v) => floor() - v / TOP * (floor() - 26);
+  const pad = () => Math.max(20, w * 0.04, (w - 1240) / 2), floor = () => high - (small ? 98 : 116), px = (year) => pad() + (year - FIRST) / (END - FIRST) * (w - pad() * 2), py = (v) => floor() - v / TOP * (floor() - 26);
   /** Billions of litres in a year. Before the first year it stays level. */
   const at = (year) => LOW * (HIGH / LOW) ** (Math.max(0, year - FIRST) / (NEXT - FIRST));
   const yearAt = (x) => FIRST + (x - pad()) / (w - pad() * 2) * (END - FIRST), upto = () => FIRST + part * (yearAt(w + 4) - FIRST);
@@ -13,6 +13,29 @@ export function thirst(canvas, progress) {
   function surface(t) { const out = [], to = upto(), last = yearAt(w + 4); for (let x = 0; x <= w + 4; x += 4) { const year = clamp(yearAt(x), FIRST, last), v = at(Math.min(year, to)); out.push([x, py(v * clamp(part * 5, 0, 1)) + wave(x, t)]); } return out; }
   function fill(line, colour) { pen.beginPath(); pen.moveTo(0, floor()); for (const [x, y] of line) pen.lineTo(x, y); pen.lineTo(w, floor()); pen.closePath(); pen.fillStyle = colour; pen.fill(); }
   function words(x, y, big, about, side = "center") { pen.textAlign = side; pen.fillStyle = "#f4efe4"; pen.font = `500 ${small ? 24 : 38}px Constantia, Georgia, serif`; pen.fillText(big, x, y); pen.fillStyle = "#c4bcab"; pen.font = `${small ? 13 : 16}px "Segoe UI", system-ui, sans-serif`; pen.fillText(about, x, y + (small ? 19 : 25)); }
+  /** Where the reader is now: a year with its part, 2027.5 in the middle of 2027. */
+  const today = () => { const d = new Date(), y = d.getFullYear(), from = new Date(y, 0, 1); return clamp(y + (d - from) / (new Date(y + 1, 0, 1) - from), FIRST, NEXT); };
+  /** A buoy that floats at today. It rides on the waves, so it also rocks when somebody stirs the water. */
+  function buoy(t) {
+    const year = today(), x = px(year), show = clamp((upto() - year) * 4 + (year === FIRST ? 1 : 0), 0, 1); if (!show) return;
+    const level = py(at(year)), y = level + wave(x, t), k = small ? 0.8 : 1.15, lean = clamp((wave(x + 9, t) - wave(x - 9, t)) / 18, -0.5, 0.5) + (still.matches ? 0 : Math.sin(t * 1.1) * 0.05);
+    const body = () => {
+      pen.fillStyle = "#d8583a"; pen.beginPath(); pen.moveTo(-15, -6); pen.lineTo(15, -6); pen.quadraticCurveTo(14, 11, 0, 12); pen.quadraticCurveTo(-14, 11, -15, -6); pen.fill();
+      pen.beginPath(); pen.moveTo(-9, -6); pen.lineTo(-4, -30); pen.lineTo(4, -30); pen.lineTo(9, -6); pen.fill();
+      pen.fillStyle = "#f4efe4"; pen.beginPath(); pen.moveTo(-7.3, -14); pen.lineTo(-5.7, -22); pen.lineTo(5.7, -22); pen.lineTo(7.3, -14); pen.fill();
+      pen.fillStyle = "#ffd98a"; pen.beginPath(); pen.arc(0, -34, 4, 0, 7); pen.fill();
+    };
+    for (const [under, strength] of [[false, 1], [true, 0.4]]) {      // what is under the water shines through it
+      pen.save(); pen.beginPath(); pen.rect(x - 60, under ? y : y - 90, 120, 90); pen.clip(); pen.globalAlpha = show * strength; pen.translate(x, y); pen.rotate(lean); pen.scale(k, k); body(); pen.restore();
+    }
+    pen.globalAlpha = show; pen.textAlign = "center"; pen.fillStyle = "#f4efe4"; pen.font = `600 ${small ? 13 : 16}px "Segoe UI", system-ui, sans-serif`; pen.fillText("Today", x, level + (small ? 30 : 40)); pen.globalAlpha = 1;
+  }
+  /** The years under the water, each with its notch. */
+  function years(F) {
+    const shown = clamp(part * 1.6, 0, 1) * w; pen.textAlign = "center"; pen.font = `${small ? 12 : 15}px "Segoe UI", system-ui, sans-serif`;
+    for (let year = FIRST; year <= NEXT; year++) { const x = px(year), on = clamp((shown - x) / 40, 0, 1); if (!on) continue; pen.globalAlpha = on; pen.fillStyle = "#e6d6b4"; pen.fillRect(x - 1, F, 2, small ? 9 : 12); pen.fillStyle = "#c4bcab"; pen.fillText(String(year), x, F + (small ? 23 : 30)); }
+    pen.globalAlpha = 1;
+  }
   function draw(t) {
     pen.clearRect(0, 0, w, high); const F = floor(), top = surface(t), deep = pen.createLinearGradient(0, 26, 0, F);
     deep.addColorStop(0, "rgb(150 190 222 / .95)"); deep.addColorStop(1, "rgb(58 98 134 / .85)"); fill(top, deep);
@@ -28,8 +51,8 @@ export function thirst(canvas, progress) {
     const early = clamp((upto() - FIRST) * 3 + 0.4, 0, 1), up = small ? 96 : 118; pen.globalAlpha = early; pen.fillStyle = "rgb(244 239 228 / .35)"; pen.fillRect(px(FIRST) - 0.5, py(LOW) + wave(px(FIRST), t) - up + 34, 1, up - 34);
     mark(early, FIRST, LOW, px(FIRST), py(LOW) - up, "left", small ? "222 billion" : "222 billion litres", small ? "litres in 2025" : `in 2025: drinking water for ${people(LOW)} million people`);
     mark(clamp((upto() - NEXT) * 4, 0, 1), NEXT, HIGH, small ? px(2029.3) : px(NEXT) - 6, py(HIGH) - (small ? 30 : 62), "right", small ? "644 billion" : "up to 644 billion litres", small ? "in 2030, if none is saved" : `in 2030, if no water is saved: for ${people(HIGH)} million people`);
-    pen.globalAlpha = 1; pen.fillStyle = "#161411"; pen.fillRect(0, F, w, high - F); pen.fillStyle = "#e6d6b4"; pen.fillRect(0, F, w * clamp(part * 1.6, 0, 1), 3);
-    pen.textAlign = "left"; pen.font = `500 ${small ? 20 : 27}px Constantia, Georgia, serif`; pen.fillText("0", pad(), F + (small ? 32 : 42)); pen.fillStyle = "#c4bcab"; pen.font = `${small ? 14 : 17}px "Segoe UI", system-ui, sans-serif`; pen.fillText("litres of cooling water for your answers, on your own PC", pad() + (small ? 17 : 25), F + (small ? 31 : 41));
+    pen.globalAlpha = 1; buoy(t); pen.fillStyle = "#161411"; pen.fillRect(0, F, w, high - F); pen.fillStyle = "#e6d6b4"; pen.fillRect(0, F, w * clamp(part * 1.6, 0, 1), 3); years(F); pen.fillStyle = "#e6d6b4";
+    pen.textAlign = "left"; pen.font = `500 ${small ? 20 : 27}px Constantia, Georgia, serif`; pen.fillText("0", pad(), F + (small ? 62 : 80)); pen.fillStyle = "#c4bcab"; pen.font = `${small ? 14 : 17}px "Segoe UI", system-ui, sans-serif`; pen.fillText("litres of cooling water for your answers, on your own PC", pad() + (small ? 17 : 25), F + (small ? 61 : 79));
   }
   function frame(now) {
     const wait = (now - last) / 1000 || 0.016, dt = Math.min(0.05, wait), t = now / 1000; last = now; part += (progress() - part) * Math.min(1, wait * 9); pokes = pokes.filter((p) => t - p.t < 3.5);
