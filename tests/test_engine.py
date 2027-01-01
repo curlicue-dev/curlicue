@@ -282,6 +282,36 @@ class Control(EngineTest):
 
 
 class Repeats(EngineTest):
+    def test_a_decision_against_the_request_is_turned_round(self):
+        """FOUND by a real job: "by the date they were taken" became the date of the file, because "reading it requires other libraries"."""
+        wrong, right = "The file date is used, as the other needs a library.", "As you asked: date they were taken"
+        briefs = []
+        self.begin({"understand": {"title": "Photos", "brief": "Renames photos.", "assumptions": ["Names use dashes.", wrong], "questions": []},
+                    "assumptions": {"against": [{"number": 2, "asked": "date they were taken"}, {"number": 1, "asked": "words that nobody said"}, {"number": 9, "asked": "photos"}]},
+                    "plan": lambda messages, title: briefs.append(str(messages[-1]["content"])) or {"steps": [PY_STEP]}})
+        self.submit("Rename my photos by the date they were taken")
+        job = self.wait("approval")
+        self.assertEqual([a["text"] for a in job["assumptions"]], ["Names use dashes.", right])
+        self.assertIn(right, briefs[0])
+        self.assertIn("def taken(path)", briefs[0])
+        self.assertIn(f"This idea is wrong, do not follow it: {wrong}", briefs[0])
+
+    def test_a_fault_that_the_look_names_is_mended_even_if_it_says_ok(self):
+        """FOUND by a real job: it named a message far away from its field, called the page ok, and nobody heard of it again."""
+        asked, fault, taste = [], "The word Required is far away from its field.", "It could be warmer."
+
+        def look(messages, title):
+            asked.append(str(messages[-1]["content"]))
+            return {"seen": "a page", "verdict": "ok", "still": [], "problems": [fault, taste]}
+        self.begin({"look": look, "look_check": lambda *_: {"checked": [{"fact": "It is 300 pixels below.", "true": True}, {"fact": "A matter of taste.", "true": False}]}})
+        self.submit()
+        self.wait("approval")
+        self.engine.approve()
+        job = self.wait("finished")
+        looked = [e["data"] for e in self.engine.store.events(job["id"], kinds=("looked",))]
+        self.assertEqual([(e["verdict"], e["problems"]) for e in looked], [("fix", [fault]), ("ok", [fault, taste])], "it is worked on once, and not for ever")
+        self.assertIn(fault, asked[1])
+
     def test_looking_again_and_again_is_stopped(self):
         """A model that only looks gets told to act, and the attempt ends long before the command limit."""
         told = []

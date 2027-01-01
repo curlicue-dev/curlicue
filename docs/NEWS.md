@@ -2,6 +2,21 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.51.0
+
+The Agent plays your game before it says finished, and sticks to what you asked for.
+
+### New
+
+- **Read the page.** Put a link in your message, and a button offers to open that one page for the model. You do not need to switch Search on, and no search service is asked. Without it, the model is told that it did not see the page, so it does not make one up.
+- **Mini golf**, a new toy: nine small holes with sand, water, bumpers and a gate. Pull back and let go. It plays by itself until you take over.
+
+### Better
+
+- **The Agent mends small faults too.** When it looks at a page, calls it fine and still names a fault, that fault is checked and mended once instead of being lost.
+- **The Agent plays your game before it says finished.** A minute of game time, once without touching anything and once shooting and moving. It notices when nothing happens any more, when one touch costs every life, when the game stops with an error, and when the score stands there twice. For games made with Curlicue's own game kit.
+- **The Agent does what you asked, not what is easier.** What it decides without asking is now held against your words. "By the date they were taken" stays that, and does not turn into the date of the file. It also knows how to read that date from photos, iPhone photos included.
+
 ## 1.50.0
 
 Music, 3D models, an AI that can use your screen while you talk with it, and a folder you can ask.

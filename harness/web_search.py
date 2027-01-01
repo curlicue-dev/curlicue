@@ -275,10 +275,14 @@ def _passages(text, words, letters=3500):
     return "\n".join(parts[n][:900] for n in sorted(chosen))
 
 
+PAGE = 14_000                                                    # letters of a page that somebody gave the address of
+
+
 def _one(kind, words):
     try:
         if kind == "page":
-            return [{"title": words, "address": words if "://" in words else "https://" + words, "text": read(words)[:9000]}]
+            text = read(words)
+            return [{"title": words, "address": words if "://" in words else "https://" + words, "text": text[:PAGE] + ("\n(The page goes on. Only its beginning is here.)" if len(text) > PAGE else "")}]
         try:
             return web(words)
         except CommandError:

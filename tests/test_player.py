@@ -1,91 +1,76 @@
-"""The controls of a video in the Image section, in a hidden browser with a small video that it records itself."""
-import json
-import os
-import subprocess
-import sys
+"""The app plays a finished game for a minute of its time. What a real job delivered with 47 green tests must be found, and a good game must be left in peace."""
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
 
-import config
+import tests.helpers                                        # noqa: F401  (sets the import path)
+from harness import library, pages
+from harness.files import Workspace
 
-PAGE = r'''
-import base64, json, sys
-from pathlib import Path
-import config
-from main import Harness
-from harness.pages import PageResult, _Browser, _Tab
-box = Path(sys.argv[1])
-harness = Harness(box / "h.db", port=0)
-harness.store.set_settings({"toured": True})
-harness.start()
-class Site:
-    origin = f"http://{harness.centre.address}"
-result = PageResult()
-browser = _Browser(Site.origin, (1200, 850))
-tab = _Tab(browser, result, Site)
-js = lambda code: tab.evaluate(code, 20)
-def until(code):
-    for _ in range(80):
-        if js(code): return True
-        tab.pump(0.1)
-    raise AssertionError(code)
-RECORD = """(() => { const c = document.createElement('canvas'); c.width = 320; c.height = 180; const x = c.getContext('2d'); let n = 0;
-  const t = setInterval(() => { x.fillStyle = `hsl(${n * 7},60%,45%)`; x.fillRect(0, 0, 320, 180); x.fillStyle = '#fff'; x.fillRect(n * 5 % 320, 70, 40, 40); n++; }, 40);
-  const r = new MediaRecorder(c.captureStream(25), { mimeType: 'video/webm' }), parts = []; r.ondataavailable = (e) => parts.push(e.data);
-  r.onstop = async () => { clearInterval(t); const b = new Uint8Array(await new Blob(parts).arrayBuffer()); let s = ''; for (const v of b) s += String.fromCharCode(v); window.film = btoa(s); };
-  r.start(); setTimeout(() => r.stop(), 2500); })()"""
-said = {}
-try:
-    tab.open(harness.centre.launch_address())
-    tab.pump(1)
-    js(RECORD)
-    until("Boolean(window.film)")
-    config.PICTURES_DIR.mkdir(parents=True, exist_ok=True)
-    name = "20260101-120000-1.webm"
-    (config.PICTURES_DIR / name).write_bytes(base64.b64decode(js("window.film")))
-    (config.PICTURES_DIR / name).with_suffix(".json").write_text(json.dumps({"prompt": "A white box flies by", "model": "M", "width": 320, "height": 180}))
-    js("[...document.querySelectorAll('nav button')].find((b) => b.textContent.trim() === 'Image').click()")
-    until("Boolean(document.querySelector('.wall button'))")
-    js("document.querySelector('.wall button').click()")
-    until("document.querySelector('.viewer .player input')?.getAttribute('aria-valuetext')?.endsWith('of 0:02')")      # also a file that does not say how long it is
-    v, b = "document.querySelector('.viewer video')", "document.querySelector('.viewer .player-bar')"
-    said["start"] = js(f"[{v}.muted, {v}.disablePictureInPicture, {v}.paused]")
-    if len(sys.argv) > 2: tab.screenshot(Path(sys.argv[2] + "1.png"))
-    js(f"{b}.querySelector('[aria-label=Pause]').click()")
-    js(f"{b}.querySelector('[aria-label=\"Sound on\"]').click()")
-    js(f"(() => {{ const i = {b}.querySelector('input'); i.value = 500; i.dispatchEvent(new Event('input')); i.dispatchEvent(new Event('change')); }})()")
-    tab.pump(0.5)
-    said["after"] = js(f"[{v}.muted, {v}.paused, Math.abs({v}.currentTime / {v}.duration - 0.5) < 0.1]")
-    js(f"{b}.querySelector('[aria-label^=\"Keep it on top\"]').click()")
-    js("document.querySelector('.viewer [aria-label=Close]').click()")
-    js("[...document.querySelectorAll('nav button')].find((b) => b.textContent.trim() === 'Chat').click()")
-    tab.pump(0.6)
-    said["small"] = js("[document.querySelector('.float-head span').textContent, Math.abs(document.querySelector('.float video').currentTime - 1.2) < 0.5, document.querySelector('.float video').paused]")
-    if len(sys.argv) > 2: tab.screenshot(Path(sys.argv[2] + "2.png"))
-    js("document.querySelector('.float-head button').click()")
-    said["gone"] = js("!document.querySelector('.float')")
-    said["errors"] = [str(e) for e in result.errors]
-finally:
-    browser.close()
-    harness.stop()
-print("SAID" + json.dumps(said))
-'''
+PAGE = '<!doctype html><html><body>%s<canvas id="game"></canvas><script src="lib/play.js"></script><script src="main.js"></script></body></html>'
+GOOD = """
+let enemies = [], shots = [], lives = 3, safe = 0, ship;
+const game = new Play.Game({ title: "Good", help: "Arrows and Space",
+  start(g) { enemies = []; shots = []; lives = 3; safe = 0; ship = { x: 400, y: 500, r: 16 }; g.next = 0; },
+  update(g, dt) {
+    safe -= dt; g.next -= dt; if (g.next < 0) { g.next = 0.8; enemies.push({ x: Play.random(20, 780), y: -20, r: 18 }); }
+    ship.x = Play.clamp(ship.x + ((g.key("right") ? 1 : 0) - (g.key("left") ? 1 : 0)) * 300 * dt, 16, 784);
+    for (const e of enemies) e.y += 160 * dt; for (const s of shots) s.y -= 500 * dt;
+    for (const s of shots) for (const e of enemies) if (!s.gone && !e.gone && Play.touch(s, e)) { s.gone = e.gone = true; g.score += 10; }
+    for (const e of enemies) if (!e.gone && safe <= 0 && Play.touch(e, ship)) { e.gone = true; safe = 1; if (--lives < 1) g.end(); }
+    enemies = enemies.filter((e) => !e.gone && e.y < 600); shots = shots.filter((s) => !s.gone && s.y > -10);
+  },
+  press(g, key) { if (key === "space") shots.push({ x: ship.x, y: 480, r: 4 }); },
+  draw(g, c) { c.fillRect(ship.x, ship.y, 9, 9); g.text(`Lives ${lives}`, 400, 24, 20); } });
+game.run("#game");
+"""
+STUCK = """
+class World { constructor() { this.enemies = []; this.wave = 0; this.player = { x: 400, y: 500, r: 16, lives: 3 }; }
+  update(dt) { if (!this.enemies.length) { this.wave++; this.enemies = [{ x: 0, y: 90, r: 15, vx: 90 }, { x: 800, y: 90, r: 15, vx: -90 }]; } for (const e of this.enemies) e.x += e.vx * dt; } }
+let world;
+const game = new Play.Game({ start() { world = new World(); }, update(g, dt) { world.update(dt); }, draw(g, c) { g.text("Score: " + g.score, 90, 24, 20); } });
+game.run("#game");
+"""
+TOUCH = """
+const game = new Play.Game({ start(g) { g.lives = 3; g.rocks = [{ x: 400, y: 0, r: 30 }]; g.me = { x: 400, y: 300, r: 20 }; },
+  update(g, dt) { g.rocks[0].y += 100 * dt; if (Play.touch(g.rocks[0], g.me) && --g.lives < 1) g.end(); }, draw() {} });
+game.run("#game");
+"""
+BREAKS = "const game = new Play.Game({ start(g) { g.n = 0; }, update(g, dt) { g.n += dt; if (g.n > 20) g.missing.push(1); }, draw() {} }); game.run('#game');"
 
 
 class Player(unittest.TestCase):
-    def test_pause_slider_sound_and_the_small_player(self):
-        if not config.EDGE.exists():
-            self.skipTest("needs Edge")
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as place:
-            (Path(place) / "machine.toml").write_text(f"[folders]\nhome = '{place}'\n", "utf-8")
-            (Path(place) / "data").mkdir()
-            env = {**os.environ, "PYTHONPATH": str(config.PROJECT_DIR), "PYTHONIOENCODING": "utf-8", "CURLICUE_DATA": str(Path(place) / "data"), "CURLICUE_MACHINE": str(Path(place) / "machine.toml"), "CURLICUE_NO_WINDOW": "1"}
-            ran = subprocess.run([sys.executable, "-c", PAGE, place, *filter(None, [os.environ.get("SHOTS")])], cwd=config.PROJECT_DIR, env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
-        self.assertIn("SAID", ran.stdout, ran.stderr[-2000:])
-        said = json.loads(ran.stdout.split("SAID")[1])
-        self.assertEqual((said["start"], said["after"]), ([True, True, False], [False, True, True]))
-        self.assertEqual((said["small"], said["gone"], said["errors"]), (["A white box flies by", True, True], True, []))
+    def play(self, script, above=""):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        (folder / "index.html").write_text(PAGE % above, "utf-8")
+        (folder / "main.js").write_text(script, "utf-8")
+        space = Workspace(folder)
+        library.supply(space)
+        result = pages.open_page(space, keys=("space",), explore=True, play=True)
+        self.assertEqual(result.errors, [])
+        return result.played
+
+    def test_a_good_game_is_left_in_peace(self):
+        self.assertEqual(self.play(GOOD), [])
+
+    def test_what_the_real_job_delivered(self):
+        said = self.play(STUCK)
+        self.assertEqual(len(said), 3, said)
+        self.assertIn("Playing without touching anything, nothing happens any more after", said[0])
+        self.assertIn("2 in world.enemies, outside of the field and flying further away", said[0])
+        self.assertIn("The score stands there twice", said[2])
+
+    def test_one_touch_that_costs_every_life(self):
+        said = self.play(TOUCH, above="<p>Score: 0</p>")
+        self.assertIn("lives goes down twice within", said[0])
+        self.assertIn("The score stands there twice", said[-1])
+
+    def test_an_error_that_comes_late(self):
+        said = self.play(BREAKS)
+        self.assertEqual(len(said), 1, said)
+        self.assertRegex(said[0], "After 20[.\\d]* seconds of playing without touching anything, the game stops with an error")
 
 
 if __name__ == "__main__":

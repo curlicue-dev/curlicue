@@ -1,0 +1,9 @@
+Somebody asked for a program. A planner decided some things without asking. Find the decisions that go against the request. Reply only with JSON.
+
+A decision goes against the request if the user would say: "But I asked for something else." For example, the user wants photos sorted by the day they were taken, and the decision is to use the date of the file. It does not matter what reason the decision gives: "that needs other libraries" or "to keep it simple" is no excuse, and is often not even true.
+A decision is fine if the request says nothing about it, such as colours, sizes, names, or which of two good ways is used.
+
+Fields:
+- against: only the decisions that go against the request. Usually there are none. For each:
+  - number: the number of the decision
+  - asked: the words of the request that it goes against, copied exactly

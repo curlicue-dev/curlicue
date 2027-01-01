@@ -38,7 +38,7 @@
 
   class Game {
     constructor(options = {}) {
-      Object.assign(this, { width: 800, height: 560, title: "My game", help: "", name: "", background: "#10131f", color: "#f4f6ff", start() {}, update() {}, draw() {}, press() {}, tap() {} }, options);
+      Object.assign(this, { width: 800, height: 560, title: "My game", help: "", name: "", background: "#10131f", color: "#f4f6ff", board: true, start() {}, update() {}, draw() {}, press() {}, tap() {} }, options);
       this.name ||= this.title;
       this.state = "ready";                            // ready, playing, paused, over
       this.score = 0; this.time = 0; this.won = false; this.newBest = false;
@@ -119,8 +119,8 @@
         c.save(); this.draw(this, c); c.restore();
         for (const s of this.sparks) { c.globalAlpha = Math.min(1, s.life * 3); c.fillStyle = s.color; c.fillRect(s.x - 2, s.y - 2, 4, 4); }
         c.globalAlpha = 1;
-        this.text(`Score ${this.score}`, 16, 24, 20, this.color, "left");
-        this.text(`Best ${Math.max(this.best, this.score)}`, w - 16, 24, 20, this.color, "right");
+        if (this.board) this.text(`Score ${this.score}`, 16, 24, 20, this.color, "left");      // board: false when the page shows its own
+        if (this.board) this.text(`Best ${Math.max(this.best, this.score)}`, w - 16, 24, 20, this.color, "right");
       }
       if (this.state !== "playing") {
         c.fillStyle = "rgba(8, 10, 20, 0.72)";
@@ -140,6 +140,7 @@
         document.addEventListener("DOMContentLoaded", () => this.run(canvas), { once: true });
         return this;
       }
+      Play.last = this;                                // so that a finished game can be played by the app
       this.canvas = (typeof canvas === "string" ? document.querySelector(canvas) : canvas) || document.body.appendChild(document.createElement("canvas"));
       const sharp = Math.min(2, root.devicePixelRatio || 1);
       this.canvas.width = this.width * sharp; this.canvas.height = this.height * sharp;
@@ -170,7 +171,7 @@
   }
 
   const Play = root.Play = {
-    Game, touch, sound, muted: false,
+    Game, touch, sound, muted: false, last: null,
     random: (from, to) => from + Math.random() * (to - from),                      // any number
     whole: (from, to) => Math.floor(from + Math.random() * (to - from + 1)),       // a whole number, both ends included
     pick: (list) => list[Math.floor(Math.random() * list.length)],

@@ -123,6 +123,9 @@ const athome = (text) => HOME_TONGUE === "English" && (text.match(/\b(the|and|is
 export const greet = () => { if (!state.private) current = ""; };
 
 const online = () => searching && navigator.onLine;
+const linkIn = (text) => /https?:\/\/[^\s<>()"']+/.exec(text || "")?.[0].replace(/[.,;:!?]+$/, "") || "";
+let opens = "";                                      // the link in the message box that is to be read, although Search is off
+const hostOf = (link) => { try { return new URL(link).hostname.replace(/^www\./, ""); } catch { return ""; } };
 for (const name of ["online", "offline"]) addEventListener(name, () => draw?.());
 
 const tool = (sign, name, run) => h("button", { class: "icon quiet", title: name, "aria-label": name, onclick: run }, icon(sign));
@@ -288,20 +291,20 @@ export function talkRoom() {
     const aloud = view.voices?.length > 0 && (choice.when === "always" || choice.when === "talk" && spoken);
     if (speaking()) hush();
     const theirs = own && files.some((f) => f.brought);
-    const done = await order("send", { text, images: own ? images : [], files: (own ? files : []).map(({ name, text: words }) => ({ name, text: words })), id: current, model: picked, thinking: think(), notes, search: online(), tools: using(), folder: asksFolder(), topic: current ? "" : topic });
+    const done = await order("send", { text, images: own ? images : [], files: (own ? files : []).map(({ name, text: words }) => ({ name, text: words })), id: current, model: picked, thinking: think(), notes, search: online() || Boolean(own && opens && navigator.onLine && opens === linkIn(input.value)), tools: using(), folder: asksFolder(), topic: current ? "" : topic });
     sending = false;
     if (!done) return false;
     if (theirs) goback = done.id;
     reading = aloud ? { id: done.id, text, follow: null } : null;
     spoken = false;
-    if (own) { input.value = draft = ""; images = []; files = []; aimed = null; grow(); }
+    if (own) { input.value = draft = opens = ""; images = []; files = []; aimed = null; grow(); }
     if (slowly) typeOut(text);
     await open(done.id);
     goal = slowly ? "glide" : view.queued?.length ? "end" : "mine";
     draw();
     return true;
   }
-  input.addEventListener("input", () => { draft = input.value; grow(); if (!input.value.trim()) spoken = false; });
+  input.addEventListener("input", () => { const before = linkIn(draft); draft = input.value; grow(); if (linkIn(draft) !== before) draw(); if (!input.value.trim()) spoken = false; });
   const saved = slash(input, (text) => { input.value = draft = text; grow(); });
   input.addEventListener("keydown", (event) => { if (saved.key(event)) return; if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); } });
   input.addEventListener("paste", (event) => { const items = [...event.clipboardData.files]; if (items.length) { event.preventDefault(); return items.forEach(add); }
@@ -637,13 +640,15 @@ export function talkRoom() {
       rightRow.replaceChildren(...right.filter(Boolean));
     }
     const seers = view.models.filter((m) => m.sees && m.ready && !m.only), eye = view.models.find((m) => m.key === view.eye), blind = images.length > 0 && !sees() && eye;
-    const addedNow = JSON.stringify([files.map((f) => [f.name, f.note]), images.length, images.at(-1)?.length, doing, blind && eye.key, aimed, asksFolder(), folderOf(asksFolder()), topicNow()]);
+    const link = state.private || online() || !navigator.onLine ? "" : linkIn(input.value);
+    const addedNow = JSON.stringify([files.map((f) => [f.name, f.note]), images.length, images.at(-1)?.length, doing, blind && eye.key, aimed, asksFolder(), folderOf(asksFolder()), topicNow(), hostOf(link), opens === link]);
     if (addedNow !== addedKey) {
       addedKey = addedNow;
       added.replaceChildren(...[...files.map((f, i) => h("span", { class: "pill" }, icon("file"), h("span", { class: "clip" }, f.name), f.note && h("span", { class: "faint" }, f.note), h("button", { class: "icon quiet", "aria-label": `Remove ${f.name}`, onclick: () => { files.splice(i, 1); draw(); } }, icon("cross")))),
         ...images.map((src, i) => h("span", { class: "thumb" }, h("img", { src, alt: "A picture to send" }), h("button", { class: "icon quiet", "aria-label": "Remove the picture", onclick: () => { images.splice(i, 1); draw(); } }, icon("cross")))),
         topicNow() && h("button", { class: "pill", title: "The topic of this chat. Its instructions count here", onclick: () => topicSheet(topicNow(), () => open()) }, icon("note"), h("span", { class: "clip" }, topicNow().name)),
         asksFolder() && h("span", { class: "pill", title: folderOf(asksFolder()) ? folderWords(folderOf(asksFolder())) : "" }, icon("files"), h("span", { class: "clip" }, folderOf(asksFolder()) ? `${folderOf(asksFolder()).name}: ${folderWords(folderOf(asksFolder()))}` : "A folder that is not in the list any more"), h("button", { class: "icon quiet", "aria-label": "Do not ask the folder", onclick: () => { folder = ""; draw(); } }, icon("cross"))),
+        hostOf(link) && h("button", { class: `pill ${opens === link ? "on" : ""}`, "aria-pressed": String(opens === link), title: "Curlicue opens this one page and shows it to the model. The website sees your internet address. No search service is asked", onclick: () => { opens = opens === link ? "" : link; draw(); input.focus(); } }, icon("globe"), h("span", { class: "clip" }, opens === link ? `Reads the page at ${hostOf(link)}` : `Read the page at ${hostOf(link)}`)),
         aimed && h("span", { class: "pill" }, icon("aim"), h("span", { class: "clip" }, `About: ${aimed.text || aimed.tag}`), h("button", { class: "icon quiet", "aria-label": "Not about this part", onclick: () => { aimed = null; draw(); } }, icon("cross"))),
         doing && h("span", { class: "pill reading" }, doing),
         blind && h("div", { class: "row small muted blind" }, icon("eyeoff"), h("span", {}, "This model cannot see, so"), seers.length > 1 ? picker({ label: "Describes pictures", value: eye.key, options: seers, pick: async (key) => { if (await post("settings", { eyes: key })) open(); } }) : h("b", {}, eye.name), h("span", {}, "describes the picture first. That takes longer: both are loaded in turn."))].filter(Boolean));

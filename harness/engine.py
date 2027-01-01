@@ -1055,10 +1055,10 @@ class Engine:
         folder.mkdir(parents=True, exist_ok=True)
         return folder
 
-    def _open_page(self, job, step, path, keys, wait=1.0):
+    def _open_page(self, job, step, path, keys, wait=1.0, play=False):
         library.supply(self.space)
         shots = self._shots(job, step)
-        result = pages.open_page(self.space, path, keys, wait, shots, explore=keys is LOOK_KEYS)
+        result = pages.open_page(self.space, path, keys, wait, shots, explore=keys is LOOK_KEYS, play=play)
         for shot in result.screenshots:
             self.store.event(job["id"], "picture", {"path": shot, "kind": "screenshot", "of": path}, step and step["id"])
         return result
@@ -1561,11 +1561,12 @@ class Engine:
             self._passed(job, step, step["summary"])
             return
         page = next(iter(self._pages_of(job, step)), "index.html")
-        result = self._open_page(job, step, page, LOOK_KEYS)
-        before = self._baseline(job).get("shots", {}).get(page) if job.get("existing") else None
-        before = [before] if before and Path(before).exists() else []
         steps = scheduler.leaves(self.store.steps(job["id"]))
         later = [s for s in steps if s["state"] not in ("passed", "failed", "skipped") and s["id"] != step["id"]]
+        whole = not job.get("existing") and not any(f.endswith((".js", ".html")) for s in later for f in s["files"])      # half a game is always stuck
+        result = self._open_page(job, step, page, LOOK_KEYS, play=whole)
+        before = self._baseline(job).get("shots", {}).get(page) if job.get("existing") else None
+        before = [before] if before and Path(before).exists() else []
         note = ("\n\nLATER STEPS, NOT MADE YET (what they do is not missing here)\n" + "\n".join(f"- {s['title']}: {s['goal']}" for s in later[:4])) if later else ""
         pictures = before + result.screenshots[-1:] if before else result.screenshots[:2]      # three small pictures are harder to compare than two
         earlier = step.get("complaints") or []
@@ -1576,7 +1577,8 @@ class Engine:
         still = [earlier[n - 1] for n in dict.fromkeys(found.pop("still", None) or []) if 0 < n <= len(earlier)]
         if still:
             found = {**found, "verdict": "fix", "problems": [*still, *(found["problems"] if found["verdict"] == "fix" else [])][:5]}
-        if found["verdict"] == "fix" and found["problems"] and result.boxes:      # MEASURED: it said a list was empty that was plainly there
+        small = found["verdict"] == "ok" and not step.get("looks") and not job.get("existing")      # FOUND: it named a real fault of a form, called the page ok, and the fault was lost
+        if (found["verdict"] == "fix" or small) and found["problems"] and result.boxes:      # MEASURED: it said a list was empty that was plainly there
             checked = self.ask_json("look_check", self.cast.planner, f"{step_text(step)}{note}\n\nCOMPLAINTS\n" + "\n".join(f"{n}. {p}" for n, p in enumerate(found["problems"][:5], 1))
                                     + f"\n\nMEASURED IN THE REAL PAGE\n{result.summary()}\n{result.boxes}",
                                     obj(checked={"type": "array", "items": obj(fact=TEXT, true={"type": "boolean"}), "maxItems": 5}), job, step, thinking=True, pictures=result.screenshots[-1:])["checked"]
@@ -1585,14 +1587,14 @@ class Engine:
                 self.store.event(job["id"], "note", {"text": "A complaint about the look was checked and is not true: " + "; ".join(c["fact"] for c in checked if not c["true"])}, step["id"])
             found = {**found, "problems": real, "verdict": "fix" if real else "ok"}
         known = self._baseline(job).get("unclear", {}).get(page, []) if job.get("existing") else []
-        unclear = [u for u in result.unclear if u not in known]
+        unclear = result.played + [u for u in result.unclear if u not in known]
         if unclear:
             found = {**found, "problems": found["problems"] * (found["verdict"] == "fix") + unclear, "verdict": "fix"}
         self.store.event(job["id"], "looked", {**found, "pictures": result.screenshots}, step["id"])
         looks = step.get("looks", 0) + 1
         self.store.update_step(step["id"], looks=looks)
         if found["verdict"] == "fix" and found["problems"]:
-            if looks < 2 or looks < 3 and any(p in found["problems"] for p in still):      # once more for something that it was told and did not mend
+            if looks < 2 or looks < 3 and (result.played or any(p in found["problems"] for p in still)):      # once more for something that it was told and did not mend
                 self.store.update_step(step["id"], phase="code", look_problem="; ".join(found["problems"]), complaints=found["problems"][:5])
                 raise AttemptFailed("The tests pass, but the page does not look right: " + "; ".join(found["problems"]))
             self.store.event(job["id"], "warning", {"text": "The check still sees problems with the look: " + "; ".join(found["problems"])}, step["id"])
@@ -2183,7 +2185,7 @@ class Engine:
         tests = report.summary() if report else "There were no automatic tests."
         rounds = job.get("finish_rounds", 0)
         found = self.ask_json("final_check", self.cast.planner,
-                              f"REQUEST\n{job['request']}\n" + "\n".join(f"The user also said: {i}" for i in job.get("instructions", [])) + f"\n\nBRIEF\n{job.get('brief')}\n\nSTEPS\n{rows}\n\nTESTS\n{tests}"
+                              f"REQUEST\n{job['request']}\n" + "\n".join(f"The user also said: {i}" for i in job.get("instructions", [])) + f"\n\nBRIEF\n{job.get('brief')}\n\nDECIDED WITHOUT ASKING\n" + "\n".join(f"- {a['text']}" for a in job.get("assumptions", []) if a.get("source") != "you") + f"\n\nSTEPS\n{rows}\n\nTESTS\n{tests}"
                               + (f"\nTests from before: {old_tests['passed']} of {old_tests['total']} still pass." if old_tests else "") + f"{page}\n\n"
                               + (f"WHAT CHANGED\n{self._diff(job['first_snapshot'], changes, 8000)}" if job.get("existing") else f"FILES\n{self.space.listing(limit=40)}"),
                               obj(summary=TEXT, works=TEXTS, missing=TEXTS, run=TEXT, fixes=step_list(0, 3)), job, thinking=True, pictures=shots)

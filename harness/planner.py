@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 import config
-from harness import library, notes, scheduler, survey
+from harness import library, notes, recipes, scheduler, survey
 from harness.context import plan_text, prompt, step_text
 
 TEXT = {"type": "string"}
@@ -205,8 +205,11 @@ class Planner:
         faults_said = [f for f in found.get("faults", []) if f["steps"].strip() and f["right"].strip()]
         if faults_said:                                          # everybody who plans, tests, writes or checks sees the brief
             found["brief"] += "\n\nWHAT GOES WRONG NOW (after the change, exactly these steps must go right)\n" + "\n".join(f"- Do: {f['steps']}\n  Now: {f['now']}\n  Right: {f['right']}" for f in faults_said)
+        if not job.get("existing") and recipes.for_request(job["request"]):
+            found["brief"] += "\n\n" + recipes.for_request(job["request"])
         assumptions = [a for a in job.get("assumptions", []) if a.get("source") != "planner"]
-        assumptions += [{"text": a, "source": "planner"} for a in found["assumptions"] if a.strip()]
+        own = self._as_asked(job, [a for a in found["assumptions"] if a.strip()], found)
+        assumptions += [{"text": a, "source": "planner"} for a in own]
         self.store.update_job(job["id"], title=found["title"][:60] or job["title"], brief=found["brief"], round=round_number, faults=bool(faults_said))
         asked = {qa["question"].lower() for qa in job.get("answers", [])}
         questions = [q for q in found["questions"] if q["question"].strip() and q["question"].lower() not in asked]
@@ -229,6 +232,20 @@ class Planner:
             assumptions += [{"text": q["default"], "source": "limit", "question": q["question"]} for q in questions]
         self.store.update_job(job["id"], assumptions=assumptions)
         return keep
+
+    def _as_asked(self, job, own, found):
+        """FOUND by a real job: the planner decided against the main word of the request, with a wrong reason, and nobody noticed. So what the user asked for wins."""
+        if not own:
+            return own
+        wishes = "\n".join([job["request"], *(f"Asked: {qa['question']} The user said: {qa['answer']}" for qa in job.get("answers", []))])
+        said = self.engine.ask_json("assumptions", self.engine.cast.planner, f"REQUEST\n{wishes}\n\nDECISIONS\n" + "\n".join(f"{n}. {a}" for n, a in enumerate(own, 1)),
+                                    obj(against={"type": "array", "maxItems": 3, "items": obj(number={"type": "integer"}, asked=TEXT)}), job)["against"]
+        plain = lambda text: " ".join(re.findall(r"\w+", text.lower()))
+        real = {a["number"]: a for a in said if 0 < a["number"] <= len(own) and plain(a["asked"]) and plain(a["asked"]) in plain(wishes)}      # it has to show the words
+        if real:
+            found["brief"] += "\n\nAS THE USER ASKED (this counts more than anything above)\n" + "\n".join(f"- “{a['asked']}” is done as the user said it. This idea is wrong, do not follow it: {own[n - 1]}" for n, a in real.items())
+            self.store.event(job["id"], "note", {"text": "A decision went against what you asked for, so it was changed: " + "; ".join(f"“{a['asked']}” instead of: {own[n - 1]}" for n, a in real.items())})
+        return [f"As you asked: {real[n]['asked']}" if n in real else a for n, a in enumerate(own, 1)]      # MEASURED: asked what to do instead, a small model wrote the wrong decision down once more
 
     # ------------------------------------------------------------ planning
     def project(self, job, room):

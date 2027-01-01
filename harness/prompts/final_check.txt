@@ -6,7 +6,7 @@ Fields:
 - summary: two or three sentences for the user: what was made and how to use it
   If the project shows facts that nobody gave, such as customer reviews, prices, names, addresses or phone numbers, say here that they are made up and must be replaced before real use.
 - works: things that were asked for and work
-- missing: things that were asked for and are missing or broken. Do not list extras that nobody asked for.
+- missing: things that were asked for and are missing or broken. Do not list extras that nobody asked for. If something was decided without asking and takes away a part of the request, it is missing, whatever the reason.
 - run: the one file that starts the project, exactly as it is written in the list of files: the page to open, usually index.html, or the Python file to run. Leave it empty if nothing can be run.
 - fixes: at most 3 new steps, only for things in "missing" that matter. Otherwise empty.
 {{fields}}

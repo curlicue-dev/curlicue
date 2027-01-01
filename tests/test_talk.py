@@ -57,6 +57,20 @@ class Talking(unittest.TestCase):
         self.assertEqual([e["text"] for e in other.view(name)["talk"]["entries"]], ["Hello there", "answer 1", "And again", "answer 2"])
         self.assertEqual([t["title"] for t in other.list()], ["Hello there"])
 
+    def test_a_link_that_nobody_opened_is_named(self):
+        """Without that, models describe a page from its address alone."""
+        name = self.say("What does https://a.example/boats say?")
+        self.assertIn("its page was not opened", str(self.asked[-1][-1]["content"]))
+        self.say("Thanks", name)
+        self.assertNotIn("its page was not opened", str(self.asked[-1][-1]["content"]))
+        with mock.patch("harness.web_search.look_up", return_value=([], ["The page does not answer"])):
+            self.say("And https://a.example/cats ?", search=True)
+        self.assertIn("was not opened: The page does not answer", str(self.asked[-1][-1]["content"]))
+        with mock.patch("harness.web_search.look_up", return_value=([{"title": "Cats", "address": "https://a.example/cats", "text": "They purr."}], [])):
+            self.say("And https://a.example/cats ?", search=True)
+        self.assertIn("They purr.", str(self.asked[-1][-1]["content"]))
+        self.assertNotIn("not opened", str(self.asked[-1][-1]["content"]))
+
     def test_every_answer_to_a_question_stays(self):
         name = self.say("Hello there")
         last = lambda: self.room.view(name)["talk"]["entries"][-1]

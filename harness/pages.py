@@ -28,6 +28,7 @@ from harness.files import CommandError, Refused, Workspace
 from harness.sandbox import Job, Unseen, away
 
 TOOLS = Path(__file__).parent / "page_tools"
+PLAYER = TOOLS / "player.js"
 POLICY = ("default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; frame-ancestors 'self'; "
           "form-action 'self'; webrtc 'block'")
 KEYS = {
@@ -50,6 +51,7 @@ class PageResult:
     info: dict = field(default_factory=dict)
     boxes: str = ""                                        # what is where, measured: see BOXES
     unclear: list = field(default_factory=list)            # what a visitor cannot understand, measured: see UNCLEAR
+    played: list = field(default_factory=list)             # what broke when the app played the game: see page_tools/player.js
     did: str = ""                                          # what was clicked and pressed before the second screenshot
 
     def summary(self):
@@ -441,7 +443,7 @@ UNCLEAR = r"""(() => { const out = [], words = /\p{L}{2,}/u, text = document.bod
   return out; })()"""
 
 
-def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screenshots=None, explore=False):
+def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screenshots=None, explore=False, play=False):
     """Loads a page, optionally presses keys, and takes a screenshot before and after."""
     file = workspace.resolve(path)
     if not file.is_file():
@@ -479,6 +481,11 @@ def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screen
         result.unclear = [str(line)[:500] for line in tab.evaluate(UNCLEAR) or []][:4] + [c for c in result.console if c.startswith("Bounce: ")][:1]      # the kit itself noticed it
         result.text = " ".join((tab.evaluate("document.body ? document.body.innerText : ''") or "").split())
         tab.pump()
+        if play and not result.errors and tab.evaluate("Boolean(window.Play?.last)"):
+            names = [n for n in tab.call("Runtime.globalLexicalScopeNames").get("names", []) if re.fullmatch(r"[A-Za-z_$][\w$]*", n)]
+            said = len(result.errors)
+            result.played = [str(line)[:600] for line in tab.evaluate(f"({PLAYER.read_text('utf-8')})({json.dumps(names)})", 20) or []]
+            del result.errors[said:]                             # what it broke on purpose does not count twice
     except Froze:
         result.froze = True
         result.errors.append("The page froze and stopped answering.")

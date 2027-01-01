@@ -375,6 +375,28 @@ class Waiting(unittest.TestCase):
         self.assertEqual((said[0]["images"], said[0]["file"]["name"], said[0]["file"]["note"], said[1]), ([], "a.pdf", "2 pages", True))
         self.assertIn("[Page 2]\nCats are allowed.", said[0]["file"]["text"])
 
+    def test_a_link_can_be_read_without_search(self):
+        sent = []
+        self.centre.talk.send = lambda *a, **k: sent.append(a) or {"id": ""}
+        self.js("location.hash = '#/talk'")
+        self.tab.pump(0.6)
+        typed = "(() => { const box = document.querySelector('.composer textarea'); box.value = '%s'; box.dispatchEvent(new Event('input')); })()"
+        pill = "document.querySelector('.composer button.pill')?.innerText.trim() || ''"
+        self.js(typed % "What is this?")
+        self.assertEqual(self.js(pill), "")
+        self.js(typed % "What is https://www.a.example/boats?x=1, please?")
+        self.assertEqual(self.js(pill), "Read the page at a.example")
+        enter = "document.querySelector('.composer textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))"
+        for press, searched in ((False, False), (True, True)):
+            self.js(typed % "What is https://www.a.example/boats?x=1, please?")
+            if press:
+                self.js("document.querySelector('.composer button.pill').click()")
+                self.assertEqual(self.js(pill), "Reads the page at a.example")
+            self.js(enter)
+            self.tab.pump(0.6)
+            self.assertEqual(sent[-1][7], searched)
+        self.assertEqual(self.js(pill), "", "it was for that one message")
+
     def test_topics_hold_chats_together(self):
         for n, title in enumerate(("The lease", "The kitchen", "Something else")):
             self.centre.talk._save({"id": f"{n}" * 16, "title": title, "created": 1, "updated": 2e9 + n, "entries": [{"who": "you", "text": "Hi"}, {"who": "model", "model": "A", "text": "Hello"}]})
@@ -756,6 +778,22 @@ class Waiting(unittest.TestCase):
         self.assertGreater(said[1], 5)
         self.assertGreater(said[2], 2)
         self.assertFalse(said[3])
+
+    def test_mini_golf(self):
+        """Every hole can be finished in both shapes, it plays by itself, and a pull back is a shot."""
+        said = self.toy("""const g = await import('/js/golf_toy.js'), ends = [];
+          for (const up of [false, true]) for (let n = 0; n < g.COUNT; n++) { const c = g.course(n, up), left = g.ways(c); let b = { ...c.tee }, k = 0;
+            for (; k < 9 && b; k++) { let best = null; for (let i = 0; i < 300; i++) { const a = Math.random() * 6.283, h = 1.8 + Math.random() * 11, end = g.shot(c, left, b, a, h, k); if (!best || end < best.end) best = { a, h, end }; }
+              const q = { ...b, vx: Math.cos(best.a) * best.h, vy: Math.sin(best.a) * best.h }; for (let i = 0; i < 1100; i++) { const said = g.roll(c, q, k + i / 120); if (said === 'in') { b = null; break; } if (said === 'wet' || (!q.vx && !q.vy)) break; }
+              if (b) { if (c.tiles[Math.floor(q.y)]?.[Math.floor(q.x)] === ' ') ends.push(`out of ${n}`); b = { x: q.x, y: q.y }; } }
+            if (b) ends.push(`never in ${n}`); }
+          const t = TOYS.golf.make(900, 600), go = (n, mouse) => { for (let i = 0; i < n; i++) t.frame(pen, 1 / 60, { mouse, time: 0, shape: 1 }); };
+          go(400); const alone = t.now(); t.poke(0, 0); let n = 0; while (t.now().state !== 'aim' && n++ < 3000) go(1);
+          const before = t.now(); t.poke(0, 0); go(5, { x: -2, y: 0, down: true }); go(1, null); const little = t.now().strokes - before.strokes; t.poke(0, 0); go(5, { x: 0, y: 90, down: true }); go(1, null); go(3); const after = t.now();
+          return { ends, alone: alone.strokes, mine: after.mine, little, shot: after.strokes - before.strokes, up: after.y < before.y };""")
+        self.assertEqual(said["ends"], [])
+        self.assertGreater(said["alone"], 0)
+        self.assertEqual((said["mine"], said["little"], said["shot"], said["up"]), (True, 0, 1, True))
 
     def test_the_red_car_drives_out_and_never_jumps(self):
         said = self.toy("""const t = TOYS.parking.make(900, 600); let far = 0, before = t.peek().cars[0].x, level = t.peek().level, was = null, out = 0;

@@ -297,6 +297,9 @@ class FakeModels:
                 "assumptions": ["It runs in a web page, so it needs nothing installed", "The board is 20 by 16 squares"],
                 "questions": [{"question": "Should the snake pass through walls?", "default": "Hitting a wall ends the game", "why": "It changes the difficulty"}]}
 
+    def _assumptions(self, *_):
+        return {"against": []}
+
     def _filter_question(self, *_):
         return {"ask": False, "reason": "There is a normal default", "default": "Hitting a wall ends the game"}
 
