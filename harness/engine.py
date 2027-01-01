@@ -337,6 +337,19 @@ class Engine:
         if job:
             self.store.update_job(job["id"], persistence=value)
 
+    def set_models(self, models):
+        """Other models for the job that is open. A reply that is being written is finished first, then the new one goes on from there."""
+        job, wanted = self.current(), {role: key for role, key in models.items() if role in scheduler.JOBS and key}
+        if not job:
+            raise CommandError("Open a job first.")
+        if any(key not in config.MODELS for key in wanted.values()):
+            raise CommandError("One of the chosen models is not linked any more. Choose another one.")
+        before = scheduler.cast(job)
+        self.store.update_job(job["id"], models={**(job.get("models") or {}), **wanted})
+        after, names = self.cast, {"planner": "Plans and checks", "coder": "Writes the code", "second_coder": "Helps when stuck"}
+        if said := [f"{names[r]}: {config.MODELS[getattr(after, r)].name}" for r in scheduler.JOBS if getattr(after, r) != getattr(before, r)]:
+            self.store.event(job["id"], "note", {"text": "You changed the models. " + ". ".join(said) + "."})
+
     # ---- editing the plan
     def edit_step(self, step_id, changes):
         step = self._editable(step_id)
@@ -1604,8 +1617,12 @@ class Engine:
         stalls, unstuck = 0, False                                          # the failing tests were checked because it got stuck
         rambled = False                                          # the last reply was cut off before a command came
         only_looked = False                                      # it thought, then only looked at something: act now instead of thinking it all again
+        who = "planner" if role == "write" else "second_coder" if role == "code" and model != self.cast.coder or step["attempts"] >= config.SECOND_CODER_FROM and role == "code" else "coder"
+        begun = getattr(self.cast, who)
         looked, idle = {}, 0                                     # what it saw since the last change to a file, and how often it only repeated itself
         for _ in range(max_commands):
+            if getattr(self.cast, who) != begun:                 # the user chose another model meanwhile: it goes on with the same conversation
+                model = begun = getattr(self.cast, who)
             think = wants_thinking() and cut_off < 2 and not idle and not rambled and not only_looked and not must_act                # going round in circles: thinking gets cut off before it acts, so act
             messages = self._fit(job, step, model, messages, think, role)
             if messages is None:                                 # full: start again with a short note

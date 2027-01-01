@@ -731,6 +731,10 @@ class Handler(LocalHandler):
                 self.server.shop.give_role(role, str(d[role]))
         return {"roles": {r: getattr(scheduler.cast(), r) for r in scheduler.JOBS}}
 
+    def post_job_models(self, d):
+        """Other models for the job that is open, also while it runs."""
+        self.server.engine.set_models({r: str(d[r]) for r in scheduler.JOBS if d.get(r)})
+
     def post_ideas(self, d):
         done = [j["request"] for j in self.server.store.jobs()]
         return {"ideas": ideas.pick(done, [str(t) for t in d.get("skip", [])][:60])}

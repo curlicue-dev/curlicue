@@ -2,6 +2,20 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.46.0
+
+Python environments work again, and a job can change its models while it runs.
+
+### New
+
+- **Change the models of a job while it runs.** They are in the column on the right. The new one takes over after the reply that is being written, in the middle of a step too, and only for this job.
+- **What is new goes all the way back.** Scroll down for every version since the first one.
+
+### Fixed
+
+- **Make an environment** said "No module named pip" on every computer that was set up with the installer. Curlicue now mends its Python by itself, without the internet.
+- **After a download of Python packages** the environment can be made right away, without closing the box.
+
 ## 1.45.0
 
 ### New
@@ -770,3 +784,27 @@ Models that set themselves up, and picture models in one press.
 - **Plainer words**: how fast a model writes, and one recommended size instead of a long list
 - **Picture models**: one press under Models > For pictures gets everything that drawing needs, also a model that changes photos as you say
 - **Delete a model** from your disk, under Details
+
+## 1.1.1
+
+### New
+- **Open source**: Curlicue now has a licence, Apache 2.0
+
+## 1.1.0
+
+### New
+- **Updates itself**: copies from the zip now find new versions, try them out, and install them when Curlicue is opened
+- **A new installer** with a window, a progress bar and the squirrel
+- **Windows 10** is supported as well
+
+## 1.0.0
+
+The first release.
+
+### New
+- **Chat** with files, pictures, recipes, quizzes, charts and small web pages
+- **Private mode**, which saves nothing
+- **Image**: make and change pictures, once you add a picture model
+- **Agent**: plans, writes and tests small projects in a sandbox
+- **Models**: find, download, test and tune them for your hardware
+- **Toys** for while you wait

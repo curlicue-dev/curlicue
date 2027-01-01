@@ -9,6 +9,7 @@ from unittest import mock
 from pathlib import Path
 
 from tests.helpers import config
+from harness import scheduler
 from harness.commands import CommandError
 from harness.engine import Engine, add_tests, forgot_random, sort_out
 from harness.fake_model import STEPS, FakeModels, write
@@ -111,6 +112,32 @@ class Memory(EngineTest):
             self.wait("approval")
             self.engine.approve()
             self.assertIn("Close other apps", self.wait("waiting")["waiting_for"])
+
+
+class OtherModels(EngineTest):
+    def test_the_user_changes_the_models_while_it_runs(self):
+        """The next reply already comes from the new model, in the middle of a step, and only this job has it."""
+        other = "small"                                          # the second coder starts as another one, so nothing else brings it in
+        asked = []
+
+        def code(messages, title):
+            asked.append(self.engine.models.key)
+            if len(asked) == 1:
+                self.engine.set_models({"coder": other, "nonsense": other})
+                return write("calc.py", "def add(a, b):\n    return a - b")
+            return write("calc.py", "def add(a, b):\n    return a + b") if len(asked) == 2 else "<done>\nok\n</done>"
+        self.begin({"plan": {"steps": [PY_STEP]}, "write_tests": test_script, "code": code})
+        usual = self.engine.cast.coder
+        self.submit()
+        self.wait("approval")
+        self.engine.approve()
+        job = self.wait("finished")
+        self.assertEqual((asked[0], set(asked[1:])), (usual, {other}))
+        self.assertEqual(job["models"], {"coder": other})
+        self.assertEqual(scheduler.cast().coder, usual)
+        self.assertEqual(sum("You changed the models. Writes the code:" in e["data"]["text"] for e in self.engine.store.events(job["id"], kinds=("note",))), 1)
+        with self.assertRaises(CommandError):
+            self.engine.set_models({"coder": "gone"})
 
 
 class SnakeJob(EngineTest):

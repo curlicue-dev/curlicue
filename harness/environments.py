@@ -4,6 +4,9 @@ import os
 import re
 import shutil
 import subprocess
+import sys
+import threading
+from pathlib import Path
 
 import config
 from harness.files import CommandError
@@ -20,9 +23,27 @@ PACKS = {
     "Audio": ["sounddevice", "soundfile"],
 }
 SIZES_FILE = config.DATA_DIR / "pack-sizes.json"
+_mending = threading.Lock()
+
+
+def whole():
+    """The sandbox's Python as environments need it. The installer copied it without pip, and until 1.45 also without what venv starts from."""
+    python = config.SANDBOX_PYTHON
+    if not python.exists():
+        raise CommandError("The sandbox's own Python is not on this computer. Run the installer again.")
+    with _mending:
+        scripts, own = python.parent / "Lib" / "venv" / "scripts", Path(sys.base_prefix) / "Lib" / "venv" / "scripts"
+        if not (scripts / "nt" / "venvlauncher.exe").exists() and own.is_dir():
+            shutil.copytree(own, scripts, dirs_exist_ok=True)
+        if not (python.parent / "Lib" / "site-packages" / "pip" / "__main__.py").exists():      # it comes with Python, so this needs no internet
+            done = subprocess.run([str(python), "-m", "ensurepip"], capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW, timeout=300)
+            if done.returncode:
+                raise CommandError("pip could not be set up: " + " ".join(done.stderr.strip().splitlines()[-3:])[:500])
 
 
 def _pip(*args, python=None, timeout=3600):
+    if not python:
+        whole()
     done = subprocess.run([str(python or config.SANDBOX_PYTHON), "-m", "pip", "--disable-pip-version-check", "--no-input", *args],
                           capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW, timeout=timeout,
                           env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})      # package descriptions hold every kind of letter
@@ -85,9 +106,12 @@ def create(name, packs):
     missing = [p for p in packs if not pack_ready(p)]
     if missing:
         raise CommandError(f"Download these packs first: {', '.join(missing)}.")
+    whole()
     config.ENVIRONMENTS_DIR.mkdir(parents=True, exist_ok=True)
     try:
-        subprocess.run([str(config.SANDBOX_PYTHON), "-m", "venv", str(folder)], check=True, creationflags=NO_WINDOW, capture_output=True)
+        made = subprocess.run([str(config.SANDBOX_PYTHON), "-m", "venv", str(folder)], creationflags=NO_WINDOW, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if made.returncode:
+            raise CommandError("The environment could not be made: " + " ".join((made.stderr or made.stdout).strip().splitlines()[-3:])[:500])
         if names:
             _pip("install", "--no-index", "--find-links", str(config.WHEELS_DIR), *names, python=folder / "Scripts" / "python.exe")
         share(folder, ALL_APP_PACKAGES, "read")

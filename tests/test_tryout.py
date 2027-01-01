@@ -13,7 +13,7 @@ from unittest import mock
 import tests.helpers                                        # noqa: F401  (sets the import path)
 import config
 import main
-from harness import tryout
+from harness import scheduler, tryout
 from harness.pages import PageResult, _Browser, _Tab
 
 PAGE = """<!doctype html><html><head><title>Mine</title><link rel="stylesheet" href="/style.css"></head><body><a href="second.html">more</a><script type="module">
@@ -139,8 +139,23 @@ class InTheCorner(unittest.TestCase):
         self.until("document.querySelector('.try-room').hidden", 15)
         self.assertFalse(thread.is_alive())
 
+    def test_the_models_of_a_job_can_be_changed_beside_it(self):
+        """In the column on the right, also while the job runs. Only this job has them."""
+        self.centre.store.update_job(self.job, state="paused")
+        usual, other = scheduler.cast(), "small"
+        self.until("document.querySelectorAll('.cast-side .cast-one').length === 3")
+        self.shot("cast.png")
+        self.assertEqual(self.js("[...document.querySelectorAll('.cast-side .pick')].map((b) => b.textContent.trim())"), [config.MODELS[k].name for k in (usual.planner, usual.coder, usual.second_coder)])
+        self.js(f"import('/js/state.js').then((s) => s.post('job-models', {{ coder: '{other}' }}))")
+        self.until(f"document.querySelectorAll('.cast-side .pick')[1].textContent.trim() === {json.dumps(config.MODELS[other].name)}")
+        self.assertEqual((scheduler.cast(self.centre.engine.current()).coder, scheduler.cast().coder), (other, usual.coder))
+        self.js("document.querySelectorAll('.cast-side .pick')[1].click()")
+        self.assertEqual(self.js("document.querySelectorAll('.cast-side [role=listbox]')[1].querySelectorAll('[role=option]').length"), self.js("import('/js/state.js').then((s) => Object.values(s.state.models).filter((m) => m.chat).length)"))
+        self.assertTrue(self.js("(() => { const r = document.querySelectorAll('.cast-side [role=listbox]')[1].getBoundingClientRect(); return r.width > 100 && r.left >= 0 && r.right <= innerWidth; })()"), "the list is cut off")
+        self.shot("cast-open.png")
+
     def test_the_agent_gets_its_folder_back(self):
-        self.centre.store.update_job(self.job, state="working")
+        self.centre.store.update_job(self.job, state="paused")
         job = self.centre.store.job(self.job)
         with self.assertRaisesRegex(Exception, "Pause it first"):
             self.centre.tryout.start(job, "ask.py", busy=True)

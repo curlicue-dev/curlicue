@@ -30,6 +30,11 @@ sys.path.insert(0, str(HOME))                            # the packed Python doe
 from harness import trust  # noqa: E402
 
 trust.use()
+def spare(folder, names):
+    """What the sandbox's Python does not need. Only the Scripts folder at the top: environments are made from Lib/venv/scripts."""
+    return [n for n in names if n in ("site-packages", "Doc", "test", "__pycache__") or (n == "Scripts" and Path(folder) == Path(sys.base_prefix))]
+
+
 RELEASES = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10"
 WINDOW = "--window" in sys.argv
 BUILDS = {"--amd": r"llama-b\d+-bin-win-(rocm|hip)[\w.-]*-x64\.zip", "--nvidia": r"llama-b\d+-bin-win-cuda-[\d.]+-x64\.zip", "": r"llama-b\d+-bin-win-vulkan-x64\.zip"}
@@ -256,7 +261,7 @@ def main():
     if not config.SANDBOX_PYTHON.exists():
         print("Copying Python for the sandbox")
         half = config.SANDBOX_PYTHON.parent.with_name("python313.new")      # it gets its name when it is whole, so that a broken-off copy is made again
-        shutil.copytree(sys.base_prefix, half, dirs_exist_ok=True, ignore=shutil.ignore_patterns("site-packages", "Doc", "test", "__pycache__", "Scripts"))
+        shutil.copytree(sys.base_prefix, half, dirs_exist_ok=True, ignore=spare)
         if config.SANDBOX_PYTHON.parent.exists():
             shutil.copytree(half, config.SANDBOX_PYTHON.parent, dirs_exist_ok=True)
             shutil.rmtree(half, ignore_errors=True)

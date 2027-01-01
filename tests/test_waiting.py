@@ -541,7 +541,8 @@ class Waiting(unittest.TestCase):
         found = news.read()
         self.js("import('/js/news.js').then((m) => m.newsSheet(%s))" % json.dumps(found[2]["version"]))
         self.tab.pump(0.8)
-        self.assertEqual(self.js("document.querySelectorAll('details.news[open]').length"), 2)
+        self.assertEqual(self.js("""(() => { const all = [...document.querySelectorAll('.sheet .news, .sheet .news-before')]; return [all.findIndex((n) => n.className === 'news-before'), all.filter((n) => n.open).length, all.at(-1).querySelector('h3').textContent,
+            document.querySelector('.sheet').scrollWidth <= document.querySelector('.sheet').clientWidth]; })()"""), [2, len(found), "Version 1.0.0", True])
 
     def test_the_microphone_offers_what_it_needs_and_search_says_that_it_is_not_private(self):
         ears, asked = self.centre.ears, []

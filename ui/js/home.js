@@ -9,14 +9,15 @@ const CHANGES = ["Fix a bug: ", "Add a dark mode", "Make the text bigger and eas
 const IDEAS = ["Make me a Snake game", "A web page that tests my reaction time", "A Python script that renames photos by date", "A colourful clock with a night mode"];
 export const PERSISTENCE = { quick: ["Quick", "2 tries for each step"], normal: ["Normal", "5 tries for each step"], relentless: ["Relentless", "Keeps trying until you stop it"] };
 
-const WHO = { planner: ["Plans and checks", "Reads what you want, makes the plan and checks the work"], coder: ["Writes the code", "Writes the tests and the code"], second_coder: ["Helps when stuck", "Takes over when a step keeps failing"] };
+export const WHO = { planner: ["Plans and checks", "Reads what you want, makes the plan and checks the work"], coder: ["Writes the code", "Writes the tests and the code"], second_coder: ["Helps when stuck", "Takes over when a step keeps failing"] };
 
+export const modelChoices = () => Object.entries(state.models).filter(([, m]) => m.chat).map(([key, m]) => ({ key, name: m.name, about: m.ready ? m.about : "", off: m.ready ? "" : "Its file is not here" }));
 /** Which model does what in the next job. The usual ones are picked already. Nothing outside the Agent section changes. */
 function whoDoesWhat() {
   const box = h("div", { class: "cast", role: "group", "aria-label": "Models for this job" });
   const chosen = home.models = Object.fromEntries(Object.keys(WHO).map((key) => [key, state.models[home.models?.[key]] ? home.models[key] : state.roles?.[key]]));
   const draw = () => {
-    const options = Object.entries(state.models).filter(([, m]) => m.chat).map(([key, m]) => ({ key, name: m.name, about: m.ready ? m.about : "", off: m.ready ? "" : "Its file is not here" }));
+    const options = modelChoices();
     const other = Object.keys(WHO).some((key) => chosen[key] !== state.roles[key]);
     box.replaceChildren(...Object.entries(WHO).map(([key, [name, about]]) => h("div", { class: "cast-one", title: about }, h("span", { class: "small faint" }, name), picker({ label: name, value: chosen[key], options, down: true, pick: (which) => { chosen[key] = which; if (key === "second_coder") home.second = true; else if (!home.second) chosen.second_coder = chosen.planner; draw(); } }))),
       other ? h("div", { class: "row cast-keep" }, h("span", { class: "small muted" }, "For this job."), h("button", { type: "button", class: "small", onclick: async () => { const now = await post("agent-models", chosen); if (now) { state.roles = now.roles; toast("The Agent uses these from now on."); draw(); } } }, icon("check"), "Always use these"), h("button", { type: "button", class: "small quiet", onclick: () => { home.second = false; Object.assign(chosen, state.roles); draw(); } }, "Back to the usual")) : "");

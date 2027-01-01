@@ -1,6 +1,8 @@
 // The right column: model stage, gauges, queue and assumptions.
-import { gigabytes, h, icon, onFrame, svg } from "./util.js";
+import { gigabytes, h, icon, onFrame, svg, toast } from "./util.js";
 import { on, post, state } from "./state.js";
+import { modelChoices, WHO } from "./home.js";
+import { picker } from "./menu.js";
 import { BUSY, modelTag, PHASE, ROLE } from "./words.js";
 
 function stage() {
@@ -77,6 +79,18 @@ function assumptions(list) {
   }) : [h("p", { class: "faint small" }, "Things decided without asking you will be listed here.")]));
 }
 
+/** Who does what in this job. It can be changed while the job runs. */
+function castBox() {
+  const box = h("div", { class: "cast cast-side", role: "group", "aria-label": "Models for this job" }); let drawn = "";
+  side.drawCast = () => {
+    const now = Object.fromEntries(Object.keys(WHO).map((role) => [role, state.models[state.job?.models?.[role]] ? state.job.models[role] : state.roles?.[role]])), options = modelChoices(), key = JSON.stringify([now, options]);
+    if (key === drawn) return; drawn = key;
+    box.replaceChildren(...Object.entries(WHO).map(([role, [name, about]]) => h("div", { class: "cast-one", title: about }, h("span", { class: "small faint" }, name), picker({ label: name, value: now[role], options, down: true,
+      pick: async (which) => { if (which === now[role]) return; if (await post("job-models", { [role]: which })) toast(BUSY.includes(state.job?.state) ? "It takes over after the reply that is being written." : "It is used from now on."); } }))));
+  };
+  side.drawCast(); return box;
+}
+
 export function side() {
   const gauges = h("div", { class: "gauges" }), queue = h("ol", { class: "queue" }), decided = h("div"), now = h("span", { class: "small muted num" });
   side.drawGauges = onFrame(() => {
@@ -96,7 +110,7 @@ export function side() {
     queue.replaceChildren(...(rows.length ? rows : [h("p", { class: "faint small" }, state.job?.state === "working" ? "Nothing is waiting after this." : "Nothing is waiting.")]));
   });
   side.drawAssumptions = () => !decided.contains(document.activeElement) && assumptions(decided);
-  const column = h("aside", { class: "column side" }, h("section", {}, h("h2", {}, "Model"), stage()), h("section", {}, h("h2", {}, "Up next"), queue), h("section", {}, h("h2", {}, "Assumptions"), decided),
+  const column = h("aside", { class: "column side" }, h("section", {}, h("h2", {}, "Model"), stage(), castBox()), h("section", {}, h("h2", {}, "Up next"), queue), h("section", {}, h("h2", {}, "Assumptions"), decided),
     h("section", {}, h("h2", {}, "Computer"), gauges), h("section", {}, h("h2", {}, "Speed", now), speedChart()));
   side.drawGauges(); side.drawNow(); side.drawQueue(); assumptions(decided);
   return column;
@@ -106,4 +120,4 @@ on("speed", (m) => { side.drawTop?.(); side.drawNow?.(); if (m.done) side.drawSp
 on("stream", () => side.drawText?.());
 on("gauges", () => side.drawGauges?.());
 on("queue", () => side.drawQueue?.());
-on("job", () => { side.drawTop?.(); side.drawText?.(); side.drawQueue?.(); side.drawAssumptions?.(); });
+on("job", () => { side.drawCast?.(); side.drawTop?.(); side.drawText?.(); side.drawQueue?.(); side.drawAssumptions?.(); });

@@ -18,6 +18,7 @@ class News(unittest.TestCase):
         versions = [number(n["version"]) for n in found]
         self.assertEqual(found[0]["version"], config.VERSION, "write down in docs/NEWS.md what is new")
         self.assertEqual(versions, sorted(versions, reverse=True))
+        self.assertEqual(found[-1]["version"], "1.0.0")
         self.assertTrue(all(versions) and all(n["new"] or n["fixed"] for n in found))
 
 
