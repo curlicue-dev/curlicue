@@ -1,6 +1,6 @@
 // Small games and a wonder: a row of three with things from the forest, scissors paper rock against the squirrel, and a fractal without an end.
 import { any, between, cells, disc, power, rgb, scores, sparks } from "./toybox.js";
-import { INSIDE, WIDE, rows } from "./fractal.js";
+import { SPOTS, cuts, strip } from "./fractal.js";
 import { sfx } from "./sound.js";
 import { LOGO } from "./squirrel.js";
 
@@ -185,71 +185,103 @@ function handsToy(w, tall) {
 }
 
 // ---------------------------------------------------------------- the fractal
-const SHADES = (() => { const stops = ["#12172c", "#24406b", "#5f93a8", "#efe6cc", "#e2a94f", "#a8472c", "#3b1a2b", "#12172c"].map(rgb), out = new Uint8Array(1024 * 3); for (let i = 0; i < 1024; i++) { const v = i / 1024 * (stops.length - 1), k = Math.floor(v), u = ease(v - k); for (let c = 0; c < 3; c++) out[i * 3 + c] = stops[k][c] + (stops[k + 1][c] - stops[k][c]) * u; } return out; })();
-const SPOTS = [[-0.743643887037151, 0.13182590420533], [-0.7746806106269039, -0.1374168856037867], [0.2869513150, 0.0142837640], [-1.2561120832, 0.3820740014], [-0.1010963638, 0.9562865109], [-1.7499219297, 0.0000000100]];
-const INKS = Uint32Array.from({ length: 1024 }, (_, i) => 0xff000000 | SHADES[i * 3 + 2] << 16 | SHADES[i * 3 + 1] << 8 | SHADES[i * 3]), BLACK = 0xff140b0b;
-/** Mandelbrot's set, as fine as the screen. Each picture is counted in the background, a little larger than what is seen, while the one before it is shown. When nothing moves, one more with four times the dots makes every line smooth. */
+const VIEW = `#version 300 es
+in vec2 at; void main() { gl_Position = vec4(at, 0., 1.); }`;
+/** Each dot of the screen asks: how far from the middle, and in which direction? That is its place on the strip, which has no seam in either way. */
+const DIVE = `#version 300 es
+precision highp float; uniform sampler2D strip; uniform vec2 half_, mid; uniform vec4 cut; uniform float across, mood, shown; out vec4 dot_;
+void main() {
+  vec2 d = gl_FragCoord.xy - half_ - mid; float r = max(length(d), .5), down = log(r), a = atan(d.y, d.x);
+  vec4 t = textureLod(strip, vec2((a - cut.y * down) / 6.2831853 + cut.z, down / cut.x + cut.w), log2(across / (6.2831853 * r)) + .15);
+  vec2 hue = t.yz * 2. - 1.; vec3 shift = vec3(0., .75, 1.55) + mood;
+  vec3 glow = .5 + .5 * (hue.x * cos(shift) - hue.y * sin(shift)); glow = glow * glow * .55 + glow * .5;
+  float lift = (t.w * 2. - 1.) * .34 + .86, near = smoothstep(0., 90., r);
+  float lace = 1. - smoothstep(.1, .62, t.x), rim = smoothstep(.3, .6, t.x) * (1. - smoothstep(.6, .95, t.x));
+  vec3 thread = mix(vec3(1., .82, .5), vec3(1., .96, .88), lace) * (.5 + .5 * lace);      // the fine branches glow, and lie in a soft shadow
+  vec3 c = mix(glow * lift * (1. - .55 * rim), thread * (lift * .8 + .15), lace * .92);
+  c = mix(vec3(1., .92, .76) * .55, c, .35 + .65 * near); c *= 1. - .38 * smoothstep(.55, 1.25, length(d / half_) * .8);
+  dot_ = vec4(c * shown, shown);
+}`;
+let chip = null;                                                  // one for all of these toys: a browser only gives a few
+/** What paints on the graphics chip, or false if there is none. */
+function painter() {
+  if (chip !== null && !(chip && chip.gl.isContextLost())) return chip;
+  const canvas = document.createElement("canvas"), gl = canvas.getContext("webgl2", { alpha: true, antialias: false, depth: false, powerPreference: "low-power" }); if (!gl) return (chip = false);
+  const program = gl.createProgram(); for (const [kind, text] of [[gl.VERTEX_SHADER, VIEW], [gl.FRAGMENT_SHADER, DIVE]]) { const part = gl.createShader(kind); gl.shaderSource(part, text); gl.compileShader(part); gl.attachShader(program, part); }
+  gl.linkProgram(program); if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return (chip = false); gl.useProgram(program);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); const at = gl.getAttribLocation(program, "at"); gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); return (chip = { canvas, gl, most: gl.getParameter(gl.MAX_TEXTURE_SIZE), to: Object.fromEntries(["half_", "mid", "cut", "across", "mood", "shown"].map((n) => [n, gl.getUniformLocation(program, n)])) });
+}
+/** An endless dive: the picture comes back to itself after every few steps, so it never ends and never jumps. It is counted once, very finely, and after that the graphics chip only moves it. */
 function fractalToy(w, tall) {
-  const DEEP = 2e-11, MOST = 3e6, home = () => ({ x: -0.6, y: 0, s: Math.max(WIDE, 2.7 * w / tall) });
-  let seen = null, next = null, spare = [], place = 0, view = home(), speed = 0, clock = 0, fade = 0, painted = -1, mine = false, rest = 0, sharp = 1, grain = 1, team = null, number = 0, away = 0, looked = 0;
+  let place = Math.floor(Math.random() * SPOTS.length), now = null, old = null, next = null, team = null, number = 0, away = 0, looked = 0, deep = 0, speed = 0.3, turn = 0, clock = 0, fade = 1, mine = false, held = 0, sharp = 1, mid = [0, 0], lost = null, tap = 0;
   /** One processor stays free for the rest, and with a model at work most of them do. */
   const hands = () => clamp(Math.floor((navigator.hardwareConcurrency || 4) / (power.best && power.free ? 1.4 : 4)), 1, power.best && power.free ? 8 : 3);
-  function gather() {
-    const wanted = hands(); if (team?.length === wanted) return;
-    dismiss(); team = Array.from({ length: wanted }, () => { const one = new Worker(new URL("./fractal_worker.js", import.meta.url), { type: "module" }); one.onmessage = ({ data }) => take(one, data); return one; });
-  }
   const dismiss = () => { team?.forEach((one) => one.terminate()); team = null; next = null; clearInterval(away); away = 0; };
-  const sheet = (cols, high) => { const at = spare.findIndex((p) => p.cols === cols && p.high === high); if (at >= 0) return spare.splice(at, 1)[0]; spare = []; const art = cells(cols, high); return { cols, high, v: new Uint16Array(cols * high), art, dots: new Uint32Array(art.data.buffer) }; };
-  /** Begins a picture that is `more` times as wide as what is seen, with `fine` dots for each dot of the screen. */
-  function aim(more, fine, still = false) {
-    const wide = w * sharp * more * fine, high = tall * sharp * more * fine, fit = Math.min(1, Math.sqrt(MOST / (wide * high))), cols = Math.max(80, Math.round(wide * fit / 16) * 16), lines = Math.max(50, Math.round(cols * tall / w));
-    next = Object.assign(sheet(cols, lines), { id: ++number, x: view.x, y: view.y, s: view.s * more, still, row: 0, done: 0, begun: performance.now() });
-    gather(); for (const one of team) give(one);
+  const give = (one) => { if (!next || next.row >= next.rows) return; const from = next.row, to = Math.min(next.rows, from + Math.max(2, next.rows >> 7)); next.row = to; one.postMessage({ id: next.id, place: next.place, cols: next.cols, rows: next.rows, from, to }); };
+  /** How many dots go around: as many as the screen shows at its edge. */
+  const finest = () => (Math.hypot(w, tall) * sharp * 3.14 > 5600 && (!chip || chip.most >= 8192) ? 8192 : 4096);
+  function count(cols) {
+    next = { id: ++number, place, cols, rows: cols / 4, row: 0, done: 0, v: new Uint8Array(cols * cols) };
+    const wanted = hands(); if (team?.length !== wanted) { team?.forEach((one) => one.terminate()); team = Array.from({ length: wanted }, () => { const one = new Worker(new URL("./fractal_worker.js", import.meta.url), { type: "module" }); one.onmessage = ({ data }) => take(one, data); return one; }); }
+    for (const one of team) { give(one); give(one); }
   }
-  const give = (one) => { if (!next || next.row >= next.high) return; const from = next.row, to = Math.min(next.high, from + Math.max(4, Math.ceil(next.high / 40))); next.row = to; one.postMessage({ id: next.id, x: next.x, y: next.y, s: next.s, cols: next.cols, high: next.high, from, to }); };
   function take(one, { id, from, out }) {
-    if (next && id === next.id) {
-      next.v.set(out, from * next.cols); next.done += out.length / next.cols;
-      if (next.done >= next.high) { const took = performance.now() - next.begun; if (!next.still) grain = clamp(grain * clamp(Math.sqrt(350 / Math.max(20, took)), 0.75, 1.3), 0.9, 1.3); show(next); next = null; return; }      // a quick computer gets more dots than the screen has. A slow one dives slower, and stays sharp
-    }
+    if (next && id === next.id) { next.v.set(out, from * next.cols * 4); next.done += out.length / next.cols / 4; if (next.done >= next.rows) { const ready = next; next = null; show(ready); if (ready.cols < finest()) count(Math.min(finest(), ready.cols * 4)); else dismiss(); return; } }
     give(one);
   }
-  function show(one) { if (seen) spare = [seen]; seen = one; painted = -1; }
-  function paint(one) { const { v, dots } = one, shift = Math.floor(clock * 22); for (let i = 0; i < v.length; i++) { const n = v[i]; dots[i] = n === INSIDE ? BLACK : INKS[n + shift & 1023]; } }
-  const covers = (one) => Math.abs(one.x - view.x) * 2 <= one.s - view.s && Math.abs(one.y - view.y) * 2 <= (one.s - view.s) * tall / w;
-  const start = () => { place = (place + 1) % SPOTS.length; view = home(); next = null; first(); fade = 1; };
+  const drop = (one) => { if (one?.picture && chip) chip.gl.deleteTexture(one.picture); };
+  function show(one) {
+    const p = painter(); if (p) {
+      const { gl } = p; one.picture = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, one.picture); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, one.cols, one.rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, one.v); gl.generateMipmap(gl.TEXTURE_2D);
+      for (const [what, how] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.REPEAT], [gl.TEXTURE_WRAP_T, gl.REPEAT]]) gl.texParameteri(gl.TEXTURE_2D, what, how); one.v = null; lost = p;
+    }
+    if (now && now.place !== one.place) { drop(old); old = now; fade = 0; } else drop(now); now = one;
+  }
   /** The very first one is there at once, and coarse. */
-  function first() { const cols = 240, high = Math.max(50, Math.round(cols * tall / w)), one = Object.assign(sheet(cols, high), { x: view.x, y: view.y, s: view.s * 1.06, still: false }); one.v.set(rows({ ...one, from: 0, to: high })); show(one); }
+  function begin() { const cols = 512, rows = 128; show({ place, cols, rows, v: strip({ place, cols, rows, from: 0, to: rows }) }); next = null; count(2048); }
+  const other = () => { place = (place + 1) % SPOTS.length; begin(); };
+  /** Where the strip is laid on the screen after diving so deep. Kept small, so that the chip's numbers stay exact however long it runs. */
+  function laid(one) { const { tall: high, lean } = cuts[one.place], part = (v) => v - Math.floor(v), size = Math.log(Math.hypot(w, tall) * sharp / 2); return [high, lean, part((lean * (deep + size) - turn) / (Math.PI * 2)), part(-(deep + size) / high)]; }
+  function paint(pen) {
+    const p = painter(), wide = Math.round(w * sharp), high = Math.round(tall * sharp); if (!p) return plain(pen);
+    if (lost !== p) { begin(); } const { canvas, gl, to } = p; if (canvas.width !== wide || canvas.height !== high) { canvas.width = wide; canvas.height = high; } gl.viewport(0, 0, wide, high); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    for (const [one, shown] of [[old, 1], [now, old ? fade : 1]]) if (one) { gl.bindTexture(gl.TEXTURE_2D, one.picture); gl.uniform2f(to.half_, wide / 2, high / 2); gl.uniform2f(to.mid, mid[0] * sharp, -mid[1] * sharp); gl.uniform4f(to.cut, ...laid(one)); gl.uniform1f(to.across, one.cols); gl.uniform1f(to.mood, clock * 0.07 + one.place * 1.3); gl.uniform1f(to.shown, shown); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+    pen.drawImage(canvas, -w / 2, -tall / 2, w, tall);
+  }
+  /** Without a graphics chip: the same by hand, with few dots. */
+  let small = null;
+  function plain(pen) {
+    const cols = 320, high = Math.max(40, Math.round(cols * tall / w)); small ||= cells(cols, high); const dots = new Uint32Array(small.data.buffer), [far, lean, u, v] = laid(now), part = (n) => n - Math.floor(n), mood = clock * 0.07 + now.place * 1.3, k = w * sharp / cols;
+    for (let y = 0, at = 0; y < high; y++) for (let x = 0; x < cols; x++) {
+      const dx = (x + 0.5 - cols / 2) * k - mid[0] * sharp, dy = -(y + 0.5 - high / 2) * k + mid[1] * sharp, down = Math.log(Math.hypot(dx, dy) + 0.5), c = Math.floor(part((Math.atan2(dy, dx) - lean * down) / (Math.PI * 2) + u) * now.cols), r = Math.floor(part(down / far + v) * now.rows), o = (r * now.cols + c) * 4, l = now.v[o] / 255, a = now.v[o + 1] / 127.5 - 1, b = now.v[o + 2] / 127.5 - 1, ink = (s) => Math.min(255, 255 * l * (0.5 + 0.5 * (a * Math.cos(s + mood) - b * Math.sin(s + mood))));
+      dots[at++] = 0xff000000 | ink(1.55) << 16 | ink(0.75) << 8 | ink(0);
+    }
+    small.fresh(); pen.imageSmoothingQuality = "high"; small.lay(pen, w, tall);
+  }
+  const DIGITS = "⁰¹²³⁴⁵⁶⁷⁸⁹";
   return {
     slow: false, dots: 3.2e6,                                      // it is one picture for the graphics chip, whatever its size
-    now: () => ({ deep: WIDE / view.s, covered: Boolean(seen) && Math.abs(seen.x - view.x) * 2 <= seen.s - view.s + view.s / 200 && Math.abs(seen.y - view.y) * 2 <= (seen.s - view.s + view.s / 200) * tall / w, x: view.x, y: view.y, ready: Boolean(seen), mine, inside: seen ? seen.v.filter((n) => n === INSIDE).length / seen.v.length : 0,
-      fine: seen ? seen.cols * view.s / seen.s / (w * sharp) : 0, still: Boolean(seen?.still), busy: Boolean(next) }),      // fine: dots of the picture for each dot of the screen
+    now: () => ({ deep, speed, place, mine, cols: now?.cols || 0, busy: Boolean(next), chip: Boolean(chip), laid: now ? laid(now) : null }),
     frame(pen, dt, { mouse }) {
-      clock += dt; sharp = clamp(Math.hypot(pen.getTransform().a, pen.getTransform().b), 0.5, 3); if (!seen) first();
-      if (!away) away = setInterval(() => { if (performance.now() - looked > 3000) dismiss(); }, 1500); looked = performance.now();      // nobody looks any more: the helpers go home
-      const by = view.s / w; let want = 0, tx = SPOTS[place][0], ty = SPOTS[place][1];
-      if (mouse?.down || mouse?.right) { mine = true; rest = 0; want = mouse.down ? 0.85 : -1.1; tx = view.x + mouse.x * by; ty = view.y + mouse.y * by; } else if (!mine) want = 0.42; else if ((rest += dt) > 25) { mine = false; start(); return; }
-      const behind = seen.s / view.s; if (want > 0 && behind > 1.4) want *= clamp((1.9 - behind) / 0.5, 0.03, 1); if (want < 0 && behind < 1.3) want *= clamp((behind - 1.02) * 3.5, 0, 1);                    // waits for the finer picture
-      speed += (want - speed) * Math.min(1, dt * 3); if (Math.abs(speed) < 0.002) speed = 0;
-      const was = { ...view }, f = Math.exp(-speed * dt), s = clamp(view.s * f, DEEP, home().s), g = s / view.s;
-      if (mine) { view.x = tx + (view.x - tx) * g; view.y = ty + (view.y - ty) * g; } else { const pull = Math.min(1, dt * (0.9 + speed)); view.x = tx + (view.x - tx) * g * (1 - pull * 0.5); view.y = ty + (view.y - ty) * g * (1 - pull * 0.5); }
-      view.s = s; if (speed < 0 && !covers(seen)) { view = was; speed = -0.01; }                    // never past the edge of the picture: the wider one is on its way
-      if (s <= DEEP * 1.01) { if (!mine) return start(); speed = Math.min(speed, 0); }
-      const moves = speed !== 0 || g !== 1, fits = Math.abs(seen.x - view.x) < view.s * 1e-3 && Math.abs(seen.y - view.y) < view.s * 1e-3 && Math.abs(seen.s / view.s - 1.02) < 2e-3;
-      if (next && (Math.abs(next.x - view.x) > next.s * 0.3 || next.s < view.s * 0.6 || next.s > view.s * 2.6 || (speed < 0 && next.s < view.s * 1.2) || (next.still && moves))) next = null;
-      if (!next) { if (moves) aim(speed < 0 ? 2.2 : 1.06, grain); else if (!seen.still || !fits) aim(1.02, 2, true); }      // standing still: two by two dots for each of the screen, once, and then nothing is counted
-      const beat = Math.floor(clock * (seen.v.length > 2e6 ? 10 : 15)); if (beat !== painted) { painted = beat; paint(seen); seen.art.fresh(); }
-      const z = seen.s / view.s; pen.fillStyle = "#12172c"; pen.fillRect(-w / 2, -tall / 2, w, tall); pen.save(); pen.translate((seen.x - view.x) / view.s * w, (seen.y - view.y) / view.s * w); pen.scale(z, z); pen.imageSmoothingQuality = "high"; seen.art.lay(pen, w, w * seen.high / seen.cols); pen.restore();
-      if (fade > 0) { fade -= dt * 1.2; pen.fillStyle = `rgb(18 23 44 / ${clamp(fade, 0, 1)})`; pen.fillRect(-w / 2, -tall / 2, w, tall); }
-      const deep = WIDE / view.s, text = deep < 1000 ? `${deep.toFixed(deep < 10 ? 1 : 0)}×` : deep < 1e6 ? `${Math.round(deep / 1000)} thousand ×` : deep < 1e9 ? `${Math.round(deep / 1e6)} million ×` : `${Math.round(deep / 1e9)} billion ×`;
+      clock += dt; const was = sharp; sharp = clamp(Math.hypot(pen.getTransform().a, pen.getTransform().b), 0.5, 3); if (!now) begin(); else if (!next && now.cols < finest() && (sharp !== was || !team)) count(finest());
+      if (!away && team) away = setInterval(() => { if (performance.now() - looked > 3000) dismiss(); }, 1500); looked = performance.now();      // nobody looks any more: the helpers go home
+      const down = mouse?.down, back = mouse?.right; held = down || back ? held + dt : 0;
+      speed += ((back ? -1.1 : down && held > 0.2 ? 1.5 : 0.3) - speed) * Math.min(1, dt * 2.5); deep += speed * dt; turn += dt * 0.04;
+      const pull = down || back ? [mouse.x * 0.45, mouse.y * 0.45] : [Math.sin(clock * 0.21) * w * 0.035, Math.cos(clock * 0.17) * tall * 0.035]; for (const k of [0, 1]) mid[k] += (pull[k] - mid[k]) * Math.min(1, dt * 1.2);
+      if (old && (fade += dt * 0.9) >= 1) { drop(old); old = null; }
+      paint(pen);
+      const ten = Math.max(0, Math.floor(deep / Math.LN10)), text = deep < 7 ? `${Math.max(1, Math.round(Math.exp(Math.max(0, deep)))).toLocaleString("en")}×` : `10${[...String(ten)].map((n) => DIGITS[n]).join("")}×`;
       pen.font = `${clamp(tall * 0.03, 12, 17)}px ${SERIF}`; pen.textAlign = "right"; pen.textBaseline = "alphabetic"; const wide = pen.measureText(text).width; pen.fillStyle = "rgb(12 14 26 / .5)"; pen.beginPath(); pen.roundRect(w / 2 - wide - 30, tall / 2 - 38, wide + 20, 27, 13); pen.fill(); pen.fillStyle = INK; pen.fillText(text, w / 2 - 20, tall / 2 - 19);
+      if (mine && !down && tap) { if (clock - tap < 0.28) other(); tap = 0; }
     },
-    poke() { mine = true; rest = 0; },
+    /** A short click goes to another one, holding dives faster. */
+    poke() { mine = true; tap = clock; },
   };
 }
 
 export const LITTLE = {
   match: { name: "Forest match", since: "1.16", hint: "Swap two neighbours to get three in a row: drag one, or click both. 30 moves a round.", make: matchToy },
   hands: { name: "Scissors paper rock", since: "1.16", hint: "Pick one of the three. The squirrel notices your habits. How many can you win in a row?", make: handsToy },
-  fractal: { name: "Endless fractal", since: "1.16", hint: "Hold to dive in where your mouse is, hold the right button to come back out. Left alone, it finds its own way.", make: fractalToy },
+  fractal: { name: "Endless fractal", since: "1.16", hint: "It never ends. Click for another one, hold to dive faster towards your mouse, hold the right button to come back out.", make: fractalToy },
 };

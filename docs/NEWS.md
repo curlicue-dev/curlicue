@@ -2,6 +2,19 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.49.0
+
+Two portals to play with, a fractal without an end, and opponents at the pool table who can play.
+
+### New
+
+- **Two portals**, a small game under Toys: bring the ball into the ring. Click a light wall for the blue portal, right click for the orange one. What falls in fast comes out fast. Eight rooms, with a cube, a button and a pool to keep out of.
+- **Three opponents at the pool table:** the Hedgehog is easy, the Fox is in the middle, and the Owl is hard. Before a shot they think it through, so they no longer hit nothing. Click the name to play against another one.
+
+### Better
+
+- **The endless fractal really has no end now.** It dives on and on without a jump, sharp at every size, and the graphics chip draws it. Click for another place, hold to dive faster, hold the right button to go back out.
+
 ## 1.48.1
 
 Video models show up after the download, and the microphone in Image works straight away.

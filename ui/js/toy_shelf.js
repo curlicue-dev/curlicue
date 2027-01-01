@@ -3,7 +3,7 @@ import { state } from "./state.js";
 import { TOYS } from "./toys.js";
 
 export const GROUPS = {
-  Games: "clicker slingshot golf guard blackjack poker lastleaf match hands chess patience dice run pinball pegshooter laser coins tetris sandtetris snake bricks space swing hole katamari pegs pool stack merge slice marblerace fight dungeon",
+  Games: "portal clicker slingshot golf guard blackjack poker lastleaf match hands chess patience dice run pinball pegshooter laser coins tetris sandtetris snake bricks space swing hole katamari pegs pool stack merge slice marblerace fight dungeon",
   Puzzles: "curllion pins curldle mahjong cupboard parking cube maze life opening unwrap border guess",
   Physics: "oval rings marbles trampoline dominoes cradle pendulums chaos chain press jelly cloth gears magnet ferro",
   Calm: "tiles fractal corner boat clocks snow rain mirror gold zen lava pond tree swirl water sand wrap popcorn fireworks spiro",
@@ -18,7 +18,7 @@ const ALSO = {
   oval: "ellipse focus foci whispering gallery waves balls bounce maths",
   pet: "tamagotchi virtual pet acorn feed animal", garden: "plants pots flowers water grow seeds windowsill",
   curllion: "krillion rare answers quiz trivia questions words", tiles: "tessellation tessellating escher pattern hexagons interlocking",
-  slingshot: "angry birds crows catapult throw tower blocks", pins: "pull the pin lava water nuts rescue",
+  portal: "portals puzzle cube ball physics rooms teleport", slingshot: "angry birds crows catapult throw tower blocks", pins: "pull the pin lava water nuts rescue",
   golf: "putt ball course hole windmill crazy golf", guard: "tower defence defense td waves beetles forest",
   curldle: "word letters guess five spelling", mahjong: "tiles solitaire shanghai pairs match chinese", cupboard: "organise sort shelf drag kitchen put away calm",
   blackjack: "21 twenty one cards casino dealer chips", poker: "texas holdem cards casino chips bluff", lastleaf: "crazy eights uno cards colours numbers leaves",

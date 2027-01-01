@@ -2,6 +2,7 @@
 import { any, between, cells, COLOURS, disc, rgb, sparks, ball, ink, streak, scores, narrow, rushing } from "./toybox.js";
 import { nextSong } from "./songs.js";
 import { poolToy } from "./pool_toy.js";
+import { portalToy } from "./portal_toy.js";
 import { sfx } from "./sound.js";
 
 const write = (pen, text, x, y, size, align = "center", alpha = 1, colour = "#858b92") => { pen.globalAlpha = alpha; pen.fillStyle = colour; pen.font = `600 ${size}px "Segoe UI", sans-serif`; pen.textAlign = align; pen.textBaseline = "middle"; if (!x && align === "center") { const room = pen.canvas.width / pen.getTransform().a * 0.94, long = pen.measureText(text).width; if (long > room) pen.font = `600 ${size * room / long}px "Segoe UI", sans-serif`; } pen.fillText(text, x, y); pen.globalAlpha = 1; };
@@ -261,7 +262,8 @@ export const ARCADE = {
   pegs: { name: "Peg board", hint: "Click to pour in a handful. Golden balls count for four.", make: pegToy },
   cube: { name: "Puzzle cube", hint: "Move to turn it around. Click to mix it up again.", make: narrow(cubeToy, 1) },
   stack: { name: "Stack", hint: "Click to play yourself, then click at the right moment to lay down each slab.", make: narrow(stackToy, 1.05) },
-  pool: { name: "Pool", hint: "Eight-ball against the fox, who gets better each time you win. Point to aim, hold and pull back, let go to shoot.", make: poolToy },
+  portal: { name: "Two portals", since: "1.49", hint: "Bring the ball into the ring. Click a light wall for the blue portal, right click for the orange one. With one button or a finger they take turns. What falls in fast comes out fast.", make: portalToy },
+  pool: { name: "Pool", hint: "Eight-ball against a hedgehog (easy), a fox (medium) or an owl (hard). Click their name to change. Point to aim, hold and pull back, let go to shoot.", make: poolToy },
   space: { name: "Space visitors", hint: "Click to play yourself. Move to steer the ship, hold to shoot faster, click for a blast every six seconds.", make: spaceToy },
   pipes: { name: "Pipes", hint: "Move to look around, hold the right button to go faster, click to start again.", make: pipeToy },
   slime: { name: "Slime", hint: "They follow each other. Stir them, hold to call them, click to scatter.", make: slimeToy },

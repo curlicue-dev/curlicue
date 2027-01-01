@@ -752,16 +752,20 @@ class Waiting(unittest.TestCase):
         self.assertEqual(said, [[0, False, -1, "full", False], [0, True, -1, "full", False], [0, False, -1, "full", False], [1, False, -1, "full", False], [1, False, -1, "full", False], [1, False, -1, "full", False], [0, False, 1, "full", False], [0, False, 0, "full", False], [1, False, 1, "full", False], [1, False, 1, "full", False],
                                 [0, True, -1, "half", False], [1, False, -1, None, False], [0, True, -1, None, False], [0, True, -1, None, True], [0, True, -1, "full", False]])
 
-    def test_pool_against_the_fox(self):
+    def test_pool_against_somebody(self):
         """Alone it clears the table. By hand it is played with aiming, pulling back and letting go, until somebody wins, and only that counts."""
         said = self.toy(self.QUICK + """localStorage.removeItem('toy-pool'); let t = TOYS.pool.make(900, 560); let few = 15; for (let k = 0; k < 60 * 240; k++) { go(t, 1); few = Math.min(few, t.now().balls.length); } const alone = [few, localStorage.getItem('toy-pool')];
-            t.poke(0, 0); go(t, 5); const [L] = t.now().size; let games = 0, won = 0, hands = 0, stuck = 0, fox = 0, taken = true, kept = 0;
-            for (let k = 0; k < 400000 && games < 6; k++) { go(t, 1); const n = t.now(); if (n.over) { games++; if (n.won === 0) won++; else fox++; kept = Math.max(kept, n.wins); go(t, 60); t.poke(0, 0); continue; } if (!n.yours) { if (++stuck > 60 * 60) break; continue; } stuck = 0;
+            t.poke(0, 0); go(t, 5); const asked = [t.now().choosing, t.now().mine], sit = (k) => t.poke(t.now().seats[k], 0); sit(2); const owl = t.now().foe; go(t, 2);
+            const [L, H, r] = t.now().size; t.poke(L / 2 - r * 4, -H / 2 - r * 1.6); const again = t.now().choosing; sit(0); const easy = t.now().foe; go(t, 5); let games = 0, won = 0, hands = 0, stuck = 0, fox = 0, taken = true, kept = 0;
+            for (let k = 0; k < 400000 && games < 6; k++) { go(t, 1); const n = t.now(); if (n.over) { games++; if (n.won === 0) won++; else fox++; kept = Math.max(kept, n.wins); go(t, 60); sit(0); continue; } if (n.choosing) { t.poke(0, 9999); continue; } if (!n.yours) { if (++stuck > 60 * 60) break; continue; } stuck = 0;
                 if (n.hand) { hands++; t.poke(-L * 0.2, 0); go(t, 2); continue; } const target = n.balls.find((b) => b[0] === n.good[0]), a = n.best ? n.best.a : Math.atan2(target[2] - n.at[1], target[1] - n.at[0]), c = Math.cos(a), s = Math.sin(a), p = [n.at[0] + c * 90, n.at[1] + s * 90], f = n.opening ? 1 : 0.42, end = [p[0] - c * L * 0.26 * f, p[1] - s * L * 0.26 * f];
                 if (taken === true) { t.poke(...p); go(t, 3, { x: end[0], y: end[1], down: true }); t.second(0, 0); go(t, 30, { x: end[0], y: end[1], down: false }); taken = t.now().shots === n.shots ? 'back' : 'shot'; }
                 t.poke(...p); go(t, 4, { x: end[0], y: end[1], down: true }); go(t, 2, { x: end[0], y: end[1], down: false }); go(t, 20); }
-            return { alone, games, won, fox, hands, stuck, taken, kept, best: Number(localStorage.getItem('toy-pool')) || 0 };""")
+            return { asked, owl, again, easy, tally: t.now().tally[1], alone, games, won, fox, hands, stuck, taken, kept, best: Number(localStorage.getItem('toy-pool')) || 0 };""")
         self.assertEqual([said["alone"], said["games"], said["taken"]], [[0, None], 6, "back"], said)
+        self.assertEqual([said["asked"], said["owl"], said["again"], said["easy"]], [[True, False], "Owl", True, "Hedgehog"], said)
+        shots, falls, fouls = said["tally"]           # MEASURED: the easy one pots four of ten, and one in twenty is a foul
+        self.assertTrue(falls > shots * 0.15 and fouls < shots * 0.25, said)
         self.assertGreater(said["won"], 0, said)      # a person who always aims well wins now and then
         self.assertEqual(said["best"], said["kept"], said)
 
@@ -935,21 +939,41 @@ class Waiting(unittest.TestCase):
         self.assertEqual({one[1] for one in said["out"]}, {0, 1, 2})
         self.assertEqual((said["alone"], said["kept"]), (None, best))
 
-    def test_the_fractal_goes_where_the_mouse_is(self):
-        go = "const go = async (n, mouse) => { for (let k = 0; k < n; k++) { frame(t, mouse); if (t.now().ready && !t.now().covered) window.open_edges++; if (k % 3 === 0) await rest(4); } return t.now(); }; "
-        said = self.toy("window.open_edges = 0; const t = window.fractal = TOYS.fractal.make(500, 300); " + go + "const begun = await go(30), alone = await go(200); return { begun, alone };")
-        said |= self.toy("const t = window.fractal; " + go + "const inside = await go(300, { x: 100, y: 0, down: true }), outside = await go(300, { x: 0, y: 0, down: false, right: true }); return { inside, outside, open: window.open_edges };")
-        said |= self.toy("const t = window.fractal; " + go + "let calm = await go(150); for (let k = 0; k < 200 && !(calm.still && !calm.busy); k++) { await rest(30); calm = await go(1); } const after = await go(20); return { calm, after };")
-        self.assertTrue(said["calm"]["still"], said["calm"])
-        self.assertGreater(said["calm"]["fine"], 1.9)             # standing still it has two by two dots for each one of the screen
-        self.assertEqual((said["after"]["still"], said["after"]["busy"]), (True, False))      # and then nothing is counted any more
-        self.assertTrue(said["begun"]["ready"])
-        self.assertLess(said["open"], 25)                         # no empty border, but for a moment when it turns round
-        self.assertTrue(0.02 < said["begun"]["inside"] < 0.6, said["begun"])      # the black body is there, and it is not everything
-        self.assertGreater(said["alone"]["deep"], said["begun"]["deep"] * 1.5)
-        self.assertGreater(said["inside"]["deep"], said["alone"]["deep"] * 5)
-        self.assertLess(said["outside"]["deep"], said["inside"]["deep"] / 5)
-        self.assertGreater(said["inside"]["x"], said["alone"]["x"])
+    def test_the_fractal_never_ends(self):
+        """The strip that it shows has no seam: below its last row comes the first one again. So the dive goes on for ever."""
+        seams = self.toy("""const { SPOTS, strip } = await import('/js/fractal.js'), cols = 128, rows = 32; return SPOTS.map((_, place) => { const a = strip({ place, cols, rows, from: 0, to: 1, fine: 3 }), b = strip({ place, cols, rows, from: rows, to: rows + 1, fine: 3 }), others = [5, 8, 13, 19].map((r) => strip({ place, cols, rows, from: r, to: r + 1, fine: 3 })), off = (x, y) => x.reduce((s, v, k) => s + Math.abs(v - y[k]), 0) / x.length; return [off(a, b), Math.max(...others.map((c) => off(a, c)))]; });""")
+        for same, other in seams:
+            self.assertLess(same, 6, seams)
+            self.assertLess(same, other / 3, seams)              # two other rows are not alike
+        said = self.toy("""const c = document.createElement('canvas'), p = c.getContext('2d'), t = window.fractal = TOYS.fractal.make(500, 300); c.width = 500; c.height = 300; let hold = null;
+            const go = async (n, mouse = null) => { for (let k = 0; k < n; k++) { p.setTransform(1, 0, 0, 1, 250, 150); t.frame(p, 1 / 60, { mouse, time: 0 }); if (k % 5 === 0) await rest(1); } return t.now(); };
+            const begun = await go(5), ink = new Set(); const dots = p.getImageData(0, 0, 500, 300).data; for (let k = 0; k < dots.length; k += 404) ink.add(dots[k] >> 3 << 10 | dots[k + 1] >> 3 << 5 | dots[k + 2] >> 3);
+            const alone = await go(120); t.poke(0, 0); const held = await go(120, { x: 100, y: 0, down: true }), back = await go(150, { x: 0, y: 0, down: false, right: true }); t.poke(0, 0); const other = await go(3); return { ink: ink.size, begun, alone, held, back, other };""")
+        self.assertGreater(said["ink"], 100)
+        alone, held = said["alone"]["deep"] - said["begun"]["deep"], said["held"]["deep"] - said["alone"]["deep"]
+        self.assertGreater(alone, 0.3)
+        self.assertGreater(held, alone * 2)                      # holding dives faster
+        self.assertLess(said["back"]["deep"], said["held"]["deep"])
+        self.assertEqual((said["held"]["place"] == said["begun"]["place"], said["other"]["place"] == said["begun"]["place"]), (True, False))      # a short click goes to another one
+
+    def test_every_room_with_portals_can_be_solved(self):
+        """By the way that it shows itself, whenever one clicks. And never by only waiting."""
+        said = self.toy("""const { ROOMS, Room } = await import('/js/portal_rooms.js'), out = []; for (let n = 0; n < ROOMS.length; n++) { const lazy = new Room(n); lazy.run(25); let won = 0; const way = ROOMS[n].way;
+            for (const late of [0, 0.4, 1.1, 1.9, 2.7]) { const t = new Room(n); t.run(late); for (let k = 0; k < way.length; k++) { if (k === 2) for (let f = 0; f < 600 && !(t.open && Math.hypot(t.cube.vx, t.cube.vy) < 0.3); f++) t.run(1 / 60); t.place(k % 2, t.spot(...way[k])); t.run(0.7); } for (let f = 0; f < 900 && !t.won; f++) t.run(1 / 60); if (t.won) won++; } out.push([ROOMS[n].name, lazy.won, won]); }
+            const a = { x: 3, y: 8, nx: 0, ny: -1 }, b = { x: 15, y: 4, nx: -1, ny: 0 }, o = Room.through(a, b, 3.3, 8, 0, 10), home = Room.through(b, a, o.x, o.y, -o.vx, -o.vy); return { out, o, home };""")
+        for name, lazy, won in said["out"]:
+            self.assertEqual((lazy, won), (False, 5), name)
+        self.assertEqual([round(said["o"][k], 6) for k in ("x", "y", "vx", "vy")], [15, 4.3, -10, 0])      # falls in, flies out, just as fast
+        self.assertEqual([round(said["home"][k], 6) for k in ("x", "y", "vx", "vy")], [3.3, 8, 0, -10])
+
+    def test_portals_with_the_mouse(self):
+        said = self.toy(self.QUICK + """localStorage.removeItem('toy-portal'); const t = TOYS.portal.make(960, 560); go(t, 60 * 40); const alone = [t.now().number > 0, t.now().mine, localStorage.getItem('toy-portal')];
+            t.poke(0, 0); go(t, 30); const begun = t.now(); t.poke(0, 0); const nothing = t.now().portals; const [a, b] = t.now().spots; t.poke(...a); const blue = t.now(); go(t, 20); t.poke(...b); const two = t.now().portals.filter(Boolean).length; let k = 0; for (; k < 2000 && !t.now().done; k++) go(t, 1); const won = t.now(); go(t, 150); const second = t.now();
+            t.second(...second.spots[1]); const orange = t.now().portals.map(Boolean); t.poke(...second.spots[0]); t.poke(...second.spots[0]); return { alone, begun, nothing, blue, two, won, second, orange, last: t.now().portals.map(Boolean), kept: localStorage.getItem('toy-portal') };""")
+        self.assertEqual(said["alone"], [True, False, None])     # it solves rooms by itself, and keeps nothing
+        self.assertEqual((said["begun"]["mine"], said["begun"]["number"], said["nothing"]), (True, 0, [None, None]))
+        self.assertEqual((said["blue"]["next"], said["two"], said["won"]["solved"], said["second"]["number"]), (1, 2, 1, 1))
+        self.assertEqual((said["orange"], said["last"], said["kept"]), ([False, True], [True, True], "1"))
 
     def test_new_toys_wear_a_tag_until_the_next_series(self):
         said = self.toy("""const { state } = await import('/js/state.js'), { isNew, groups, inGroup } = await import('/js/toy_shelf.js'), real = state.version, look = (v) => { state.version = v; const had = [Object.keys(TOYS).filter(isNew).sort(), groups().includes('New'), inGroup('New').length]; state.version = real; return had; };
