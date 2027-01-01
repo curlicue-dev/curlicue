@@ -89,11 +89,13 @@ class Harness:
         self.centre = ControlCentre(self.store, self.engine, self.show_window, port, self.again.set)
 
     def first_view(self):
-        """Somebody new starts with the simple view. Who has used Curlicue already keeps everything. Decided once."""
+        """Somebody new starts with the simple view, and is asked at once. Who has used Curlicue already keeps everything. Decided once."""
         saved = self.store.saved_settings()
         if "simple" not in saved:
             used = saved or not config.NO_MODELS or any(config.TALKS_DIR.glob("*.json"))
-            self.store.set_settings({"simple": not used})
+            self.store.set_settings({"simple": not used, "picked": bool(used)})
+        elif "picked" not in saved:                          # from before there was that question
+            self.store.set_settings({"picked": True})
 
     def _live(self, kind, data):
         if self.centre:

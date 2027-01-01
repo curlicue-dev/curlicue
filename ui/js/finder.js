@@ -6,16 +6,17 @@ import { copy } from "./markdown.js";
 
 const GOALS = [["all", "chat", "A bit of everything", "Questions, writing, ideas"], ["code", "code", "Writing code", "Programs and web pages"], ["small", "fast", "Quick answers", "Small, and light on this computer"], ["pictures", "image", "Making pictures", "It draws what you describe"]];
 const WAITS = { busy: "It goes on when nothing else runs.", away: "It goes on by itself when you are away from the computer for two minutes.", power: "It goes on when the computer is plugged in.", online: "No connection just now. It tries again by itself." };
-let now = { state: "off" }, load = {}, watching = new Set();
+let now = { state: "off" }, load = {}, looked = false, watching = new Set();
 const redraw = onFrame(() => { watching = new Set([...watching].filter((draw) => draw() !== false)); });
 export const finding = () => now;
-export async function lookAtFinder() { try { now = await get("finder"); } catch { /* the next message brings it */ } redraw(); }
+export async function lookAtFinder() { try { now = await get("finder"); } catch { /* the next message brings it */ } looked = true; redraw(); }
 on("finder", (message) => {
   const over = now.state === "on" && message.state === "done";
   now = message;
   if (over) toast("Curlicue found out what is best for this computer.");
   redraw();
 });
+on("engines", (message) => { now = { ...now, engine: message.doing }; redraw(); });
 on("shop", (message) => { if (message.load) { load = message.load; redraw(); } });
 
 /** How long it still takes. Nobody knows that to the minute, so it does not look like it. */
@@ -40,7 +41,7 @@ function resultText() {
 /** others: draws the full list, for "Show others". chat(key): opens the chat. begun(): something is on its way. */
 export function finderPanel({ others, pictures, chat = (key) => state.unlinked ? post("open-again") : chatWith(key), begun = () => {}, closed = () => false }) {
   const box = h("section", { class: "finder", "aria-live": "polite" });
-  let there = false, opened = false, goal = "", offer = null, problem = "", listed = false, seen = "", helpers = true, send = true, second = false, chosen = new Set();
+  let there = false, opened = false, goal = "", offer = null, problem = "", listed = false, seen = "", helpers = true, send = true, second = false, build = false, asking = false, chosen = new Set();
   const act = (what, more) => async () => { const made = await post("finder", { do: what, ...more }); if (made) { now = made; redraw(); } return made; };
   async function choose(which) {
     goal = which; offer = null; listed = false; problem = ""; draw(true);
@@ -48,17 +49,30 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
     try { offer = await get("finder-offer", { goal: which }); chosen = new Set(offer.here.filter((m) => m.chosen).map((m) => m.key)); } catch (error) { problem = error.message; }
     draw(true);
   }
-  const begin = (fetch) => async () => { if (await act("start", { goal, get: fetch, keys: [...chosen], helpers, send: send && own(), strata: second && Boolean(theirs().length) })()) { goal = ""; offer = null; begun(); draw(true); } };
+  const begin = (fetch) => async () => { if (await act("start", { goal, get: fetch, keys: [...chosen], helpers, send: send && own(), strata: second && Boolean(theirs().length), build: build && Boolean(offer.engine) })()) { goal = ""; offer = null; begun(); draw(true); } };
 
   /** The models that Strata could help with: too big for the graphics card, and made of parts that can be shared out. */
   const theirs = () => { const s = offer?.strata; return s ? [...(s.pick && offer.pick ? [offer.pick.name] : []), ...offer.here.filter((m) => chosen.has(m.key) && s.for.includes(m.key)).map((m) => m.name)] : []; };
+  /** Other programs to compare with. Few people need them, so they start off, and in Simple they are folded. */
+  function engines() {
+    const e = offer.engine, rows = [
+      e && h("label", { class: "row small muted" }, h("input", { type: "checkbox", checked: build, onchange: (event) => { build = event.target.checked; } }), h("span", {}, simple() ? "Also try the version made for my graphics card. It can be faster, or not. " : `Also try llama.cpp with ${e.name}, the build made for your graphics card, against the usual one. `,
+        e.here ? "It is here already." : `It comes from ${simple() ? "its makers" : "the makers of llama.cpp"} on GitHub, up to ${e.megabytes} MB. If it is not faster here, it is removed again.`)),
+      theirs().length > 0 && h("label", { class: "row small muted" }, h("input", { type: "checkbox", checked: second, onchange: (event) => { second = event.target.checked; } }), h("span", {}, simple()
+          ? `Also try ${theirs().join(", ")} with Strata, another program that runs models. It can be faster, or not. ` : `Also run ${theirs().join(", ")} with Strata, a second engine for models that are too big for the graphics card, and compare speed and answers. `,
+          offer.strata.here ? "It is here already. Its first start can take long." : `It is free and comes from its makers on GitHub: ${offer.strata.megabytes} MB now, and ${offer.strata.engine} at the first start. You can remove it again under Models.`))];
+    if (!rows.some(Boolean)) return null;
+    const inside = [h("p", { class: "small" }, "If you don't know what these mean, leave them unchecked."), rows];
+    return simple() ? h("details", { class: "more-engines" }, h("summary", { class: "small" }, "More options"), inside) : h("div", { class: "more-engines" }, inside);
+  }
   function question() {
     if (closed() && !opened) return [h("div", { class: "row wrap" }, h("div", { class: "grow" }, h("h2", {}, "Which model is best here?"), h("p", { class: "muted small" }, "Curlicue can find out by itself, and make it as fast as it gets.")), h("button", { class: "main", onclick: () => { opened = true; draw(true); } }, icon("fast"), "Find my best model"))];
+    if (simple() && !asking) { if (looked && state.settings.picked) setTimeout(() => { if (!goal && now.state === "off") choose("all"); }); return [h("span", { class: "checking muted", role: "status" }, h("i"), "Looking at your computer")]; }      // one thing less to decide
     return [h("h2", {}, "What do you want it for?"), h("p", { class: "muted" }, "Curlicue looks at your computer and finds the model that suits it. A model is the part that thinks. It stays on your computer."),
       h("div", { class: "goals" }, GOALS.map(([key, sign, name, about]) => h("button", { class: "goal", onclick: () => choose(key) }, icon(sign), h("b", {}, name), h("span", { class: "small muted" }, about))))];
   }
   function suggestion() {
-    const back = h("button", { class: "quiet", onclick: () => { goal = ""; draw(true); } }, icon("back"), "Back");
+    const back = h("button", { class: "quiet", onclick: () => { goal = ""; asking = true; draw(true); } }, simple() && !asking ? "I want something else" : [icon("back"), "Back"]);
     if (goal === "pictures") return [h("div", { class: "row" }, h("h2", { class: "grow" }, "To make pictures"), back), pictures()];
     if (problem) return [h("div", { class: "line warn" }, icon("alert"), problem), h("div", { class: "row" }, h("button", { onclick: () => choose(goal) }, "Try again"), back)];
     if (!offer) return [h("span", { class: "checking muted", role: "status" }, h("i"), "Looking at your computer")];
@@ -67,33 +81,42 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
       h("div", { class: "row" }, h("h2", { class: "grow" }, p ? "This one suits your computer" : all.length > 1 ? "You have good ones already" : "You have the right one already"), back),
       p && h("article", { class: "first-card best" }, h("h3", {}, p.name), h("p", {}, `${p.about}.`),
         p.fits_here !== "good" && h("div", { class: "line warn small" }, icon("alert"), p.fits_here === "big" ? "This computer has little memory, so it will answer slowly." : "It only just fits, so close big programs while you use it."),
-        h("p", { class: "small faint num" }, `${size(p.bytes)} to download, once. ${size(offer.free)} of your disk is free.`)),
+        h("p", { class: "small faint num" }, `${size(p.bytes)} to download, once. ${size(offer.free)} of your disk is free.`, offer.fetch_program && " The program that runs it comes along, about 30 MB."),
+        h("p", { class: "small" }, `Everything together takes ${lasts(offer.minutes * 60)}, depending on your connection. You can pause it, and it goes on where it was if anything breaks off.`)),
       p && twin && h("div", { class: "line warn small" }, icon("alert"), twin.how === "loose" ? `You seem to have this one already: ${twin.name}. Curlicue does not use it yet. Add it under Yours in Advanced instead of downloading it again.` : `You have ${twin.name} already, but that size is too big to run well here. This one is smaller.`),
       all.length > 1 && h("div", {}, h("p", { class: "small muted" }, "Choose which to compare. Each takes 10 to 30 minutes, and the slow part waits until you are away."), h("div", { class: "row wrap", role: "group", "aria-label": "Models to compare" }, all.map((m) => h("button", { class: "chip", "aria-pressed": String(chosen.has(m.key)), onclick: () => { if (!chosen.delete(m.key)) chosen.add(m.key); draw(true); } }, m.name, m.over && h("span", { class: "faint" }, " (big)")))), all.some((m) => m.over) && h("p", { class: "small faint" }, "(big): larger than the graphics memory. Some of these are still quick, others are slow.")),
       all.length < 2 && have.length > 0 && h("p", { class: "muted" }, p ? `It is compared with what you have: ${have.map((m) => m.name).join(", ")}.` : have.length > 1 ? `Curlicue finds out which is best for what: ${have.map((m) => m.name).join(", ")}.` : `Curlicue makes ${have[0].name} as fast as it can be here.`),
       have.length > 0 && h("label", { class: "row small muted" }, h("input", { type: "checkbox", checked: helpers, onchange: (event) => { helpers = event.target.checked; } }), h("span", {}, "Look on Hugging Face for a helper for each: a small file that guesses ahead. With one, a model can be much faster.")),
-      theirs().length > 0 && h("label", { class: "row small muted" }, h("input", { type: "checkbox", checked: second, onchange: (event) => { second = event.target.checked; } }), h("span", {}, simple()
-        ? `Also try ${theirs().join(", ")} with Strata, another program that runs models. It can be faster, or not. ` : `Also run ${theirs().join(", ")} with Strata, a second engine for models that are too big for the graphics card, and compare speed and answers. `,
-        offer.strata.here ? "It is here already. Its first start can take long." : `It is free and comes from its makers on GitHub: ${offer.strata.megabytes} MB now, and ${offer.strata.engine} at the first start. You can remove it again under Models.`)),
+      engines(),
       have.length + (p ? 1 : 0) > 1 && own() && h("label", { class: "row small muted" }, h("input", { type: "checkbox", checked: send, onchange: (event) => { send = event.target.checked; } }), h("span", {}, "Put everything they answer and write in the test into my private repository, so I can read it later.")),
       !offer.program && h("div", { class: "line warn" }, icon("alert"), "The program that runs models is missing. Run the installer again while you are online."),
-      h("div", { class: "row wrap" }, h("button", { class: "main", disabled: !offer.program || !(p || have.length), onclick: begin(Boolean(p)) }, icon(p ? "save" : "fast"), p ? "Get this one" : have.length > 1 ? "Compare them" : "Make it fast"),
+      h("div", { class: "row wrap" }, h("button", { class: "main", disabled: !offer.program || !(p || have.length), onclick: begin(Boolean(p)) }, icon(p ? "save" : "fast"), p ? simple() ? "Set it up" : "Get this one" : have.length > 1 ? "Compare them" : "Make it fast"),
         p && have.length > 0 && h("button", { disabled: !offer.program, onclick: begin(false) }, have.length > 1 ? "Only compare what I have" : "Only use what I have"),
-        others && h("button", { class: "quiet", "aria-expanded": String(listed), onclick: () => { listed = !listed; draw(true); } }, listed ? "Hide the others" : "Show others")),
+        others && (!simple() || asking) && h("button", { class: "quiet", "aria-expanded": String(listed), onclick: () => { listed = !listed; draw(true); } }, listed ? "Hide the others" : "Show others")),
       listed && others()];
+  }
+  /** What to do about the computer meanwhile, in one or two sentences. */
+  function advice() {
+    if (now.step === "get" || now.engine) return "You can use the computer meanwhile. If you close Curlicue, it goes on when you open it again.";
+    if (now.waits === "away") return `Next it is made faster. That measures the speed, so nobody should use the computer then. Press Do it now if you can leave it alone for ${lasts(now.left)}. Or just carry on: it starts by itself when you are away for two minutes.`;
+    if (now.waits) return WAITS[now.waits];
+    if (now.step === "check") return "It is being tried out. This takes a minute or two.";
+    return now.now ? "Please leave the computer alone until this is done, or press Pause if you need it. Other work makes the results wrong." : "It works because you are away. When you come back it stops, and goes on later by itself.";
   }
   function working() {
     const item = now.models.find((m) => m.steps.some((s) => s.state === "now")) || now.models.find((m) => !m.failed && m.steps.some((s) => s.state !== "done")), usable = now.models.find((m) => m.usable), getting = now.step === "get" && ["running", "checking"].includes(load.state);
     const inner = getting && load.total ? load.done / load.total : 0, left = getting && load.speed ? (load.total - load.done) / load.speed : 0, stopped = now.state === "stopped";
     const kinds = ["get", "check", "guess", "tune", "strata", "know", "code"].filter((id) => now.models.some((m) => m.steps.some((s) => s.id === id)));      // a column for each, so that the steps of all stand in line
     return [
-      h("div", { class: "row" }, h("h2", { class: "grow" }, stopped ? "Not finished yet" : usable ? "You can start. The rest happens by itself" : "Getting your model ready"), !stopped && h("button", { class: "quiet", onclick: act("stop") }, icon("stop"), "Stop")),
+      h("div", { class: "row" }, h("h2", { class: "grow" }, stopped ? now.problem ? "It could not go on" : "Paused" : usable && !["", "away"].includes(now.waits) ? "You can start. The rest happens by itself" : usable && !now.waits ? "Making it faster" : usable ? "You can start. The rest happens by itself" : "Getting your model ready"), !stopped && h("button", { class: "quiet", onclick: act("stop") }, icon("pause"), "Pause")),
       h("div", { class: "bar", role: "progressbar", "aria-label": "Everything together", "aria-valuenow": Math.round((now.part + now.weight * inner) * 100), "aria-valuemin": 0, "aria-valuemax": 100, vars: { "--part": now.part + now.weight * inner } }, h("i")),
       h("div", { class: "find-rows", vars: { "--steps": kinds.length } }, now.models.map((m) => h("div", { class: "find-row" }, h("b", { class: "break" }, m.name), m.failed ? h("span", { class: "small muted" }, m.big ? "Too big to run here, so it is left out" : "Does not run well here, so it is left out") : h("span", { class: "small find-steps" }, m.steps.map((s) => h("span", { class: s.state, title: m.before?.includes(s.id) ? "From an earlier test, which still holds" : null, vars: { "--at": kinds.indexOf(s.id) + 1 } }, s.state === "done" ? icon("check") : h("i"), s.name)))))),
-      !stopped && now.left > 0 && h("p", { class: "small muted num" }, `${now.waits ? `Then ${lasts(now.left)} of work` : `${lasts(now.left).replace(/^a/, "A")} left`}${now.sure ? "." : ". A first guess: it gets more exact after the first model."}`),
+      !stopped && now.left > 0 && h("p", { class: "small muted num" }, `${now.waits ? `Then ${lasts(now.left)} of work` : `${lasts(now.left).replace(/^a/, "A")} left`}${now.sure || now.models.length < 2 ? "." : ". A first guess: it gets more exact after the first model."}`),
       now.models.filter((m) => m.missed).map((m) => h("p", { class: "small muted" }, `${m.name} without Strata: ${m.missed}`)),
-      getting && h("p", { class: "small faint num" }, load.total ? [`${size(load.done)} of ${size(load.total)}`, left && (left > 90 ? `about ${Math.round(left / 60)} min left` : `about ${Math.max(1, Math.round(left))} s left`)].filter(Boolean).join(" · ") : "Starting the download"),
-      stopped ? h("div", { class: `line ${now.problem ? "warn" : ""} small` }, icon(now.problem ? "alert" : "pause"), now.problem || "You stopped it. What is done is kept.") : now.waits ? h("p", { class: "small muted" }, now.waits === "away" && item ? `${WAITS.away} It makes ${item.name} faster then, so nothing slows you down now.` : WAITS[now.waits]) : null,
+      now.engine && !stopped && h("p", { class: "small faint num" }, `${now.engine.kind === "vulkan" ? "The program that runs models" : "The version for your graphics card"}: ${now.engine.doing.toLowerCase()}, ${Math.round(now.engine.part * 100)}%`),
+      now.build_problem && h("p", { class: "small muted" }, `Without the version for your graphics card: ${now.build_problem}`),
+      getting && !stopped && h("p", { class: "small faint num" }, load.total ? [`${size(load.done)} of ${size(load.total)}`, !simple() && left && (left > 90 ? `about ${Math.round(left / 60)} min left` : `about ${Math.max(1, Math.round(left))} s left`)].filter(Boolean).join(" · ") : "Starting the download"),
+      stopped ? h("div", { class: `line ${now.problem ? "warn" : ""} small` }, icon(now.problem ? "alert" : "pause"), now.problem ? `${now.problem} What is done is kept. Press Go on to try again.` : "What is done is kept, also if you close Curlicue. Press Go on when you like.") : h("div", { class: "line small" }, icon(now.now && !now.waits && now.step !== "get" ? "alert" : "clock"), h("span", {}, advice())),
       h("div", { class: "row wrap" }, usable && h("button", { class: "main", onclick: () => chat(usable.key) }, icon("chat"), "Start chatting"), stopped && h("button", { class: usable ? "" : "main", onclick: act("go_on") }, icon("play"), "Go on"),
         !stopped && ["away", "power"].includes(now.waits) && h("button", { onclick: act("hurry") }, icon("fast"), "Do it now"), stopped && h("button", { class: "quiet", onclick: act("forget") }, "Start over"))];
   }
@@ -109,13 +132,14 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
       h("div", { class: "firsts" }, jobs.map(([key, what]) => { const r = now.found[key]; return h("article", { class: "first-card" }, h("span", { class: "small muted" }, what), h("h3", {}, named(key)), h("p", { class: "small" }, `${pace(r?.speed || 0)}.`),
         r?.tuned && h("p", { class: "small find-gain" }, Math.max(r.gain || 0, r.plain || 0) > 1.05 && icon("fast"), `${faster(r)}.`), h("div", { class: "row card-foot" }, h("button", { class: key === talk ? "main" : "", onclick: () => chat(key) }, icon("chat"), "Chat"))); })),
       !one && h("p", { class: "small faint" }, simple() ? "Each one had to answer questions and write small programs on this computer. When two were nearly equal, the faster one was chosen." : "Found with 54 questions and up to 16 programs that they had to write on this computer. The programs get harder one by one. A model gets two tries at each, and stops at the first that it cannot solve. Right at once counts twice as much. When two are nearly equal, the faster one is chosen. For speed, only models with good answers count."),
+      now.build === "slower" && h("p", { class: "small faint" }, "The version of the program for your graphics card was tried too. It was not faster here, so it is gone again."),
       (now.models.length > 1 || simple()) && everyone(),
       h("div", { class: "row wrap" }, !one && h("button", { onclick: async () => { if (await act("use")()) { localStorage.setItem("talk-model", talk); localStorage.setItem("coder-model", code); toast("Chat and Code use these now."); } } }, icon("check"), "Use these everywhere"), !simple() && copying(), own() && h("button", { class: "quiet", title: "Everything the models answered in this test, into your own private repository.", onclick: async (e) => { const b = e.currentTarget; b.disabled = true; const done = await post("send-answers"); b.disabled = false; if (done) toast(done.sent ? "The full answers are in your private repository." : "No connection just now. They go along with the next sync."); } }, icon("send"), "Send full answers to my sync"), h("button", { class: "quiet", onclick: act("forget") }, "Look for another"))];
   }
   function draw(forced) {
     if (!box.isConnected && there) return false;                 // the page was left
     there = there || box.isConnected;
-    const next = JSON.stringify([now, goal, load.state, load.done, state.unlinked, closed()]);
+    const next = JSON.stringify([now, looked, simple(), goal, load.state, load.done, state.unlinked, closed()]);
     if (!forced && next === seen) return true;
     const focus = seen && box.contains(document.activeElement) ? document.activeElement.textContent : "";
     seen = next;

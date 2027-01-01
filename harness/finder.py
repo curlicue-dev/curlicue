@@ -18,6 +18,7 @@ from harness.workshop import CODE_EXAM, EXAM
 FILE = config.DATA_DIR / "finder.json"
 GOALS = ("all", "code", "small")
 AWAY, BACK = 120, 5                  # seconds without mouse and keys: then nobody is there, and then somebody is back
+USUAL_SPEED = 6 * 10**6              # bytes a second, until a download shows its own
 MOST = 4                             # so many models are compared at most. Each takes 10 to 30 minutes
 STEPS = {"get": ("Getting it", 8), "check": ("Trying it out", 1), "guess": ("Looking for a helper", 1), "tune": ("Making it faster", 8), "strata": ("Getting Strata", 2), "know": ("Asking what it knows", 2), "code": ("Letting it write code", 8)}      # words, and its share of the bar
 MODES = {"check": ("quick", "short"), "tune": ("setup", "short"), "know": ("quiz", "medium"), "code": ("code", "contest")}
@@ -37,10 +38,11 @@ def family(name):
 
 
 class Finder:
-    def __init__(self, shop, workshop, tell=lambda message: None, busy=lambda: False, file=None, strata=None):
-        self.shop, self.workshop, self.tell, self.busy, self.file, self.strata = shop, workshop, tell, busy, file or FILE, strata
+    def __init__(self, shop, workshop, tell=lambda message: None, busy=lambda: False, file=None, strata=None, engines=None):
+        self.shop, self.workshop, self.tell, self.busy, self.file, self.strata, self.engines = shop, workshop, tell, busy, file or FILE, strata, engines
         self.lock, self.wake, self.closing = threading.RLock(), threading.Event(), False
         self.waits = ""                                          # what it waits for: busy, away, power or online
+        self.asked = 0                                           # when an engine was asked for last
         self.doing, self.since = None, 0                         # (key, step) that runs now, and since when
         self.send = None                                         # sends the answers of the tests to the user's own repository
         try:
@@ -48,7 +50,12 @@ class Finder:
         except (OSError, ValueError):
             self.saved = {"state": "off"}
         if len(self.saved.get("models", ())) > 1 and self.saved.get("exam") != [EXAM, CODE_EXAM]:      # compared with other questions: that choice is not worth much
-            self.saved = {"state": "off"}
+            if self.saved["state"] == "done":
+                self.saved = {"state": "off"}
+            else:                                                # a newer version came in the middle: only those questions are asked again
+                self.saved["exam"] = [EXAM, CODE_EXAM]
+                for item in self.saved["models"]:
+                    item["done"] = [s for s in item["done"] if s not in ("know", "code")]
 
     # ------------------------------------------------------------ what is there, and what would be good
     @staticmethod
@@ -104,21 +111,25 @@ class Finder:
         well = [r for r in here if not r["over"]]
         few = {r["key"] for r in (well if len(well) <= MOST else [*well[:MOST - 1], well[-1]])}      # with many: the biggest, and the smallest for quick answers
         big = [r["key"] for r in here if self._big(r["mb"]) and self._experts(r["key"])]
-        return {"strata": {**self.strata.view(seen["chip"]), "for": big, "pick": self._big(pick["bytes"] / 2**20)} if self.strata else None,
+        missing = bool(self.engines and self.engines.missing())
+        return {"engine": self.engines.offer() if self.engines else None, "fetch_program": missing, "strata": {**self.strata.view(seen["chip"]), "for": big, "pick": self._big(pick["bytes"] / 2**20)} if self.strata else None,
                 "goal": goal, "pick": None if pick["have"] or twin and twin[0] is True else pick, "twin": {"how": twin[0], "name": twin[1]} if twin and twin[0] is not True else None,
-                "here": [{**r, "chosen": r["key"] in few} for r in here], "chip": seen["chip"], "free": seen["free"], "program": seen["program"]}
+                "here": [{**r, "chosen": r["key"] in few} for r in here], "chip": seen["chip"], "free": seen["free"], "program": seen["program"] or missing, "minutes": round(self._guess(pick["bytes"] if pick and not (twin and twin[0] is True) else 0, missing) / 60)}
 
     # ------------------------------------------------------------ the user's buttons
-    def start(self, goal="all", get=True, keys=None, helpers=False, send=False, strata=False):
+    def start(self, goal="all", get=True, keys=None, helpers=False, send=False, strata=False, build=False):
         """keys: which of the models here are compared, or None for the usual ones. helpers: fetch a predictor for those that have none, if their makers offer one.
         send: put the answers of the tests into the user's own private repository after each step.
-        strata: try the models that are too big for the graphics card with a second engine as well, and fetch that engine first if it is not here."""
+        strata: try the models that are too big for the graphics card with a second engine as well, and fetch that engine first if it is not here.
+        build: fetch the version of the program that was made for this graphics card, and see whether it is faster. If not, it goes again."""
         with self.lock:
             if self.saved["state"] == "on":
                 raise CommandError("It is looking already.")
             offer = self.offer(goal)
             if not offer["program"]:
                 raise CommandError("The program that runs models is missing. Run the installer again while you are online.")
+            if offer["fetch_program"]:                           # beside the download of the model
+                self._fetch_engine("vulkan")
             models = [{"key": m["key"], "name": m["name"], "done": []} for m in offer["here"] if (m["chosen"] if keys is None else m["key"] in keys)]
             for item in models if helpers else ():
                 item["guess"] = True                             # one that has its helper is ticked off at once, and the steps of all stand in line
@@ -131,10 +142,10 @@ class Finder:
                 except CommandError as error:
                     if "on its way" not in str(error):
                         raise
-                models.insert(0, {"key": "", "name": pick["name"], "repo": pick["repo"], "files": pick["files"], "done": [], "second": bool(strata and offer["strata"]["pick"])})
+                models.insert(0, {"key": "", "name": pick["name"], "repo": pick["repo"], "files": pick["files"], "bytes": pick["bytes"], "done": [], "second": bool(strata and offer["strata"]["pick"])})
             if not models:
                 raise CommandError("There is no model here yet.")
-            self.saved = {"state": "on", "goal": goal, "models": models, "exam": [EXAM, CODE_EXAM], "now": False, "send": bool(send), "begun": time.time()}
+            self.saved = {"state": "on", "goal": goal, "models": models, "exam": [EXAM, CODE_EXAM], "now": False, "send": bool(send), "begun": time.time(), "build": "wanted" if build and offer["engine"] else ""}
             self._changed()
         self.wake.set()
 
@@ -150,6 +161,8 @@ class Finder:
                 self.saved.update(state="stopped", problem="")
                 if (item := self._next()[0]) and not item["key"] and self.shop.load["state"] == "running" and self.shop.load.get("repo") == item["repo"]:
                     self.shop.cancel()
+                if self.engines and self.engines.doing:
+                    self.engines.stop()                          # what is here already is kept
             self._changed()
         self.give_way()
 
@@ -161,6 +174,11 @@ class Finder:
             if step == "get":
                 for left in [i for i in self.shop.unfinished if i["repo"] == item["repo"] and i["files"] == item["files"]]:
                     self.shop.carry_on(self.shop._id(left))
+                if self.shop.load.get("repo") != item["repo"] or self.shop.load["state"] not in ("running", "checking"):
+                    if not self._key_of(item) and not any(i["repo"] == item["repo"] for i in self.shop.waiting):
+                        self.shop.download(item["repo"], item["files"])      # it is not in the list any more, so it is fetched again
+            if self.engines:
+                self.engines.problem = ""
             self.saved.update(state="on", problem="")
             self._changed()
         self.wake.set()
@@ -168,6 +186,8 @@ class Finder:
     def forget(self):
         """Back to the question. What was measured stays with the models."""
         self.stop()
+        if self.saved.get("build"):
+            self.engines.tidy()
         self.saved = {"state": "off"}
         self._changed()
 
@@ -227,6 +247,10 @@ class Finder:
         for item in self.saved["models"]:
             if item.get("failed"):
                 continue
+            if "repo" in item and "get" not in item["done"]:
+                load = self.shop.load
+                mine = load.get("repo") == item["repo"] and load["state"] == "running" and load.get("speed")
+                rest += (load["total"] - load["done"]) / load["speed"] if mine else item.get("bytes", 0) / USUAL_SPEED
             for step in self._steps(item):
                 if step in item["done"] or step == "get" or item["key"] and step in MODES and self._known(item["key"], step) and not (step == "tune" and item.get("anew")):
                     continue
@@ -239,7 +263,15 @@ class Finder:
                 rest += whole
                 if step == "strata":                             # the same model once more, with all its tests
                     rest += sum(usual(s) for s in self._steps({"engine": True}))
+        if self.engines and (self.saved.get("build") == "wanted" or self.engines.doing):
+            doing = self.engines.doing or {}
+            rest += doing.get("left") or (self.engines.offer() or {}).get("megabytes", 0) * 10**6 / USUAL_SPEED
         return round(rest)
+
+    @staticmethod
+    def _guess(size, missing):
+        """Seconds from nothing to one model that is ready and fast, before anything has been measured."""
+        return (size + missing * 30 * 10**6) / USUAL_SPEED + (STEPS["check"][1] + STEPS["tune"][1]) * 60
 
     def _next(self):
         """The first steps of all models come before the slow ones. Then one model after the other, so that it can stay open from one test to the next."""
@@ -263,10 +295,14 @@ class Finder:
             return False
         if step == "get":
             return self._arrived(item)
+        if self.engines and self.engines.missing():
+            return self._engine("vulkan")
         if step == "guess":
             return self._helper(item)
         if step == "strata":
             return self._second(item)
+        if step == "tune" and self.saved.get("build") == "wanted":
+            return self._engine((self.engines.offer() or {}).get("kind")) if self.engines else self._built("no")
         if self._known(item["key"], step) and not (step == "tune" and item.get("anew")):
             item.setdefault("before", []).append(step)           # an earlier test still holds
             return self._tick_off(item, step)
@@ -302,9 +338,51 @@ class Finder:
             self._changed()
         return True
 
+    def _fetch_engine(self, kind):
+        try:
+            self.engines.install(kind)
+        except CommandError:                                     # it is on its way already
+            pass
+
+    def _engine(self, kind):
+        """The program itself, when it is missing, or the version of it for this graphics card. Without the first nothing goes on, and without the second all the rest does."""
+        store = self.engines
+        if store.doing:
+            if self.waits:
+                self.waits = ""
+                self._changed()
+            return False
+        if not kind or kind != "vulkan" and store.offer()["here"]:
+            return self._built("here" if kind else "no")
+        if store.problem and not store.lost:
+            if kind != "vulkan":
+                self.saved["build_problem"] = store.problem
+                return self._built("no")
+            self.saved.update(state="stopped", problem=store.problem)
+            self._changed()
+            return False
+        self.waits = "online" if store.lost else ""
+        self._changed()
+        if not store.lost or time.monotonic() - self.asked > 30:  # without a connection it is tried now and then
+            self.asked = time.monotonic()
+            self._fetch_engine(kind)
+        return False
+
+    def _built(self, how):
+        self.saved["build"] = how
+        if how == "here":                                        # what was the fastest without it may not be so any more
+            for item in self.saved["models"]:
+                item["anew"] = item.get("anew") or not item.get("engine")
+        self.waits = ""
+        self._changed()
+        return True
+
+    def _key_of(self, item):
+        return next((k for k, (_, path) in self._models().items() if path.name == Path(item["files"][0]).name and path.parent.name == item["repo"].split("/")[1].lower()), "")
+
     def _arrived(self, item):
         """Is the download here?"""
-        key = next((k for k, (_, path) in self._models().items() if path.name == Path(item["files"][0]).name and path.parent.name == item["repo"].split("/")[1].lower()), "")
+        key = self._key_of(item)
         load, mine = self.shop.load, [i for i in (*self.shop.unfinished, *self.shop.waiting) if i["repo"] == item["repo"]]
         running = load["state"] in ("running", "checking") and load.get("repo") == item["repo"]
         if key and not running and not mine:
@@ -413,6 +491,8 @@ class Finder:
                 self.saved.update(state="stopped", problem=self.saved["models"][0].get("failed", ""))
             else:
                 self.saved.update(state="done", ended=time.time(), chosen=choose(rows))
+            if self.saved.get("build") == "here" and self.saved["state"] == "done" and self.engines.tidy():
+                self.saved["build"] = "slower"
             self.waits = ""
             self._changed()
 
@@ -450,7 +530,7 @@ class Finder:
         _, step = self._next()
         rated = [self._row(i) for i in saved["models"] if not i.get("failed")] if saved["state"] == "done" else []      # chosen anew each time: a newer version may weigh them better
         found = {r["key"]: r for r in (self._row(i) for i in saved["models"] if i["key"] and "check" in i["done"])}
-        return {"state": saved["state"], "goal": saved["goal"], "problem": saved.get("problem", ""), "waits": self.waits if saved["state"] == "on" else "", "now": saved["now"], "models": rows, "step": step,
+        return {"state": saved["state"], "goal": saved["goal"], "engine": self.engines.doing if self.engines else None, "build": saved.get("build", ""), "build_problem": saved.get("build_problem", ""), "problem": saved.get("problem", ""), "waits": self.waits if saved["state"] == "on" else "", "now": saved["now"], "models": rows, "step": step,
                 "weight": STEPS[step][1] / whole if step else 0, "part": over / whole, "left": self.left() if saved["state"] == "on" else 0, "sure": bool(saved.get("took", {}).get("tune")), "chosen": self._chosen(rated), "found": found, "ready": any(r["usable"] for r in rows)}
 
 

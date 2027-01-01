@@ -27,6 +27,8 @@ Only the first one is needed for chatting. If something is missing, that part of
 | Speech to text | [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases) | `whisper.cpp\Release\whisper-cli.exe` |
 | Text to speech | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) for Python, version 1.13 | `speech\engine` |
 
+**Find my best model** can fetch the build for your graphics card beside the Vulkan one: tick it before you start. It lies in `apps\llama.cpp-cuda`, `-hip` or `-sycl`, and goes again if no model is faster with it. A build that you unpack into a folder of its own in `apps` takes part too, and is never removed.
+
 ### Strata, a second engine (a trial)
 
 [Strata](https://github.com/Niko1221/Strata) is another program that runs models. It is made for models with experts that are bigger than the memory of the graphics card, and knows only some kinds of models. It does not come with Curlicue.

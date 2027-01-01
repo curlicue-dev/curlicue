@@ -1,5 +1,5 @@
 // The quick start (a first model that fits, and its download) and the short tour, which can be taken while it loads.
-import { h, icon, onFrame, size } from "./util.js";
+import { h, icon, onFrame, size, toast } from "./util.js";
 import { get, on, post, state, tell, simple } from "./state.js";
 import { squirrel } from "./squirrel.js";
 import { finderPanel } from "./finder.js";
@@ -7,6 +7,7 @@ import { finderPanel } from "./finder.js";
 const KINDS = { all: "For everything", code: "For code", small: "Small and quick" };
 let load = { state: "idle" }, restart = false, watching = null;
 const redraw = onFrame(() => watching?.());
+on("engines", (message) => { if (!message.doing) tell("engine-here", message); });
 on("shop", (message) => {
   if (message.load) load = message.load;
   if (message.changed || message.load?.state === "done") return check();
@@ -41,7 +42,7 @@ export function quickStart(after = () => {}, later = false) {
     box.replaceChildren(...[
       simple() ? h("p", { class: "muted small" }, "These suit this computer. The first one is a good start.") : h("p", { class: "muted small" }, gb ? `What suits a card with ${gb} GB of its own memory.` : [h("b", {}, seen.chip || "This computer"), seen.own ? `: its own memory gives a model about ${room.toFixed(0)} GB of room.` : `: it shares the computer's memory, and a model can use about ${room.toFixed(0)} GB of it.`]),
       !simple() && h("div", { class: "row wrap", role: "group", "aria-label": "Graphics memory" }, h("button", { class: "chip", "aria-pressed": String(!gb), onclick: () => { gb = 0; look(); } }, "This computer"), seen.cards.map((n) => h("button", { class: "chip", "aria-pressed": String(gb === n), onclick: () => { gb = n; look(); } }, `${n} GB`))),
-      !seen.program && h("div", { class: "line warn small" }, icon("alert"), "The program that runs models is missing. Run the installer again while you are online."),
+      !seen.program && h("div", { class: "line warn small" }, icon("alert"), h("span", { class: "grow" }, "The program that runs models is missing."), h("button", { class: "small", onclick: async (e) => { e.currentTarget.disabled = true; await post("engine"); } }, "Get it, 30 MB")),
       h("div", { class: "firsts" }, seen.picks.map((m, i) => h("article", { class: `first-card ${i ? "" : "best"}` },
         h("div", { class: "row" }, h("span", { class: "small muted grow" }, KINDS[m.kind]), m.have ? h("span", { class: "pill" }, "You have it") : !i && h("span", { class: "pill good" }, "Start with this")),
         h("h3", {}, m.name), h("p", { class: "small" }, `${m.about}.`),
@@ -53,6 +54,7 @@ export function quickStart(after = () => {}, later = false) {
       h("p", { class: "faint small" }, `Downloads come from huggingface.co. ${size(seen.free)} of your disk is free. ${later ? "You can start several: they come one after another." : "You can add others later, or a file you already have, under Models."}`),
     ].filter(Boolean));
   }
+  on("engine-here", (message) => { if (box.isConnected) { if (message.problem) toast(message.problem); look(); } });
   draw(); look();
   return Object.assign(box, { redraw: draw, look });
 }
@@ -97,28 +99,40 @@ const PAGES = [
 
 /** first: the very first start, so it begins with the choice of a model. */
 export function welcome(first = Boolean(state.unlinked)) {
-  const holder = document.getElementById("sheet"), pages = [...(first ? ["model"] : []), ...PAGES, "end"], body = h("div", { class: "tour-page" }), foot = h("div", { class: "row tour-foot" }), strip = h("div");
-  const hero = squirrel(72, "hero"), list = first && quickStart(() => { at = 1; show(); }), begin = async () => { if (restart) { await post("settings", { toured: true }); post("open-again"); } else { close(); tell("go", { to: "chat", text: "" }); } };
-  const start = first && finderPanel({ others: () => list, pictures: () => pictureStart(() => { at = 1; show(); }), chat: begin, begun: () => { at = 1; show(); } });
+  let touring = false;
+  const way = () => [...(state.settings.picked ? [] : ["view"]), ...(first && !touring ? ["model"] : []), ...(first && simple() && !touring ? [] : [...PAGES, "end"])];      // in Simple the setup is all there is, and the tour waits behind its button
+  let pages = way();
+  const holder = document.getElementById("sheet"), body = h("div", { class: "tour-page" }), foot = h("div", { class: "row tour-foot" }), strip = h("div");
+  const hero = squirrel(72, "hero"), list = first && quickStart(() => { if (!simple()) { at = pages.indexOf("model") + 1; show(); } }), begin = async () => { if (restart) { await post("settings", { toured: true }); post("open-again"); } else { close(); tell("go", { to: "chat", text: "" }); } };
+  const start = first && finderPanel({ others: () => list, pictures: () => pictureStart(() => { if (!simple()) { at = pages.indexOf("model") + 1; show(); } }), chat: begin, begun: () => { if (!simple()) { at = pages.indexOf("model") + 1; show(); } } });
   let at = 0, moved = false;
   const close = () => { watching = null; holder.onclick = null; holder.hidden = true; holder.replaceChildren(); if (!state.settings.toured) post("settings", { toured: true }); };
   const box = h("div", { class: "sheet wide tour", role: "dialog", "aria-modal": "true", "aria-label": "Welcome to Curlicue" }, body, strip, foot);
+  const pick = (on) => async () => { if (!await post("settings", { simple: on, picked: true })) return; state.settings.simple = on; state.settings.picked = true; pages = way(); at = 0; moved = true; start?.redraw(); list?.look(); show(); };
   const under = () => {
+    foot.hidden = pages[at] === "view"; strip.hidden = simple() && first && !touring;
+    if (foot.hidden) return;
+    if (pages.length === 1) return foot.replaceChildren(h("button", { class: "quiet", onclick: () => { touring = true; pages = way(); at = 0; show(); } }, "Show me around"), h("span", { class: "grow" }), h("button", { class: "quiet", onclick: close }, "Close"));
     const now = progress(), done = load.state === "done" || restart, last = at === pages.length - 1;
     strip.replaceChildren(...(now && (first || ["running", "checking"].includes(load.state)) ? [now] : []));
     foot.replaceChildren(...[h("button", { class: "quiet", onclick: close }, last ? "Close" : "Skip"), h("span", { class: "grow dots", "aria-label": `Page ${at + 1} of ${pages.length}`, role: "img" }, pages.map((_, i) => h("i", { class: i === at ? "on" : "" }))),
       at > 0 && h("button", { onclick: () => turn(-1) }, "Back"),
-      last ? first && !done && load.state === "idle" ? h("button", { class: "main", onclick: () => { at = 0; show(); } }, "Pick a model") : h("button", { class: "main", disabled: ["running", "checking"].includes(load.state), onclick: begin }, "Start chatting") : h("button", { class: at || !first ? "main" : "", onclick: () => turn(1) }, at || !first ? "Next" : "Look around first")].filter(Boolean));
+      last ? first && !done && load.state === "idle" ? h("button", { class: "main", onclick: () => { touring = false; pages = way(); at = 0; show(); } }, "Pick a model") : h("button", { class: "main", disabled: first && !done || ["running", "checking"].includes(load.state), onclick: begin }, "Start chatting") : h("button", { class: at || !first ? "main" : "", onclick: () => turn(1) }, at || !first ? "Next" : "Look around first")].filter(Boolean));
   };
   const turn = (by) => { at = Math.max(0, Math.min(pages.length - 1, at + by)); moved = true; show(); };
   function show(replay = true) {
     const page = pages[at];
-    if (page === "model") body.replaceChildren(h("div", { class: "row tour-head" }, hero, h("div", {}, h("h2", {}, "Welcome to Curlicue"), h("p", { class: "muted" }, "Your own AI, on your own computer. It is free, and nobody else reads along."))), start);
+    if (page === "view") body.replaceChildren(h("div", { class: "row tour-head" }, hero, h("div", {}, h("h2", {}, "Welcome to Curlicue"), h("p", { class: "muted" }, "Your own AI, on your own computer. It is free, and nobody else reads along."))),
+      h("p", { class: "pick-one" }, "How do you want to use it? Pick one."),
+      h("div", { class: "goals two" }, h("button", { class: "goal", onclick: pick(true) }, icon("chat"), h("b", {}, "Simple"), h("span", {}, "Curlicue sets itself up and shows only what you need."), h("span", { class: "pill good" }, "Best for most people")),
+        h("button", { class: "goal", onclick: pick(false) }, icon("gear"), h("b", {}, "Advanced"), h("span", {}, "Every setting and number, tests, the Agent, and your own model files."), h("span", { class: "pill" }, "For people who know local AI"))),
+      h("p", { class: "muted small" }, "You can change this at any time, at the bottom of the side bar."));
+    else if (page === "model") body.replaceChildren(h("div", { class: "row tour-head" }, hero, h("div", {}, h("h2", {}, "Welcome to Curlicue"), h("p", { class: "muted" }, "Your own AI, on your own computer. It is free, and nobody else reads along."))), start);
     else if (page === "end") body.replaceChildren(h("div", { class: "tour-one" }, hero, h("h2", {}, "That is all"), h("p", { class: "muted" }, first && load.state === "running" ? "Your model is still on its way. You can close this and look around: the Models section shows how far it is." : first && load.state === "idle" && !restart ? "You still need a model before you can chat." : "You find this tour again in the settings."),
       h("p", { class: "muted small" }, "While you are away from the computer, Curlicue finds the fastest settings for your model by itself. The Models section shows what it found.")));
     else { const [sign, title, text, points, choice] = page; body.replaceChildren(h("div", { class: "tour-one" }, h("span", { class: "tour-sign" }, icon(sign)), h("h2", {}, title), h("p", { class: "muted" }, text), h("ul", {}, points.map((p) => h("li", {}, p))),
       choice && h("label", { class: "row tour-switch" }, h("input", { type: "checkbox", role: "switch", class: "switch", checked: state.settings[choice[0]], onchange: (e) => { state.settings[choice[0]] = e.target.checked; post("settings", { [choice[0]]: e.target.checked }); } }), choice[1]))); }
-    if (replay && (page === "model" || page === "end")) { hero.rest(); hero.once(); }
+    if (replay && (page === "view" || page === "model" || page === "end")) { hero.rest(); hero.once(); }
     under();
     if (moved && replay) box.querySelector(".tour-foot .main")?.focus({ preventScroll: true });
   }

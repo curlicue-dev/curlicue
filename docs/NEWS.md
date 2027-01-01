@@ -2,6 +2,25 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.38.0
+
+A start that nobody can get wrong, and the right program for your graphics card.
+
+### New
+
+- **Simple or Advanced.** Curlicue asks this once, at the very first start, with two cards. Simple then needs one press: it suggests a model, gets it, tries it out and makes it faster. Advanced keeps everything else.
+- **Pause and Go on.** The setup can be paused at any time. It also goes on where it was after you closed Curlicue or lost the connection.
+- **It says what to do meanwhile.** You see about how long everything takes, when you can use the computer, and when it is better left alone.
+- **The version for your graphics card.** Find my best model can fetch the llama.cpp made for NVIDIA, AMD or Intel cards, and compare it with the usual one. It stays only if it is faster. This is a checkbox that starts off.
+
+### Better
+
+- If the program that runs models is missing, Curlicue gets it by itself. You no longer need to run the installer again.
+- The installer no longer stops when that download fails.
+- Go on also works when a download is not in the list any more.
+- An update in the middle of a comparison no longer throws it away.
+- In Simple, results can be copied from their folded table.
+
 ## 1.37.0
 
 ### New

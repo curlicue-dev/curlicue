@@ -17,6 +17,7 @@ import { EXAMPLES, toolMenu } from "./tools.js";
 import { connectorSheet } from "./connectors.js";
 import { choice, follower, hush, onSpeaking, readAloud, speaking, voiceSheet, warm } from "./speech.js";
 import { trouble } from "./trouble.js";
+import { finding, lasts } from "./finder.js";
 
 const wait = waiting({ small: true }), flow = stream(), live = h("div", { class: "answer live" }, wait.node, flow.node);
 const keep = (name, value) => { if (state.private) return; try { localStorage.setItem(`talk-${name}`, value); } catch { /* it is only a habit */ } };
@@ -87,7 +88,7 @@ function hear(message) {
 }
 on("talk", (message) => state.private || hear(message));
 on("private", (message) => state.private && hear(message));
-on("job reload", () => redraw());
+on("job reload finder engines", () => redraw());
 on("connectors", () => { if (draw && !state.private) open(); });
 let syncing = "";
 on("sync", () => { const now = `${state.sync?.state}${state.sync?.last}`; if (now !== syncing && state.sync?.state !== "working" && draw && !state.private) open(); syncing = now; });      // the signs beside the chats
@@ -509,10 +510,14 @@ export function talkRoom() {
   }
   function drawLaunch(shown) {
     launch.hidden = !shown;
-    const job = state.job, open = job && OPEN.includes(job.state), ready = view.models.some((m) => m.ready), key = JSON.stringify([open && job.title, open && job.state, simple(), ready]);
+    const found = finding(), job = state.job, open = job && OPEN.includes(job.state), ready = view.models.some((m) => m.ready), key = JSON.stringify([open && job.title, open && job.state, simple(), ready, !ready && [found.state, found.step, Math.round((found.left || 0) / 60), found.models?.some((m) => m.usable)]]);
     if (!shown || key === launchKey) return;
     launchKey = key;
     launch.classList.toggle("first", !ready && !state.private);
+    if (!ready && !state.private && ["on", "stopped"].includes(found.state)) {
+      const usable = found.models.some((m) => m.usable), on = found.state === "on", show = () => tell("go", { to: "models", text: "" });
+      return launch.replaceChildren(h("div", { class: "first-step" }, h("div", { class: "grow" }, h("b", {}, usable ? "Your model is ready" : on ? "Your model is on its way" : "The setup is paused"), h("p", { class: "muted small" }, usable ? "Curlicue opens again with it. The rest of the setup goes on later by itself." : on ? `${lasts(found.left).replace(/^a/, "A")} left. You can look around meanwhile.` : "What is done is kept. It goes on where it was.")), usable && state.unlinked ? h("button", { class: "main", onclick: () => post("open-again") }, icon("chat"), "Start chatting") : h("button", { class: "main", onclick: show }, on ? "Show" : "Go on")));
+    }
     if (!ready && !state.private) return launch.replaceChildren(h("div", { class: "first-step" }, h("div", { class: "grow" }, h("b", {}, "One step first: get a model"), h("p", { class: "muted small" }, "A model is the part that thinks. Curlicue finds the one that suits this computer. It stays here, and costs nothing.")), h("button", { class: "main", onclick: () => tell("go", { to: "models", text: "" }) }, icon("fast"), "Find my model")));
     launch.replaceChildren(tile("image", "Draw a picture", "Describe it and watch it appear", "image"),
       simple() ? tile("box", "Your models", "Get one, or find the best one", "models") : open ? tile("hammer", job.title, BUSY.includes(job.state) ? `The agent: ${JOB[job.state][0].toLowerCase()}` : JOB[job.state][0], "agent") : tile("hammer", "Build something", "The agent plans and codes it", "agent"),

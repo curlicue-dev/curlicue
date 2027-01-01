@@ -235,7 +235,7 @@ class Workshop(Room):
         if model.engine and mode == "tune":
             raise CommandError("Strata finds its own settings when it starts a model for the first time. Run the quick test to compare the two.")
         if not (model.program or config.LLAMA_SERVER).exists():
-            raise CommandError("The program that runs models is missing. Run the installer again while you are online.")
+            raise CommandError("The program that runs models is missing. Get it under Models.")
         with self.lock:
             self.check_free()
             self.models.quiet = key in config.PRIVATE_MODELS     # otherwise the log says why a setting did not work

@@ -226,7 +226,7 @@ class OnAScreen(unittest.TestCase):
         js("document.querySelector('#hood').scrollIntoView()")
         self.tab.pump(0.3)
         self.choose(js, wait, 1)
-        self.assertLess(abs(js("document.querySelector('#private').getBoundingClientRect().top - 84")), 40)
+        self.assertLess(abs(js("document.querySelector('#water').getBoundingClientRect().top - 84")), 40)
         # it is remembered, and a link can ask for another one
         self.choose(js, wait, 2)
         self.tab.open(js("location.origin") + "/index.html")

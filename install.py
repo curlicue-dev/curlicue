@@ -255,13 +255,22 @@ def main():
     config.MODELS_DIR.mkdir(parents=True, exist_ok=True)
     if not config.SANDBOX_PYTHON.exists():
         print("Copying Python for the sandbox")
-        shutil.copytree(sys.base_prefix, config.SANDBOX_PYTHON.parent, dirs_exist_ok=True, ignore=shutil.ignore_patterns("site-packages", "Doc", "test", "__pycache__", "Scripts"))
+        half = config.SANDBOX_PYTHON.parent.with_name("python313.new")      # it gets its name when it is whole, so that a broken-off copy is made again
+        shutil.copytree(sys.base_prefix, half, dirs_exist_ok=True, ignore=shutil.ignore_patterns("site-packages", "Doc", "test", "__pycache__", "Scripts"))
+        if config.SANDBOX_PYTHON.parent.exists():
+            shutil.copytree(half, config.SANDBOX_PYTHON.parent, dirs_exist_ok=True)
+            shutil.rmtree(half, ignore_errors=True)
+        else:
+            half.replace(config.SANDBOX_PYTHON.parent)
     if not config.LLAMA_SERVER.exists() and "--offline" not in sys.argv:
         usual = config.APPS_DIR / "llama.cpp"
         if config.LLAMA_SERVER.parent != usual or usual.exists():
             print(f"Left alone: {config.LLAMA_SERVER} is missing, but it is not a new, usual folder.")
         else:
-            llama(usual, kinds[0] if kinds else "")
+            try:
+                llama(usual, kinds[0] if kinds else "")
+            except (SystemExit, OSError, ValueError, zipfile.BadZipFile) as error:      # no reason to stop: the app fetches it when it is needed
+                print(f"llama.cpp could not be fetched now ({error}).\nThat is no problem: Curlicue gets it by itself when you choose your first model.")
     if config.LLAMA_SERVER.exists() and subprocess.run([str(config.LLAMA_SERVER), "--version"], capture_output=True).returncode == 0xC0000135:
         print("llama.cpp needs a part of Windows that is missing here: the Visual C++ runtime, from Microsoft.")
         if packed and agreed("Install it now? Windows will ask for permission."):

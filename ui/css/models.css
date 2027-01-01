@@ -43,6 +43,8 @@ button.found-row.off { opacity: .55; }
 .find-gain { display: flex; align-items: center; gap: 7px; color: var(--accent-strong); } .find-gain svg { width: 16px; height: 16px; }
 @media (max-width: 1000px) { .find-row { grid-template-columns: minmax(0, 1fr); } .find-steps { display: flex; flex-wrap: wrap; gap: 6px 16px; } }
 .finder .firsts { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
+.more-engines, .more-engines[open] { display: grid; gap: 10px; } .more-engines summary { cursor: pointer; color: var(--ink-2); } details.more-engines > :not(summary) { margin: 10px 0 0; } .more-engines label.row { align-items: flex-start; }
+.pick-one { font-size: 18px; } .goals.two { grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 16px; } .goals.two .goal { padding: 26px; gap: 10px; } .goals.two .goal b { font-size: 22px; } .goals.two .goal svg { width: 30px; height: 30px; }
 .devices table { width: 100%; border-collapse: collapse; font-size: 13.5px; } .devices :is(th, td) { padding: 9px 12px; border-bottom: 1px solid var(--line-soft); text-align: left; vertical-align: top; } .devices .best { color: var(--accent); font-weight: 600; } .devices th button { margin: 4px 0 0 -8px; }
 .tour-switch { gap: 12px; padding: 11px 18px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
 .report { width: 100%; box-sizing: border-box; min-height: 300px; line-height: 1.55; resize: vertical; }

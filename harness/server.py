@@ -30,6 +30,7 @@ from harness.running import Running
 from harness.sandbox import NO_WINDOW
 from harness.talk import TalkRoom
 from harness.finder import Finder
+from harness.engines import EngineStore
 from harness.strata_store import StrataStore
 from harness.shop import Shop, verdict
 from harness.snapshots import Snapshots
@@ -108,7 +109,8 @@ class ControlCentre(LocalSite):
         engine.real_models.make_room = lambda: [room.release() for room in self.rooms]
         self.running = Running(self)
         self.strata = StrataStore(store.broadcast, lambda: self._occupied() or bool(engine.real_models.key))
-        self.finder = Finder(self.shop, self.workshop, store.broadcast, self._occupied, strata=self.strata)
+        self.engines = EngineStore(store.broadcast)
+        self.finder = Finder(self.shop, self.workshop, store.broadcast, self._occupied, strata=self.strata, engines=self.engines)
         self.open_again = open_again                         # closes the app and starts it once more
         self.updater = Updater(tell=store.broadcast)
         self.sync = Sync(self.talk, store.broadcast, store.folder / "sync")
@@ -759,7 +761,7 @@ class Handler(LocalHandler):
         return self.server.copilot.switch(d.get("on") is True)
 
     def post_settings(self, d):
-        choices = {"news": (config.VERSION,), "persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "simple": (True, False), "thinking": (True, False), "web": (True, False), "notes": (True, False), "toys": (True, False), "updates": (True, False), "background": (True, False), "anywhere": (True, False), "sync_pictures": (True, False), "eyes": ("", *config.MODELS)}
+        choices = {"news": (config.VERSION,), "persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "simple": (True, False), "picked": (True, False), "thinking": (True, False), "web": (True, False), "notes": (True, False), "toys": (True, False), "updates": (True, False), "background": (True, False), "anywhere": (True, False), "sync_pictures": (True, False), "eyes": ("", *config.MODELS)}
         for name, value in d.items():
             if name not in config.DEFAULT_SETTINGS or (name in choices and value not in choices[name]):
                 raise CommandError("Unknown setting.")
@@ -816,10 +818,16 @@ class Handler(LocalHandler):
     def get_finder_offer(self, query):
         return self.server.finder.offer(query.get("goal") or "all")
 
+    def post_engine(self, _):
+        """The program that runs models, when it is missing."""
+        if not self.server.engines.missing():
+            raise CommandError("The program that runs models is here already, or it has a place of its own in machine.toml.")
+        self.server.engines.install("vulkan")
+
     def post_finder(self, d):
         finder = self.server.finder
         if d["do"] == "start":
-            finder.start(d.get("goal", "all"), d.get("get", True), d.get("keys"), bool(d.get("helpers")), bool(d.get("send")), bool(d.get("strata")))
+            finder.start(d.get("goal", "all"), d.get("get", True), d.get("keys"), bool(d.get("helpers")), bool(d.get("send")), bool(d.get("strata")), bool(d.get("build")))
         elif d["do"] in ("hurry", "stop", "go_on", "forget"):
             getattr(finder, d["do"])()
         elif d["do"] == "use":                                   # the agent plans with the one and writes with the other

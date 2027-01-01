@@ -87,6 +87,32 @@ class Bench:
         self.pushed, self.how, self.working = True, "stopped", False
 
 
+class Engines:
+    def __init__(self, gone=False):
+        self.gone, self.has, self.asked, self.tidied = gone, False, [], 0
+        self.doing, self.problem, self.lost = None, "", False
+
+    def missing(self):
+        return self.gone
+
+    def offer(self):
+        return {"kind": "sycl", "name": "SYCL", "megabytes": 200, "here": self.has}
+
+    def install(self, kind):
+        self.asked.append(kind)
+        self.doing, self.problem, self.lost = {"kind": kind, "doing": "Downloading", "part": 0, "left": 9}, "", False
+
+    def arrive(self):
+        self.doing, self.gone, self.has = None, False, True
+
+    def stop(self):
+        self.doing = None
+
+    def tidy(self):
+        self.tidied += 1
+        return ["sycl"]
+
+
 class Ready(unittest.TestCase):
     def setUp(self):
         holder = tempfile.TemporaryDirectory()
@@ -219,6 +245,80 @@ class FinderTests(Ready):
         self.run_all()
         self.assertEqual([m for m in self.bench.ran if m[1] == "setup"], [("b", "setup")], "only what has a new helper is tuned again")
         self.assertEqual(self.finder.view()["state"], "done")
+
+    def test_the_build_for_the_card_comes_before_the_tuning(self):
+        self.finder.engines = store = Engines()
+        self.models.update(a=("A", Path("a/a.gguf")))
+        self.bench.results["a"] = {"quick": {"right": 8}, "tuned": {"better": None, "plain": {"gain": 1.5}}}
+        self.assertEqual(self.finder.offer()["engine"]["kind"], "sycl")
+        self.finder.start("all", get=False, build=True)
+        self.run_all()
+        self.assertEqual((store.asked, self.bench.ran, self.finder.view()["engine"]["kind"]), (["sycl"], [], "sycl"))
+        store.doing, store.problem, store.lost = None, "The connection broke off.", True
+        self.run_all()
+        self.assertEqual((store.asked, self.finder.view()["waits"]), (["sycl"], "online"))      # not again at once
+        self.finder.asked -= 60
+        self.run_all()
+        self.assertEqual(store.asked, ["sycl"] * 2)
+        store.arrive()
+        self.run_all()
+        self.assertEqual(self.bench.ran, [("a", "setup")])       # tuned before, but without this build
+        self.assertEqual((self.finder.view()["state"], self.finder.view()["build"], store.tidied), ("done", "slower", 1))
+
+    def test_without_the_build_the_rest_goes_on(self):
+        self.finder.engines = store = Engines()
+        self.models.update(a=("A", Path("a/a.gguf")))
+        self.finder.start("all", get=False, build=True)
+        self.run_all()
+        store.doing, store.problem = None, "It does not work with this graphics card."
+        self.run_all()
+        view = self.finder.view()
+        self.assertEqual((view["state"], view["build"], view["build_problem"], store.tidied), ("done", "no", store.problem, 0))
+        self.finder.forget()
+        self.finder.start("all", get=False)                      # not ticked: not fetched
+        self.run_all()
+        self.assertEqual(store.asked, ["sycl"])
+
+    def test_a_missing_program_comes_along(self):
+        self.finder.engines = store = Engines(gone=True)
+        self.shop.starters = lambda: {"picks": [PICK], "chip": "", "free": 10**12, "program": False}
+        self.assertTrue(self.finder.offer()["program"] and self.finder.offer()["fetch_program"])
+        self.finder.start("all")
+        self.assertEqual((store.asked, len(self.shop.asked)), (["vulkan"], 1))      # both at once
+        self.arrive()
+        self.run_all()
+        self.assertEqual(self.bench.ran, [])
+        store.doing, store.problem = None, "There is too little room on the drive."
+        self.run_all()
+        self.assertEqual((self.finder.view()["state"], self.finder.view()["problem"]), ("stopped", store.problem))
+        self.finder.go_on()
+        self.run_all()
+        self.assertEqual(store.asked, ["vulkan"] * 2)
+        store.arrive()
+        self.run_all()
+        self.assertEqual((self.bench.ran, self.finder.view()["state"]), ([("big-one", "quick"), ("big-one", "setup")], "done"))
+
+    def test_go_on_works_after_everything_that_can_happen(self):
+        self.finder.start("all")
+        self.shop.load = {"state": "stopped"}                    # the download is gone without a trace
+        self.run_all()
+        self.assertEqual(self.finder.view()["state"], "stopped")
+        self.finder.go_on()
+        self.assertEqual(len(self.shop.asked), 2)                # so it is fetched again
+        self.finder = self.fresh()                               # the app was closed
+        self.assertEqual(self.finder.view()["state"], "on")
+        self.arrive()
+        self.run_all()
+        self.assertEqual(self.finder.view()["state"], "done")
+
+    def test_a_new_version_in_the_middle_loses_nothing(self):
+        self.models.update(a=("A", Path("a/a.gguf")), b=("B", Path("b/b.gguf")))
+        self.finder.start("all", get=False)
+        self.run_all()
+        self.finder.saved.update(state="on", exam=[0, 0])
+        self.finder._changed()
+        again = self.fresh().saved
+        self.assertEqual((again["state"], [i["done"] for i in again["models"]]), ("on", [["check", "tune"]] * 2))
 
     def test_what_was_tuned_before_gets_its_plain_run(self):
         """An older version did not run a model without any settings, so nobody knows what they are worth."""

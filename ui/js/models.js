@@ -29,6 +29,7 @@ const redraw = onFrame(() => draw?.());
 let second = null;                       // Strata, the second engine: {here, ours, doing, problem, megabytes, engine}
 async function lookAtStrata() { if (simple()) return; try { second = await get("strata"); redraw(); } catch { /* it is only an extra */ } }
 on("strata", (message) => { const came = message.here && second && !second.here; second = second && { ...second, ...message }; if (came) toast("Strata is ready. Open Details of a model to try it."); if (came || !message.doing) { lookAtStrata(); refresh(); } redraw(); });
+on("engines", (message) => { if (message.doing) redraw(); else { if (message.problem && finding().state !== "on") toast(message.problem); refresh(); } });
 on("shop", (message) => {
   if (message.note) toast(message.note);
   if (message.changed) return refresh();
@@ -388,7 +389,7 @@ export function modelRoom() {
     finder.redraw();
     const busy = view.bench.working || false;
     chip.textContent = known ? simple() ? "The models on this computer. A model is the part that thinks." : `${view.chips[0] || "This computer"}: room for a model of up to about ${gb(Math.max(0, view.room * 0.9 - 1000))}.` : "";
-    now.replaceChildren(...[!view.program && known && h("div", { class: "banner warn" }, icon("alert"), h("div", { class: "grow" }, "The program that runs models is missing. Run the installer again while you are online.")),
+    now.replaceChildren(...[!view.program && known && !(finding().state === "on") && h("div", { class: "banner warn" }, icon("alert"), h("div", { class: "grow" }, "The program that runs models is missing."), h("button", { class: "main", disabled: Boolean(finding().engine), onclick: () => post("engine") }, icon("save"), finding().engine ? `Getting it: ${Math.round(finding().engine.part * 100)}%` : "Get it, 30 MB")),
       view.restart && h("div", { class: "banner" }, h("div", { class: "grow" }, "Almost there: Curlicue has to open again to use what you added."), h("button", { class: "main", onclick: () => post("open-again") }, icon("again"), "Open again")), !(finding().state === "on" && finding().step === "get") && loadCard(), laterCard(), !(view.bench.chain && finding().state !== "off") && benchCard()].filter(Boolean));
     swap(cards, view.models.map((m) => card(m, busy)));
     yours.replaceChildren(...[h("div", { class: "row" }, h("h2", {}, "Yours"), checking), view.models.length ? cards : lost && !asking ? h("div", { class: "line warn" }, icon("alert"), h("span", { class: "grow break" }, `Your models could not be read. ${lost}`), h("button", { class: "small", onclick: refresh }, "Try again")) : !known ? h("div", { class: "model-cards", "aria-hidden": "true" }, [1, 2].map(() => h("div", { class: "card-soon" }))) : h("p", { class: "muted" }, ["running", "checking"].includes(view.load.state) ? "None yet. The first one is on its way." : "None yet. Pick one below: the first is a good start."),

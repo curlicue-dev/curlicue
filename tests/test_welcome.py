@@ -11,6 +11,7 @@ from unittest import mock
 import config
 from harness import monitor
 from harness.shop import Shop, verdict
+from tests.test_plain import HARD
 
 # On a made-up computer without any model, in a hidden browser. Downloads are only written down
 FIRST = r'''
@@ -46,10 +47,36 @@ shop.download = download
 real = shop.starters
 shop.starters = lambda gb=0: {**real(gb), 'program': True}             # nothing is installed in this made-up home
 harness.centre.open_again = lambda: again.append(1)
+harness.centre.engines.install = lambda kind: asked.append(kind)          # the program is missing here, and a test fetches nothing
+harness.centre.engines.missing = lambda: False
+click = lambda what: js(f"document.querySelector({json.dumps(what)}).click()")
 said = {"unlinked": config.NO_MODELS}
 try:
     tab.open(harness.centre.launch_address())
     tab.pump(1.5)
+    said["ways"] = js("[...document.querySelectorAll('#sheet .goal b')].map((b) => b.textContent)")
+    click("#sheet .goal")                                        # Simple: one suggestion, one button, and nothing to click through
+    tab.pump(0.9)
+    sheet = lambda: js("document.querySelector('#sheet').innerText")
+    said["short"] = [sheet(), js("document.querySelectorAll('#sheet .dots').length"), js("[...document.querySelectorAll('#sheet .finder .row.wrap button')].map((b) => b.textContent)")]
+    press("Set it up")
+    tab.pump(0.4)
+    said["setting"] = sheet()
+    press("Pause")
+    said["paused"] = sheet()
+    press("Go on")
+    tab.open(f"{Site.origin}/")                                     # the window is closed and opened again: no question twice, and the setup is there
+    tab.pump(1.5)
+    said["back"] = sheet()
+    press("Pause")
+    press("Start over")
+    asked.clear()
+    shop.load = {"state": "idle"}
+    harness.store.set_settings({"picked": False})
+    tab.open(f"{Site.origin}/")
+    tab.pump(1.5)
+    js("document.querySelectorAll('#sheet .goal')[1].click()")
+    tab.pump(0.8)
     said["goals"] = js("document.querySelectorAll('#sheet .goal').length")
     js("document.querySelector('#sheet .goal').click()")
     tab.pump(0.8)
@@ -68,6 +95,8 @@ try:
     tab.pump(0.6)
     press("Start chatting")
     tab.pump(0.3)
+    js("document.querySelector('.view-switch [data-simple=true]').click()")
+    tab.pump(0.8)
     # the same card under Models, from the first step to the result
     finder = harness.centre.finder
     js("[...document.querySelectorAll('#nav button')].find((b) => b.textContent.includes('Models')).click()")
@@ -136,12 +165,13 @@ class FirstView(unittest.TestCase):
         from main import Harness
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             for number, (saved, no_models, simple) in enumerate([({}, True, True), ({"toured": True}, True, False), ({}, False, False), ({"simple": True, "toured": True}, False, True)]):
+                asks = not saved and no_models
                 store = Store(Path(folder) / f"{number}.db")
                 store.set_settings(saved)
                 with mock.patch.object(config, "NO_MODELS", no_models), mock.patch.object(config, "TALKS_DIR", Path(folder) / "none"):
                     Harness.first_view(mock.Mock(store=store))
                     Harness.first_view(mock.Mock(store=store))   # decided once
-                self.assertEqual(store.settings()["simple"], simple, saved)
+                self.assertEqual((store.settings()["simple"], store.settings()["picked"]), (simple, not asks), saved)
                 store.close()
 
 
@@ -158,7 +188,15 @@ class FirstStart(unittest.TestCase):
         self.assertIn("SAID", done.stdout, done.stderr[-2000:])
         said = json.loads(done.stdout.split("SAID")[1])
         self.assertTrue(said["unlinked"] and said["cards"])
-        self.assertEqual(said["goals"], 4)
+        self.assertEqual((said["ways"], said["goals"]), (["Simple", "Advanced"], 4))
+        self.assertIn("This one suits your computer", said["short"][0])
+        self.assertRegex(said["short"][0], r"takes about [^.]+(min|h)")
+        self.assertEqual(said["short"][1:], [0, ["Set it up"]])
+        self.assertRegex(said["setting"], r"(?s)Getting your model ready.*About .* left.*goes on when you open it again")
+        self.assertRegex(said["paused"], r"(?s)Paused.*What is done is kept.*Go on")
+        self.assertIn("Getting your model ready", said["back"])
+        for text in (said["short"][0], said["setting"], said["paused"]):
+            self.assertEqual([line for line in text.split("\n") if HARD.search(line)], [])
         self.assertEqual((said["usable"], said["result"]), ("You can start. The rest happens by itself", ["This is best on your computer", "2.6 times as fast as when it arrived."]))
         self.assertEqual(len(said["asked"]), 1)
         self.assertIn(len(said["asked"][0][1]), (2, 3))          # the model, its eyes, and its predictor if there is room

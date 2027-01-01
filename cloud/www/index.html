@@ -32,7 +32,7 @@
 
 <header class="top" id="top">
   <a class="brand" href="#top"><img src="/icon.svg" alt="" width="34" height="34">Curlicue</a>
-  <nav aria-label="Main"><a href="#ask" data-for="1">Try it</a><a href="#phone">Phone</a><a href="#speed" data-for="2 3">Speed</a><a href="#hood" data-for="3">Under the hood</a><a href="#private">Private</a><a href="#inside">What it does</a><a href="#mypc">My PC</a><a class="button small" href="/download">Download</a></nav>
+  <nav aria-label="Main"><a href="#ask" data-for="1">Try it</a><a href="#speed" data-for="2 3">Speed</a><a href="#private">Private</a><a href="#phone">Phone</a><a href="#hood" data-for="3">Under the hood</a><a href="#inside">What it does</a><a href="#mypc">My PC</a><a class="button small" href="/download">Download</a></nav>
 </header>
 
 <main id="main">
@@ -65,15 +65,6 @@
   </div>
 </section>
 
-<section class="phone" id="phone" data-line="rings" data-at="-0.5 0 1.5 1" data-narrow="0 0.5 1.1 0.6">
-  <div class="wrap"><div class="phones"><img src="/art/phone-toy.png" alt="Pinball on the phone" width="780" height="1560" loading="lazy"><img src="/art/phone-chat.png" alt="A chat on the phone, with a recipe for tomato and lentil soup" width="780" height="1560" loading="lazy"><img src="/art/phone-cook.png" alt="Cooking from the phone, one step at a time" width="780" height="1560" loading="lazy"></div>
-    <div class="words"><h2>Your PC's AI, in your pocket.</h2>
-    <p class="lead">Chat from your phone, wherever you are. Your PC at home does the thinking.</p>
-    <p data-for="1">Ask for a recipe on the train, and cook from your phone at home. There are little games in it too, and a switch to hide them. Point your phone at a square on the screen, press “Let it in”, and the two know each other. You can add a PIN or Face ID. Nobody else can read along, not even us. It is new, so it stays off until you want it.</p>
-    <p data-for="2">Search, recipes, maps, quizzes and the rest of the tools work there too, and so do the toys, which you can switch off. What passes between them is locked with a key that only your two devices have. Our server hands it on, and cannot read it. It is a trial: it is in the app, and stays off until you switch it on under Settings.</p>
-    <p data-for="3">A web app and a relay, with no port to open. AES-256-GCM from end to end: the relay passes messages on and cannot read them. Each new phone is let in at the PC, and a PIN is checked there too. Search, maps and Python run on the PC. The relay is in the repository.</p></div></div>
-</section>
-
 <section class="speed" id="speed" data-line="tracks" data-at="0 0 1.25 0.5" data-narrow="0 0 1 0.42">
   <div class="wrap">
     <h2 data-for="1">It makes itself quicker, so you wait less.</h2><h2 data-for="2 3">The same AI, on the same laptop. Curlicue tuned one of them.</h2>
@@ -104,6 +95,34 @@
   </div>
 </section>
 
+<section class="home" data-line="house" data-at="0.5 -0.04 0.98 1" data-narrow="0 0.4 0.5 0.8">
+  <div class="wrap"><div class="words"><h2>What you say at home stays at home.</h2>
+    <dl data-for="1 2"><dt>No account</dt><dd>There is nothing to sign up for.</dd><dt>No tracking</dt><dd>The app reports nothing about you to us.</dd><dt>Private mode</dt><dd>A switch in the corner. Nothing is saved, and leaving wipes it.</dd></dl>
+    <dl data-for="3"><dt>Plain files</dt><dd>A chat is one JSON file in a folder that you choose. No database to export from.</dd><dt>A closed door</dt><dd>The app's own server listens on 127.0.0.1 only, and checks host, origin and a token on top.</dd><dt>Private mode</dt><dd>Lives in memory. No file, no log, no sync. Windows' own swap file is out of its reach, and we say so.</dd></dl>
+    <details><summary>So what does go online?</summary><div><p data-for="1">Curlicue looks for new versions of itself, and fetches the AI once, when you set it up. Everything else happens only if you switch it on, such as looking something up on the web for you.</p><p data-for="2 3">The look for new versions, which you can switch off. The list of models, when you open that section, and the models that you download. And whatever you switch on yourself: web search, maps, connectors, tasks that read web pages, sync between your computers.</p><p>The <a href="https://github.com/curlicue-dev/curlicue#good-to-know">full list</a> says who gets what.</p></div></details></div></div>
+</section>
+
+<section class="private" id="private" data-line="tracks" data-at="0 -0.56 0.62 0.85" data-narrow="0 -0.3 0.7 0.6">
+  <div class="wrap">
+    <div class="words"><h2>Pull the plug. It keeps talking.</h2>
+    <p class="lead" data-for="1">What you say to it stays in your home, because it lives in your computer and nowhere else. It even works without the internet. Try it: pull the cable out.</p>
+    <p class="lead" data-for="2">The AI lives on your PC, not in somebody's data centre. No internet? It doesn't notice.</p>
+    <p class="lead" data-for="3">Inference is a process on your PC, and the app talks to it over 127.0.0.1. No internet? It doesn't notice.</p>
+    <p class="act"><button type="button" class="button" id="pull" aria-pressed="false">Unplug the internet</button><span id="net" class="net on" role="status">Internet: on</span></p></div>
+    <div class="chat" role="group" aria-label="An example of a chat"><div class="bubble" id="q"></div><div class="answer" id="a"></div><p class="small">An example, written for this page.</p></div>
+  </div>
+  <canvas id="plug" aria-label="A network cable in a socket. Drag it out." role="img"></canvas>
+</section>
+
+<section class="phone" id="phone" data-line="rings" data-at="-0.5 0 1.5 1" data-narrow="0 0.5 1.1 0.6">
+  <div class="wrap"><div class="phones"><img src="/art/phone-toy.png" alt="Pinball on the phone" width="780" height="1560" loading="lazy"><img src="/art/phone-chat.png" alt="A chat on the phone, with a recipe for tomato and lentil soup" width="780" height="1560" loading="lazy"><img src="/art/phone-cook.png" alt="Cooking from the phone, one step at a time" width="780" height="1560" loading="lazy"></div>
+    <div class="words"><h2>Your PC's AI, in your pocket.</h2>
+    <p class="lead">Chat from your phone, wherever you are. Your PC at home does the thinking.</p>
+    <p data-for="1">Ask for a recipe on the train, and cook from your phone at home. There are little games in it too, and a switch to hide them. Point your phone at a square on the screen, press “Let it in”, and the two know each other. You can add a PIN or Face ID. Nobody else can read along, not even us. It is new, so it stays off until you want it.</p>
+    <p data-for="2">Search, recipes, maps, quizzes and the rest of the tools work there too, and so do the toys, which you can switch off. What passes between them is locked with a key that only your two devices have. Our server hands it on, and cannot read it. It is a trial: it is in the app, and stays off until you switch it on under Settings.</p>
+    <p data-for="3">A web app and a relay, with no port to open. AES-256-GCM from end to end: the relay passes messages on and cannot read them. Each new phone is let in at the PC, and a PIN is checked there too. Search, maps and Python run on the PC. The relay is in the repository.</p></div></div>
+</section>
+
 <section class="hood" id="hood" data-for="3">
   <div class="wrap"><h2>Under the hood.</h2>
     <p class="lead">No magic, and no wrapper around somebody's cloud. These are the parts.</p>
@@ -119,25 +138,6 @@
     </dl>
     <p class="wide open">This page says what it does. Which settings are tried, in which order, and when a result counts stands in the source. It is worth reading: <a href="https://github.com/curlicue-dev/curlicue">github.com/curlicue-dev/curlicue</a>. If you build on what you find there, say where it came from.</p>
   </div>
-</section>
-
-<section class="private" id="private" data-line="tracks" data-at="0 -0.56 0.62 0.85" data-narrow="0 -0.3 0.7 0.6">
-  <div class="wrap">
-    <div class="words"><h2>Pull the plug. It keeps talking.</h2>
-    <p class="lead" data-for="1">What you say to it stays in your home, because it lives in your computer and nowhere else. It even works without the internet. Try it: pull the cable out.</p>
-    <p class="lead" data-for="2">The AI lives on your PC, not in somebody's data centre. No internet? It doesn't notice.</p>
-    <p class="lead" data-for="3">Inference is a process on your PC, and the app talks to it over 127.0.0.1. No internet? It doesn't notice.</p>
-    <p class="act"><button type="button" class="button" id="pull" aria-pressed="false">Unplug the internet</button><span id="net" class="net on" role="status">Internet: on</span></p></div>
-    <div class="chat" role="group" aria-label="An example of a chat"><div class="bubble" id="q"></div><div class="answer" id="a"></div><p class="small">An example, written for this page.</p></div>
-  </div>
-  <canvas id="plug" aria-label="A network cable in a socket. Drag it out." role="img"></canvas>
-</section>
-
-<section class="home" data-line="house" data-at="0.5 -0.04 0.98 1" data-narrow="0 0.4 0.5 0.8">
-  <div class="wrap"><div class="words"><h2>What you say at home stays at home.</h2>
-    <dl data-for="1 2"><dt>No account</dt><dd>There is nothing to sign up for.</dd><dt>No tracking</dt><dd>The app reports nothing about you to us.</dd><dt>Private mode</dt><dd>A switch in the corner. Nothing is saved, and leaving wipes it.</dd></dl>
-    <dl data-for="3"><dt>Plain files</dt><dd>A chat is one JSON file in a folder that you choose. No database to export from.</dd><dt>A closed door</dt><dd>The app's own server listens on 127.0.0.1 only, and checks host, origin and a token on top.</dd><dt>Private mode</dt><dd>Lives in memory. No file, no log, no sync. Windows' own swap file is out of its reach, and we say so.</dd></dl>
-    <details><summary>So what does go online?</summary><div><p data-for="1">Curlicue looks for new versions of itself, and fetches the AI once, when you set it up. Everything else happens only if you switch it on, such as looking something up on the web for you.</p><p data-for="2 3">The look for new versions, which you can switch off. The list of models, when you open that section, and the models that you download. And whatever you switch on yourself: web search, maps, connectors, tasks that read web pages, sync between your computers.</p><p>The <a href="https://github.com/curlicue-dev/curlicue#good-to-know">full list</a> says who gets what.</p></div></details></div></div>
 </section>
 
 <section class="thirst" id="water" data-line="rings" data-at="0.5 0 1 0" data-narrow="0 0 1 0">
