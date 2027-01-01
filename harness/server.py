@@ -16,6 +16,7 @@ from pathlib import Path
 import config
 from harness import contexts, devices, documents, environments, extras, ideas, make_room, maps, monitor, news, notes, report, scheduler, speech, speeds, strata, survey, taskbar, timers, trust, voice
 from harness.anywhere import Anywhere
+from harness.copilot import CopilotKey
 from harness.coder import Coder
 from harness.computer import Computer
 from harness.connectors import Connectors
@@ -116,6 +117,7 @@ class ControlCentre(LocalSite):
         self.direct = Direct(self.sync, lambda: store.settings()["sync_pictures"])
         self.phone = Phone(self.talk, store.broadcast, file=store.folder / "phone.json", easel=self.easel, work=self.running._rows)
         self.anywhere = Anywhere(self._came, lambda: taskbar.in_front("Curlicue"), where=taskbar.foremost)
+        self.copilot = CopilotKey(self._front)
         store.on_broadcast = self._remember
         threading.Thread(target=self._gauges, daemon=True).start()
 
@@ -132,6 +134,9 @@ class ControlCentre(LocalSite):
     def _came(self):
         """Text was copied twice in another program: the window comes to the front, and fetches it."""
         self.live("anywhere", {})
+        self._front()
+
+    def _front(self):
         if not taskbar.front("Curlicue"):
             self.open_window()
 
@@ -742,6 +747,16 @@ class Handler(LocalHandler):
     def get_report(self, _):
         """What somebody who helps needs to know. The user reads it first, and sends it, or not."""
         return {"text": report.write()}
+
+    def post_send_report(self, d):
+        return {"number": report.send(d.get("text"))}
+
+    def get_copilot(self, _):
+        return self.server.copilot.view()
+
+    def post_copilot(self, d):
+        """Windows asks for permission before anything changes."""
+        return self.server.copilot.switch(d.get("on") is True)
 
     def post_settings(self, d):
         choices = {"news": (config.VERSION,), "persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "simple": (True, False), "thinking": (True, False), "web": (True, False), "notes": (True, False), "toys": (True, False), "updates": (True, False), "background": (True, False), "anywhere": (True, False), "sync_pictures": (True, False), "eyes": ("", *config.MODELS)}

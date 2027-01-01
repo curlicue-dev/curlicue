@@ -90,10 +90,10 @@ class LocalHandler(http.server.BaseHTTPRequestHandler):
             self._send(400, {"ok": False, "error": str(error)})
         except (KeyError, TypeError, ValueError) as error:
             self._slip(error)
-            self._send(400, {"ok": False, "error": f"That request was not understood: {error!r}"})
+            self._send(400, {"ok": False, "error": f"That request was not understood: {error!r}", "slip": True})
         except OSError as error:
             self._slip(error)
-            self._send(500, {"ok": False, "error": str(error)})
+            self._send(500, {"ok": False, "error": str(error), "slip": True})
 
     def _slip(self, error):
         """Nobody should ever see such an error, so a report has it."""

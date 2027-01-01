@@ -1,4 +1,4 @@
-"""Puts the page for the phone together, and publishes it with the small server: python tools/cloud.py [folder of wrangler] [deploy | dev | build | www | www-dev | totals]
+"""Puts the page for the phone together, and publishes it with the small server: python tools/cloud.py [folder of wrangler] [deploy | dev | build | www | www-dev | totals | reports]
 Only for whoever runs the server. The app itself never needs this."""
 import json
 import os
@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -114,6 +115,18 @@ def totals(tools):
     return 0
 
 
+def reports(tools):
+    """Prints the problem reports, the newest last."""
+    done = subprocess.run([*_wrangler(tools), "d1", "execute", "curlicue-totals", "--remote", "--json", "--command", "SELECT id, at, version, mailed, text FROM reports ORDER BY id DESC LIMIT 50"], cwd=CLOUD, env=_world(tools), capture_output=True, text=True, encoding="utf-8")
+    if done.returncode:
+        print(done.stdout + done.stderr)
+        return 1
+    plain = lambda text: "".join(c for c in text if c.isprintable() or c == "\n")      # what strangers wrote must not steer the terminal
+    rows = json.loads(done.stdout)[0]["results"]
+    print("\n\n".join(f"===== Report {r['id']}, {time.strftime('%d %b %Y %H:%M', time.localtime(r['at'] / 1000))}, version {r['version']}{'' if r['mailed'] else ', not mailed'}\n{plain(r['text'])}" for r in reversed(rows)) or "No reports.")
+    return 0
+
+
 def _wrangler(tools):
     return [str(tools / "node" / "node.exe"), str(tools / "node_modules" / "wrangler" / "bin" / "wrangler.js")]
 
@@ -123,10 +136,12 @@ def _world(tools):
 
 
 def main():
-    """what: deploy, dev or build for the phone, www or www-dev for the website, totals to read what was counted"""
+    """what: deploy, dev or build for the phone, www or www-dev for the website, totals to read what was counted, reports to read the problem reports"""
     what, site = sys.argv[-1], sys.argv[-1].startswith("www")
     if what == "totals":
         return totals(Path(sys.argv[1]).resolve())
+    if what == "reports":
+        return reports(Path(sys.argv[1]).resolve())
     print(build_site() if site else build())
     if what == "build":
         return 0

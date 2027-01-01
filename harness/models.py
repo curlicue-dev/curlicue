@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import config
-from harness import monitor, native, strata
+from harness import monitor, native, speeds, strata
 from harness.commands import own_format
 from harness.sandbox import NO_WINDOW, Job
 
@@ -161,9 +161,10 @@ class ModelManager:
                 raise NeedsUser(f"The file of {model.name} is not where it was. Was it moved or deleted?", str(model.path))
             self.make_room()
             self.check_free()
-            started, self.context = time.monotonic(), model.context
+            self.context = model.context
             self.on_event("model", {"state": "loading", "model": key})
             self._wait_for_memory(model.needs_free_mb, model.name, stop)
+            started, usual = time.monotonic(), None if key in config.PRIVATE_MODELS else speeds.opening(key)
             for old in config.CHATS_DIR.glob("*.bin"):           # left behind by a crash
                 if old.stem not in self.kept:
                     old.unlink(missing_ok=True)
@@ -212,14 +213,15 @@ class ModelManager:
                     if low_since and (free < config.MIN_FREE_MB / 2 or time.monotonic() - low_since > LOW_LOADING):
                         raise short()
                     loaded = monitor.process_mb(self.process.pid) * 2**20
-                    self.on_event("model", {"state": "loading", "model": key, "progress": min(0.99, loaded / size),
-                                            "seconds": round(time.monotonic() - started, 1)})
+                    self.on_event("model", {"state": "loading", "model": key, "progress": min(0.97, (time.monotonic() - started) / usual) if usual else min(0.99, loaded / size),
+                                            "seconds": round(time.monotonic() - started, 1), **({"left": max(0, round(usual - time.monotonic() + started, 1))} if usual else {})})
                     time.sleep(0.4)
             except BaseException:
                 self.unload()
                 raise
             self.key = key
             self.swaps += 1
+            speeds.note_opening(model, time.monotonic() - started)
             self._say("ready", seconds=round(time.monotonic() - started, 1), swaps=self.swaps, context=model.context)
 
     def _strata(self, model):

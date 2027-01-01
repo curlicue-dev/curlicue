@@ -10,7 +10,7 @@ export const state = {
 export const simple = () => Boolean(state.settings.simple);
 /** Mistakes of the window itself, for a report. Only in memory, and none from private mode. */
 export const slips = [];
-const slip = (words) => { if (!state.private && !slips.includes(words)) slips.splice(0, Math.max(0, slips.length - 7), words); };
+const slip = (words) => { if (state.private || slips.includes(words) || /^ResizeObserver loop/.test(words)) return; slips.splice(0, Math.max(0, slips.length - 7), words); tell("slip"); };
 addEventListener("error", (event) => slip(`${event.message} (${String(event.filename).split("/").at(-1)}:${event.lineno})`)); addEventListener("unhandledrejection", (event) => slip(String(event.reason?.message || event.reason).slice(0, 300)));
 const listeners = {};
 export const on = (kinds, run) => kinds.split(" ").forEach((kind) => (listeners[kind] ||= []).push(run));
@@ -33,6 +33,7 @@ export async function post(path, body = {}, quiet = false) {
   try {
     const reply = await fetch(`/api/${path}`, { method: "POST", headers: { "Content-Type": "application/json", "X-Token": state.token }, body: JSON.stringify(body) });
     const data = await reply.json();
+    if (data.slip) tell("slip");                                // a mistake of ours, and not of the user
     if (!reply.ok) throw new Error(data.error);
     return data;
   } catch (error) {

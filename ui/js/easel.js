@@ -1,6 +1,6 @@
 // The Image section: describe a picture or a video, change a picture, and find the earlier ones back. In private mode the same room shows pictures that only live in memory.
 import { h, icon, onFrame, toast } from "./util.js";
-import { get, on, post, state, tell } from "./state.js";
+import { get, on, post, state, tell, simple } from "./state.js";
 import { picker } from "./menu.js";
 import { privateSide, roomBar } from "./private.js";
 import { waiting } from "./waiting.js";
@@ -24,7 +24,7 @@ const isVideo = (p) => p.name.endsWith(".webm");
 const models = {}; let mode = "draw", strength = null, seconds = 0;
 /** A video plays by itself, without sound, while it is looked at. */
 const shows = (p, more = {}) => (isVideo(p) ? h("video", { src: address(p), loop: true, muted: true, playsinline: true, "aria-label": p.prompt || "Video", ...more }) : h("img", { src: address(p), alt: p.prompt || "Picture", ...more }));
-let arrived = "", view = empty, model = "", shape = "square", size = "small", count = 1, shown = "", draw = null, words = "", asked = 0, improving = false, improved = null, helper = "", eye = "";
+let arrived = "", view = empty, model = "", shape = "square", size = "small", count = 1, shown = "", draw = null, words = "", asked = 0, improving = false, improved = null, helper = "", eye = "", more = false;
 try { helper = localStorage.getItem("picture-words") || ""; eye = localStorage.getItem("picture-words-eye") || ""; } catch { /* only a habit */ }
 const address = (p) => `/api/${from().see}?name=${encodeURIComponent(p.name)}`;
 const form = (p) => (p.shape === "large" ? ["square", "large"] : [SHAPES[p.shape] ? p.shape : "square", SIZES[p.size] ? p.size : "small"]);      // large was a shape of its own once
@@ -132,30 +132,31 @@ export function easelRoom() {
   const better = h("div", { class: "row small better" });
   draw = () => {
     if (!room.isConnected && controlsKey) return;
-    const seeing = looks(), able = (view.writers || []).filter((w) => w.sees || !seeing), newBetter = JSON.stringify([able, seeing, helper, eye, view.working, view.now.improving]);
+    const seeing = looks(), able = (view.writers || []).filter((w) => w.sees || !seeing), newBetter = JSON.stringify([able, seeing, helper, eye, view.working, view.now.improving, simple()]);
     if (newBetter !== betterKey) {
       betterKey = newBetter;
       better.hidden = !view.writers?.length;
       const own = seeing ? eye : helper;
-      better.replaceChildren(h("button", { class: "small", disabled: view.working || !able.length, title: seeing ? "A model looks at your picture, and at the part you painted, and writes a better description" : "A text model writes a better description of what you typed", onclick: improve }, icon("spark"), view.working && view.now.improving ? "Improving…" : "Improve the words"),
-        able.length ? picker({ label: "Model that improves the words", value: able.some((w) => w.key === own) ? own : able[0].key, down: true, options: able, pick: (key) => { if (seeing) eye = key; else helper = key; try { localStorage.setItem(seeing ? "picture-words-eye" : "picture-words", key); } catch { /* only a habit */ } draw(); } }) : h("span", { class: "faint" }, "It has to look at the picture, and none of your models can see. Get one under Models."));
+      better.replaceChildren(...[h("button", { class: "small", disabled: view.working || !able.length, title: seeing ? "A model looks at your picture, and at the part you painted, and writes a better description" : "A text model writes a better description of what you typed", onclick: improve }, icon("spark"), view.working && view.now.improving ? "Improving…" : "Improve the words"),
+        able.length ? !simple() && picker({ label: "Model that improves the words", value: able.some((w) => w.key === own) ? own : able[0].key, down: true, options: able, pick: (key) => { if (seeing) eye = key; else helper = key; try { localStorage.setItem(seeing ? "picture-words-eye" : "picture-words", key); } catch { /* only a habit */ } draw(); } }) : h("span", { class: "faint" }, "It has to look at the picture, and none of your models can see. Get one under Models.")].filter(Boolean));
     }
     const now = view.now, front = view.pictures.find((p) => p.name === shown), none = !view.pictures.length && !view.working;
     room.classList.toggle("fresh", none);
     const kind = usual(), film = mode === "video", [dw, dh] = dims();
     start.show(mode === "edit" || (film && kind.begins && kind.begins !== "words"), dw / dh, mode === "edit" && kind.edit === "start");
-    const newControls = JSON.stringify([view.models, model, shape, size, count, view.working, mode, strength, seconds, start.has]);
+    const newControls = JSON.stringify([view.models, model, shape, size, count, view.working, mode, strength, seconds, start.has, simple(), more]);
     if (newControls !== controlsKey) {
       controlsKey = newControls;
-      controls.replaceChildren(
-        picker({ label: "Model", value: model, down: true, options: view.models.filter(MODES[mode].fits).map((m) => ({ ...m, off: !m.ready && "Not downloaded yet" })), pick: (key) => { model = models[mode] = key; strength = null; draw(); } }),
+      const all = !simple(), fitting = view.models.filter(MODES[mode].fits), full = all || more || size !== "small" || count !== 1;      // what was chosen differently is never hidden
+      controls.replaceChildren(...[
+        (all || fitting.filter((m) => m.ready).length > 1) && picker({ label: "Model", value: model, down: true, options: fitting.map((m) => ({ ...m, off: !m.ready && "Not downloaded yet" })), pick: (key) => { model = models[mode] = key; strength = null; draw(); } }),
         segments("Shape", Object.entries(SHAPES).map(([k, [name]]) => [k, name]), shape, (v) => { shape = v; }),
-        segments("Size", Object.entries(SIZES).map(([k, [name, hint]]) => [k, name, hint]), size, (v) => { size = v; }),
-        film ? segments("Length", (kind.seconds || []).map((n) => [n, `${n} s`]), seconds || kind.seconds?.[0], (v) => { seconds = v; }) : segments("How many", [1, 2, 4].map((n) => [n, `${n}×`, `${n} picture${n > 1 ? "s" : ""}`]), count, (v) => { count = v; }), h("span", { class: "grow" }),
-        view.working ? h("button", { class: "danger", onclick: () => post(from().stop) }, icon("stop"), "Stop") : h("button", { class: "main", disabled: !model, onclick: () => make() }, icon("spark"), MODES[mode].go));
+        full && segments("Size", Object.entries(SIZES).map(([k, [name, hint]]) => [k, name, hint]), size, (v) => { size = v; }),
+        film ? segments("Length", (kind.seconds || []).map((n) => [n, `${n} s`]), seconds || kind.seconds?.[0], (v) => { seconds = v; }) : full && segments("How many", [1, 2, 4].map((n) => [n, `${n}×`, `${n} picture${n > 1 ? "s" : ""}`]), count, (v) => { count = v; }), !full && h("button", { class: "quiet", onclick: () => { more = true; draw(); } }, "More"), h("span", { class: "grow" }),
+        view.working ? h("button", { class: "danger", onclick: () => post(from().stop) }, icon("stop"), "Stop") : h("button", { class: "main", disabled: !model, onclick: () => make() }, icon("spark"), MODES[mode].go)].filter(Boolean));
       heading.textContent = MODES[mode].title;
       text.placeholder = mode !== "edit" ? MODES[mode].hint : kind.edit === "reference" ? "Say what to change: make it night, take the car away…" : "Describe the whole picture, as it should become…";
-      switcher.replaceChildren(segments("What to do", Object.entries(MODES).map(([k, m]) => [k, m.name]), mode, (v) => { mode = v; strength = null; choose(); }));
+      switcher.replaceChildren(segments("What to do", Object.entries(MODES).filter(([k, m]) => all || k !== "video" || k === mode || view.models.some((x) => x.ready && m.fits(x))).map(([k, m]) => [k, m.name]), mode, (v) => { mode = v; strength = null; choose(); }));
       const slider = h("input", { type: "range", min: 0.5, max: 1, step: 0.05, value: strength ?? kind.strength ?? 0.8, "aria-label": "How much may change", oninput: () => { strength = slider.valueAsNumber; } });
       below.replaceChildren(...[!model && mode !== "video" && !state.private && h("div", { class: "line small" }, icon("image"), h("span", { class: "grow" }, mode === "edit" && view.models.some((m) => m.ready) ? "None of your models can change pictures yet." : "Drawing needs a picture model. Getting one takes one press."), h("button", { class: "main small", onclick: () => { state.want = "pictures"; tell("go", { to: "models", text: "" }); } }, icon("save"), "Get one")),
         !model && MODES[mode].none && (mode === "video" || state.private) && view.models.length > 0 && h("div", { class: "line small" }, icon("play"), h("span", { class: "grow" }, MODES[mode].none)),

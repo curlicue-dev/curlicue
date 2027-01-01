@@ -73,8 +73,27 @@ try:
     look("models")
     go("Image")
     look("image")
+    if ready:
+        from harness import easel
+        brush = lambda key, makes="picture": {"key": key, "name": key.title(), "ready": True, "makes": makes, "edit": ""}
+        plain = easel.painters
+        parts = lambda: js("[...document.querySelectorAll('.easel-room .composer [aria-label], .easel-inner > div > [role=group]')].map((e) => e.getAttribute('aria-label')).filter((l) => ['Model', 'Shape', 'Size', 'How many'].includes(l))")
+        kinds = lambda: js("[...document.querySelectorAll('[aria-label=\"What to do\"] button')].map((b) => b.textContent)")
+        easel.painters = lambda *a: [brush("one")]
+        centre.easel._show(changed=True); tab.pump(0.5)
+        said["one"] = [parts(), kinds()]
+        press(".easel-room button", "More"); tab.pump(0.2)
+        said["more"] = parts()
+        easel.painters = lambda *a: [brush("one"), brush("two"), brush("film", "video")]
+        centre.easel._show(changed=True); tab.pump(0.5)
+        said["two"] = [parts(), kinds()]
+        easel.painters = plain
     go("Toys")
     look("toys")
+    js("document.querySelector('[aria-label=Settings]').click()")
+    tab.pump(0.6)
+    js("document.querySelector('.more-settings').open = true")
+    look("settings")
 finally:
     browser.close()
     harness.stop()

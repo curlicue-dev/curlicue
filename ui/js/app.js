@@ -213,6 +213,9 @@ function drawMain() {
 const drawAll = () => { drawNav(); drawTop(); drawMain(); };
 
 /** The other view: the page is drawn again, and somebody in Agent goes to Chat when it is no longer there. */
+let offered = 0;
+/** Something of ours broke. Once in ten minutes it offers a report, and never sends one itself. */
+on("slip", () => { if (state.private || Date.now() - offered < 600000) return; offered = Date.now(); toast("Something in Curlicue broke.", async () => (await import("./sheets.js")).reportSheet(), "Report it"); });
 on("settings reload", () => { const now = simple(); if (viewed === undefined || viewed === now) { viewed = now; return; } viewed = now; if (now && section === "agent") section = "chat"; drawAll(); });
 const refreshToy = onFrame(() => drawToy()), refreshTop = onFrame(() => { drawNav(); drawTop(); }), refreshTab = onFrame(() => current?.()), refreshAbout = onFrame(() => { if (!about.querySelector(":active")) drawAbout(); });      // not between pressing a bar and letting go: the press would be lost
 /** To a piece of work that the sidebar shows. */

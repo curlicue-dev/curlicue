@@ -77,7 +77,7 @@ class Room:
         elif kind == "model" and data["state"] in ("loading", "drawing"):
             self.status = f"Drawing, step {data['step']} of {data['steps']}" if data["state"] == "drawing" else "Loading the model"
             self.meter = ({"phase": "drawing", "step": data["step"], "steps": data["steps"]} if data["state"] == "drawing"
-                          else {"phase": "loading", "part": round(data.get("progress") or 0, 2)})
+                          else {"phase": "loading", "part": round(data.get("progress") or 0, 2), **({"left": data["left"]} if "left" in data else {})})
             self._show(status=self.status, meter=self.meter)
 
     def check_free(self):

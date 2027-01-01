@@ -1,5 +1,7 @@
 """How fast each model thinks, in tokens a second. Filled by the tests of the Models section and by every chat, so that the window can say how long thinking takes at most."""
+import contextlib
 import json
+import statistics
 import threading
 
 import config
@@ -48,3 +50,51 @@ def note(key, speed, measured=False):
         fresh = _file().with_suffix(".new")
         fresh.write_text(json.dumps(known), "utf-8")
         fresh.replace(_file())
+
+
+# ---------------------------------------------------------------- how long a model takes to open
+KEPT = 12                                       # so many times are remembered of each model
+
+
+def _loads():
+    return config.DATA_DIR / "loads.json"
+
+
+def _opened():
+    try:
+        found = json.loads(_loads().read_text("utf-8"))
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _sign(model):
+    """Other settings or another file take another time."""
+    return f"{model.path.stat().st_size} {model.context} {model.program or ''} {' '.join(model.flags)}"
+
+
+def usual(times):
+    """The average, without the odd ones: once the PC was busy, once the file was still in memory."""
+    middle = statistics.median(times)
+    return statistics.fmean(t for t in times if middle / 2 <= t <= middle * 2)
+
+
+def opening(key):
+    """About how many seconds it takes to open this model here. None: nobody knows yet."""
+    row = _opened().get(key)
+    times = [t for t in row.get("took", []) if isinstance(t, (int, float)) and t > 0] if isinstance(row, dict) else []
+    return round(usual(times), 1) if times else None
+
+
+def note_opening(model, seconds):
+    """Only as it is linked: a tuning tries many settings. Models of private mode are never written down."""
+    if model.key in config.PRIVATE_MODELS or config.MODELS.get(model.key) != model or seconds <= 0:
+        return
+    with _lock, contextlib.suppress(OSError):
+        known, sign = _opened(), _sign(model)
+        row = known.get(model.key)
+        before = row["took"] if isinstance(row, dict) and row.get("sign") == sign and isinstance(row.get("took"), list) else []
+        known[model.key] = {"sign": sign, "took": [*before, round(seconds, 1)][-KEPT:]}
+        fresh = _loads().with_suffix(".new")
+        fresh.write_text(json.dumps(known), "utf-8")
+        fresh.replace(_loads())

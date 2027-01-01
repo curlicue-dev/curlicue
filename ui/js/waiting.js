@@ -84,7 +84,7 @@ export function waiting({ small = false } = {}) {
     swap.replaceChildren(icon(toys ? "cross" : "ball"), toys ? "Hide" : "Something to watch");
     if (toys) mark.rest(); else mark.play();
   }
-  let fine = pace(), toy = null, name = "", shape = 0, running = false, mouse = null, spoken = -1e9, last = 0, now = { phase: "", part: 0 }, begun = 0, stepAt = 0, stepTime = 0, seen = -1, pieceAt = 0, pieceTime = 0, most = 0;
+  let fine = pace(), toy = null, name = "", shape = 0, running = false, mouse = null, spoken = -1e9, last = 0, now = { phase: "", part: 0 }, begun = 0, stepAt = 0, stepTime = 0, seen = -1, pieceAt = 0, pieceTime = 0, most = 0, leftAt = 0;
 
   const chair = seat();
   function choose(next) { name = lastToy = next; toy = null; chair.fresh(); fine = pace(); }   // it is built at the next frame, when the size is known
@@ -115,7 +115,7 @@ export function waiting({ small = false } = {}) {
   function tellTime(time, goal) {
     if (time - spoken > 4200) { spoken = time; words.textContent = pick(WORDS[now.phase] || WORDS.writing, words.textContent); }
     bar.style.setProperty("--part", goal);
-    const rest = now.steps && stepTime ? Math.max(1, Math.round((now.steps - (now.step || 0)) * stepTime / 1000 - (time - stepAt) / 1000)) : 0, text = rest ? `about ${rest} s left` : begun ? `${Math.max(0, Math.round((time - begun) / 1000))} s` : "";
+    const loads = now.left !== undefined, rest = loads ? Math.max(0, Math.round(now.left - (time - leftAt) / 1000)) : now.steps && stepTime ? Math.max(1, Math.round((now.steps - (now.step || 0)) * stepTime / 1000 - (time - stepAt) / 1000)) : 0, text = rest ? `about ${rest} s left` : loads ? "any moment now" : begun ? `${Math.max(0, Math.round((time - begun) / 1000))} s` : "";
     if (left.textContent !== text) left.textContent = text;
     if (now.pieces > 1) tellAll(time, goal);
   }
@@ -158,6 +158,7 @@ export function waiting({ small = false } = {}) {
         if (seen >= 0 && next.step > seen) { const took = Math.max(50, (time - stepAt) / (next.step - seen)); stepTime = stepTime ? stepTime * 0.5 + took * 0.5 : took; }
         seen = next.step; stepAt = time;
       }
+      if (next.left !== now.left) leftAt = time;
       now = next;
       if (title.textContent !== (next.title || "Busy")) title.textContent = next.title || "Busy";
       bar.classList.toggle("unknown", !next.steps && !next.part);

@@ -1,4 +1,5 @@
 // The website: files, one address that always leads to the newest download, and a door while the site is not public yet.
+import { takeReport } from "./reports.js";
 import { count, visit } from "./count.js";
 const HOME = "https://github.com/curlicue-dev/curlicue/releases", LONG = 14 * 24 * 3600;
 const text = new TextEncoder(), hex = (data) => [...new Uint8Array(data)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -45,6 +46,7 @@ export default {
 
   async answer(request, env, at) {
     if (at.hostname.startsWith("www.")) { at.hostname = at.hostname.slice(4); return Response.redirect(at.href, 301); }
+    if (at.pathname === "/report") return takeReport(request, env);
     if (env.DOOR !== "open") { const stopped = await guard(request, env, at); if (stopped) return stopped; }
     if (at.pathname !== "/download") {
       const found = await env.ASSETS.fetch(request);

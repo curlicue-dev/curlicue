@@ -4,10 +4,19 @@ The newest version comes first. Curlicue shows this after an update, and under S
 
 ## 1.37.0
 
+### New
+
+- **How long a model takes to open.** Curlicue remembers it on your computer, leaves out the odd ones, and counts down the next time.
+- **Send a report.** When something breaks, Curlicue offers one. You read it, change it, and press Send. Nothing is sent by itself.
+- **The Copilot key** can open Curlicue, if your keyboard has one. Settings has a switch for it. Windows asks for permission, and it works after a restart.
+
 ### Changed
 
+- **Nothing is tested twice for nothing.** What a model knows and how well it codes is tested again only if the questions, its file or settings that change its answers are new. A new predictor only brings new timing.
+- **Models stay open** from one test to the next, instead of being opened again each time.
 - **Find my best model** keeps the computer awake while it works, unless it runs on its battery. It says about how long it still takes, and the steps of all models stand in line.
 - **Strata** gets the same timed work as every other model, next to plain llama.cpp.
+- **Image in Simple** asks only what you want to see and its shape. Size and number are behind More, and models are named only when there is a choice.
 
 ## 1.36.0
 

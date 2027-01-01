@@ -100,8 +100,47 @@ BASKET = '''function solve(text) {
 }
 '''
 
+def parcels(t):
+    """A long list of rules, of which some overrule others."""
+    out = []
+    for line in t.split(";"):
+        kind, grams, zone, day, *marks = line.split()
+        grams, price = int(grams), None
+        if grams > 20000 or kind == "letter" and grams > 500 or "frozen" in marks and zone == "3":
+            out.append("refused")
+            continue
+        if kind == "letter":
+            price = 120 if grams <= 50 else 210
+        else:
+            price = {"1": 500, "2": 800, "3": 1500}[zone] + max(0, -(-(grams - 1000) // 500)) * (50 if zone == "1" else 90)
+        if "frozen" in marks:
+            price += 700
+        if day in ("sat", "sun") and kind != "letter":
+            price += price // 10
+        if "member" in marks and "frozen" not in marks:
+            price -= min(200, price // 5)
+        if "insured" in marks:
+            price += 250 if kind != "letter" else 100
+        out.append(str(price))
+    done = [int(p) for p in out if p != "refused"]
+    return " ".join([*out, f"total={sum(done) - (sum(done) // 20 if len(done) >= 3 else 0)}"])
+
+
+RULES = """The text is a list of things to send, separated by ; and each written as KIND GRAMS ZONE DAY and then any number of marks, separated by spaces. KIND is letter or parcel, ZONE is 1, 2 or 3, DAY is mon, tue, wed, thu, fri, sat or sun, and the marks are frozen, member and insured, in any order. Work out the price of each in cents. All divisions are rounded down, unless a rule says otherwise. The rules count in this order:
+1. These are refused, and print refused instead of a price: anything over 20000 grams, a letter over 500 grams, and anything frozen to zone 3.
+2. A letter costs 120 up to and including 50 grams, and 210 above that, in every zone.
+3. A parcel costs 500 in zone 1, 800 in zone 2 and 1500 in zone 3. That covers the first 1000 grams. Each further 500 grams, also when only begun, costs 50 more in zone 1 and 90 more in the other zones.
+4. Frozen adds 700.
+5. On sat and sun a parcel costs a tenth more, counted from the price so far. Letters do not.
+6. A member pays a fifth less, counted from the price so far, but never more than 200 less. Frozen things get nothing off.
+7. Insured adds 250 to a parcel and 100 to a letter. Nothing is taken off that, and no weekend is added to it.
+Print the prices in the order of the list, separated by spaces, then a space and total=N, the sum of all prices without the refused things. If three or more things are not refused, a twentieth of that sum is taken off the total."""
+
 ASK = "The program below is meant to follow these rules, but it has several mistakes. Find them all and send the whole corrected program.\n\nThe rules: {}\n\nThe program:\n```\n{}```"
 TASKS = {
+    "parcels": (parcels, RULES,
+        ["letter 50 1 mon", "parcel 1001 2 sat member", "letter 501 1 mon;parcel 900 3 tue frozen;parcel 20001 1 wed", "parcel 2500 1 sun frozen member;letter 51 3 sat member insured", "parcel 1500 1 fri insured member;letter 20 2 sun;parcel 1000 3 sat",
+         "parcel 20000 3 sun insured member", "letter 500 2 thu frozen member;letter 50 3 sat frozen", "parcel 1 1 mon member;parcel 2 2 tue;parcel 3 3 wed;letter 600 1 thu", "parcel 3001 2 sat frozen insured member", "parcel 700 2 mon;letter 900 1 tue;parcel 1000 1 wed"]),
     "mend the shelf": (shelf, ASK.format("The text is a size and then commands, separated by ; for a store that holds at most that many things. put NAME VALUE N stores a value that lasts N minutes; under a name that is there already it replaces the old one. wait N lets N minutes pass. A thing is gone as soon as its minutes are over: one put for 5 minutes is there after 4 and gone after 5. get NAME prints the value, or - if it is not there. If the store is full when a new name is put, the thing that was not used for the longest time has to go; put and a get that finds something both count as use. Things that are gone take no room. Print all answers separated by spaces.", SHELF),
         ["2;put a 1 9;get a;get b", "2;put a 1 9;put b 2 9;put c 3 9;get a;get c", "2;put a 1 9;put b 2 9;get a;put c 3 9;get a;get b", "2;put a 1 5;wait 4;get a;wait 1;get a", "2;put a 1 9;put b 2 9;put b 3 9;get a;get b",
          "2;put a 1 9;put b 2 2;wait 3;put c 3 9;get a;get b;get c", "1;put a 1 2;wait 1;put a 2 2;wait 1;get a", "3;put a 1 9;put b 2 9;put c 3 9;get a;put b 4 9;put d 5 9;get c;get a;get b;get d"]),

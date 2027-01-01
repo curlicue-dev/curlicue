@@ -15,9 +15,29 @@ MENDED = {
 }
 
 
+PARCELS = """function solve(text) {
+  const prices = text.split(";").map((line) => {
+    const [kind, weight, zone, day, ...marks] = line.split(" "), grams = Number(weight), has = (mark) => marks.includes(mark), letter = kind === "letter";
+    if (grams > 20000 || (letter && grams > 500) || (has("frozen") && zone === "3")) return "refused";
+    let price = letter ? (grams > 50 ? 210 : 120) : { 1: 500, 2: 800, 3: 1500 }[zone];
+    if (!letter) for (let over = grams - 1000; over > 0; over -= 500) price += zone === "1" ? 50 : 90;
+    if (has("frozen")) price += 700;
+    if (!letter && (day === "sat" || day === "sun")) price = Math.floor(price * 11 / 10);
+    if (has("member") && !has("frozen")) price -= Math.min(200, Math.floor(price / 5));
+    if (has("insured")) price += letter ? 100 : 250;
+    return price;
+  });
+  const real = prices.filter((p) => p !== "refused"); let total = real.reduce((a, b) => a + b, 0);
+  if (real.length > 2) total -= Math.floor(total / 20);
+  return prices.join(" ") + " total=" + total;
+}"""
+SLIPS = (("(has(\"frozen\") && zone === \"3\")", "false"), ("&& !has(\"frozen\")", ""), ("Math.min(200, Math.floor(price / 5))", "Math.floor(price / 5)"), ("if (!letter && (day", "if ((day"), ("grams > 50 ", "grams >= 50 "),
+         ("over > 0", "over >= 0"), ("real.length > 2", "real.length > 3"), ("real.length > 2", "prices.length > 2 && real.length"), ("letter ? 100 : 250", "250"))
+
+
 class Mending(SandboxTest):
     def test_broken_fails_and_mended_passes(self):
-        self.assertEqual(set(MENDED), set(mending.TASKS))
+        self.assertEqual({*MENDED, "parcels"}, set(mending.TASKS))
         for name, (language, code, changes) in MENDED.items():
             if ("page" if language == "js" else language) not in languages.available():
                 continue
@@ -31,6 +51,18 @@ class Mending(SandboxTest):
                     self.assertEqual(code.count(old), 1, old)
                     code = code.replace(old, new)
                 self.assertEqual(exercises.try_out(language, code, cases, answers, self.folder, self.id), (len(cases), None))
+
+    def test_the_long_list_of_rules(self):
+        """Another solution gives the same answers, and every slip that is easily made is noticed."""
+        if "page" not in languages.available():
+            self.skipTest("needs Edge")
+        solve, _, cases = mending.TASKS["parcels"]
+        answers = [solve(c) for c in cases]
+        self.assertEqual(exercises.try_out("js", PARCELS, cases, answers, self.folder, self.id), (len(cases), None))
+        for old, new in SLIPS:
+            self.assertEqual(PARCELS.count(old), 1, old)
+            with self.subTest(new or old):
+                self.assertLess(exercises.try_out("js", PARCELS.replace(old, new), cases, answers, self.folder, self.id)[0], len(cases))
 
 
 if __name__ == "__main__":

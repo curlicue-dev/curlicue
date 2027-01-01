@@ -54,6 +54,7 @@ MIX = {"short": (("python", ("versions", "brackets")), ("js", ("run length", "ed
 MINUTES = 10                         # so long one try at a program may take
 GIVE_UP = 3                          # programming tasks in a row that were not solved: then the test ends
 CODE_EXAM = 3                        # the same for the programming tasks. 3: the first try is made with thinking too, and kept
+TUNER = 1                            # the same for the search for fast settings: a new number when it would find others
 EXAM = 2                             # a new number when the questions or their checking change: older results cannot stand beside new ones
 FACTS = (("harbour", "4817"), ("violin", "2093"), ("glacier", "7756"), ("lantern", "3368"))
 AHEAD = (1, 2, 3, 4, 5, 6)                                     # how many words to guess. MEASURED: 3 was best, or within 7% of it, for nearly all that fit the card, and 2 for those with experts. 8 never won
@@ -175,6 +176,21 @@ def helpers(model):
     return found
 
 
+def answers_with(model):
+    """What can change the answers of a model: another file, a conversation kept in less memory, little room to think, and another engine. A predictor is not in it: it only makes the same answers come sooner."""
+    return {"bytes": model.path.stat().st_size, "kept": [value(model.flags, "-ctk") or "", value(model.flags, "-ctv") or ""], "room": min(model.context, 6000), "engine": model.engine}
+
+
+def runs_with(model):
+    """What can change which settings are the fastest: the search itself, another file, other predictors, and another graphics card."""
+    return {"tuner": TUNER, "bytes": model.path.stat().st_size, "helpers": sorted(f.name for f in Shop.beside(model.path)["helper"]), "card": monitor.own_card() or 0}
+
+
+def still(last, now):
+    """Does an earlier result still hold? Older ones did not write down how they were made: they are believed."""
+    return last.get("with") in (None, now)
+
+
 class Workshop(Room):
     kind = "shop"
 
@@ -182,6 +198,7 @@ class Workshop(Room):
         super().__init__(tell, agent, {})
         self.now = {}                                            # {key, name, mode, plan, trials: [...]}
         self.span = (0, 1)                                       # the piece of the bar that the running part of the work fills
+        self.stays, self.held = False, False                     # the next step needs the same model: it stays open. And: it is open now, between two steps
         self.gives_way, self.pushed = False, False               # the finder works with it: then everything else goes first
         self.keep = lambda key, better: None                     # Shop.keep, for the settings that "Set up" finds
         try:
@@ -195,11 +212,24 @@ class Workshop(Room):
     def view(self):
         return {"working": self.working, "chain": self.gives_way, "status": self.status, "meter": self.meter, **self.now}
 
-    def start(self, key, mode="quick", length="medium"):
+    @staticmethod
+    def _model(key):
         model = config.MODELS.get(key) if not config.NO_MODELS else None
         model = model or config.PRIVATE_MODELS.get(key)
         if config.NO_MODELS and key in config.linked().get("models", {}):
             model = config._build(config.Model, key, config.linked()["models"][key])
+        return model
+
+    def holds(self, key, what):
+        """Would the test "quiz", "code" or "tuned" find the same again? Then it need not be made once more."""
+        model, last = self._model(key), self.results.get(key, {}).get(what) or {}
+        try:
+            return not model or still(last, runs_with(model) if what == "tuned" else answers_with(model))
+        except OSError:                                          # the file is away: starting the test says so
+            return True
+
+    def start(self, key, mode="quick", length="medium"):
+        model = self._model(key)
         if not model or not model.path.exists():
             raise CommandError("That model is not on this computer.")
         if model.engine and mode == "tune":
@@ -245,9 +275,17 @@ class Workshop(Room):
 
     def _finished(self):
         try:
-            self.models.unload()
+            self.held = self.stays and self.gives_way and not self.stop.is_set() and not self.now.get("problem")
+            if not self.held:
+                self.models.unload()
         except ModelError as error:
             self.now["problem"] = str(error)
+
+    def let_go(self):
+        """The search for the best model kept a model open for its next step, and that does not come now."""
+        if self.held and not self.working:
+            self.held = False
+            self.models.unload()
 
     def _from_model(self, kind, data):
         if kind == "model" and data["state"] == "loading":
@@ -302,7 +340,7 @@ class Workshop(Room):
         if first["seconds"] is None:
             raise ModelError("It does not run well with Strata here. " + first["note"])
         self.now["plain"] = self._plain(stop, model, model.context, first)
-        self._keep(model.key, tuned={"trials": self.now["trials"], "advice": "", "better": None, "gain": None, "length": "short", "held": None, "plain": self.now["plain"]})
+        self._keep(model.key, tuned={"trials": self.now["trials"], "advice": "", "better": None, "gain": None, "length": "short", "held": None, "plain": self.now["plain"], "with": runs_with(model)})
         self.now["kept"], self.span = False, (0.85, 1)
         self.models.unload()
         self._quick(visit, stop, model)
@@ -572,7 +610,7 @@ class Workshop(Room):
         found = {"trials": self.now["trials"], "advice": self.now["advice"], "better": self.now["better"], "gain": self.now.get("gain"), "length": length, "held": self.now.get("held")}
         self._keep(model.key, tuned=found)                       # before the last comparison, so that stopping it loses nothing
         self.now["plain"] = self._plain(stop, best["model"] if changed else model, wanted, last)
-        self._keep(model.key, tuned={**found, "trials": self.now["trials"], "plain": self.now["plain"]})
+        self._keep(model.key, tuned={**found, "trials": self.now["trials"], "plain": self.now["plain"], "with": runs_with(model)})
 
     def _plain(self, stop, model, context, beside=None):
         """How much all the settings together are worth: the same file in llama-server as it comes, with nothing set but the length of the conversation.
@@ -674,7 +712,7 @@ class Workshop(Room):
                 reply = ask()
             self.now["rows"].append({"kind": kind, "question": question, "answer": reply.text.strip()[:300], "right": knowledge.right(pattern, reply.text)})
             self._show()
-        self._keep(model.key, quiz={"length": self.now["length"], "exam": EXAM, "rows": self.now["rows"]})
+        self._keep(model.key, quiz={"length": self.now["length"], "exam": EXAM, "with": answers_with(model), "rows": self.now["rows"]})
 
     # ------------------------------------------------------------ official tests
     def _exam(self, visit, stop, model):
@@ -739,7 +777,7 @@ class Workshop(Room):
         self.now["doing"] = "Loading the model"
         self.models.catalogue = {model.key: model}
         part = self.results.get(model.key, {}).get("code_part") or {}
-        if part.get("length") == self.now["length"] and part.get("exam") == CODE_EXAM:
+        if part.get("length") == self.now["length"] and part.get("exam") == CODE_EXAM and still(part, answers_with(model)):
             self.now["rows"] = list(part["rows"])
         done = {(r["language"], r["task"]) for r in self.now["rows"]}
         project = "model-test"
@@ -756,11 +794,11 @@ class Workshop(Room):
                     continue
                 self._say(f"{exercises.NAMES[language][0]}: {name}", phase="writing", part=number / len(tasks))
                 self.now["rows"].append(self._solve(stop, model, language, name, folder, project))
-                self._keep(model.key, code_part={"length": self.now["length"], "exam": CODE_EXAM, "rows": self.now["rows"]})
+                self._keep(model.key, code_part={"length": self.now["length"], "exam": CODE_EXAM, "with": answers_with(model), "rows": self.now["rows"]})
                 self._show()
         finally:
             shutil.rmtree(folder, ignore_errors=True)
-        self._keep(model.key, code={"length": self.now["length"], "exam": CODE_EXAM, "rows": self.now["rows"]}, code_part=None)
+        self._keep(model.key, code={"length": self.now["length"], "exam": CODE_EXAM, "with": answers_with(model), "rows": self.now["rows"]}, code_part=None)
 
     def _solve(self, stop, model, language, name, folder, project):
         solve, text, cases = {**exercises.TASKS, **exercises.HARD, **expert.TASKS, **mending.TASKS}[name]

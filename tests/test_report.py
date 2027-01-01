@@ -1,16 +1,19 @@
 """The report for whoever helps: it holds what is needed, nothing that says who somebody is, and nothing of private mode."""
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
 import tests.helpers                                        # noqa: F401  (sets the import path)
 import config
 from harness import report
+from harness.files import CommandError
 from harness.models import ModelError
 from harness.private import PrivateRoom
 from harness.room import Room
@@ -20,6 +23,9 @@ import json, sys
 from pathlib import Path
 from main import Harness
 from harness.pages import PageResult, _Browser, _Tab
+from harness import report
+sent = []
+report.send = lambda text: sent.append(text) or 12
 box = Path(sys.argv[1])
 harness = Harness(box / "h.db", port=0)
 harness.store.set_settings({"toured": True, "simple": True})
@@ -39,7 +45,8 @@ said = {}
 try:
     tab.open(harness.centre.launch_address())
     until("Boolean(document.querySelector('.talk-main'))")
-    js("dispatchEvent(new ErrorEvent('error', { message: 'x is not a function', filename: 'http://a/js/talk.js', lineno: 7 }))")
+    js("dispatchEvent(new ErrorEvent('error', { message: 'x is not a function', filename: 'http://a/js/talk.js', lineno: 7 }))"); tab.pump(0.3)
+    said["offer"] = js("[...document.querySelectorAll('.toast')].map((t) => t.innerText).join(' ')")
     js("fetch('/api/talk-rename', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': %s }, body: '{}' })" % json.dumps(harness.centre.token)); tab.pump(0.4)
     js("import('/js/sheets.js').then((m) => m.settingsSheet())")
     until("[...document.querySelectorAll('#sheet button')].some((b) => b.textContent === 'Write one')")
@@ -51,6 +58,9 @@ try:
     js("navigator.clipboard.writeText = async (text) => { window.copied = text; }")
     js("(() => { const r = document.querySelector('.report'); r.value = 'Only this'; [...document.querySelectorAll('#sheet button')].find((b) => b.textContent === 'Copy it').click(); })()"); tab.pump(0.3)
     said["copied"] = js("window.copied")
+    said["before"] = len(sent)
+    js("[...document.querySelectorAll('#sheet button')].find((b) => b.textContent === 'Send it').click()"); tab.pump(0.5)
+    said["sent"], said["thanks"] = sent, js("document.querySelector('#sheet').innerText.includes('It arrived as report 12')")
 finally:
     browser.close()
     harness.stop()
@@ -101,6 +111,27 @@ class Report(unittest.TestCase):
         for word in (f"Curlicue {config.VERSION}", "Windows", "Memory:", "Graphics:", "llama.cpp is missing", "nothing that Curlicue noticed"):
             self.assertIn(word, text)
 
+    def test_it_is_sent_as_it_stands(self):
+        asked = []
+
+        def answer(request, timeout):
+            asked.append((request.full_url, request.get_method(), json.loads(request.data), dict(request.header_items())))
+            return io.BytesIO(b'{"number": 12}')
+        self.assertEqual(report.send("  What I did: pressed Draw  ", answer), 12)
+        self.assertEqual(asked, [(config.REPORT_URL, "POST", {"text": "What I did: pressed Draw", "version": config.VERSION}, {"Content-type": "application/json", "User-agent": "curlicue"})])
+        for bad in (None, 3, "", "short", "x" * 20_001):
+            with self.assertRaises(CommandError):
+                report.send(bad, answer)
+        self.assertEqual(len(asked), 1)
+
+        def refuses(*a, **k):
+            raise urllib.error.HTTPError("x", 429, "", {}, io.BytesIO(b'{"error": "Wait a minute."}'))
+        with self.assertRaisesRegex(CommandError, "Wait a minute"):
+            report.send("x" * 30, refuses)
+        for odd in (mock.Mock(side_effect=OSError), lambda *a, **k: io.BytesIO(b"<html>")):
+            with self.assertRaisesRegex(CommandError, "Are you online"):
+                report.send("x" * 30, odd)
+
     @unittest.skipUnless(config.EDGE.exists(), "needs Edge")
     def test_it_is_read_changed_and_copied(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as box:
@@ -114,6 +145,8 @@ class Report(unittest.TestCase):
         self.assertIn("x is not a function (talk.js:7)", said["text"])
         self.assertIn("talk-rename: KeyError", said["text"])
         self.assertEqual(said["copied"], "Only this")
+        self.assertIn("Something in Curlicue broke", said["offer"])
+        self.assertEqual((said["before"], said["sent"], said["thanks"]), (0, ["Only this"], True))      # nothing goes before Send is pressed
 
 
 if __name__ == "__main__":

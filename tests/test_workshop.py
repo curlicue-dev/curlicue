@@ -123,6 +123,23 @@ class Tuning(unittest.TestCase):
         self.assertEqual(Workshop().results[self.key]["quick"]["writing"], 40)
         self.assertLessEqual(max(parts), 1)
 
+    def test_an_earlier_result_holds_until_something_changes(self):
+        model, new = config.MODELS[self.key], lambda **more: mock.patch.dict(config.MODELS, {self.key: workshop.replace(config.MODELS[self.key], **more)})
+        with mock.patch.object(workshop.Shop, "beside", lambda path: {"helper": []}):
+            self.room.results = {self.key: {"quiz": {"with": workshop.answers_with(model)}, "tuned": {"with": workshop.runs_with(model)}}}
+            holds = lambda: (self.room.holds(self.key, "quiz"), self.room.holds(self.key, "tuned"))
+            self.assertEqual(holds(), (True, True))
+            with new(flags=(*model.flags, "--spec-type", "draft-simple")):                  # a predictor in use: the same answers, only sooner
+                self.assertEqual(holds(), (True, True))
+            with new(flags=(*model.flags, "-ctk", "q8_0")):
+                self.assertEqual(holds(), (False, True))
+            with mock.patch.object(workshop, "TUNER", 99):
+                self.assertEqual(holds(), (True, False))
+            with mock.patch.object(workshop.Shop, "beside", lambda path: {"helper": [Path("new-helper.gguf")]}):
+                self.assertEqual(holds(), (True, False))
+            self.room.results[self.key]["quiz"].pop("with")                                 # made before this was written down
+            self.assertEqual(holds(), (True, True))
+
     def test_strata_is_only_measured(self):
         """The same work with Strata, without anything, and with Strata again. Nothing is looked for, and nothing is changed."""
         kept, real = [], self.room.models.load

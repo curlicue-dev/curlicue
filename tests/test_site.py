@@ -93,6 +93,9 @@ class Website(unittest.TestCase):
         page = (config.PROJECT_DIR / "cloud" / "www" / "privacy.html").read_text("utf-8")
         self.assertIn("We count how often each page is opened", page)
         self.assertIn("how many phones are linked and used each day", page)
+        self.assertIn("press Send", page)
+        self.assertIn("We keep it for 90 days", page)
+        self.assertIn("KEPT = 90", (config.PROJECT_DIR / "cloud" / "reports.js").read_text("utf-8"))
         code = (config.PROJECT_DIR / "cloud" / "count.js").read_text("utf-8")
         self.assertNotRegex(code, r"(?i)cf-connecting-ip|cookie\b|request\.cf|referer")
 
@@ -125,7 +128,7 @@ class OnAScreen(unittest.TestCase):
         box = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(box.cleanup)
         site = cloud.build_site(Path(box.name) / "www")
-        for name, file in (("worker.js", "site-worker.js"), ("count.js", "count.js")):
+        for name, file in (("worker.js", "site-worker.js"), ("count.js", "count.js"), ("reports.js", "reports.js")):
             (site / name).write_text((config.PROJECT_DIR / "cloud" / file).read_text("utf-8"), "utf-8")
         house = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Files, directory=site))
         house.asked, house.handle_error = [], lambda *a: None
@@ -377,6 +380,21 @@ class OnAScreen(unittest.TestCase):
         self.assertEqual(js("(() => { const v = document.querySelector('#film video'); return [v.videoWidth, v.videoHeight, v.duration > 25 && v.duration < 35, v.error]; })()"), [1600, 1000, True, None])
         js("document.querySelector('#film button').click()")
         wait("!document.querySelector('#film').open && document.querySelector('#film video').paused", 10)
+        # a problem report: taken from the app only, kept first, and not lost when the mail fails
+        self.assertEqual([], js("""(async () => { const { takeReport } = await import("/reports.js"), wrong = [], asked = [], mails = []; let today = 0, free = true, broken = false;
+          const same = (name, a, b) => { if (JSON.stringify(a) !== JSON.stringify(b)) wrong.push([name, a]); };
+          const env = { REPORTS_TO: "us@example.org", REPORTS: { limit: async () => ({ success: free }) }, MAIL: { send: async (m) => { if (broken) throw new Error("no"); mails.push(m); } },
+            TOTALS: { prepare: (sql) => ({ bind: (...a) => ({ first: async () => { asked.push([sql.split(" ")[0], ...a]); return /COUNT/.test(sql) ? { n: today } : { id: 7 }; }, run: async () => { asked.push([sql.split(" ")[0], ...a]); } }) }) } };
+          const send = async (body, more = {}) => { const r = await takeReport({ method: "POST", headers: new Headers({ "Content-Type": "application/json" }), json: async () => JSON.parse(body), ...more }, env, 1e12); return [r.status, (await r.json()).number]; }, good = JSON.stringify({ text: "It broke when I pressed Draw.", version: "1.37.0" });
+          same("good", await send(good), [200, 7]); same("mail", [mails.length, mails[0].to, mails[0].subject, mails[0].text], [1, "us@example.org", "Report 7, version 1.37.0", "It broke when I pressed Draw."]);
+          same("kept", asked.map((a) => a[0]), ["SELECT", "DELETE", "INSERT", "UPDATE"]); same("old ones go", asked[1][1], 1e12 - 90 * 86400000);
+          broken = true; same("no mail", await send(good), [200, 7]); broken = false; mails.length = 0;
+          same("odd version", (await send(JSON.stringify({ text: "x".repeat(30), version: "1\\nBcc: a" })), mails[0].subject), "Report 7, version ?");
+          today = 50; mails.length = 0; same("many", [await send(good), mails.length], [[200, 7], 0]); today = 300; same("flood", await send(good), [503, null].slice(0, 1).concat(undefined)); today = 0;
+          free = false; same("too fast", (await send(good))[0], 429); free = true;
+          same("empty", (await send("{}"))[0], 400); same("no json", (await send("{"))[0], 400); same("long", (await send(JSON.stringify({ text: "x".repeat(20001) })))[0], 413);
+          same("get", (await send(good, { method: "GET" }))[0], 405); same("form", (await send(good, { headers: new Headers({ "Content-Type": "text/plain" }) }))[0], 415);
+          env.TOTALS = { prepare() { throw new Error("gone"); } }; same("no room", (await send(good))[0], 503); return wrong; })()"""))
         # what the server counts: visits of people to pages that are there, and a phone once a day
         self.assertEqual([], js("""(async () => { const { visit, phoneCame } = await import("/count.js"), wrong = [], browser = "Mozilla/5.0 (Windows NT 10.0) Chrome/140 Edg/140", day = 86400000, now = Date.UTC(2027, 0, 2, 12);
           const same = (name, a, b) => { if (JSON.stringify(a) !== JSON.stringify(b)) wrong.push([name, a]); }, ask = (ua, more = {}, method = "GET") => ({ method, headers: new Headers({ "User-Agent": ua, ...more }) });

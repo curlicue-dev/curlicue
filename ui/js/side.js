@@ -21,7 +21,7 @@ function stage() {
     const m = state.latest.model || { state: "empty" }, work = state.latest["working-on"], speed = state.latest.speed, busy = BUSY.includes(state.job?.state);
     const name = m.model && state.models[m.model]?.name;
     const rows = [];
-    if (m.state === "loading") rows.push(modelTag(m.model, name, "stage-name"), h("div", { class: "muted small" }, m.progress ? `Loading, ${Math.round(m.progress * 100)}%` : "Waiting for free memory"), h("div", { class: "bar", vars: { "--part": m.progress || 0.02 } }, h("i")));
+    if (m.state === "loading") rows.push(modelTag(m.model, name, "stage-name"), h("div", { class: "muted small" }, m.progress ? `Loading, ${Math.round(m.progress * 100)}%${m.left ? `, about ${Math.ceil(m.left)} s left` : ""}` : "Waiting for free memory"), h("div", { class: "bar", vars: { "--part": m.progress || 0.02 } }, h("i")));
     else if (m.state === "drawing") rows.push(modelTag(m.model, name, "stage-name"), h("div", { class: "muted small" }, `Drawing, step ${m.step} of ${m.steps}, ${m.seconds} s`), h("div", { class: "bar", vars: { "--part": m.step / m.steps } }, h("i")));
     else if (m.state === "ready") {
       rows.push(modelTag(m.model, name, "stage-name"), h("div", { class: "muted small" }, busy && work ? (work.model === m.model ? `Now ${ROLE[work.role] || work.role}` : "Changing model") : "Loaded, doing nothing"));

@@ -242,20 +242,23 @@ class Finder:
         return round(rest)
 
     def _next(self):
-        """The first steps of all models come before the slow ones."""
+        """The first steps of all models come before the slow ones. Then one model after the other, so that it can stay open from one test to the next."""
         items = [i for i in self.saved.get("models", []) if not i.get("failed")]
-        for wanted in STEPS:
+        open_steps = lambda item: [s for s in self._steps(item) if s not in item["done"]]
+        for wanted in ("get", "check", "guess"):
             for item in items:
-                if wanted in self._steps(item) and wanted not in item["done"]:
+                if wanted in open_steps(item):
                     return item, wanted
-        return None, ""
+        return next(((i, open_steps(i)[0]) for i in items if open_steps(i)), (None, ""))
 
     def turn(self):
         """Does the next step, if it is time for it. True: another one may follow at once."""
         if self.saved["state"] != "on":
+            self.workshop.let_go()
             return False
         item, step = self._next()
         if not item:
+            self.workshop.let_go()
             self._choose()
             return False
         if step == "get":
@@ -265,12 +268,16 @@ class Finder:
         if step == "strata":
             return self._second(item)
         if self._known(item["key"], step) and not (step == "tune" and item.get("anew")):
+            item.setdefault("before", []).append(step)           # an earlier test still holds
             return self._tick_off(item, step)
         waits = self._waits_for("first" if item.get("engine") and step == "check" else step)      # its first start takes long, so nobody should be at the computer
         if waits != self.waits:
             self.waits = waits
             self._changed()
-        return False if waits else self._run(item, step)
+        if waits:
+            self.workshop.let_go()
+            return False
+        return self._run(item, step)
 
     def _waits_for(self, step):
         if self.busy() or self.shop.load["state"] in ("running", "checking") and step != "check":
@@ -284,9 +291,9 @@ class Finder:
         had = self.workshop.results.get(key, {})
         if step in ("know", "code"):                             # only the same questions say who is better
             last = had.get(MODES[step][0]) or {}
-            return last.get("exam") == (EXAM if step == "know" else CODE_EXAM) and last.get("length") == MODES[step][1] and not (step == "know" and silent(last.get("rows")))
+            return last.get("exam") == (EXAM if step == "know" else CODE_EXAM) and last.get("length") == MODES[step][1] and not (step == "know" and silent(last.get("rows"))) and self.workshop.holds(key, MODES[step][0])
         if step == "tune":                                       # tuned by an older version: then nobody knows yet how it runs without any settings
-            return "plain" in (had.get("tuned") or {})
+            return "plain" in (had.get("tuned") or {}) and self.workshop.holds(key, "tuned")
         return bool(had.get("quick"))
 
     def _tick_off(self, item, step):
@@ -357,7 +364,8 @@ class Finder:
     def _run(self, item, step):
         mode, length = MODES[step]
         shop, self.doing = self.workshop, (item["key"], step)
-        shop.gives_way = True
+        shop.gives_way, rest = True, self._steps(item)
+        shop.stays = any(s not in item["done"] and s in ("know", "code") and not self._known(item["key"], s) for s in rest[rest.index(step) + 1:]) and step != "check"
         try:
             try:
                 shop.start(item["key"], mode, length)
@@ -438,7 +446,7 @@ class Finder:
             whole += sum(STEPS[s][1] for s in steps)
             over += sum(STEPS[s][1] for s in steps if s in item["done"] or item.get("failed"))
             rows.append({"key": item["key"], "name": item["name"], "failed": item.get("failed", ""), "big": bool(self.workshop.results.get(item["key"], {}).get("big")), "usable": "check" in item["done"],
-                         "missed": item.get("missed", {}).get("strata", ""), "steps": [{"id": s, "name": STEPS[s][0], "state": "done" if s in item["done"] else "now" if self.doing == (item["key"], s) or s == "get" and saved["state"] == "on" else "later"} for s in steps]})
+                         "missed": item.get("missed", {}).get("strata", ""), "before": item.get("before", []), "steps": [{"id": s, "name": STEPS[s][0], "state": "done" if s in item["done"] else "now" if self.doing == (item["key"], s) or s == "get" and saved["state"] == "on" else "later"} for s in steps]})
         _, step = self._next()
         rated = [self._row(i) for i in saved["models"] if not i.get("failed")] if saved["state"] == "done" else []      # chosen anew each time: a newer version may weigh them better
         found = {r["key"]: r for r in (self._row(i) for i in saved["models"] if i["key"] and "check" in i["done"])}

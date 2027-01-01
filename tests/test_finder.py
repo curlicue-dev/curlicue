@@ -59,9 +59,17 @@ class Bench:
         self.results, self.now, self.ran = {}, {}, []
         self.working = self.pushed = self.gives_way = False
         self.how, self.bad, self.hold = "", set(), None
+        self.stays, self.stale, self.stayed, self.freed = False, set(), [], 0
+
+    def holds(self, key, what):
+        return (key, what) not in self.stale
+
+    def let_go(self):
+        self.freed += 1
 
     def start(self, key, mode, length):
         self.ran.append((key, mode))
+        self.stayed.append(self.stays)
         self.working, self.pushed, self.how = True, False, ""
         if self.hold is None:
             self.finish(key, mode)
@@ -129,8 +137,23 @@ class FinderTests(Ready):
         self.finder.start("all", get=False)
         self.run_all()
         self.assertEqual(self.shop.asked, [])
-        self.assertEqual(self.bench.ran, [("b", "quick"), ("b", "setup"), ("a", "quiz"), ("b", "quiz"), ("a", "code"), ("b", "code")])
+        self.assertEqual(self.bench.ran, [("b", "quick"), ("a", "quiz"), ("a", "code"), ("b", "setup"), ("b", "quiz"), ("b", "code")])
+        self.assertEqual(self.bench.stayed, [False, True, False, True, True, False])      # it stays open from one test to the next, and not after the last
+        self.assertTrue(self.bench.freed)
         self.assertEqual((self.finder.view()["state"], self.finder.view()["found"]["a"]["programs"]), ("done", 8))
+
+    def test_only_what_changed_is_tested_again(self):
+        self.models.update({k: (k.upper(), Path(f"{k}/{k}.gguf")) for k in "ab"})
+        for key in "ab":
+            for mode in ("quick", "setup", "quiz", "code"):
+                self.bench.finish(key, mode)
+        self.bench.stale = {("a", "tuned"), ("b", "quiz")}                                  # a has a new helper, b other settings that change its answers
+        self.finder.start("all", get=False, keys=["a", "b"])
+        for _ in range(20):
+            self.bench.stale -= {(k, {"setup": "tuned"}.get(m, m)) for k, m in self.bench.ran}
+            self.finder.turn()
+        self.assertEqual(self.bench.ran, [("a", "setup"), ("b", "quiz")])
+        self.assertEqual([m["before"] for m in self.finder.view()["models"]], [["check", "know", "code"], ["check", "tune", "code"]])
 
     def test_the_time_that_is_left(self):
         self.models.update({k: (k.upper(), Path(f"{k}/{k}.gguf")) for k in "abc"})
@@ -211,7 +234,7 @@ class FinderTests(Ready):
         self.bench.results.update(a=dict(old), b=dict(old))
         self.finder.start("all", get=False)
         self.run_all()
-        self.assertEqual(self.bench.ran, [("a", "quiz"), ("b", "quiz"), ("a", "code"), ("b", "code")])      # speed and settings are still true
+        self.assertEqual(self.bench.ran, [("a", "quiz"), ("a", "code"), ("b", "quiz"), ("b", "code")])      # speed and settings are still true
         self.assertEqual(self.fresh().saved["state"], "done")
         del self.finder.saved["exam"]                            # a choice that an older version made
         self.finder._changed()

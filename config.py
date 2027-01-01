@@ -130,6 +130,7 @@ WINDOW_DATA = DATA_DIR / "window"
 
 # ---------------------------------------------------------------- network
 HOST = "127.0.0.1"
+REPORT_URL = "https://curlicue.dev/report"       # where a problem report goes when the user presses Send
 GUI_PORT = 8095
 PHONE_SERVER = os.environ.get("CURLICUE_PHONE", "https://curlicue-phone.curlicue.workers.dev")          # where the phone and this PC meet, see harness/phone.py
 PICTURES_PORT = 8096

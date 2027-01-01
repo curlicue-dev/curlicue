@@ -1,17 +1,21 @@
-"""A report for whoever helps when something does not work. It is only written when the user asks for it, shown in full, and sent by nobody but the user.
+"""A report for whoever helps when something does not work. It is only written when the user asks for it, shown in full, and sent only when the user presses Send.
 It holds what the computer is made of, and what went wrong lately. No chats, no folders, no names of people, and nothing of private mode."""
 import collections
 import getpass
+import json
 import os
 import platform
 import re
 import subprocess
 import time
+import urllib.error
+import urllib.request
 import winreg
 from pathlib import Path
 
 import config
 from harness import monitor
+from harness.files import CommandError
 
 SAID = collections.deque(maxlen=10)                              # what went wrong since the app was opened, only in memory
 BAD = re.compile(r"\b(error|failed|failure|lost|abort\w*|exception|assert\w*|out of memory|unable|cannot|not supported|invalid)\b", re.I)
@@ -99,3 +103,24 @@ def write(results=()):
     if logs:
         rows += ["", "Last errors in the logs:"] + [f"- {line}" for line in logs]
     return clean("\n".join(rows))
+
+
+def send(text, open_=urllib.request.urlopen):
+    """What the user read and changed, as it stands there. Gives the number of the report."""
+    text = text.strip() if isinstance(text, str) else ""
+    if len(text) < 20:
+        raise CommandError("The report is empty.")
+    if len(text) > 20_000:
+        raise CommandError("The report is too long. Take something out.")
+    asked = urllib.request.Request(config.REPORT_URL, json.dumps({"text": text, "version": config.VERSION}).encode(), {"Content-Type": "application/json", "User-Agent": "curlicue"}, method="POST")
+    try:
+        with open_(asked, timeout=20) as reply:
+            return int(json.loads(reply.read(2000))["number"])
+    except urllib.error.HTTPError as error:
+        try:
+            why = str(json.loads(error.read(2000))["error"])[:200]
+        except (ValueError, KeyError, TypeError, OSError):
+            why = "The report was not taken. Try again later."
+        raise CommandError(why) from None
+    except (OSError, ValueError, KeyError, TypeError):
+        raise CommandError("The report could not be sent. Are you online? You can copy it instead.") from None

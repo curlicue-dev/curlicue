@@ -46,6 +46,12 @@ export function settingsSheet() {
   const SAID = { current: "This is the newest.", ready: "A new version is ready. It is installed when you open the app again.", none: "No version is published online yet.", off: "This copy cannot update itself." };
   function tellVersion(now) { look.hidden = !now.possible; version.textContent = [`Version ${now.number}${now.version ? ` of ${now.version}` : ""}.`, now.problem || SAID[now.possible ? now.state : "off"]].filter(Boolean).join(" "); }
   get("update").then(tellVersion).catch(() => {});
+  const copilot = h("div", { hidden: true }), tellCopilot = (k) => {
+    copilot.hidden = !k.there;
+    copilot.replaceChildren(row("Copilot key", k.taken ? "Another program uses this shortcut, so the key can't open Curlicue just now" : k.restart ? "Restart Windows once, then the key opens Curlicue" : k.on ? "If your keyboard has one, it opens Curlicue while Curlicue is running. Switch this off before you remove Curlicue"
+      : "If your keyboard has one, it can open Curlicue instead. Windows asks for permission, and it works after a restart", h("input", { type: "checkbox", role: "switch", class: "switch", checked: k.on, "aria-label": "Copilot key", onchange: async (e) => { e.target.disabled = true; tellCopilot(await post("copilot", { on: e.target.checked }) || k); } })));
+  };
+  get("copilot").then(tellCopilot).catch(() => {});
   const syncState = h("div", { class: "muted small" }), tellSync = () => { syncState.textContent = syncWords(); };
   tellSync();
   watching = tellSync;
@@ -53,7 +59,7 @@ export function settingsSheet() {
     row("New versions", version, look),
     row("What is new", "What the last versions brought", h("button", { onclick: async () => (await import("./news.js")).newsSheet() }, "Read")),
     row("Tour", "What is where, in a minute", h("button", { onclick: () => welcome() }, "Show me")),
-    row("Something not working?", "Write a report for whoever helps you. You read it first, and nothing is sent", h("button", { onclick: () => reportSheet() }, "Write one")),
+    row("Something not working?", "Write a report. You read it first, and it is only sent if you press Send", h("button", { onclick: () => reportSheet() }, "Write one")),
     toggle("updates", "Look for new versions by itself", "Now and then, online. A new version is tried out first and installed when you open the app.")];
   showSheet("Settings", [
     row("How much Curlicue shows", all ? "Everything: Agent, tests, all numbers and all settings" : "Only what most people need. Advanced brings Agent, tests and all settings", viewPicker(async (on) => { if (await post("settings", { simple: on })) { state.settings.simple = on; settingsSheet(); } }).node),
@@ -62,6 +68,7 @@ export function settingsSheet() {
     all && row("Connectors", "Tools of other services and programs, for Chat (MCP)", h("button", { onclick: async () => (await import("./connectors.js")).connectorSheet() }, "Open")),
     all && known,
     toggle("anywhere", "Ask from any program", "Mark text anywhere, hold Ctrl and press C twice, quickly. It opens here, and you say what to do with it. Nothing is read on a single copy."),
+    copilot,
     all && row("Persistence", "How many times a step is tried before it is given up", persistence),
     toggle("toys", "Toys while you wait", "A chat shows a toy while the model works. Off, the squirrel draws itself."),
     all && thinks,
@@ -77,11 +84,13 @@ export function settingsSheet() {
 
 /** What is known about a problem, to read, to shorten and to copy. */
 export async function reportSheet() {
-  const box = h("textarea", { class: "mono small report", rows: 16, spellcheck: "false", "aria-label": "The report", disabled: true, value: "Looking at this computer…" }), take = h("button", { class: "main", disabled: true, onclick: () => copy(box.value) }, icon("copy"), "Copy it");
-  showSheet("A report", [h("p", { class: "muted" }, "This is all that is in it: no chats, and no folders. Say in the first line what you did and what happened. Take out what you don't want to show."), box,
-    h("div", { class: "row wrap" }, take, h("a", { class: "small", href: "https://github.com/curlicue-dev/curlicue/issues", target: "_blank", rel: "noreferrer" }, "Problems that others reported"))]);
+  const box = h("textarea", { class: "mono small report", rows: 16, spellcheck: "false", "aria-label": "The report", disabled: true, value: "Looking at this computer…" }), take = h("button", { disabled: true, onclick: () => copy(box.value) }, icon("copy"), "Copy it");
+  const send = h("button", { class: "main", disabled: true, onclick: async () => { send.disabled = true; const done = await post("send-report", { text: box.value }); if (done) end.replaceChildren(h("p", {}, icon("check"), ` Thank you. It arrived as report ${done.number}.`)); else send.disabled = false; } }, icon("send"), "Send it"), end = h("div", { class: "row wrap" });
+  showSheet("A report", [h("p", { class: "muted" }, "This is all that is in it: no chats, and no folders. Say in the first line what you did and what happened. Take out what you don't want to show. Send it, and it goes to the makers of Curlicue, who delete it after 90 days. If you would like an answer, write your email address into it."), box,
+    end]);
+  end.append(send, take, h("a", { class: "small", href: "https://github.com/curlicue-dev/curlicue/issues", target: "_blank", rel: "noreferrer" }, "Problems that others reported"));
   let text; try { text = (await get("report")).text; } catch (error) { text = `The report could not be written: ${error.message}`; }
-  box.value = ["What I did, and what happened: ", "", text, ...(slips.length ? ["", "Mistakes in the window:", ...slips.map((s) => `- ${s}`)] : [])].join("\n"); box.disabled = take.disabled = false; box.focus(); box.setSelectionRange(31, 31);
+  box.value = ["What I did, and what happened: ", "", text, ...(slips.length ? ["", "Mistakes in the window:", ...slips.map((s) => `- ${s}`)] : [])].join("\n"); box.disabled = take.disabled = send.disabled = false; box.focus(); box.setSelectionRange(31, 31);
 }
 
 let watching = null;
