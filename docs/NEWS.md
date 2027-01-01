@@ -2,6 +2,13 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.43.0
+
+### Better
+
+- **The model search finds many more models.** Under Chat it left out every model that can also see pictures, and today that is most of them.
+- **Strata is offered only for models that it can run.** Before, it was offered for any model too big for the graphics card.
+
 ## 1.42.0
 
 ### New

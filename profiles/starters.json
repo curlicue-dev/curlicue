@@ -1326,5 +1326,9 @@
    ]
   }
  ],
+ "strata": {
+  "kinds": ["qwen4exp", "qwen35moe", "nemochonk", "hy_v4_next_dfly", "deepseek41", "muse-glimmer", "bailingmoe3", "inkling2_loop"],
+  "files": "qwen.?4.?35b|qwen.?3\\.8.?flash|qwen.?3\\.6.?35b|ornith.?1\\.5.?35b|nemochonk|hy.?4\\.1|deepseek.?v4\\.1|muse.?glimmer|ling.?3\\.2|inkling.?2"
+ },
  "beside": "qwen.?(?:2\\.?5|3).?(?:vl|\\d+b)|mistral|gemma"
 }

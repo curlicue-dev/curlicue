@@ -1,6 +1,7 @@
 """Strata, a second engine for models with experts that are too big for the graphics card (github.com/Niko1221/Strata). Optional: whoever wants it installs it, and links a model with it.
 Its server talks like llama-server, with these differences: a launcher starts it and ends, it knows no grammars of ours, and it cannot count tokens for us.
 It runs under a name of its own, so a Strata that somebody uses beside Curlicue is left alone."""
+import functools
 import http.client
 import json
 import os
@@ -11,6 +12,7 @@ import time
 from pathlib import Path
 
 import config
+from harness import gguf
 
 KEY, NAME = "CURLICUE_STRATA_KEY", "Curlicue"
 NO_WINDOW, LOADING = 0x08000000, 6                               # the launcher ends with 6 when the model is not ready yet
@@ -20,6 +22,32 @@ LOUD = ("STRATA_ROUTE_PRIOR", "STRATA_ROUTE_RESIDENT", "STRATA_ROUTE_RESIDENT_MT
 HOME = config.APPS_DIR / "strata"                                # the one that Curlicue installs (strata_store.py), with its engines
 ODD = re.compile(r'["&|<>^%!\r\n]')                              # strata.cmd is read by cmd, which takes these for orders
 EFFORTS = ("low", "medium", "high")
+
+
+@functools.lru_cache(400)
+def _runs(path, *_):
+    try:
+        return gguf.facts(path)["kind"] in _known()["kinds"]
+    except (OSError, ValueError):
+        return False
+
+
+@functools.cache
+def _known():
+    return json.loads((config.PROJECT_DIR / "profiles" / "starters.json").read_text("utf-8"))["strata"]
+
+
+def runs(path):
+    """Is this file of a kind that Strata has an engine for? Any other one would only end in an error."""
+    try:
+        return _runs(str(path), *Path(path).stat()[6:9:2])
+    except OSError:
+        return False
+
+
+def may_run(name):
+    """The same for a file that is not here yet, by its name."""
+    return bool(re.search(_known()["files"], name, re.I))
 
 
 def ours():

@@ -282,6 +282,15 @@ class Hub(Base):
                 thread.join(30)
         return self.shop.load
 
+    def test_a_search_finds_what_sees_pictures_too(self):
+        """Most models to chat with do, and are filed under that. What draws or only listens is left out."""
+        rows = [{"id": f"maker/{i}", "pipeline_tag": tag} for i, tag in enumerate(("text-generation", "image-text-to-text", None, "text-to-image", "feature-extraction"))]
+        with mock.patch.object(self.shop, "_ask", return_value=rows) as asked:
+            self.assertEqual([(r["repo"], r["sees"]) for r in self.shop.search("big 35b")["found"]], [("maker/0", False), ("maker/1", True), ("maker/2", False)])
+            self.assertNotIn("pipeline_tag", asked.call_args.kwargs)
+            self.shop.search("big 35b", "sees")
+            self.assertEqual(asked.call_args.kwargs["pipeline_tag"], "image-text-to-text")
+
     def test_a_repository(self):
         found = self.shop.files("maker/Big-GGUF")
         self.assertEqual(([m["quant"] for m in found["models"]], found["models"][0]["best"], len(found["eyes"]), found["helpers"]), (["Q4_K_M"], True, 1, []))

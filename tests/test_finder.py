@@ -499,7 +499,7 @@ class WithStrata(Ready):
             return new
         self.shop.with_strata = with_strata
         for patch in (mock.patch.object(finder_module.config, "MODELS", self.linked), mock.patch.object(finder_module.strata, "program", lambda: Path("strata.cmd") if self.here else None),
-                      mock.patch.object(monitor, "own_card", lambda: 2000), mock.patch.object(Finder, "_experts", lambda _, key: key != "b")):
+                      mock.patch.object(monitor, "own_card", lambda: 2000), mock.patch.object(Finder, "_experts", lambda _, key: key != "b"), mock.patch.object(finder_module.strata, "runs", lambda path: path.name != "c.gguf")):
             patch.start()
             self.addCleanup(patch.stop)
         self.finder = Finder(self.shop, self.bench, self.said.append, lambda: self.occupied, self.file, self.store)
@@ -508,6 +508,8 @@ class WithStrata(Ready):
 
     def test_it_is_offered_only_where_it_can_help(self):
         self.assertEqual(self.finder.offer()["strata"]["for"], ["a"])
+        self.models["c"], self.linked["c"] = ("C", Path("c.gguf")), SimpleNamespace(name="C", engine="", path=Path("c.gguf"))
+        self.assertEqual(self.finder.offer()["strata"]["for"], ["a"], "not a kind that it has an engine for")
         with mock.patch.object(monitor, "own_card", lambda: 24000):
             self.assertEqual(self.finder.offer()["strata"]["for"], [])
 

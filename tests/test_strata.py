@@ -168,6 +168,16 @@ class WithStrata(unittest.TestCase):
             room.models.unload()
         self.assertTrue(self.gone())
 
+    def test_which_kinds_it_runs(self):
+        from tests.test_shop import model_file
+        known = json.loads((config.PROJECT_DIR / "profiles" / "starters.json").read_text("utf-8"))["strata"]["kinds"][0]
+        for kind, right in ((known, True), ("somethingelse", False)):
+            file = self.box / f"{kind}.gguf"
+            file.write_bytes(model_file(kind))
+            self.assertEqual(strata.runs(file), right)
+        (self.box / "broken.gguf").write_bytes(b"no")
+        self.assertEqual([strata.runs(self.box / n) for n in ("broken.gguf", "missing.gguf")], [False, False])
+
     def test_linking_and_private_mode(self):
         from harness.private import PrivateRoom
         from harness.shop import Shop

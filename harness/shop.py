@@ -23,7 +23,8 @@ from harness import gguf, monitor, strata, trust
 from harness.files import CommandError, inside, real
 
 HUB = "https://huggingface.co"
-KINDS = {"chat": {"pipeline_tag": "text-generation"}, "code": {"search": "coder"}, "sees": {"pipeline_tag": "image-text-to-text"}}
+KINDS = {"chat": {}, "code": {"search": "coder"}, "sees": {"pipeline_tag": "image-text-to-text"}}
+TALKS = (None, "text-generation", "image-text-to-text", "any-to-any", "audio-text-to-text", "video-text-to-text", "visual-question-answering", "image-to-text")
 DRAWS = {"pictures": ("text-to-image", "image-to-image"), "videos": ("text-to-video", "image-to-video")}
 BESIDES = re.compile(r"mmproj|(?:^|[-_.])(?:vae|ae|te|clip|text|umt5|t5|encoder|projector|connectors?|lora|upscaler)(?=[-_.]|$)|encoder", re.I)      # what lies beside a picture model and does not draw
 ADULT = re.compile(r"nsfw|porn|hentai|xxx|sexy|nude|uncensored|ablit|heretic|erotic|10eros|biglove", re.I)
@@ -144,12 +145,14 @@ class Shop:
             return {"repo": repo}
         if kind in DRAWS:
             return {"found": self._painters_online(words, kind, order)}
-        query = {"filter": "gguf", "limit": 40, "sort": order if order in ("trendingScore", "downloads", "createdAt", "likes") else "trendingScore",
+        query = {"filter": "gguf", "limit": 60, "sort": order if order in ("trendingScore", "downloads", "createdAt", "likes") else "trendingScore",
                  "expand[]": ["downloads", "likes", "gated", "createdAt", "tags", "gguf", "pipeline_tag"], **KINDS.get(kind, {})}
         if words:
             query["search"] = words
         rows = []
         for r in self._ask("models", **query):
+            if r.get("pipeline_tag") not in TALKS:               # most models to chat with see pictures too, and are filed under that
+                continue
             tags, inside = r.get("tags") or [], r.get("gguf") or {}
             rows.append({"repo": r["id"], "downloads": r.get("downloads", 0), "likes": r.get("likes", 0), "gated": bool(r.get("gated")), "created": str(r.get("createdAt", ""))[:10],
                          "context": inside.get("context_length", 0), "sees": r.get("pipeline_tag") == "image-text-to-text", "licence": next((t[8:] for t in tags if t.startswith("license:")), "")})
@@ -1111,16 +1114,16 @@ class Shop:
     def view(self, results):
         saved, (room, own) = config.linked(), monitor.model_room()
         roles = {**{role: getattr(config, name) for role, name in ROLES.items()}, **saved.get("roles", {})} if not config.NO_MODELS else dict(saved.get("roles", {}))
-        rows = []
+        rows, place = [], strata.program()
         for private, models in ((False, {} if config.NO_MODELS else config.MODELS), (True, config.PRIVATE_MODELS)):
             for key, m in models.items():
                 ready = m.path.exists()
                 rows.append({"key": key, "name": m.name, "file": str(m.path), "mb": round(self.size_of(m.path)) if ready else 0, "context": m.context, "sees": m.mmproj is not None, "thinks": m.can_think, "ready": ready, "predictor": self.predictor(m.path) if ready else "",
-                             "private": private, "engine": m.engine, "mine": key in saved.get("models", {}), "tuned": key in saved.get("tuned", {}), "flags": list(m.flags), "program": str(m.program or config.LLAMA_SERVER), "roles": [r for r, k in roles.items() if k == key], "results": results.get(key)})
+                             "private": private, "engine": m.engine, "strata": bool(ready and not m.engine and place and strata.runs(m.path)), "mine": key in saved.get("models", {}), "tuned": key in saved.get("tuned", {}), "flags": list(m.flags), "program": str(m.program or config.LLAMA_SERVER), "roles": [r for r, k in roles.items() if k == key], "results": results.get(key)})
         waiting = [{"key": k, "name": t["name"], "file": t["path"], "mb": round(self.size_of(t["path"])), "context": t["context"], "sees": "mmproj" in t, "thinks": t["can_think"], "ready": True, "private": False, "mine": True,
                     "tuned": k in saved.get("tuned", {}), "predictor": self.predictor(t["path"]), "flags": t["flags"], "program": str(config.LLAMA_SERVER), "roles": [], "results": results.get(k)} for k, t in saved.get("models", {}).items() if config.NO_MODELS]
         running = {role: getattr(config, name) for role, name in ROLES.items()}
-        return {"strata": strata.program() is not None, "models": rows + waiting, "loose": self.loose(rows + waiting), "load": self.load, "pictures": self._painters(), "waiting": [{"id": self._id(i), "repo": i["repo"], "title": i.get("title", "")} for i in self.waiting],
+        return {"strata": place is not None, "models": rows + waiting, "loose": self.loose(rows + waiting), "load": self.load, "pictures": self._painters(), "waiting": [{"id": self._id(i), "repo": i["repo"], "title": i.get("title", "")} for i in self.waiting],
                 "unfinished": [{"id": self._id(i), "repo": i["repo"], "title": i.get("title", ""), "have": self._have(i), "problem": i.get("problem", ""), "lost": bool(i.get("lost"))} for i in self.unfinished], "room": round(room), "own": own, "chips": [name for name, _ in monitor.graphics()], "program": config.LLAMA_SERVER.exists(),
                 "folders": self.folders(), "restart": bool(waiting) or any(running.get(role) != key for role, key in saved.get("roles", {}).items())}
 
