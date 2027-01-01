@@ -151,8 +151,8 @@ function blackjackToy(w, tall) {
 
 // ---------------------------------------------------------------- poker
 function pokerToy(w, tall) {
-  const u = Math.min(w / 860, tall / 560), cw = Math.min(w / 13, tall * 0.125), ch = cw * 1.42, look = cardLooks(cw, ch, Math.min(2.5, Math.max(1.2, 1200 / tall))), fly = flights(look, cw, ch), z = clamp(16 * u, 11.5, 23), keys = buttons(z), felt = table(w, tall, ["#3d5a6c", "#253a48"], 0, -tall * 0.05, w * 0.8, tall * 0.7), record = scores("poker"), bits = sparks(), r = clamp(tall * 0.062, 17, 40);
-  const seats = [{ x: 0, y: tall * 0.225, cx: 0, cy: tall * 0.225 }, { x: -w * 0.435, y: -tall * 0.06, cx: -w * 0.29, cy: -tall * 0.05 }, { x: -w * 0.13, y: -tall * 0.415, cx: 0, cy: -tall * 0.315 }, { x: w * 0.435, y: -tall * 0.06, cx: w * 0.29, cy: -tall * 0.05 }], who = ["You", "Fox", "Owl", "Hedgehog"], bold = [0.5, 0.95, 0.15, 0.5], under = tall / 2 - z * 1.4, middle = -tall * 0.075;
+  const u = Math.min(w / 860, tall / 560), cw = Math.min(w / 13, tall * 0.125), ch = cw * 1.42, look = cardLooks(cw, ch, Math.min(2.5, Math.max(1.2, 1200 / tall))), fly = flights(look, cw, ch), z = clamp(16 * u, 11.5, 23), keys = buttons(z), felt = table(w, tall, ["#3d5a6c", "#253a48"], 0, -tall * 0.05, w * 0.8, tall * 0.7), record = scores("poker"), bits = sparks(), r = clamp(Math.min(tall * 0.062, w * 0.08), 17, 40), side = Math.min(w * 0.435, w / 2 - r * 1.3);
+  const seats = [{ x: 0, y: tall * 0.225, cx: 0, cy: tall * 0.225 }, { x: -side, y: -tall * 0.06, cx: -w * 0.29, cy: -tall * 0.05 }, { x: -w * 0.13, y: -tall * 0.415, cx: 0, cy: -tall * 0.315 }, { x: side, y: -tall * 0.06, cx: w * 0.29, cy: -tall * 0.05 }], who = ["You", "Fox", "Owl", "Hedgehog"], bold = [0.5, 0.95, 0.15, 0.5], under = tall / 2 - z * 1.4, middle = -tall * 0.075;
   let mine = false, game, hold = [], board = [], clock = 0, notes = [], shown = false, words = "", best = false, lost = false;
   const note = (i, text) => { notes[i] = { text, life: 1.7 }; };
   function start() {
@@ -240,8 +240,8 @@ function leafLooks(cw, ch, sharp) {
   };
 }
 function lastleafToy(w, tall) {
-  const u = Math.min(w / 860, tall / 560), cw = Math.min(w / 9.5, tall * 0.168), ch = cw * 1.45, look = leafLooks(cw, ch, Math.min(2.2, Math.max(1.1, 1100 / tall))), fly = flights(look, cw, ch), z = clamp(16 * u, 11.5, 23), keys = buttons(z), felt = table(w, tall, ["#6a5442", "#46372c"], 0, -tall * 0.075, w * 0.82, tall * 0.62), record = scores("lastleaf"), bits = sparks(), r = clamp(tall * 0.06, 17, 40);
-  const seats = [{ x: 0, y: tall / 2 - ch * 0.62 }, { x: -w * 0.44, y: -tall * 0.08 }, { x: 0, y: -tall * 0.425 }, { x: w * 0.44, y: -tall * 0.08 }], who = ["You", "Fox", "Owl", "Hedgehog"], stock = [-cw * 0.72, -tall * 0.085], pile = [cw * 0.72, -tall * 0.085];
+  const u = Math.min(w / 860, tall / 560), cw = Math.min(w / 9.5, tall * 0.168), ch = cw * 1.45, look = leafLooks(cw, ch, Math.min(2.2, Math.max(1.1, 1100 / tall))), fly = flights(look, cw, ch), z = clamp(16 * u, 11.5, 23), keys = buttons(z), felt = table(w, tall, ["#6a5442", "#46372c"], 0, -tall * 0.075, w * 0.82, tall * 0.62), record = scores("lastleaf"), bits = sparks(), r = clamp(Math.min(tall * 0.06, w * 0.08), 17, 40), side = Math.min(w * 0.44, w / 2 - r * 1.3);
+  const seats = [{ x: 0, y: tall / 2 - ch * 0.62 }, { x: -side, y: -tall * 0.08 }, { x: 0, y: -tall * 0.425 }, { x: side, y: -tall * 0.08 }], who = ["You", "Fox", "Owl", "Hedgehog"], stock = [-cw * 0.72, -tall * 0.085], pile = [cw * 0.72, -tall * 0.085];
   let mine = false, game, look2 = new Map(), clock = 0, asks = null, notes = [], ended = false, wins = 0, best = false, spin = 0, under = [], words = "";
   const note = (i, text) => { notes[i] = { text, life: 1.6 }; }, of = (c) => look2.get(c), order = (c) => (c.leaf < 0 ? 9 : c.leaf) * 20 + c.n;
   function place() {

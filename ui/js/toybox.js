@@ -127,6 +127,11 @@ export const inked = (make, fine = 1) => (w, tall) => {
 
 const nothing = () => {}, shine = { addColorStop: nothing }, blank = new Proxy({}, { get: (own, name) => (name in own ? own[name] : name === "getTransform" ? () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }) : name === "measureText" ? () => ({ width: 0 }) : /^create/.test(String(name)) ? () => shine : nothing), set: (own, name, value) => { own[name] = value; return true; } });
 /** Lets a toy live a few extra steps without drawing them, for fast forward. Stops after 9 ms, so that it never gets slow instead. */
+/** A toy whose size follows from its height would be cut at the sides of an upright phone. It gets a stage that is at most `most` times as high as wide, in the middle. film: nothing is drawn outside of it. */
+export const narrow = (make, most, film = false) => (w, tall) => {
+  const high = Math.min(tall, w * most), toy = make(w, high); if (!film || high === tall) return toy;
+  const draw = toy.frame; toy.frame = (pen, dt, seen) => { pen.save(); pen.beginPath(); pen.rect(-w / 2, -high / 2, w, high); pen.clip(); draw.call(toy, pen, dt, seen); pen.restore(); }; return toy;
+};
 export function hurry(toy, times, dt, seen) { const until = performance.now() + 9; for (let k = 1; k < times && performance.now() < until; k++) toy.frame(blank, dt, seen); }
 export const SPEEDS = [1, 2, 4, 8];
 

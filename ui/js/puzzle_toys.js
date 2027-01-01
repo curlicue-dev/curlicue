@@ -17,7 +17,7 @@ export function marks(guess, word) {
 }
 const KEYS = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
 function curldleToy(w, tall) {
-  const N = 5, TRIES = 7, wide = w > tall * 1.75, head = clamp(tall * 0.07, 18, 34), S = wide ? Math.min((tall - head - 14) / TRIES, w * 0.42 / N) : Math.min((tall * 0.66 - head) / TRIES, w * 0.9 / N), kw = wide ? w * 0.5 : Math.min(w * 0.94, tall * 0.98), K = Math.min(kw / 10, wide ? tall * 0.15 : tall * 0.085), gx = wide ? -w * 0.25 : 0, kx = wide ? w * 0.225 : 0, top = -tall / 2 + head, ky = wide ? -K * 1.1 : tall / 2 - K * 3.35 - 6;
+  const N = 5, TRIES = 7, wide = w > tall * 1.75, head = clamp(tall * 0.07, 18, 34), S = wide ? Math.min((tall - head - 14) / TRIES, w * 0.42 / N) : Math.min((tall * 0.66 - head) / TRIES, w * 0.9 / N), kw = wide ? w * 0.5 : Math.min(w * 0.94, tall * 0.98), K = Math.min(kw / 10, wide ? tall * 0.15 : Math.min(tall * 0.085, (w / 2 - 6) / 5.4)), gx = wide ? -w * 0.25 : 0, kx = wide ? w * 0.225 : 0, top = -tall / 2 + head, ky = wide ? -K * 1.1 : tall / 2 - K * 3.35 - 6;
   const record = scores("curldle"), bits = sparks(); let word, rows, now, clock, state, mine = false, streak = 0, shake = 0, known, best = false, wait = 1, note = "", noted = 0, demo = "";
   const begin = () => { word = any(FIVE); rows = []; now = ""; clock = 9; state = "guess"; known = {}; best = false; wait = 1; note = ""; }; begin();
   const at = (r, c) => [gx + (c - (N - 1) / 2) * S, top + (r + 0.5) * S], turned = (c) => clamp((clock - c * 0.16) / 0.32, 0, 1);

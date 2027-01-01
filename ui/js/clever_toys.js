@@ -1,5 +1,5 @@
 // Ten toys that play by themselves: games, puzzles and music. How a toy works is told at the top of toys.js.
-import { any, between, cells, COLOURS, disc, rgb, sparks, ball, ink, streak, scores } from "./toybox.js";
+import { any, between, cells, COLOURS, disc, rgb, sparks, ball, ink, streak, scores, narrow } from "./toybox.js";
 import { sfx } from "./sound.js";
 
 const PIECES = [[[0, 0], [1, 0], [2, 0], [3, 0]], [[0, 0], [1, 0], [0, 1], [1, 1]], [[0, 0], [1, 0], [2, 0], [1, 1]], [[1, 0], [2, 0], [0, 1], [1, 1]], [[0, 0], [1, 0], [1, 1], [2, 1]], [[0, 0], [1, 0], [2, 0], [0, 1]], [[0, 0], [1, 0], [2, 0], [2, 1]]];
@@ -256,7 +256,7 @@ function ferroToy(w, tall) {
 }
 
 export const CLEVER = {
-  tetris: { name: "Tetris", hint: "It plays by itself. Click a board to play your own game: then a click turns the piece, a right click drops it.", make: tetrisToy },
+  tetris: { name: "Tetris", hint: "It plays by itself. Click a board to play your own game: then a click turns the piece, a right click drops it.", make: narrow(tetrisToy, 1.46) },
   sandtetris: { name: "Sand Tetris", hint: "One colour from wall to wall disappears. Click a board to play your own game: then a click turns, a right click drops.", make: sandTetrisToy },
   snake: { name: "Snake", hint: "It never dies. Click to put the apple somewhere.", make: snakeToy },
   marimba: { name: "Marimba", hint: "Click for another ball. Run over the bars to play along.", make: marimbaToy },
@@ -264,13 +264,13 @@ export const CLEVER = {
   maze: { name: "Maze", hint: "Click to pour colour in from another spot.", make: mazeToy },
   ferro: { name: "Liquid magnet", hint: "The mouse is the magnet. Hold to pull harder, click for a shock.", make: ferroToy },
   life: { name: "Game of Life", hint: "Draw with the mouse. Click to plant a flower.", make: lifeToy },
-  spiro: { name: "Spirograph", hint: "Hold to draw faster. Click for a new pattern.", make: spiroToy },
+  spiro: { name: "Spirograph", hint: "Hold to draw faster. Click for a new pattern.", make: narrow(spiroToy, 1) },
 };
 
 /** Two wheels and a pen. */
 function spiroToy(w, tall) {
   const sharp = 1.6, side = tall * 0.96, sheet = document.createElement("canvas"); sheet.width = sheet.height = side * sharp; const line = sheet.getContext("2d"); line.setTransform(sharp, 0, 0, sharp, side * sharp / 2, side * sharp / 2); line.lineCap = "round"; let R, r, d, end, a, hue, wait = 0, fade = 1, copies = [];
-  const gcd = (x, y) => (y ? gcd(y, x % y) : x), spot = (t) => { const big = side * 0.485, k = R - r, scale = big / (k + d); return [(k * Math.cos(t) + d * Math.cos(k / r * t)) * scale, (k * Math.sin(t) - d * Math.sin(k / r * t)) * scale, k * Math.cos(t) * scale, k * Math.sin(t) * scale, scale]; };
+  const gcd = (x, y) => (y ? gcd(y, x % y) : x), spot = (t) => { const big = side * 0.485, k = R - r, scale = big / Math.max(k + d, R); return [(k * Math.cos(t) + d * Math.cos(k / r * t)) * scale, (k * Math.sin(t) - d * Math.sin(k / r * t)) * scale, k * Math.cos(t) * scale, k * Math.sin(t) * scale, scale]; };
   const fresh = () => { do { R = Math.floor(between(60, 110)); r = Math.floor(between(18, R * 0.72)); } while (r / gcd(R, r) < 5 || r / gcd(R, r) > 26); d = r * between(0.5, 1.25); end = 6.2832 * r / gcd(R, r); a = 0; hue = between(0, 360); wait = 0; fade = 1; line.clearRect(-side, -side, side * 2, side * 2); }; fresh();
   return {
     frame(pen, dt, { mouse }) {

@@ -1,7 +1,7 @@
 // Small physics toys on a canvas. make(w, tall) builds one; frame(pen, dt, {time, shape, mouse}) moves and draws it, with 0,0 in the middle.
 // shape goes from 0 to 1 with the work that is done. mouse is {x, y, down} or null. poke(x, y) is a click.
 import { h } from "./util.js";
-import { any, between, COLOURS, disc, sparks, inked, ball, streak } from "./toybox.js";
+import { any, between, COLOURS, disc, sparks, inked, ball, streak, narrow } from "./toybox.js";
 import { sfx } from "./sound.js";
 import { MORE } from "./more_toys.js";
 import { SOOTHING } from "./soothing_toys.js";
@@ -27,6 +27,7 @@ import { FIELDS } from "./field_toys.js";
 import { FOREST } from "./forest_toys.js";
 import { QUIET } from "./quiet_toys.js";
 import { HOME } from "./home_toys.js";
+import { OVALS } from "./oval_toys.js";
 
 const FIGURES = ["🦊", "🐙", "🚀", "🦋", "🍄", "🐢", "🐳", "🌵", "🦉", "🎈", "🐝", "🍉", "🦖", "🌻", "🐧", "🍩", "⛵", "🐸"];
 export const pick = (list, not) => { const others = list.filter((x) => x !== not); return others[Math.floor(Math.random() * others.length)]; };
@@ -174,7 +175,7 @@ function creatureToy(w, tall) {
 
 /** Pendulums of slightly different lengths: they drift apart into waves and meet again after a minute. */
 function pendulumToy(w, tall) {
-  const n = 17, top = -tall * 0.46, r = tall * 0.027, wide = Math.min(w * 0.86, tall * 1.7), start = 0.62;
+  const n = 17, top = -tall * 0.46, r = tall * 0.027, wide = Math.min(w * 0.86, tall * 1.7), start = 0.62, aside = Math.min(0.62, (w / 2 - wide * 0.275 - r * 1.3) / (tall * 0.49));
   let age = 0, push = 0;
   const all = Array.from({ length: n }, (_, i) => ({ x: (i / (n - 1) - 0.5) * wide, beat: 6.2832 * (24 + i) / 60, colour: COLOURS[i % COLOURS.length], trail: [] }));
   return {
@@ -182,7 +183,7 @@ function pendulumToy(w, tall) {
       age += dt * (mouse?.down ? 3 : 1); push *= Math.exp(-dt * 1.5);
       pen.strokeStyle = "#858b92"; pen.lineWidth = 2; pen.globalAlpha = 0.6; pen.beginPath(); pen.moveTo(-wide * 0.54, top); pen.lineTo(wide * 0.54, top); pen.stroke();
       all.forEach((p, i) => {
-        const long = tall * (0.84 - 0.42 * i / n), a = (start + push * Math.sin(age * 9 + i)) * Math.cos(p.beat * age), x = p.x * 0.55 + Math.sin(a) * long * 0.62, y = top + Math.cos(a) * long;
+        const long = tall * (0.84 - 0.42 * i / n), a = (start + push * Math.sin(age * 9 + i)) * Math.cos(p.beat * age), x = p.x * 0.55 + Math.sin(a) * long * aside, y = top + Math.cos(a) * long;
         const way = Math.sign(Math.cos(p.beat * age)); if (p.way && way !== p.way) sfx.chime(i, 0.16); p.way = way;
         p.trail.push(x, y); if (p.trail.length > 28) p.trail.splice(0, 2);
         pen.globalAlpha = 0.28; pen.lineWidth = 1; pen.beginPath(); pen.moveTo(p.x * 0.55, top); pen.lineTo(x, y); pen.stroke();
@@ -397,17 +398,17 @@ function waterToy(w, tall) {
 }
 
 export const TOYS = {
-  rings: { name: "Ring escape", hint: "The balls follow your mouse. Click to kick them.", make: ringToy },
+  rings: { name: "Ring escape", hint: "The balls follow your mouse. Click to kick them.", make: narrow(ringToy, 1) },
   marbles: { name: "Marbles", hint: "Push them with the mouse. Click to blow them up.", make: marbleToy },
   water: { name: "Water", hint: "Push it with the mouse, hold to suck it up, click to splash. A right click shakes it.", make: waterToy },
   jelly: { name: "Jelly", hint: "Drag a blob around. Click beside them to make them jump.", make: jellyToy },
   cloth: { name: "Cloth", hint: "Click to cut it, hold and drag to pull it.", make: inked(clothToy) },
   planets: { name: "Planets", hint: "Click for a new planet. Hold for a second star.", make: planetToy },
-  pendulums: { name: "Pendulum waves", hint: "They line up again every minute. Hold to go faster.", make: pendulumToy },
+  pendulums: { name: "Pendulum waves", hint: "They line up again every minute. Hold to go faster.", make: narrow(pendulumToy, 1.35) },
   cradle: { name: "Newton's cradle", hint: "Drag a ball aside and let go.", make: cradleToy },
   creature: { name: "Creature", hint: "Stir the dots with the mouse. Click to burst them.", make: creatureToy },
   ...CLASSICS,
-  ...SQUIRRELS, ...TABLES, ...LITTLE, ...CARDS, ...PUZZLES, ...FIELDS, ...FOREST, ...QUIET, ...HOME,
+  ...SQUIRRELS, ...TABLES, ...LITTLE, ...CARDS, ...PUZZLES, ...FIELDS, ...FOREST, ...QUIET, ...HOME, ...OVALS,
   ...TOWNS,
   ...HANDS,
   ...ROLLS,

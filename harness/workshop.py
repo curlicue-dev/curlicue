@@ -117,7 +117,7 @@ def _version(program):
 
 def builds():
     """[(name for the user, its chip, number, llama-server)] of every llama.cpp on this computer. The same model can be three times as fast with another one."""
-    programs = {config.LLAMA_SERVER, *(m.program for m in (*config.MODELS.values(), *config.PRIVATE_MODELS.values()) if m.program), *config.APPS_DIR.glob("*/llama-server.exe")}
+    programs = {config.LLAMA_SERVER, *(m.program for m in (*config.MODELS.values(), *config.PRIVATE_MODELS.values()) if m.program and not m.engine), *config.APPS_DIR.glob("*/llama-server.exe")}
     found = []
     for program in sorted(p for p in programs if p.exists()):
         chip = next((name for word, name in CHIPS if (program.parent / f"ggml-{word}.dll").exists()), "processor")
@@ -199,6 +199,8 @@ class Workshop(Room):
             model = config._build(config.Model, key, config.linked()["models"][key])
         if not model or not model.path.exists():
             raise CommandError("That model is not on this computer.")
+        if model.engine and mode in ("tune", "setup"):
+            raise CommandError("Strata finds its own settings when it starts a model for the first time. Run the quick test to compare the two.")
         if not (model.program or config.LLAMA_SERVER).exists():
             raise CommandError("The program that runs models is missing. Run the installer again while you are online.")
         with self.lock:

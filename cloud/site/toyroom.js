@@ -6,7 +6,7 @@ import { find, groups, inGroup, isLoved, keepGroup, lastGroup, love } from "./js
 import { lucky, TOYS } from "./js/toys.js";
 
 // The toys say what to do with a mouse. Here it is a finger
-const tap = (text) => String(text).replace(/\bA click\b/g, "A tap").replace(/\bClick\b/g, "Tap").replace(/\bCLICK\b/g, "TAP").replace(/\bclick/g, "tap").replace(/\b(your|the) mouse\b/gi, "your finger");
+const tap = (text) => String(text).replace(/\bA click\b/g, "A tap").replace(/\bClick\b/g, "Tap").replace(/\bCLICK\b/g, "TAP").replace(/\bclick/g, "tap").replace(/\b(your|the) mouse\b/gi, (m) => (m[0] < "a" ? "Your finger" : "your finger"));
 for (const name of ["fillText", "strokeText", "measureText"]) { const real = CanvasRenderingContext2D.prototype[name]; CanvasRenderingContext2D.prototype[name] = function (text, ...rest) { return real.call(this, /click|mouse/i.test(text) ? tap(text) : text, ...rest); }; }
 const HINTS = { water: "Push it with your finger, hold to suck it up, tap to splash.", run: "Hold the screen or the arrow to run. A longer press on Jump jumps higher.", fractal: "Hold to dive in where your finger is. Left alone, it finds its own way.", tetris: "It plays by itself. Tap the board to play your own game: then a tap turns the piece.", sandtetris: "One colour from wall to wall disappears. Tap the board to play your own game: then a tap turns the piece." };
 /** Buttons for what needs keys or a second mouse button on the PC: [sign, what it does, the key, or "second" or "right"]. */
@@ -46,7 +46,7 @@ function play(name, among, closed) {
   const step = (by) => { const all = among(), at = all.indexOf(name); show(all[(Math.max(0, at) + by + all.length) % all.length]); };
   function close() { node.remove(); sound(false); closed(); before?.focus?.({ preventScroll: true }); }
   const node = h("div", { class: "viewer play", role: "dialog", "aria-modal": "true", "aria-label": "Toy", onkeydown: (event) => { if (event.key === "Escape") close(); } },
-    h("div", { class: "row" }, act("cross", "Close", close), h("div", { class: "grow named" }, title, best), star, voice, act("again", "Start this toy again", () => show(name))), canvas,
+    h("div", { class: "row" }, act("cross", "Close", close), h("div", { class: "grow named" }, title, best), star, voice, act("again", "Start this toy again", () => show(name))), h("div", { class: "play-place" }, canvas),
     h("div", { class: "play-foot" }, pad, h("div", { class: "row" }, act("prev", "The toy before", () => step(-1)), hint, act("dice", "A random toy", () => show(lucky(name))), act("next", "The next toy", () => step(1)))));
   const place = (event) => { const box = canvas.getBoundingClientRect(); return { x: (event.clientX - box.left - box.width / 2) / chair.size, y: (event.clientY - box.top - box.height / 2) / chair.size }; };
   listen(canvas, place, (m) => { mouse = m; }, () => toy, () => chair.touch());

@@ -1,5 +1,5 @@
 // Two toys with our own squirrel: an old film in which it steers a steamboat, and a run through the woods.
-import { any, between, COLOURS, disc, sparks, scores } from "./toybox.js";
+import { any, between, COLOURS, disc, sparks, scores, narrow } from "./toybox.js";
 import { sfx } from "./sound.js";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), PI = Math.PI;
@@ -94,7 +94,7 @@ function boatToy(w, tall) {
 const WOODS = [{ sky: ["#8fd0ec", "#e4f4ec"], far: "#a9cfc0", near: "#7fb591", soil: "#8a5a3c", top: "#5fa355", leaf: "#4c8f52" }, { sky: ["#f3a86b", "#fbe3b8"], far: "#d99a74", near: "#b9724f", soil: "#6e4432", top: "#c9822f", leaf: "#c8622c" }, { sky: ["#3a4a86", "#9a8fc4"], far: "#56609c", near: "#3f4a7c", soil: "#46405e", top: "#5c7fa8", leaf: "#4a668f" }, { sky: ["#bfe0f2", "#ffffff"], far: "#c3d8e6", near: "#9fbfd3", soil: "#7c6a68", top: "#f4f8fb", leaf: "#6f9c93" }];
 /** Run, jump, collect acorns, and land on beetles. The way ends at a hollow tree. */
 function runToy(w, tall) {
-  const T = tall / 12.5, view = w / T, bits = sparks(), WAY = 150, RUN = 8.2, G = 52, JUMP = 18.6;
+  const T = tall / 12.5, view = w / T, slim = view < 10, bits = sparks(), WAY = 150, RUN = 8.2, G = 52, JUMP = 18.6;
   let solid, acorns, foes, springs, me, eye = 0, level = 0, got = 0, hearts = 3, clock = 0, mine = false, typed = {}, notes = [], done = 0, lost = 0, jumpAsked = -9, robot = 0;
   const block = (x, y) => solid.get(x * 64 + y), put = (x, y, kind) => solid.set(x * 64 + y, { x, y, kind, hit: 0 });
   function build() {
@@ -162,7 +162,7 @@ function runToy(w, tall) {
       for (const e of foes) { if (e.x < eye - 1 || e.x > eye + view + 1) continue; const x = sx(e.x), y = sy(e.y), flat = e.dead ? 0.35 : 1; pen.globalAlpha = 1 - (e.dead || 0); pen.save(); pen.translate(x, y); pen.scale(Math.sign(e.v), flat); pen.strokeStyle = "#231d33"; pen.lineWidth = T * 0.07; pen.lineCap = "round"; for (let k = -1; k < 2; k++) { pen.beginPath(); pen.moveTo(k * T * 0.2, -T * 0.2); pen.lineTo(k * T * 0.24 + Math.sin(clock * 16 + k * 2) * T * 0.08, 0); pen.stroke(); } pen.fillStyle = "#2c2540"; disc(pen, T * 0.33, -T * 0.32, T * 0.21); pen.fillStyle = "#5a4bb0"; pen.beginPath(); pen.ellipse(0, -T * 0.18, T * 0.44, T * 0.46, 0, PI, 0); pen.fill(); pen.fillStyle = "#ffffff40"; oval(pen, -T * 0.05, -T * 0.48, T * 0.16, T * 0.07, -0.2); pen.fill(); pen.fillStyle = "#fff"; disc(pen, T * 0.4, -T * 0.37, T * 0.075); pen.fillStyle = "#111"; disc(pen, T * 0.425, -T * 0.36, T * 0.035); pen.restore(); pen.globalAlpha = 1; }
       if (!(me.hurt > 0 && !lost && Math.floor(clock * 14) % 2) && !(done && me.x > me.end + 1.5)) hero(pen, sx(me.x), sy(me.y));
       bits.draw(pen, dt); notes = notes.filter((n) => (n.t += dt) < 1); pen.textAlign = "center"; pen.textBaseline = "middle"; for (const n of notes) { pen.globalAlpha = 1 - n.t; pen.fillStyle = "#fff"; pen.font = `700 ${T * 0.42}px "Segoe UI", sans-serif`; pen.fillText(n.text, sx(n.x), sy(n.y + n.t)); } pen.globalAlpha = 1;
-      pen.fillStyle = "#0004"; plate(pen, -w / 2 + T * 0.3, -tall / 2 + T * 0.3, T * 6.4, T * 0.9, T * 0.45); pen.fill(); for (let k = 0; k < Math.max(3, hearts); k++) { pen.globalAlpha = k < hearts ? 1 : 0.25; pen.fillStyle = "#e8584a"; const x = -w / 2 + T * (0.85 + k * 0.55), y = -tall / 2 + T * 0.72; pen.beginPath(); pen.moveTo(x, y + T * 0.2); pen.bezierCurveTo(x - T * 0.4, y - T * 0.08, x - T * 0.17, y - T * 0.32, x, y - T * 0.1); pen.bezierCurveTo(x + T * 0.17, y - T * 0.32, x + T * 0.4, y - T * 0.08, x, y + T * 0.2); pen.fill(); } pen.globalAlpha = 1; nutAt(pen, -w / 2 + T * 4, -tall / 2 + T * 0.75, T * 0.22, "#c98a3c"); pen.textAlign = "left"; pen.fillStyle = "#fff"; pen.font = `700 ${T * 0.46}px "Segoe UI", sans-serif`; pen.fillText(String(got), -w / 2 + T * 4.4, -tall / 2 + T * 0.78); pen.textAlign = "right"; pen.font = `600 ${T * 0.38}px "Segoe UI", sans-serif`; pen.fillText(`${mine ? `Wood ${level + 1}` : "Click to play"}${best.best ? ` · best ${best.best}` : ""}`, w / 2 - T * 0.4, -tall / 2 + T * 0.75);
+      pen.fillStyle = "#0004"; plate(pen, -w / 2 + T * 0.3, -tall / 2 + T * 0.3, slim ? w - T * 0.6 : T * 6.4, T * 0.9, T * 0.45); pen.fill(); for (let k = 0; k < Math.max(3, hearts); k++) { pen.globalAlpha = k < hearts ? 1 : 0.25; pen.fillStyle = "#e8584a"; const x = -w / 2 + T * (0.85 + k * 0.55), y = -tall / 2 + T * 0.72; pen.beginPath(); pen.moveTo(x, y + T * 0.2); pen.bezierCurveTo(x - T * 0.4, y - T * 0.08, x - T * 0.17, y - T * 0.32, x, y - T * 0.1); pen.bezierCurveTo(x + T * 0.17, y - T * 0.32, x + T * 0.4, y - T * 0.08, x, y + T * 0.2); pen.fill(); } pen.globalAlpha = 1; nutAt(pen, -w / 2 + T * 4, -tall / 2 + T * 0.75, T * 0.22, "#c98a3c"); pen.textAlign = "left"; pen.fillStyle = "#fff"; pen.font = `700 ${T * 0.46}px "Segoe UI", sans-serif`; pen.fillText(String(got), -w / 2 + T * 4.4, -tall / 2 + T * 0.78); pen.textAlign = "right"; pen.font = `600 ${T * 0.38}px "Segoe UI", sans-serif`; pen.fillText(`${mine ? `Wood ${level + 1}` : "Click to play"}${best.best && !slim ? ` · best ${best.best}` : ""}`, w / 2 - T * (slim ? 0.6 : 0.4), -tall / 2 + T * 0.75);
       if (lost > 0.8 && mine) { pen.fillStyle = "#0b0c14bb"; plate(pen, -T * 4.4, -T * 1.4, T * 8.8, T * 2.8, T * 0.4); pen.fill(); pen.textAlign = "center"; pen.fillStyle = "#f3c969"; pen.font = `700 ${T * 0.75}px "Segoe UI", sans-serif`; pen.fillText(`${got} acorns`, 0, -T * 0.35); pen.fillStyle = "#e3e8f0"; pen.font = `600 ${T * 0.4}px "Segoe UI", sans-serif`; pen.fillText("Click to run again", 0, T * 0.6); } pen.restore();
     },
     poke() { if (!mine || (lost > 0.8 && mine)) { mine = true; hearts = 3; got = 0; level = 0; build(); } },
@@ -185,6 +185,6 @@ function runToy(w, tall) {
 }
 
 export const SQUIRRELS = {
-  boat: { name: "Steamboat", hint: "An old film. Click beside the wheel to spin it, hold to keep it going, and pull the cord for the whistle.", make: boatToy },
+  boat: { name: "Steamboat", hint: "An old film. Click beside the wheel to spin it, hold to keep it going, and pull the cord for the whistle.", make: narrow(boatToy, 0.88, true) },
   run: { name: "Acorn run", hint: "Hold the left button to run, right click to jump: hold it for a higher jump.", make: runToy },
 };

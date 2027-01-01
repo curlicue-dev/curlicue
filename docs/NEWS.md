@@ -2,6 +2,28 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.31.0
+
+Your phone is better protected, and the toys fit its screen.
+
+### New
+
+- **Let it in**: a new phone waits until you press a button on your PC. The code works only while its page is open, and after that it is good for nothing, also for somebody who took a photo of it.
+- **A PIN for the phone**, if you want one: press the button with the sliders on the phone. Your PC asks for it when the page opens. Face ID or a fingerprint can open it too. After ten wrong PINs the phone is taken out.
+- **Oval room**, a new toy: a wave of balls from one marked point meets in the other one, whichever way each ball went. From any other place it gets lost.
+- **Strata, a second engine** (a trial, for those who like to measure): if you have Strata on your PC, a model can run with it too, and you can compare the two. See Models, Details, and the setup guide.
+
+### Better
+
+- **Phones that are in already** go on as before. To give yours the new protection, remove it once under Settings, Phone, and let it in again.
+- The keys of your phones are locked with your Windows account now.
+
+### Fixed
+
+- Toys that were cut off at the sides of an upright phone are seen whole. In Bird school, Driving school and Colour borders the network stands below the game, big enough to read.
+- On curlicue.dev, a second press on the slider soon after the first one was lost.
+- The phone said "Connecting" although your PC was there, until you pressed New chat.
+
 ## 1.30.0
 
 Your phone has the tools, search and the toys now.

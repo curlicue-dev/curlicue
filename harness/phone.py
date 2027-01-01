@@ -1,10 +1,13 @@
 """Chat and make pictures from the phone, with the models of this PC.
 
 Off until somebody switches it on. Then this PC keeps a connection to a small server (cloud/worker.js), and a phone that has the link
-connects to the same place. Everything between them is locked with a key that is only in the link (lock.py): the server passes it on, and
+connects to the same place. Everything between them is locked with a key that only they have (lock.py): the server passes it on, and
 cannot read it. A phone can do exactly what stands in ACTIONS below, and nothing else: never Agent, Computer, Code, files of this PC, connectors,
-settings or models. Of the tools it has those of Chat (extras.py), and it can run only a program that a model wrote in a chat it can see. Each phone has a key and a line of its own: the code in the settings is good for one phone, and changes as soon as that is in. So one
-phone can be removed, and the others stay. Chats of private mode, and those that are marked "only on this PC", are not shown there."""
+settings or models. Of the tools it has those of Chat (extras.py), and it can run only a program that a model wrote in a chat it can see. Each phone has a key and a line of its own, so one can be removed, and the others stay.
+
+How a phone gets in: the code in the settings is good for some minutes, and only while that page is open. It opens nothing but the door: the phone
+waits until somebody at the PC lets it in, and then gets a key of its own. So a photo of the code is worth nothing afterwards. A phone may also have a PIN
+(phone_pin.py). The file with the keys is locked with the Windows account. Chats of private mode, and those that are marked "only on this PC", are not shown there."""
 import base64
 import binascii
 import ctypes
@@ -16,13 +19,18 @@ import threading
 import time
 
 import config
-from harness import documents, extras, lock, maps, monitor, push, shrink, wire
+from collections import deque
+
+from harness import connectors, documents, extras, lock, maps, monitor, phone_pin, push, shrink, wire
 from harness.files import CommandError
 from harness.room import pictures_of
 
 FILE = config.DATA_DIR / "phone.json"
 NAME, LOOK, PING, POWER = "curlicue.v1", 0.2, 45, 5      # seconds: how often changes go out, when a silent line is asked, and how often the power is looked at
 MOST_PHONES = 6
+DOOR, CODE, MOVE = 150, 600, 120        # seconds: how long the code is good after the window asked for it last, how old one code gets, and how long a phone has to take its own key
+REST = 300                              # seconds that a page may be away before the PIN is asked for again
+OFTEN = {"send": (40, 600), "again": (40, 600), "make": (40, 600), "run": (40, 600), "find": (40, 600)}      # how many of these one phone may ask for in how many seconds
 LONGEST = 700_000                       # letters of one message. Longer chats go without their beginning
 WAITS = (2, 4, 8, 15, 30, 60)
 MOST_TEXT = 40_000
@@ -50,6 +58,9 @@ def _entry(e):
             **({"search": {"words": s["words"], "sources": s["sources"][:12], "problem": s["problem"]}} if (s := e.get("search")) else {})}
 
 
+DOORWAY = ("wait", "moved", "removed", "locked")      # all that a phone hears before it is in
+
+
 class Line:
     """The connection for one phone, or for the one that is still to come."""
     def __init__(self, house, key):
@@ -62,6 +73,7 @@ class Line:
         self.away, self.waits = set(), {}                    # pages that nobody looks at just now, and what was asked for here and is not done: a chat, or "pictures"
         self.counted, self.watched, self.gallery = {}, {}, set()      # for each page: its last number (a message that comes twice is refused), its chat, and whether it looks at the pictures
         self.many, self.turn = 0, threading.BoundedSemaphore(MOST_AT_ONCE)
+        self.opened, self.asked, self.times = {}, {}, {}     # for each page: since when it is away (None: it is here) after the right PIN, and the question for its face. And when it asked for what
         self.programs, self.timers = {}, {}                  # {id: page} of the programs that wait for something typed, and {key: (when, page)}
         threading.Thread(target=self._stay, daemon=True).start()
 
@@ -79,6 +91,8 @@ class Line:
     def _show(self, state, pages=0):
         if (state, pages) != (self.state, self.pages) and not self.gone:
             self.state, self.pages = state, pages
+            if not pages:
+                self.leave()
             self.house.show()
 
     def _stay(self):
@@ -134,7 +148,25 @@ class Line:
                 continue
             self.house.heard(self, d)
 
+    # a phone with a PIN: which of its pages may see something
+    def leave(self, page=None):
+        with self.lock:
+            for one in [page] if page else list(self.opened):
+                if one in self.opened and self.opened[one] is None:
+                    self.opened[one] = time.monotonic()
+
+    def come_back(self, page):
+        """True, if this page needs no PIN just now."""
+        with self.lock:
+            if page not in self.opened or (self.opened[page] is not None and time.monotonic() - self.opened[page] > REST):
+                self.opened.pop(page, None)
+                return False
+            self.opened[page] = None
+            return True
+
     def say(self, what, **more):
+        if what not in DOORWAY and not self.house.may_hear(self):
+            return
         with self.lock:
             if not self.wire:
                 return
@@ -148,7 +180,7 @@ class Line:
 
 class Phone:
     ACTIONS = ("hello", "open", "send", "again", "stop", "look", "pictures", "make", "halt", "see", "away", "back", "notify",
-               "run", "type", "find", "piece", "timer")
+               "run", "type", "find", "piece", "timer", "pin", "change", "face", "proof")
 
     def __init__(self, talk, tell=lambda message: None, server=None, file=None, easel=None, work=lambda: []):
         self.work, self.told = work, None                    # what runs in all sections, and what of it the phones were told
@@ -157,16 +189,19 @@ class Phone:
         self.lock, self.closing = threading.RLock(), threading.Event()
         self.boot, self.lines, self.thread, self.shown = secrets.token_hex(8), {}, None, None
         self.sent, self.dirty, self.ended = (None, 0), set(), False
+        self.until, self.born, self.asking, self.moved = 0.0, 0.0, None, {}      # the door: open until, how old its code is, who stands there, and {old key: what it became}
         self.saved = self._read()
 
     # ------------------------------------------------------------ on, off, and who may come
     def _read(self):
         try:
             found = json.loads(self.file.read_text("utf-8"))
+            if "locked" in found:                                # up to 1.30 it lay there as it is
+                found = connectors.unlock(found["locked"])
             good = lambda key: len(lock.from_letters(key)) == 32
             if not good(found["key"]):
                 raise ValueError
-            phones = [{"key": p["key"], "name": str(p["name"]), "seen": float(p["seen"]), "push": str(p.get("push", ""))} for p in found.get("phones", []) if good(p["key"])]
+            phones = [{"key": p["key"], "name": str(p["name"]), "seen": float(p["seen"]), "push": str(p.get("push", "")), **({"pin": phone_pin.read(p["pin"])} if p.get("pin") else {}), **({"face": {"id": str(p["face"]["id"]), "key": str(p["face"]["key"])}} if p.get("face") else {})} for p in found.get("phones", []) if good(p["key"])]
             return {"on": bool(found["on"]), "key": found["key"], "awake": bool(found.get("awake")), "phones": phones[:MOST_PHONES], "sender": str(found.get("sender", ""))}
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return {"on": False, "key": "", "awake": False, "phones": [], "sender": ""}
@@ -174,13 +209,15 @@ class Phone:
     def _keep(self, **new):
         self.saved = {**self.saved, **new}
         fresh = self.file.with_suffix(".new")
-        fresh.write_text(json.dumps(self.saved), "utf-8")
+        fresh.write_text(json.dumps({"locked": connectors.lock(self.saved)}), "utf-8")
         fresh.replace(self.file)
 
     @property
     def state(self):
         if not self.saved["on"]:
             return "off"
+        if not self.lines:                                       # nobody is in, and the door is shut
+            return "ready"
         now = {line.state for line in list(self.lines.values())}
         return next((s for s in ("ready", "elsewhere", "connecting") if s in now), "offline")
 
@@ -192,9 +229,9 @@ class Phone:
         """For the window on this PC only: the link opens the chats."""
         with self.lock:
             lines, room = self.lines, len(self.saved["phones"]) < MOST_PHONES
-            rows = [{"sign": lock.part(lock.from_letters(p["key"]), "curlicue room").hex()[:12], "name": p["name"], "seen": p["seen"], "here": bool(p["key"] in lines and lines[p["key"]].pages)} for p in self.saved["phones"]]
+            rows = [{"sign": lock.part(lock.from_letters(p["key"]), "curlicue room").hex()[:12], "name": p["name"], "seen": p["seen"], "here": bool(p["key"] in lines and lines[p["key"]].pages), "pin": "pin" in p} for p in self.saved["phones"]]
             return {"possible": bool(self.server), "on": self.saved["on"], "state": self.state, "phones": self.phones, "awake": self.saved["awake"], "list": rows,
-                    "link": f"{self.server}/#k={self.saved['key']}" if self.saved["on"] and room else ""}
+                    "link": f"{self.server}/#k={self.saved['key']}" if self.saved["on"] and room and self._open() else "", "asking": {"name": self.asking["name"]} if self.asking else None}
 
     def show(self):
         """Tells the window, when something is different."""
@@ -218,8 +255,50 @@ class Phone:
     def fresh_link(self):
         """Another code for the next phone. The one that was shown is good for nothing any more. Phones that are in stay in."""
         with self.lock:
+            self.asking, self.born = None, time.monotonic()
             self._keep(key=lock.letters(os.urandom(32)))
         self.watch()
+
+    def _open(self):
+        return time.monotonic() < self.until
+
+    def open_door(self):
+        """The window shows the code, and says so again and again while it does."""
+        if not self.saved["on"]:
+            raise CommandError("The phone is switched off.")
+        if not self.asking and (not self._open() or time.monotonic() - self.born > CODE):
+            self.until = time.monotonic() + DOOR
+            return self.fresh_link()
+        self.until = time.monotonic() + DOOR
+        self.watch()
+
+    def shut_door(self):
+        self.until = 0.0
+        self.turn_away() if self.asking else self.watch()
+
+    def let_in(self):
+        """Somebody at this PC said yes. The phone gets a key that was never on a screen."""
+        with self.lock:
+            one = self.asking
+            if not one or one["line"].pages < 1:
+                self.asking = None
+                self.show()
+                raise CommandError("That phone has gone. Point its camera at the code once more.")
+            if one["line"].pages > 1:
+                raise CommandError("More than one phone has this code open. Press New code, and show it to one phone only.")
+            names, key = [p["name"] for p in self.saved["phones"]], lock.letters(os.urandom(32))
+            name = next(n for n in (one["name"], *(f"{one['name']} {k}" for k in range(2, 99))) if n not in names)
+            self.moved = {one["line"].key: {"key": key, "page": one["page"], "until": time.monotonic() + MOVE}}
+            self.asking, self.born = None, time.monotonic()
+            self._keep(phones=[*self.saved["phones"], {"key": key, "name": name, "seen": time.time(), "push": ""}], key=lock.letters(os.urandom(32)))
+        self.watch()
+        one["line"].say("moved", phone=one["page"], key=key)
+
+    def turn_away(self):
+        one = self.asking
+        if one:
+            one["line"].say("removed", refused=True)
+        self.fresh_link()
 
     def remove(self, sign):
         """This phone is out. The others do not notice."""
@@ -233,20 +312,60 @@ class Phone:
         self.watch()
 
     def _welcome(self, line, d):
-        """A phone says hello. If it is new, it gets its place in the list, and the settings show another code from now on."""
+        """A phone says hello. True: it is in. If it is new, it waits until somebody here says yes."""
         with self.lock:
             known = next((p for p in self.saved["phones"] if p["key"] == line.key), None)
             if known:
                 if time.time() - known["seen"] > 60:
                     known["seen"] = time.time()
                     self._keep()
-                return
-            if line.key != self.saved["key"]:                    # the code was changed at this moment
-                return
-            name, names = re.sub(r"[^\w .-]", "", str(d.get("device", ""))).strip()[:24] or "Phone", [p["name"] for p in self.saved["phones"]]
-            name = next(n for n in (name, *(f"{name} {k}" for k in range(2, 99))) if n not in names)
-            self._keep(phones=[*self.saved["phones"], {"key": line.key, "name": name, "seen": time.time(), "push": ""}], key=lock.letters(os.urandom(32)))
-        self.watch()
+                if old := [k for k, m in self.moved.items() if m["key"] == line.key]:      # it has its own key now: the one of the code is good for nothing
+                    del self.moved[old[0]]
+                    threading.Thread(target=self.watch, daemon=True).start()
+                return True
+            page = str(d.get("phone", ""))[:32]
+            if moved := self.moved.get(line.key):                # it was let in, and did not hear it
+                if moved["page"] == page and line.pages == 1:
+                    line.say("moved", phone=page, key=moved["key"])
+                return False
+            if line.key != self.saved["key"] or not self._open():      # the code was changed at this moment
+                return False
+            self.asking = {"line": line, "page": page, "name": re.sub(r"[^\w .-]", "", str(d.get("device", ""))).strip()[:24] or "Phone"}
+        line.say("wait", phone=page)
+        self.show()
+        return False
+
+    def _known(self, line):
+        return next((p for p in self.saved["phones"] if p["key"] == line.key), None)
+
+    def may_hear(self, line):
+        """Is there a phone at the end of this line that is in, and was its PIN right?"""
+        known = self._known(line)
+        return bool(known) and ("pin" not in known or any(away is None for away in list(line.opened.values())))
+
+    def _ask_pin(self, line, page, wrong=False):
+        """The page shows the field for the PIN, and nothing else."""
+        known, asked = self._known(line), lock.letters(os.urandom(32))
+        if len(line.asked) > 50:
+            line.asked.clear()
+        line.asked[page] = asked
+        line.say("locked", phone=page, wrong=wrong, rest=phone_pin.rest(known["pin"]), left=phone_pin.MOST_WRONG - known["pin"]["wrong"], face={"id": known["face"]["id"], "ask": asked} if known.get("face") else None)
+
+    def _right(self, line, code):
+        """Was that the PIN? Every wrong one counts, also over a restart, and the tenth puts the phone out."""
+        with self.lock:
+            known = self._known(line)
+            if phone_pin.rest(known["pin"]):
+                return False
+            right, known["pin"] = phone_pin.attempt(known["pin"], code)
+            self._keep()
+        if not right and known["pin"]["wrong"] >= phone_pin.MOST_WRONG:
+            self.remove(line.sign)
+        return right
+
+    def _tell_state(self, line):
+        known = self._known(line) or {}
+        line.say("state", **self._state(), pin="pin" in known, face="face" in known)
 
     def close(self):
         self.closing.set()
@@ -261,13 +380,16 @@ class Phone:
             if self.saved["on"] and not self.saved["sender"]:    # kept by a version that sent no messages
                 self._keep(sender=push.new_key())
             wanted = [] if not self.saved["on"] or not self.server or self.closing.is_set() else [p["key"] for p in self.saved["phones"]]
-            if self.saved["on"] and self.server and not self.closing.is_set() and len(wanted) < MOST_PHONES:
-                wanted.append(self.saved["key"])
+            if self.saved["on"] and self.server and not self.closing.is_set():
+                wanted += [self.saved["key"]] if self._open() and len(wanted) < MOST_PHONES else []
+                wanted += [key for key, m in self.moved.items() if time.monotonic() < m["until"]]
+            if self.asking and self.asking["line"].key not in wanted:
+                self.asking = None
             out = [self.lines.pop(key) for key in list(self.lines) if key not in wanted]
             for key in wanted:
                 if key not in self.lines:
                     self.lines[key] = Line(self, key)
-            if wanted and not (self.thread and self.thread.is_alive()):
+            if self.saved["on"] and self.server and not self.closing.is_set() and not (self.thread and self.thread.is_alive()):
                 self.thread = threading.Thread(target=self._pump, daemon=True)
                 self.thread.start()
         for line in out:
@@ -286,10 +408,16 @@ class Phone:
         if what not in self.ACTIONS or not phone or not isinstance(number, int):
             return
         if what != "hello":
-            if d.get("boot") != self.boot or number <= line.counted.get(phone, 0):    # recorded and sent again, or from before a restart
-                return line.say("state", **self._state())
+            if not (known := self._known(line)):                 # not in yet: it can do nothing but knock
+                return
+            fresh = d.get("boot") == self.boot and number > line.counted.get(phone, 0)
+            if "pin" in known and what not in ("pin", "proof") and not (line.opened.get(phone, 0) is None or what == "back" and fresh):
+                return None if what == "away" else self._ask_pin(line, phone)
+            if not fresh:                                        # recorded and sent again, or from before a restart
+                return self._ask_pin(line, phone) if "pin" in known and line.opened.get(phone, 0) is not None else self._tell_state(line)
             line.counted[phone] = number
         try:
+            self._not_too_often(line, what)
             getattr(self, f"_do_{what}")(line, phone, d)
             return
         except CommandError as error:
@@ -309,18 +437,103 @@ class Phone:
         return name
 
     def _do_hello(self, line, phone, d):
-        self._welcome(line, d)
+        if not self._welcome(line, d):
+            return
         line.away.discard(phone)
         if len(line.counted) > 200:                              # a new start for all of them, so that old numbers count for nothing
             line.counted, self.boot = {}, secrets.token_hex(8)
-        line.say("state", **self._state())
+        if "pin" in self._known(line) and not line.come_back(phone):
+            return self._ask_pin(line, phone)
+        self._tell_state(line)
+
+    @staticmethod
+    def _not_too_often(line, what):
+        """A phone in the wrong hands, or a page gone mad, must not keep this PC busy for ever."""
+        if what in OFTEN:
+            most, seconds = OFTEN[what]
+            times, now = line.times.setdefault(what, deque()), time.monotonic()
+            while times and now - times[0] > seconds:
+                times.popleft()
+            if len(times) >= most:
+                raise CommandError("That was a lot in a short time. Wait a few minutes.")
+            times.append(now)
+
+    # ------------------------------------------------------------ the PIN
+    def _do_pin(self, line, phone, d):
+        known = self._known(line)
+        if "pin" not in known:
+            return self._tell_state(line)
+        if not self._right(line, d.get("code", "")):
+            if self._known(line):
+                self._ask_pin(line, phone, True)
+            return
+        self._let_see(line, phone)
+
+    def _do_proof(self, line, phone, d):
+        """The phone saw the right face or finger."""
+        known, asked = self._known(line), line.asked.pop(phone, "")
+        if "pin" not in known:
+            return self._tell_state(line)
+        if not known.get("face") or not phone_pin.proven(known["face"], asked, self.server, d):
+            return self._ask_pin(line, phone)
+        self._let_see(line, phone)
+
+    def _let_see(self, line, phone):
+        with line.lock:
+            if len(line.opened) > 50:
+                line.opened = {p: away for p, away in line.opened.items() if away is None}
+            line.opened[phone] = None
+        line.asked.pop(phone, None)
+        self._tell_state(line)
+
+    def _do_change(self, line, phone, d):
+        """Another PIN, the first one, or none. Who wants to change it has to know it."""
+        known, code = self._known(line), str(d.get("code", ""))
+        new = phone_pin.made(code) if code else None
+        if "pin" in known:
+            if wait := phone_pin.rest(known["pin"]):
+                raise CommandError(f"Wait {wait} seconds.")
+            if not self._right(line, d.get("old", "")):
+                raise CommandError("That is not the PIN you have now.")
+        with self.lock:
+            known.pop("pin", None)
+            if new:
+                known["pin"] = new
+            else:
+                known.pop("face", None)
+            self._keep()
+            line.opened = {phone: None} if new else {}
+        line.say("answer", phone=phone, ask=str(d.get("ask", ""))[:32], data={})
+        self._tell_state(line)
+        self.show()
+
+    def _do_face(self, line, phone, d):
+        """The key with which the phone says that it saw the right face or finger. Nothing: not any more."""
+        known = self._known(line)
+        if "pin" not in known:
+            raise CommandError("Choose a PIN first.")
+        face = phone_pin.face(d["id"], d["key"]) if d.get("id") else None
+        with self.lock:
+            known.pop("face", None)
+            if face:
+                known["face"] = face
+            self._keep()
+        line.say("answer", phone=phone, ask=str(d.get("ask", ""))[:32], data={})
+        self._tell_state(line)
 
     def _do_away(self, line, phone, d):
         """The page is not looked at any more, and may fall asleep."""
         line.away.add(phone)
+        line.leave(phone)
 
     def _do_back(self, line, phone, d):
         line.away.discard(phone)
+        if "pin" in self._known(line):                           # it heard nothing while it was away
+            if not line.come_back(phone):
+                return self._ask_pin(line, phone)
+            self._tell_state(line)
+            if line.watched.get(phone):
+                self._send_chat(self._mine(line.watched[phone]), line)
 
     def _do_notify(self, line, phone, d):
         """Where this phone hears that something is done. Nothing: it does not want to."""
@@ -589,6 +802,11 @@ class Phone:
         held = False
         while self.saved["on"] and not self.closing.wait(LOOK):
             self._ring()
+            if self.until and not self._open():                  # nobody looks at the code any more
+                self.shut_door()
+            if any(time.monotonic() > m["until"] for m in list(self.moved.values())):
+                self.moved = {}
+                self.watch()
             if time.monotonic() - felt > POWER:
                 felt, want = time.monotonic(), self.saved["awake"] and self.state == "ready" and monitor.reading()["plugged_in"]
                 if want != held:

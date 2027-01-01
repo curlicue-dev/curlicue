@@ -25,6 +25,7 @@ class PrivateRoom(Room):
 
     def __init__(self, tell=lambda message: None, agent=None):
         super().__init__(tell, agent, ChainMap(contexts.Catalogue(), config.PRIVATE_MODELS))
+        self.models.private = True                               # see ModelManager._strata
         self.pictures, self.data = [], {}                        # what is known about each picture, newest first, and the pictures themselves
         self.trouble = {}
         self.drawing, self.now, self.problem, self.better = False, {}, "", None
@@ -33,7 +34,7 @@ class PrivateRoom(Room):
     @staticmethod
     def choices():
         """Every model of the Chat section, and those that are linked for private mode only."""
-        return TalkRoom.choices() + [{"key": k, "name": m.name, "about": m.about, "sees": m.mmproj is not None, "context": m.context, "room": m.context - config.REPLY_ROOM.get(k, 4096),
+        return [c for c in TalkRoom.choices() if not config.MODELS[c["key"]].engine] + [{"key": k, "name": m.name, "about": m.about, "sees": m.mmproj is not None, "context": m.context, "room": m.context - config.REPLY_ROOM.get(k, 4096),
                                       "thinks": m.can_think, "effort": effort.choices(m), "ready": m.path.exists() and (m.program or config.LLAMA_SERVER).exists(), "only": True} for k, m in config.PRIVATE_MODELS.items()]
 
     def view(self):

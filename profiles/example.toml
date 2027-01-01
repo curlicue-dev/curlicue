@@ -77,6 +77,7 @@ native = true                        # it was trained to call tools as <function
 effort = "medium"                    # the usual level, for a model whose template knows several. Chat offers the others beside Think
 program = '{apps}\other-build\llama-server.exe'      # its own llama-server
 sampling = { min_p = 0.0, top_k = 20 }               # what its maker recommends
+# engine = "strata"                 # run by Strata and not by llama-server. program is then its strata.cmd. The button for it is under Models, Details
 environment = { EXAMPLE_SWITCH = "1" }               # switches that its llama-server reads
 # always_thinks = true               # it thinks even when it is told not to
 # trial = true                       # being tried out: no job uses it and the window does not show it

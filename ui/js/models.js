@@ -136,7 +136,7 @@ function tests(m) {
     choice("code", "Coding", "It writes small programs that are run and checked.", () => plan(m, "code")),
     choice("cap", "Official coding test", "HumanEval: 164 small Python tasks that most makers of models publish a score for.", () => plan(m, "examcode")),
     choice("cap", "Official maths test", "GSM8K: 1,319 word problems from school.", () => plan(m, "exammaths")),
-    choice("fast", "Look for faster settings", "What “Set it up” does, but you choose how thorough, and whether to use what it finds.", () => plan(m, "tune"))), true);
+    !m.engine && choice("fast", "Look for faster settings", "What “Set it up” does, but you choose how thorough, and whether to use what it finds.", () => plan(m, "tune"))), true);
 }
 
 async function remove(m, path = "shop-delete") {
@@ -238,7 +238,7 @@ function details(m) {
     m.results?.code && h("div", {}, h("h3", {}, "Coding test"), solved(m.results.code.rows, true)),
     tuned && h("div", {}, h("h3", {}, "Tuning"), tried(tuned.trials)),
     h("div", {}, h("h3", {}, "Settings"), h("p", { class: "mono small break muted" }, `${m.file}\n${m.program}\n${m.flags.join(" ")}`)),
-    h("div", { class: "row wrap" }, m.results && h("button", { onclick: () => copy(report(m)) }, icon("copy"), "Copy a report"), m.tuned && h("button", { onclick: () => run("shop-keep", { key: m.key, better: false }) }, icon("back"), "Undo the tuning"), m.mine && h("button", { class: "danger", title: "Takes it out of the list. The file stays on your disk", onclick: () => run("shop-unlink", { key: m.key }) }, icon("cross"), "Unlink"), m.mine && h("button", { class: "danger", onclick: () => remove(m) }, icon("cross"), "Delete from disk")),
+    h("div", { class: "row wrap" }, m.results && h("button", { onclick: () => copy(report(m)) }, icon("copy"), "Copy a report"), view.strata && !m.engine && !m.private && !simple() && !view.models.some((x) => x.engine && x.file === m.file) && h("button", { title: "Links the same file a second time, run by the Strata on this computer. Then compare the two with Tests", onclick: () => run("shop-strata", { key: m.key }) }, icon("split"), "Try it with Strata"), m.tuned && h("button", { onclick: () => run("shop-keep", { key: m.key, better: false }) }, icon("back"), "Undo the tuning"), m.mine && h("button", { class: "danger", title: "Takes it out of the list. The file stays on your disk", onclick: () => run("shop-unlink", { key: m.key }) }, icon("cross"), "Unlink"), m.mine && h("button", { class: "danger", onclick: () => remove(m) }, icon("cross"), "Delete from disk")),
   ], true);
 }
 
@@ -269,14 +269,14 @@ const painter = (m) => h("article", { class: "model-card" }, h("div", { class: "
 function card(m, busy) {
   const quick = m.results?.quick, better = m.results?.tuned?.better && !m.tuned, gain = m.results?.tuned?.gain;
   return h("article", { class: "model-card", "data-id": m.key },
-    h("div", { class: "row" }, h("h3", { class: "grow clip", title: m.file }, m.name), m.private && h("span", { class: "pill" }, "Private mode only"), m.tuned && h("span", { class: "pill good" }, simple() ? "Made fast" : "Tuned"), h("button", { class: "quiet small", onclick: () => details(m) }, "Details")),
+    h("div", { class: "row" }, h("h3", { class: "grow clip", title: m.file }, m.name), m.private && h("span", { class: "pill" }, "Private mode only"), m.engine && h("span", { class: "pill", title: "Another program than llama.cpp runs this one" }, "Strata"), m.tuned && h("span", { class: "pill good" }, simple() ? "Made fast" : "Tuned"), h("button", { class: "quiet small", onclick: () => details(m) }, "Details")),
     h("div", { class: "small muted num" }, m.ready ? [gb(m.mb), !simple() && `remembers ${tokens(m.context)} tokens`, !simple() && m.results?.limit?.most > m.context && `up to ${tokens(m.results.limit.most)} fit here`, m.sees && "sees pictures"].filter(Boolean).join(" · ") : "Its file is missing."),
     !simple() && m.roles.length > 0 && h("div", { class: "row wrap" }, m.roles.map((r) => h("span", { class: "pill", title: ROLES[r][1] }, ROLES[r][0]))),
-    quick ? h("div", { class: "small" }, h("b", {}, pace(quick)[0]), h("span", { class: "muted" }, ` · ${pace(quick)[1]} · ${quick.right} of ${quick.of} test questions right`)) : h("div", { class: "small muted" }, "New. Set it up once, and it finds out how to run it fastest here."),
+    quick ? h("div", { class: "small" }, h("b", {}, pace(quick)[0]), h("span", { class: "muted" }, ` · ${pace(quick)[1]} · ${quick.right} of ${quick.of} test questions right`)) : h("div", { class: "small muted" }, m.engine ? "New. The first start can take many minutes: Strata prepares the model then." : "New. Set it up once, and it finds out how to run it fastest here."),
     better && h("div", { class: "line good small" }, icon("fast"), h("span", { class: "grow" }, gain && gain > 1.03 ? simple() ? `It can be ${gain} times as fast here.` : `Tuning found settings that are ${gain}× as fast.` : simple() ? "It can keep longer chats in mind here, at about the same speed." : `Tuning found that it can remember ${tokens(m.results.tuned.better.context)} tokens at about the same speed.`), h("button", { class: "small main", disabled: busy, onclick: async () => { if (await post("shop-keep", { key: m.key, better: true })) refresh(); } }, "Use them")),
-    h("div", { class: "row wrap card-foot" }, !quick && h("button", { class: "main", disabled: busy || !m.ready, onclick: () => setUp(m) }, icon("fast"), "Set it up"),
+    h("div", { class: "row wrap card-foot" }, !quick && h("button", { class: "main", disabled: busy || !m.ready, onclick: () => (m.engine ? start(m.key, "quick") : setUp(m)) }, icon(m.engine ? "flask" : "fast"), m.engine ? "Test it" : "Set it up"),
       h("button", { class: quick ? "main" : "", disabled: !m.ready || view.restart, title: view.restart ? "Open Curlicue again first" : null, onclick: () => chatWith(m.key) }, icon("chat"), "Chat"),
-      quick && !m.tuned && !better && !m.results?.tuned && h("button", { disabled: busy || !m.ready, onclick: () => setUp(m) }, icon("fast"), "Make it faster"), !simple() && h("button", { class: "quiet", disabled: busy || !m.ready, onclick: () => tests(m) }, icon("flask"), "Tests")));
+      quick && !m.engine && !m.tuned && !better && !m.results?.tuned && h("button", { disabled: busy || !m.ready, onclick: () => setUp(m) }, icon("fast"), "Make it faster"), !simple() && h("button", { class: "quiet", disabled: busy || !m.ready, onclick: () => tests(m) }, icon("flask"), "Tests")));
 }
 
 let showing = false;                                             // the list of what a set-up tried

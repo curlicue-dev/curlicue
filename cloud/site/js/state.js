@@ -9,7 +9,7 @@ export const tell = (kind, data) => { for (const run of hears.get(kind) || []) r
 export function line(to) { way = to; }
 /** The PC has answered a question. */
 export function answer({ ask: which, data, problem }) { const w = open.get(which); if (!w) return; open.delete(which); clearTimeout(w.timer); if (problem) w.no(new Error(problem)); else w.yes(data); }
-function ask(what, more, seconds = 45) {
+export function ask(what, more, seconds = 45) {
   if (!way?.ready()) return Promise.reject(new Error("Your PC cannot be reached just now."));
   const which = String(++count);
   return new Promise((yes, no) => { open.set(which, { yes, no, timer: setTimeout(() => { open.delete(which); no(new Error("No answer from your PC.")); }, seconds * 1000) }); way.say(what, { ...more, ask: which }); });

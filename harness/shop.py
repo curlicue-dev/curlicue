@@ -18,7 +18,7 @@ import zipfile
 from pathlib import Path
 
 import config
-from harness import gguf, monitor, trust
+from harness import gguf, monitor, strata, trust
 from harness.files import CommandError, inside, real
 
 HUB = "https://huggingface.co"
@@ -845,6 +845,8 @@ class Shop:
         folders = {f.resolve() for f in config.model_folders()}
         if not folders & set(path.resolve().parents):
             raise CommandError("This file is not in one of your folders for models, so Curlicue leaves it alone. You can unlink it.")
+        if shared := next((m.name for k, m in config.MODELS.items() if k != key and m.path.resolve() == path.resolve()), ""):
+            raise CommandError(f"{shared} uses the same file. Unlink one of the two first.")
         piece = PIECE.search(path.name)
         files = list(path.parent.glob(PIECE.sub("-*-of-" + piece[2], path.name))) if piece else [path]
         others = [f for f in path.parent.glob("*.gguf") if f not in files and self.role_of(f) in ("model", "other")]
@@ -907,6 +909,26 @@ class Shop:
         config.put(key, table)
         self.tell({"type": "shop", "changed": True})
         return key
+
+    def with_strata(self, key):
+        """Links the same file once more, run by Strata, so that the two can be compared. Answers its key."""
+        place, model = strata.program(), None if config.NO_MODELS else config.MODELS.get(key)
+        if not place:
+            raise CommandError("Strata is not on this computer. Get it at github.com/Niko1221/Strata, then look here again.")
+        if not model or model.engine:
+            raise CommandError("Choose a model that llama.cpp runs.")
+        if any(m.engine == "strata" and m.path == model.path for m in config.MODELS.values()):
+            raise CommandError("This model is linked with Strata already.")
+        new, number = f"{key}-strata", 2
+        while new in config.MODELS or new in config.PRIVATE_MODELS or new in config.linked().get("models", {}):
+            new, number = f"{key}-strata-{number}", number + 1
+        table = {"name": f"{model.name} (Strata)"[:60], "path": str(model.path), "context": model.context, "engine": "strata", "program": str(place), "flags": ["--vision", "off"],
+                 "needs_free_mb": model.needs_free_mb, "temperature": model.temperature, "sampling": dict(model.sampling), "thinks": model.thinks, "effort": model.effort, "about": "The same file, run by Strata",
+                 "chat_about": "The same file, run by Strata", "can_think": model.can_think}
+        self._save(lambda saved: saved.setdefault("models", {}).update({new: table}))
+        config.put(new, table)
+        self.tell({"type": "shop", "changed": True})
+        return new
 
     def unlink(self, key):
         if key not in config.linked().get("models", {}):
@@ -972,11 +994,11 @@ class Shop:
             for key, m in models.items():
                 ready = m.path.exists()
                 rows.append({"key": key, "name": m.name, "file": str(m.path), "mb": round(self.size_of(m.path)) if ready else 0, "context": m.context, "sees": m.mmproj is not None, "thinks": m.can_think, "ready": ready, "predictor": self.predictor(m.path) if ready else "",
-                             "private": private, "mine": key in saved.get("models", {}), "tuned": key in saved.get("tuned", {}), "flags": list(m.flags), "program": str(m.program or config.LLAMA_SERVER), "roles": [r for r, k in roles.items() if k == key], "results": results.get(key)})
+                             "private": private, "engine": m.engine, "mine": key in saved.get("models", {}), "tuned": key in saved.get("tuned", {}), "flags": list(m.flags), "program": str(m.program or config.LLAMA_SERVER), "roles": [r for r, k in roles.items() if k == key], "results": results.get(key)})
         waiting = [{"key": k, "name": t["name"], "file": t["path"], "mb": round(self.size_of(t["path"])), "context": t["context"], "sees": "mmproj" in t, "thinks": t["can_think"], "ready": True, "private": False, "mine": True,
                     "tuned": k in saved.get("tuned", {}), "predictor": self.predictor(t["path"]), "flags": t["flags"], "program": str(config.LLAMA_SERVER), "roles": [], "results": results.get(k)} for k, t in saved.get("models", {}).items() if config.NO_MODELS]
         running = {role: getattr(config, name) for role, name in ROLES.items()}
-        return {"models": rows + waiting, "loose": self.loose(rows + waiting), "load": self.load, "pictures": self._painters(), "waiting": [{"id": self._id(i), "repo": i["repo"], "title": i.get("title", "")} for i in self.waiting],
+        return {"strata": strata.program() is not None, "models": rows + waiting, "loose": self.loose(rows + waiting), "load": self.load, "pictures": self._painters(), "waiting": [{"id": self._id(i), "repo": i["repo"], "title": i.get("title", "")} for i in self.waiting],
                 "unfinished": [{"id": self._id(i), "repo": i["repo"], "title": i.get("title", ""), "have": self._have(i), "problem": i.get("problem", ""), "lost": bool(i.get("lost"))} for i in self.unfinished], "room": round(room), "own": own, "chips": [name for name, _ in monitor.graphics()], "program": config.LLAMA_SERVER.exists(),
                 "folders": self.folders(), "restart": bool(waiting) or any(running.get(role) != key for role, key in saved.get("roles", {}).items())}
 

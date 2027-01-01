@@ -20,7 +20,7 @@ from unittest import mock
 
 import tests.helpers                                        # noqa: F401  (sets the import path)
 import config
-from harness import extras, lock, maps, push, wire
+from harness import extras, lock, maps, pages, push, wire
 from harness.files import CommandError
 from harness.pages import PageResult, _Browser, _Tab
 from harness import phone as phones
@@ -267,19 +267,45 @@ class Base(unittest.TestCase):
     def ready(self):
         self.phone.switch(True)
         self.assertTrue(self.until(lambda: self.phone.state == "ready"), self.phone.state)
-        return self.phone.view()["link"]
+        if not getattr(self, "doorman", None):
+            self.doorman = threading.Thread(target=self._let_in, daemon=True)
+            self.doorman.start()
+        return Base.last_link(self)
+
+    strict = False                                               # True: nobody at the PC says yes by himself
+
+    def _let_in(self):
+        while not self.phone.closing.wait(0.02):
+            one = self.phone.asking
+            if one and not self.strict and one["line"].pages == 1:
+                with contextlib.suppress(CommandError):
+                    self.phone.let_in()
 
     def last_link(self):
         """The code of the moment, when its line is up."""
+        self.phone.open_door()
         self.assertTrue(self.until(lambda: (line := self.phone.lines.get(self.phone.saved["key"])) and line.state == "ready"))
         return self.phone.view()["link"]
 
     def pocket(self, link, device="iPhone"):
         p = Pocket(self.server, link)
-        self.addCleanup(p.wire.close)
         p.say("hello", device=device)
-        self.first = p.hear("state")
+        self.first = p.hear("state", "moved")
+        if self.first["t"] == "moved":
+            p.wire.close()
+            p = self.again(self.first["key"])
+            self.first = p.hear("state", "locked")
         self.assertTrue(self.until(lambda: self.phone.phones > 0))
+        return p
+
+
+    def again(self, key):
+        """A phone that is in opens its page."""
+        self.assertTrue(self.until(lambda: key in self.phone.lines and self.phone.lines[key].state == "ready"))
+        p = Pocket(self.server, f"{self.server}/#k={key}")
+        p.key = key
+        self.addCleanup(p.wire.close)
+        p.say("hello", device="iPhone")
         return p
 
 
@@ -658,14 +684,15 @@ class WhatAPhoneMayDo(Base):
         self.pocket(self.last_link())
 
     def test_a_file_from_before(self):
-        """The first trial had one key for all phones. It becomes the code for the next one, so the phone that has it simply gets in."""
-        key = lock.letters(bytes(range(32)))
-        (self.box / "phone.json").write_text(json.dumps({"on": True, "key": key}), "utf-8")
+        """Up to 1.30 the keys lay there as they are, and a phone kept the key of its code. It stays in, the old code is good for nothing, and the file gets locked."""
+        code, key = lock.letters(bytes(range(32))), lock.letters(bytes(range(1, 33)))
+        (self.box / "phone.json").write_text(json.dumps({"on": True, "key": code, "phones": [{"key": key, "name": "iPhone", "seen": 5.0, "push": ""}]}), "utf-8")
         self.phone = self.talk_to(self.talk)
-        link = self.ready()
-        self.assertTrue(link.endswith(key))
-        self.pocket(link, "iPhone")
-        self.assertEqual([p["name"] for p in self.phone.view()["list"]], ["iPhone"])
+        self.phone.watch()
+        self.assertEqual(self.again(key).hear("state")["talks"][0]["title"], "Dinner")
+        self.assertNotIn(code, self.ready())
+        kept = (self.box / "phone.json").read_text("utf-8")
+        self.assertEqual((list(json.loads(kept)), key in kept, code in kept), (["locked"], False, False))
 
     def test_it_comes_back_after_a_broken_line(self):
         self.ready()
@@ -682,9 +709,169 @@ class WhatAPhoneMayDo(Base):
         self.assertEqual((d["cut"] > 0, d["cut"] + len(d["entries"])), (True, 12))
 
 
+class BreakingIn(Base):
+    """What somebody could try who has seen the code, or has the phone in the hand."""
+    def knock(self, link):
+        p = Pocket(self.server, link)
+        self.addCleanup(p.wire.close)
+        p.say("hello", device="Evil")
+        return p
+
+    def test_nobody_is_in_before_the_pc_says_yes(self):
+        self.strict = True
+        p = self.knock(self.ready())
+        p.boot = self.phone.boot
+        self.assertEqual(p.hear("wait", "state")["t"], "wait")
+        for what, more in (("open", {"id": self.talk.known}), ("send", {"text": "hi", "model": "good"}), ("pictures", {}), ("pin", {"code": "1234"}), ("change", {"code": "1234"}), ("back", {})):
+            p.say(what, **more)
+        self.assertIsNone(p.hear("state", "chat", "sent", "pictures", "problem", "answer", "live", "work", seconds=1.2))
+        self.talk.send("The owner writes", "good")                # nor does it overhear anything
+        self.assertIsNone(p.hear("state", "chat", "live", "work", seconds=0.8))
+        self.assertEqual((self.phone.view()["asking"], self.phone.view()["list"], len(self.talk.all)), ({"name": "Evil"}, [], 3))
+        self.phone.turn_away()
+        self.assertTrue(p.hear("removed")["refused"])
+        self.assertEqual((self.phone.view()["asking"], self.phone.saved["phones"]), (None, []))
+
+    def test_a_photo_of_the_code_is_worth_nothing(self):
+        link = self.ready()
+        p = self.pocket(link)
+        self.assertNotEqual(p.key, link.split("#k=")[1])
+        self.assertTrue(self.until(lambda: link.split("#k=")[1] not in self.phone.lines))
+        try:                                                     # the server may still know the place, but nobody is there
+            late = self.knock(link)
+        except (OSError, wire.Refused):
+            late = None
+        self.assertIsNone(late and late.hear("state", "wait", "moved", seconds=0.8))
+        p.say("open", id=self.talk.known)
+        self.assertTrue(p.hear("chat"))
+
+    def test_two_with_the_same_code(self):
+        self.strict = True
+        link = self.ready()
+        one, two = self.knock(link), self.knock(link)
+        self.assertTrue(self.until(lambda: self.phone.asking and self.phone.asking["line"].pages == 2))
+        self.assertRaisesRegex(CommandError, "More than one phone", self.phone.let_in)
+        self.assertIsNone(one.hear("moved", "state", seconds=0.4) or two.hear("moved", "state", seconds=0.4))
+        self.assertEqual(self.phone.saved["phones"], [])
+
+    def test_the_code_ends_with_the_page(self):
+        with mock.patch.object(phones, "DOOR", 0.6):
+            self.strict = True
+            link = self.ready()
+            self.assertTrue(self.until(lambda: not self.phone.view()["link"]))
+            self.assertTrue(self.until(lambda: not self.phone.lines))
+            self.assertNotEqual(self.last_link(), link)
+        self.phone.shut_door()
+        self.assertEqual((self.phone.view()["link"], self.phone.lines), ("", {}))
+        with mock.patch.object(phones, "CODE", 0):               # and one code does not stay for hours
+            first = self.last_link()
+            self.assertNotEqual(self.last_link(), first)
+
+    def test_a_phone_that_did_not_hear_that_it_is_in(self):
+        self.strict = True
+        p = self.knock(self.ready())
+        p.hear("wait")
+        self.phone.let_in()
+        key = p.hear("moved")["key"]
+        p.say("hello", device="Evil")
+        self.assertEqual(p.hear("moved")["key"], key)
+        other = Pocket(self.server, f"x#k={next(iter(self.phone.moved))}")      # another one with the code does not get it
+        self.addCleanup(other.wire.close)
+        other.say("hello")
+        self.assertIsNone(other.hear("moved", seconds=0.5))
+
+    def with_pin(self, code="2580"):
+        p = self.pocket(self.ready())
+        p.say("change", code=code, ask="7")
+        self.assertEqual(p.hear("answer")["ask"], "7")
+        self.assertTrue(p.hear("state")["pin"])
+        return p
+
+    def test_a_key_without_the_pin_opens_nothing(self):
+        p = self.with_pin()
+        self.assertNotIn("2580", json.dumps(self.phone.saved))
+        p.say("open", id=self.talk.known)
+        self.assertTrue(p.hear("chat"), "the page that chose it stays open")
+        p.wire.close()
+        self.assertTrue(self.until(lambda: not self.phone.phones))
+        thief = self.again(p.key)
+        self.assertEqual(thief.hear("locked", "state")["t"], "locked")
+        for what, more in (("open", {"id": self.talk.known}), ("send", {"text": "hi", "model": "good"}), ("change", {"code": ""}), ("face", {"id": "x" * 20, "key": "y"}), ("back", {}), ("notify", {"address": ""})):
+            thief.say(what, **more)
+            self.assertEqual(thief.hear("locked", "state", "chat", "sent", "answer", "problem")["t"], "locked", what)
+        self.talk.send("The owner writes", "good")
+        self.assertIsNone(thief.hear("state", "chat", "live", "work", seconds=0.8))
+        thief.say("pin", code="2580")
+        self.assertTrue(thief.hear("state")["talks"])
+        thief.say("change", code="", old="1111")                 # an open page in the wrong hands cannot take the PIN away
+        self.assertIn("not the PIN", thief.hear("problem", "answer")["text"])
+
+    def test_trying_pins(self):
+        p = self.with_pin()
+        p.wire.close()
+        self.assertTrue(self.until(lambda: not self.phone.phones))
+        thief, now = self.again(p.key), [time.time()]
+        thief.hear("locked")
+        with mock.patch.object(phones.phone_pin.time, "time", lambda: now[0]):
+            for n in range(1, 10):
+                thief.say("pin", code=f"{n:04}")
+                d = thief.hear("locked")
+                self.assertEqual((d["wrong"], d["left"], d["rest"]), (True, 10 - n, 0 if n < 5 else 30 * 2 ** (n - 5)))
+                if d["rest"]:
+                    thief.say("pin", code="2580")                # in the wait even the right one is not looked at
+                    self.assertEqual(thief.hear("locked", "state")["left"], 10 - n)
+                    now[0] += d["rest"] + 1
+                if n == 5:                                       # a restart does not give new tries
+                    self.assertEqual(Phone(self.talk, server=self.server, file=self.box / "phone.json").saved["phones"][0]["pin"]["wrong"], 5)
+            thief.say("pin", code="0000")
+            self.assertTrue(thief.hear("removed"))
+        self.assertEqual(self.phone.view()["list"], [])
+
+    def test_a_page_that_was_away(self):
+        p = self.with_pin()
+        p.say("away")
+        p.say("back")
+        self.assertEqual(p.hear("state", "locked")["t"], "state")
+        with mock.patch.object(phones, "REST", 0):
+            p.say("away")
+            time.sleep(0.05)
+            p.say("back")
+            self.assertEqual(p.hear("state", "locked")["t"], "locked")
+        for bad in ("12", "abcd", "1" * 13, "１２３４"):
+            self.assertRaises(CommandError, phones.phone_pin.made, bad)
+
+    def test_a_face_has_to_sign_this_question_on_this_page(self):
+        pin, key, home = phones.phone_pin, push.new_key(), "https://phone.example.org"
+        kept = pin.face("name-of-the-key", lock.letters(pin.HEAD + lock.from_letters(key)[:64]))
+
+        def proof(ask="Q1", origin=home, kind="webauthn.get", flags=5, host="phone.example.org", signer=key):
+            said = json.dumps({"type": kind, "challenge": ask, "origin": origin, "crossOrigin": False}).encode()
+            data = hashlib.sha256(host.encode()).digest() + bytes([flags]) + bytes(4)
+            raw = push.sign(signer, data + hashlib.sha256(said).digest())
+            part = lambda n: (lambda b: b"\x02" + bytes([len(b)]) + b)((b"\0" if n.lstrip(b"\0")[:1] >= b"\x80" else b"") + n.lstrip(b"\0"))
+            both = part(raw[:32]) + part(raw[32:])
+            return {"id": "name-of-the-key", "client": lock.letters(said), "data": lock.letters(data), "sign": lock.letters(b"\x30" + bytes([len(both)]) + both)}
+        self.assertTrue(pin.proven(kept, "Q1", home, proof()))
+        for wrong in ({"ask": "Q2"}, {"origin": "https://evil.example.org"}, {"kind": "webauthn.create"}, {"flags": 1}, {"flags": 4}, {"host": "evil.example.org"}, {"signer": push.new_key()}):
+            self.assertFalse(pin.proven(kept, "Q1", home, proof(**wrong)), wrong)
+        self.assertFalse(pin.proven(kept, "", home, proof(ask="")))
+        for broken in ({}, {**proof(), "sign": "AAAA"}, {**proof(), "id": "other"}, {**proof(), "client": "!"}, None):
+            self.assertFalse(pin.proven(kept, "Q1", home, broken))
+
+    def test_one_phone_cannot_keep_the_pc_busy_for_ever(self):
+        p = self.pocket(self.ready())
+        self.talk.pause = 0
+        with mock.patch.dict(phones.OFTEN, {"send": (3, 600)}):
+            for n in range(3):
+                p.say("send", text=f"Question {n}", model="good")
+                self.assertTrue(p.hear("sent"))
+            p.say("send", text="One more", model="good")
+            self.assertIn("a lot in a short time", p.hear("problem", "sent")["text"])
+
+
 class WithTheRealRoom(unittest.TestCase):
     """The Chat section itself, with a made-up model. What it tells the window reaches the phone too."""
-    until, talk_to, setUp, say, reply = Base.until, Base.talk_to, test_talk.Talking.setUp, test_talk.Talking.say, test_talk.Talking.reply
+    until, talk_to, again, _let_in, strict, setUp, say, reply = Base.until, Base.talk_to, Base.again, Base._let_in, False, test_talk.Talking.setUp, test_talk.Talking.say, test_talk.Talking.reply
 
     def test_a_chat_goes_both_ways(self):
         base = Base("setUp")
@@ -835,7 +1022,7 @@ class ThePage(Base):
             js("document.querySelector('.box .main').click()")
             wait("document.querySelector('.box .main').getAttribute('aria-label') === 'Send'")
             self.assertEqual(js("document.querySelector('.prose').textContent.trim()"), self.talk.open["entries"][-1]["text"].strip())
-            self.assertEqual(js("[document.documentElement.scrollWidth <= innerWidth, location.hash.length]"), [True, 46])
+            self.assertEqual(js("[document.documentElement.scrollWidth <= innerWidth, location.hash.length]"), [True, 0])
             js("""(async () => { const c = document.createElement('canvas'); c.width = 3000; c.height = 2000; const p = c.getContext('2d'); p.fillStyle = '#c33'; p.fillRect(0, 0, 3000, 2000);
                 const f = new File([await new Promise((ok) => c.toBlob(ok))], 'a.png', { type: 'image/png' }), all = new DataTransfer(); all.items.add(f); const i = document.querySelector('input[type=file]'); i.files = all.files; i.dispatchEvent(new Event('change')); })()""")
             wait("document.querySelectorAll('.strip img').length === 1")
@@ -1007,6 +1194,20 @@ class ThePage(Base):
         self.assertEqual(js("document.querySelector('.box .think').getAttribute('aria-label')"), "Tools, 2 on")
         self.assertEqual([e for e in result.errors if "favicon" not in e], [])
 
+    def test_a_hello_that_got_lost(self):
+        """The line to the PC may be just being made anew when the phone says hello, and the server says "the PC is there" all the time. The phone says it again until the PC answers."""
+        real, lost = Meeting.hand_on, []
+
+        def hand_on(this, room, role, data):
+            if role == "phone" and not lost:
+                return lost.append(data)
+            real(this, room, role, data)
+        with mock.patch.object(Meeting, "hand_on", hand_on):
+            js, wait, _, result, _ = self.on_a_phone(self.ready())
+            wait("document.querySelector('.where').textContent === 'Your PC' && document.querySelectorAll('.talks button').length === 1", 12)
+        self.assertEqual(len(lost), 1)
+        self.assertEqual(result.errors, [])
+
     def test_an_older_curlicue_on_the_pc(self):
         """The page is new for everybody at once, and their PCs are not. What the PC does not know is not offered."""
         old = Phone._state
@@ -1017,6 +1218,216 @@ class ThePage(Base):
             wait("document.querySelector('.prose strong')")
             self.assertTrue(js("document.querySelector('.box .think').hidden"))
             self.assertEqual(result.errors, [])
+
+    def test_getting_in_and_the_pin(self):
+        """The whole way: the code, the yes at the PC, a key of its own, a PIN, a face, and a page that is opened again."""
+        self.server = self.server.replace("127.0.0.1", "localhost")      # only there, and on https, a browser makes such keys
+        self.phone.close()
+        self.phone = self.talk_to(self.talk)
+        self.strict = True
+        link, result = self.ready(), PageResult()
+
+        class Site:
+            origin = self.server
+        start, port = pages.Unseen, self.house.server_port          # the hidden browser knows only 127.0.0.1. Here it may also find the same place under this name
+        with mock.patch.object(pages, "Unseen", lambda args, *more: start([a.replace(f";127.0.0.1:{port}", f";localhost:{port}").replace("MAP * ~NOTFOUND", "MAP localhost 127.0.0.1, MAP * ~NOTFOUND") for a in args], *more)):
+            browser = _Browser(self.server, (390, 780))
+        tab = _Tab(browser, result, Site)
+        text = lambda: tab.evaluate("document.body.innerText", 20)
+
+        def wait(code):
+            end = time.monotonic() + 12
+            while time.monotonic() < end and not tab.evaluate(f"Boolean({code})", 20):
+                tab.pump(0.05)
+            self.assertTrue(tab.evaluate(f"Boolean({code})", 20), (code, text(), result.errors))
+
+        def press(name, where="document"):
+            tab.evaluate(f"[...{where}.querySelectorAll('button')].find((b) => b.textContent.includes({json.dumps(name)}) || b.getAttribute('aria-label') === {json.dumps(name)}).click()", 20)
+
+        def shot(name):
+            if folder := os.environ.get("PHONE_SHOT"):
+                tab.pump(0.4)
+                tab.screenshot(Path(folder) / f"{name}.png")
+        put = lambda label, words: tab.evaluate(f"document.querySelector('[aria-label={json.dumps(label)}]').value = {json.dumps(words)}", 20)
+        says = lambda words: wait(f"document.body.innerText.includes({json.dumps(words)})")
+        try:
+            tab.call("Emulation.setDeviceMetricsOverride", width=390, height=780, deviceScaleFactor=2, mobile=True)
+            tab.call("WebAuthn.enable")
+            maker = tab.call("WebAuthn.addVirtualAuthenticator", options={"protocol": "ctap2", "transport": "internal", "hasUserVerification": True, "isUserVerified": True, "automaticPresenceSimulation": True})["authenticatorId"]
+            tab.open(link)
+            says("Almost in")
+            shot("knock")
+            self.assertEqual(self.phone.view()["asking"], {"name": "Browser"})
+            self.phone.let_in()
+            wait("document.querySelectorAll('.talks button').length === 1")
+            self.assertEqual(tab.evaluate("[location.hash, localStorage.getItem('key').length]", 20), ["", 43], "the key is out of sight")
+            self.assertNotEqual(tab.evaluate("localStorage.getItem('key')", 20), link.split("#k=")[1])
+            tab.evaluate("location.reload()", 20)
+            wait("document.querySelectorAll('.talks button').length === 1")
+            # a PIN
+            press("This phone")
+            press("PIN")
+            put("New PIN, 4 to 12 digits", "2580")
+            put("The new PIN once more", "2581")
+            press("Use this PIN")
+            says("The two are not the same")
+            shot("pin-new")
+            put("The new PIN once more", "2580")
+            press("Use this PIN")
+            wait("[...document.querySelectorAll('.flip')].some((b) => b.textContent.startsWith('PIN') && b.getAttribute('aria-checked') === 'true')")
+            self.assertEqual(self.phone.view()["list"][0]["pin"], True)
+            wait("[...document.querySelectorAll('.flip')].some((b) => b.textContent.startsWith('Fingerprint'))")
+            shot("pin-set")
+            tab.evaluate("location.reload()", 20)
+            says("Locked")
+            self.assertNotIn("Dinner", text())
+            shot("pin")
+            put("PIN", "1111")
+            press("Open")
+            says("9 tries left")
+            put("PIN", "2580")
+            press("Open")
+            wait("document.querySelectorAll('.talks button').length === 1")
+            # a face
+            press("This phone")
+            press("Fingerprint or face")
+            self.assertTrue(self.until(lambda: self.phone.saved["phones"][0].get("face"), 10), (text(), result.errors))
+            wait("[...document.querySelectorAll('.flip')].some((b) => b.textContent.startsWith('Fingerprint') && b.getAttribute('aria-checked') === 'true')")
+            tab.evaluate("location.reload()", 20)
+            wait("[...document.querySelectorAll('.middle button')].some((b) => b.textContent.startsWith('Use') && !b.hidden)")
+            shot("pin-face")
+            press("Use Fingerprint or face")
+            wait("document.querySelectorAll('.talks button').length === 1")
+            # somebody else's finger
+            tab.call("WebAuthn.setUserVerified", authenticatorId=maker, isUserVerified=False)
+            tab.evaluate("location.reload()", 20)
+            wait("[...document.querySelectorAll('.middle button')].some((b) => b.textContent.startsWith('Use') && !b.hidden)")
+            press("Use Fingerprint or face")
+            says("Type your PIN")
+            self.assertNotIn("Dinner", text())
+            put("PIN", "2580")
+            press("Open")
+            wait("document.querySelectorAll('.talks button').length === 1")
+            # and off again
+            press("This phone")
+            press("PIN")
+            put("Your PIN now", "2580")
+            press("Switch it off")
+            self.assertTrue(self.until(lambda: not {"pin", "face"} & set(self.phone.saved["phones"][0])))
+            tab.evaluate("location.reload()", 20)
+            wait("document.querySelectorAll('.talks button').length === 1")
+            self.phone.remove(self.phone.view()["list"][0]["sign"])
+            says("This phone was removed")
+            self.assertEqual(result.errors, [])
+        finally:
+            browser.close()
+
+    def test_an_iphone_keeps_the_address_for_its_home_screen(self):
+        link, result = self.ready(), PageResult()
+
+        class Site:
+            origin = self.server
+        browser = _Browser(self.server, (390, 780))
+        tab = _Tab(browser, result, Site)
+        try:
+            tab.call("Emulation.setUserAgentOverride", userAgent="Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1")
+            tab.open(link)
+            self.assertTrue(self.until(lambda: tab.pump(0.05) or tab.evaluate("document.querySelectorAll('.talks button').length === 1", 20), 12))
+            key = self.phone.saved["phones"][0]["key"]
+            self.assertEqual((tab.evaluate("location.hash", 20), self.phone.view()["list"][0]["name"]), (f"#k={key}", "iPhone"))
+            self.assertNotIn(key, link)
+            tab.evaluate("localStorage.clear(), location.reload()", 20)      # the home screen has a memory of its own, and only the address
+            self.assertTrue(self.until(lambda: tab.pump(0.05) or tab.evaluate("document.querySelectorAll('.talks button').length === 1", 20), 12))
+        finally:
+            browser.close()
+
+    def test_the_page_in_the_settings_lets_it_in(self):
+        """The window itself: the code is there while its page is open, somebody knocks, and a click lets it in."""
+        if "harness-data" in str(config.DATA_DIR):                # the whole app starts here, so it gets a place of its own, far from the chats of whoever runs this
+            env = {**os.environ, "PYTHONPATH": str(config.PROJECT_DIR), "PYTHONIOENCODING": "utf-8", "CURLICUE_DATA": str(self.box / "data"), "CURLICUE_MACHINE": str(self.box / "machine.toml")}
+            done = subprocess.run([sys.executable, "-m", "unittest", f"tests.test_phone.{self.id().split('.', 2)[2]}"], cwd=config.PROJECT_DIR, env=env, capture_output=True, text=True, encoding="utf-8", timeout=90)
+            return self.assertEqual(done.returncode, 0, done.stderr[-3000:])
+        from main import Harness
+        harness, result = Harness(self.box / "app.db", port=0), PageResult()
+        harness.start()
+        self.addCleanup(harness.stop)
+        centre = harness.centre
+        centre.phone.server = self.server
+        self.strict, self.phone = True, centre.phone
+        centre.phone.switch(True)
+        address = f"http://{centre.address}"
+
+        class Site:
+            origin = address
+        browser = _Browser(address, (1200, 860))
+        tab = _Tab(browser, result, Site)
+
+        def wait(code):
+            self.assertTrue(self.until(lambda: tab.pump(0.05) or tab.evaluate(f"Boolean({code})", 20), 12), (code, tab.evaluate("document.querySelector('.sheet')?.innerText", 20), result.errors, centre.phone.view()))
+
+        def shot(name):
+            if folder := os.environ.get("PHONE_SHOT"):
+                tab.pump(0.4)
+                tab.screenshot(Path(folder) / f"{name}.png")
+        press = lambda name: tab.evaluate(f"[...document.querySelectorAll('.sheet button')].find((b) => b.textContent.trim() === {json.dumps(name)}).click()", 20)
+        try:
+            tab.open(centre.launch_address())
+            tab.pump(1)
+            tab.evaluate("import('/js/phone.js').then((m) => m.phoneSheet())", 20)
+            wait("document.querySelector('.phone-code .qr')")
+            self.assertTrue(centre.phone.view()["link"])
+            self.assertTrue(self.until(lambda: any(line.state == "ready" for line in centre.phone.lines.values())))
+            shot("window-code")
+            p = Pocket(self.server, centre.phone.view()["link"])
+            self.addCleanup(p.wire.close)
+            p.say("hello", device="iPhone")
+            wait("document.querySelector('.phone-knock')?.textContent.includes('iPhone wants to come in')")
+            shot("window-knock")
+            press("No")
+            self.assertTrue(p.hear("removed"))
+            wait("!document.querySelector('.phone-knock')")
+            self.assertTrue(self.until(lambda: (line := centre.phone.lines.get(centre.phone.saved["key"])) and line.state == "ready"))
+            q = Pocket(self.server, centre.phone.view()["link"])
+            self.addCleanup(q.wire.close)
+            q.say("hello", device="iPhone")
+            wait("document.querySelector('.phone-knock')")
+            press("Let it in")
+            self.assertTrue(q.hear("moved"))
+            wait("document.querySelector('.phone-list')?.textContent.includes('iPhone')")
+            wait("document.body.innerText.includes('iPhone is in. It can read your chats')")
+            shot("window-in")
+            tab.evaluate("document.querySelector('.sheet [aria-label=Close]').click()", 20)
+            self.assertTrue(self.until(lambda: not centre.phone.view()["link"]), "the code ends with its page")
+            self.assertEqual(result.errors, [])
+        finally:
+            browser.close()
+
+    def test_no_toy_is_cut_off_at_the_sides(self):
+        """An upright phone is narrow: words have to end before the edge, and things that are one whole have to be seen whole."""
+        look = """(async () => {
+          const { TOYS } = await import('./js/toys.js'), bad = [], WHOLE = ['oval', 'rings', 'pendulums', 'spiro', 'chaos', 'cube', 'tetris', 'gears', 'curldle', 'poker', 'lastleaf'], real = CanvasRenderingContext2D.prototype.fillText; let now = '';
+          CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...most) {
+            const m = this.getTransform(), wide = this.measureText(text).width, from = m.a * (x - (this.textAlign === 'center' ? wide / 2 : this.textAlign === 'right' ? wide : 0)) + m.e;
+            if (this.canvas.id === 'stage' && this.globalAlpha > 0.15 && String(text).trim().length > 1 && Math.abs(m.b) < 0.01 && (from < -2 || from + wide * m.a > this.canvas.width + 2)) bad.push(`${now}: ${text}`); return real.call(this, text, x, y, ...most); };
+          try { for (const [w, tall] of [[360, 480], [390, 675]]) for (const name of Object.keys(TOYS)) {
+            if (name === 'hole' || name === 'airport') continue;                     // there names drive and fly out of the picture
+            now = `${name} ${w}`; const canvas = document.createElement('canvas'), pen = canvas.getContext('2d', { willReadFrequently: true }); canvas.id = 'stage'; canvas.width = w; canvas.height = tall; pen.translate(w / 2, tall / 2);
+            const toy = TOYS[name].make(w, tall); for (let k = 0; k < (name === 'cube' ? 60 : 8); k++) { pen.clearRect(-w / 2, -tall / 2, w, tall); pen.save(); toy.frame(pen, 0.04, { time: k * 40, shape: 0, mouse: null }); pen.restore();
+              if (WHOLE.includes(name)) for (const x of [0, w - 1]) { const dots = pen.getImageData(x, 0, 1, tall).data; if (dots.some((v, i) => i % 4 === 3 && v > 90)) { bad.push(`${now}: cut at ${x ? 'the right' : 'the left'}`); k = 99; break; } } }
+          } } finally { CanvasRenderingContext2D.prototype.fillText = real; } return [Object.keys(TOYS).length, ...new Set(bad)]; })()"""
+        result = PageResult()
+
+        class Site:
+            origin = self.server
+        browser = _Browser(self.server, (390, 780))
+        try:
+            tab = _Tab(browser, result, Site)
+            tab.open(self.ready())
+            found = tab.call("Runtime.evaluate", expression=look, awaitPromise=True, returnByValue=True, timeout=60)["result"]["value"]
+            self.assertGreater(found[0], 100)
+            self.assertEqual(found[1:], [])
+        finally:
+            browser.close()
 
     def test_the_toys_and_their_switch(self):
         js, wait, shot, result, tab = self.on_a_phone(self.ready())

@@ -1,21 +1,24 @@
 // Curlicue on the phone: the chats of the own PC. Everything is locked and unlocked here, with the key from the link. The server only passes it on.
 import { h, icon, onFrame, toast } from "./js/util.js";
 import { inPlace } from "./js/cards.js";
-import { answer, line as connect_to, state as shared, tell } from "./js/state.js";
+import { answer, ask, line as connect_to, state as shared, tell } from "./js/state.js";
 import { squirrel } from "./js/squirrel.js";
 import { gallery } from "./pictures.js";
 import { bells } from "./bell.js";
 import { flip, sheet, toolbox } from "./tools.js";
+import { guard } from "./guard.js";
 
 const text = new TextEncoder(), words = new TextDecoder(), NAME = "curlicue.v1";
 const letters = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const bytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 const read = (name) => { try { return localStorage.getItem(name); } catch { return null; } }, keep = (name, value) => { try { localStorage.setItem(name, value); } catch { /* then only until the page is closed */ } };
 
-// The link holds the key. The home screen of a phone keeps the whole address, so it stays there.
+// The link holds the key. The home screen of an iPhone keeps only the address, so it stays there. Everywhere else it goes out of sight, as soon as the phone has it.
 const given = /[#&]k=([\w-]{43})(?!\w)/.exec(location.hash)?.[1];
-if (given) keep("key", given); else if (read("key")) history.replaceState(null, "", `#k=${read("key")}`);
-let secret = given || read("key"), removed = false;
+const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+function hold(key) { keep("key", key); const at = apple || read("key") !== key ? `#k=${key}` : location.pathname; if (location.hash || apple) history.replaceState(null, "", at); }
+if (given || read("key")) hold(given || read("key"));
+let secret = given || read("key"), removed = "", knocks = false;      // knocks: it has the code, and waits until somebody at the PC lets it in
 const device = /iPhone/.test(navigator.userAgent) ? "iPhone" : /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? "iPad" : /Android/.test(navigator.userAgent) ? "Android phone" : "Browser";      // the name in the list on the PC
 
 const me = letters(crypto.getRandomValues(new Uint8Array(12)));
@@ -48,30 +51,38 @@ async function connect() {
   mine.onmessage = ({ data }) => { alive = Date.now(); if (typeof data === "string") return told(data); order = order.then(() => open(data)).catch(() => {}); };
   mine.onclose = () => {
     if (socket !== mine) return;
-    socket = null; state.line = false; state.pc = null; refused = !opened && navigator.onLine && ++tries > 2; draw();
+    socket = null; state.line = false; state.pc = null; knocks = false; refused = !opened && navigator.onLine && ++tries > 2; draw();
     if (!document.hidden) timer = setTimeout(connect, Math.min(15000, 700 * 2 ** Math.min(tries, 5)));
   };
 }
 function told(data) {
   if (data === "pong") return;
   let d; try { d = JSON.parse(data); } catch { return; }
-  if (typeof d.pc === "boolean") { const back = d.pc && !state.pc; state.pc = d.pc; if (back) { heard = 0; say("hello", { device }); } draw(); }
+  if (typeof d.pc === "boolean") { const back = d.pc && !state.pc; state.pc = d.pc; if (back) greet(); draw(); }
 }
+/** Says hello until the PC answers. One alone can get lost, when the PC is just making its own line anew: the server says all the while that it is there. */
+let greeting = null;
+function greet(wait = 2000) { clearTimeout(greeting); heard = 0; say("hello", { device }); greeting = setTimeout(() => { if (state.pc && socket?.readyState === 1) greet(Math.min(15000, wait * 1.6)); }, wait); }
 async function open(data) {
   const all = new Uint8Array(data); let d;
   try { d = JSON.parse(words.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: all.slice(0, 12) }, keys.into, all.slice(12)))); } catch { return; }      // not from the own PC
+  if (d.phone && d.phone !== me) return;
+  if (d.t === "wait") { knocks = true; draw(); return; }
+  if (d.t === "moved") {                                           // it is in, and gets a key that was never on a screen
+    secret = d.key; hold(secret); keys = null; boot = ""; heard = 0; knocks = false; clearTimeout(greeting); const was = socket; socket = null; was.onclose = null; was.close(); state.line = false; state.pc = null; tries = 0; draw(); connect(); return;
+  }
   if (d.t === "removed") {                                         // the PC wants this phone no more: the key goes, and the address with it
-    secret = null; removed = true; state.talks = state.chat = null; state.id = null; state.list = true; state.room = "chats"; looks.clear(); try { localStorage.removeItem("key"); } catch { /* it was not kept */ }
+    secret = null; removed = d.refused ? "Your PC did not let this phone in" : "This phone was removed"; knocks = false; clearTimeout(greeting); pin.open(); state.talks = state.chat = null; state.id = null; state.list = true; state.room = "chats"; looks.clear(); try { localStorage.removeItem("key"); } catch { /* it was not kept */ }
     history.replaceState(null, "", location.pathname); bell.off(); const was = socket; socket = null; was.onclose = null; was.close(); state.line = false; state.pc = null; draw(); return;
   }
-  if (d.boot !== boot) { if (d.t !== "state") return; boot = d.boot; heard = 0; if (state.id) say("open", { id: state.id }); if (state.room === "pictures") { paint.lost(); say("pictures"); } }
-  if (d.n <= heard) return; heard = d.n;
-  if (d.phone && d.phone !== me) return;
+  if (d.boot !== boot) { if (d.t !== "state" && d.t !== "locked") return; boot = d.boot; heard = 0; if (state.id) say("open", { id: state.id }); if (state.room === "pictures") { paint.lost(); say("pictures"); } }
+  if (d.n <= heard) return; heard = d.n; if (d.t === "state" || d.t === "locked") clearTimeout(greeting);
+  if (d.t === "locked") { hide(); pin.ask(d); draw(); return; }
   if (d.t === "answer") return answer(d);
   if (d.t === "code") return tell("code", d.code);
   if (paint.hear(d)) return;
   if (d.t === "work") { state.work = d.work; if (state.list && state.room === "chats") draw(); return; }
-  if (d.t === "state") { bell.sender(d.sender); state.work = d.work || []; state.talks = d.talks; state.models = d.models; state.files = Boolean(d.files); kit.known(d.tools); wound(); paint.models(d.painters); if (state.room === "pictures" && !paint.ready) state.room = "chats"; if (!state.models.some((m) => m.key === model)) model = state.models[0]?.key || ""; draw(); }
+  if (d.t === "state") { const was = pin.locked; pin.open(); if ("pin" in d) pin.has(d.pin, d.face); if (was) { if (state.id) say("open", { id: state.id }); if (state.room === "pictures") say("pictures"); } bell.sender(d.sender); state.work = d.work || []; state.talks = d.talks; state.models = d.models; state.files = Boolean(d.files); kit.known(d.tools); wound(); paint.models(d.painters); if (state.room === "pictures" && !paint.ready) state.room = "chats"; if (!state.models.some((m) => m.key === model)) model = state.models[0]?.key || ""; draw(); }
   else if (d.t === "sent") { const own = waits?.own; settle(true); if (own) { papers = []; if (pictures.length) { sent = { id: d.id, pictures }; pictures = []; } } if (state.id === "" || state.id === d.id) { state.id = shared.chat = d.id; if (own) { input.value = ""; grow(); } } draw(); }
   else if (d.t === "chat" && d.id === state.id) {
     if (sent?.id === d.id) { const at = d.entries.findLastIndex((e) => e.who === "you"); if (d.entries[at]?.pictures === sent.pictures.length) { sent.pictures.forEach((data, i) => looks.set(`${at + d.cut}/${i}`, photo(data))); sent = null; } }
@@ -83,10 +94,13 @@ async function open(data) {
     last.text = last.text.slice(0, d.at) + d.text; state.chat.status = d.status; state.chat.working = true; soon();
   } else if (d.t === "problem") { settle(false); paint.failed(); toast(d.text); draw(); }
 }
+/** Nothing of the chats stays on the screen while the PIN is asked for. What was being written stays in its box, out of sight. */
+function hide() { state.talks = state.chat = null; state.work = []; shown = ""; looks.clear(); document.querySelectorAll("dialog").forEach((d) => d.close()); }
 // A phone that slept has a dead line without knowing it
 setInterval(() => { if (document.hidden || !socket || socket.readyState !== 1) return; if (Date.now() - alive > 50000) { socket.close(); return; } if (Date.now() - alive > 25000) socket.send("ping"); }, 5000);
 const again = () => { if (document.hidden || !secret) return; if (!socket || socket.readyState > 1) { tries = 0; connect(); } else if (socket.readyState === 1) { socket.send("ping"); const asked = Date.now(), was = socket; setTimeout(() => { if (was === socket && alive < asked) { was.onclose = null; was.close(); socket = null; state.line = false; connect(); } }, 2500); } };
-document.addEventListener("visibilitychange", () => { if (boot) say(document.hidden ? "away" : "back"); again(); }); addEventListener("online", again); addEventListener("pageshow", again);
+let left = 0;
+document.addEventListener("visibilitychange", () => { if (document.hidden) left = Date.now(); else if (pin.on && !pin.locked && Date.now() - left > 300000) { hide(); pin.ask({ wait: true }); draw(); } if (boot) say(document.hidden ? "away" : "back"); again(); }); addEventListener("online", again); addEventListener("pageshow", again);
 
 // ---------------------------------------------------------------- what is seen
 let pictures = [], sent = null; const looks = new Map();             // pictures to send, those just sent, and those that are shown
@@ -139,7 +153,7 @@ const kit = toolbox({ say: (text) => deliver(text), put: (text) => { input.value
 const box = h("div", { class: "box" }, strip, input, file, h("div", { class: "row" }, add, kit.button, h("div", { class: "grow" }, choice), think, go)); foot.append(box);
 app.append(head, main, foot);
 main.addEventListener("scroll", () => { bottom = main.scrollHeight - main.scrollTop - main.clientHeight < 80; });
-const working = () => Boolean(state.chat?.working), ready = () => state.line && state.pc && boot;
+const working = () => Boolean(state.chat?.working), ready = () => state.line && state.pc && boot && !knocks && !pin.locked;
 
 function send() {
   const words = input.value.trim(), empty = !words && !pictures.length && !papers.length;
@@ -190,18 +204,20 @@ function toys() {
 const options = () => sheet("This phone", (again) => [
   flip("bell", "Messages", bell.trouble || "Your phone tells you when an answer, a picture or a timer is ready", bell.on, async () => { if (bell.trouble) return toast(bell.trouble); await bell.press(); again(); }),
   flip("ball", "Toys", "Small games and things to play with. Off: they are not shown and not loaded", playful, () => { playful = !playful; keep("toys", playful ? "1" : "0"); if (!playful) { shelf = null; if (state.room === "toys") turn("chats"); } draw(); again(); }),
+  ...(ready() ? pin.rows(again) : []),
   h("p", { class: "faint" }, "To take this phone out, open Settings, Phone on your PC.")]);
 const nav = h("nav", { class: "tabs", "aria-label": "Sections" }); app.append(nav);
 let shown = "";
 function draw() {
-  const off = !state.line ? "Connecting" : state.pc === false ? "PC is off" : state.pc && boot ? "Your PC" : "Connecting";
-  head.replaceChildren(...[!state.list && h("button", { class: "plain round", "aria-label": "All chats", onclick: () => show(null) }, icon("prev")), h("h1", {}, state.list ? "Curlicue" : state.chat?.title || (state.id ? state.talks?.find((t) => t.id === state.id)?.title : "New chat") || ""), h("span", { class: `where ${ready() ? "on" : state.pc === false ? "off" : ""}` }, off), state.list && secret && h("button", { class: "plain round", "aria-label": "This phone", onclick: options }, icon("gear")), state.list && state.room === "chats" && h("button", { class: "plain round", "aria-label": "New chat", onclick: () => show("") }, icon("plus"))].filter(Boolean));
+  const off = !state.line ? "Connecting" : state.pc === false ? "PC is off" : knocks ? "Waiting" : pin.locked ? "Locked" : state.pc && boot ? "Your PC" : "Connecting";
+  head.replaceChildren(...[!state.list && h("button", { class: "plain round", "aria-label": "All chats", onclick: () => show(null) }, icon("prev")), h("h1", {}, state.list ? "Curlicue" : state.chat?.title || (state.id ? state.talks?.find((t) => t.id === state.id)?.title : "New chat") || ""), h("span", { class: `where ${ready() ? "on" : state.pc === false ? "off" : ""}` }, off), state.list && secret && h("button", { class: "plain round", "aria-label": "This phone", onclick: options }, icon("gear")), state.list && state.room === "chats" && !pin.locked && !knocks && h("button", { class: "plain round", "aria-label": "New chat", onclick: () => show("") }, icon("plus"))].filter(Boolean));
   const all = rooms(); nav.hidden = !secret || !state.list || all.length < 2; nav.replaceChildren(...all.map(([to, name, sign]) => h("button", { "aria-pressed": String(state.room === to), onclick: () => turn(to) }, icon(sign), name)));
-  const own = state.list && state.room === "pictures", play = state.list && state.room === "toys" && secret; foot.hidden = !secret || (state.list && !own); if (foot.firstChild !== (own ? paint.foot : box)) foot.replaceChildren(own ? paint.foot : box); if (own) paint.buttons(); else buttons();
-  const lost = play ? "" : refused || !secret ? "link" : state.pc === false && !state.talks ? "off" : !state.talks ? "wait" : "", key = JSON.stringify([lost, state.list, state.id, state.room, state.list && state.talks, !state.list && state.chat && state.chat.entries.length]);
+  const own = state.list && state.room === "pictures", play = state.list && state.room === "toys" && secret; foot.hidden = !secret || pin.locked || knocks || (state.list && !own); if (foot.firstChild !== (own ? paint.foot : box)) foot.replaceChildren(own ? paint.foot : box); if (own) paint.buttons(); else buttons();
+  const lost = play ? "" : refused || !secret ? "link" : pin.locked ? "pin" : knocks ? "knock" : state.pc === false && !state.talks ? "off" : !state.talks ? "wait" : "", key = JSON.stringify([lost, state.list, state.id, state.room, state.list && state.talks, !state.list && state.chat && state.chat.entries.length]);
   if (lost || state.list || !state.chat || key !== shown) {
     const before = state.list ? main.scrollTop : 0;
-    if (lost) main.replaceChildren(lost === "link" ? middle(removed ? "This phone was removed" : secret ? "This link has ended" : "Hello", h("p", {}, "On your PC, open Curlicue, then Settings, Phone. Point the camera of this phone at the code there.")) : lost === "off" ? middle("Your PC is off", h("p", {}, "Turn it on and open Curlicue. This page connects by itself.")) : shown === key ? main.firstChild : middle("One moment", h("p", {}, "Looking for your PC.")));
+    if (lost === "pin") { const page = pin.page(); if (main.firstChild !== page) main.replaceChildren(page); }
+    else if (lost) main.replaceChildren(lost === "knock" ? middle("Almost in", h("p", {}, "Press “Let it in” on your PC. Curlicue asks there, on the page with the code.")) : lost === "link" ? middle(removed || (secret ? "This link has ended" : "Hello"), h("p", {}, "On your PC, open Curlicue, then Settings, Phone. Point the camera of this phone at the code there.")) : lost === "off" ? middle("Your PC is off", h("p", {}, "Turn it on and open Curlicue. This page connects by itself.")) : shown === key ? main.firstChild : middle("One moment", h("p", {}, "Looking for your PC.")));
     else if (play) { const page = toys(); if (main.firstChild !== page) main.replaceChildren(page); }
     else if (own) { const page = paint.page(); if (main.firstChild !== page) main.replaceChildren(page); }
     else if (state.list) { main.replaceChildren(atWork(), state.talks.length ? h("div", { class: "talks" }, state.talks.map((t) => h("button", { onclick: () => show(t.id) }, h("b", {}, t.title || "Chat"), h("span", {}, t.state === "running" ? "Answering…" : t.state === "queued" ? "Waiting" : when(t.updated))))) : middle("No chats yet", h("button", { class: "main", onclick: () => show("") }, icon("plus"), "New chat"))); main.scrollTop = before; }
@@ -225,6 +241,7 @@ function messages() {
 }
 const soon = onFrame(draw);
 
+const pin = guard(say, { draw: () => draw(), pc: (what, more) => ask(what, more) });
 const bell = bells(say, () => draw());
 const paint = gallery(say, () => { if (state.list && state.room === "pictures") draw(); });
 connect_to({ say, ready });

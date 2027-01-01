@@ -25,6 +25,7 @@ _cng.BCryptFinalizeKeyPair.argtypes = [ctypes.c_void_p, wintypes.ULONG]
 _cng.BCryptExportKey.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wintypes.LPCWSTR, ctypes.c_char_p, wintypes.ULONG, ctypes.POINTER(wintypes.ULONG), wintypes.ULONG]
 _cng.BCryptImportKeyPair.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p), ctypes.c_char_p, wintypes.ULONG, wintypes.ULONG]
 _cng.BCryptSignHash.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p, wintypes.ULONG, ctypes.c_char_p, wintypes.ULONG, ctypes.POINTER(wintypes.ULONG), wintypes.ULONG]
+_cng.BCryptVerifySignature.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p, wintypes.ULONG, ctypes.c_char_p, wintypes.ULONG, wintypes.ULONG]
 _cng.BCryptCloseAlgorithmProvider.argtypes = [ctypes.c_void_p, wintypes.ULONG]
 
 
@@ -70,6 +71,21 @@ def sign(key, text):
     finally:
         _cng.BCryptCloseAlgorithmProvider(way, 0)
     return out.raw
+
+
+def signed(key, text, sign):
+    """Did the owner of this public key (64 bytes in letters) sign the text?"""
+    way, made = _way(), ctypes.c_void_p()
+    blob, digest = struct.pack("<II", PUBLIC, 32) + from_letters(key), hashlib.sha256(text).digest()
+    try:
+        if len(blob) != 72 or len(sign) != 64 or _cng.BCryptImportKeyPair(way, None, "ECCPUBLICBLOB", ctypes.byref(made), blob, len(blob), 0):
+            return False                                         # not a key at all
+        try:
+            return _cng.BCryptVerifySignature(made, None, digest, 32, sign, 64, 0) == 0
+        finally:
+            _cng.BCryptDestroyKey(made)
+    finally:
+        _cng.BCryptCloseAlgorithmProvider(way, 0)
 
 
 def allowed(address):

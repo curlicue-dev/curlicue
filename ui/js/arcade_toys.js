@@ -1,10 +1,10 @@
 // Eleven more toys: music, fights, machines and games. How a toy works is told at the top of toys.js.
-import { any, between, cells, COLOURS, disc, rgb, sparks, ball, ink, streak, scores } from "./toybox.js";
+import { any, between, cells, COLOURS, disc, rgb, sparks, ball, ink, streak, scores, narrow } from "./toybox.js";
 import { nextSong } from "./songs.js";
 import { poolToy } from "./pool_toy.js";
 import { sfx } from "./sound.js";
 
-const write = (pen, text, x, y, size, align = "center", alpha = 1, colour = "#858b92") => { pen.globalAlpha = alpha; pen.fillStyle = colour; pen.font = `600 ${size}px "Segoe UI", sans-serif`; pen.textAlign = align; pen.textBaseline = "middle"; pen.fillText(text, x, y); pen.globalAlpha = 1; };
+const write = (pen, text, x, y, size, align = "center", alpha = 1, colour = "#858b92") => { pen.globalAlpha = alpha; pen.fillStyle = colour; pen.font = `600 ${size}px "Segoe UI", sans-serif`; pen.textAlign = align; pen.textBaseline = "middle"; if (!x && align === "center") { const room = pen.canvas.width / pen.getTransform().a * 0.94, long = pen.measureText(text).width; if (long > room) pen.font = `600 ${size * room / long}px "Segoe UI", sans-serif`; } pen.fillText(text, x, y); pen.globalAlpha = 1; };
 const hueOf = (pitch) => ((pitch - 55) * 9 + 360) % 360, clamp = (v, low, high) => Math.max(low, Math.min(high, v));
 
 /** A ball that bounces down over platforms, seen from the side. Gravity and forward speed never change, and only the platforms with a spring under them give more speed than the ball came with (before long notes, or it would fall for screens). So the time until the next note says exactly where the next platform must be. */
@@ -259,8 +259,8 @@ export const ARCADE = {
   fight: { name: "Weapon fight", hint: "A weapon gets better with each hit. Click to blast them apart.", make: fightToy },
   press: { name: "Clone press", hint: "A crushed ball comes back as two. Click for more balls.", make: pressToy },
   pegs: { name: "Peg board", hint: "Click to pour in a handful. Golden balls count for four.", make: pegToy },
-  cube: { name: "Puzzle cube", hint: "Move to turn it around. Click to mix it up again.", make: cubeToy },
-  stack: { name: "Stack", hint: "Click to play yourself, then click at the right moment to lay down each slab.", make: stackToy },
+  cube: { name: "Puzzle cube", hint: "Move to turn it around. Click to mix it up again.", make: narrow(cubeToy, 1) },
+  stack: { name: "Stack", hint: "Click to play yourself, then click at the right moment to lay down each slab.", make: narrow(stackToy, 1.05) },
   pool: { name: "Pool", hint: "Eight-ball against the fox, who gets better each time you win. Point to aim, hold and pull back, let go to shoot.", make: poolToy },
   space: { name: "Space visitors", hint: "Click to play yourself. Move to steer the ship, hold to shoot faster, click for a blast every six seconds.", make: spaceToy },
   pipes: { name: "Pipes", hint: "Move to look around, hold to go faster, click to start again.", make: pipeToy },

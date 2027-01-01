@@ -27,6 +27,18 @@ Only the first one is needed for chatting. If something is missing, that part of
 | Speech to text | [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases) | `whisper.cpp\Release\whisper-cli.exe` |
 | Text to speech | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) for Python, version 1.13 | `speech\engine` |
 
+### Strata, a second engine (a trial)
+
+[Strata](https://github.com/Niko1221/Strata) is another program that runs models. It is made for models with experts that are bigger than the memory of the graphics card, and knows only some kinds of models. Curlicue does not install it.
+
+1. Install its Terminal version as its own page says, and let `strata launch` run once, so that it gets the engine for your card.
+2. Open Curlicue, **Models**, **Details** of a model, and press **Try it with Strata**. The same file is then linked a second time.
+3. Press **Test it**, then look at **Compare them**. The first start can take many minutes, because Strata prepares the model.
+
+In a terminal, with Curlicue closed, `py -3.13 tools/bench.py` lists the linked models, and `py -3.13 tools/bench.py KEY KEY-strata --times 3` tests the two in turns.
+
+Keep the one that is better on your computer, and unlink the other. Strata finds its own settings, so Tune is not offered for it, and it is not offered in private mode. Curlicue keeps its own updates switched off while it runs it, and leaves a Strata that you started yourself alone. The agent works with it too, but without the rules that hold a model to its commands, so it may need more tries.
+
 ### Which build of llama.cpp
 
 `install.py` takes the Vulkan build, which works on nearly every card. The one from the maker of the card can be faster, so try both with the same model: `py -3.13 install.py --amd` (newer Radeon cards) or `--nvidia`. It only downloads into an empty place, so first give the old folder another name, such as `llama.cpp-vulkan`. The faster one stays as `llama.cpp`.

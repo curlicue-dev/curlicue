@@ -216,6 +216,10 @@ class OnAScreen(unittest.TestCase):
             mouse("mouseReleased", part, 0)
             wait(f"document.documentElement.dataset.level === '{level}'")
             self.tab.pump(0.6)
+        for part, level in ((0.86, "3"), (0.14, "1"), (0.5, "2"), (0.14, "1")):      # quickly, while the page still changes
+            mouse("mousePressed", part, 1)
+            mouse("mouseReleased", part, 0)
+            wait(f"document.documentElement.dataset.level === '{level}'")
         mouse("mousePressed", 0.15, 1)
         for n in range(1, 9):
             mouse("mouseMoved", 0.15 + n * 0.09, 1)

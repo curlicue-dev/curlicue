@@ -39,7 +39,7 @@ const root = document.documentElement, level = () => Number(root.dataset.level),
 /** Runs now, and whenever another level is chosen. */
 const atLevel = (run) => { levelled.push(run); run(level()); };
 {
-  const bar = $("#levels"), slider = $("#level"), names = all("span", bar).map((s) => s.textContent), parts = all("main > section");
+  const bar = $("#levels"), slider = $("#level"), names = all("span", bar).map((s) => s.textContent), parts = all("main > section"); let moving = null;
   const label = () => { slider.value = level(); slider.setAttribute("aria-valuetext", names[level() - 1]); };
   /** Another level, with the part that somebody is reading still in front of them. */
   function put(to) {
@@ -53,8 +53,17 @@ const atLevel = (run) => { levelled.push(run); run(level()); };
     const to = Number(slider.value); if (to === level()) return;
     try { localStorage.setItem("detail", to); } catch { /* then until the page is closed */ }
     if (location.search) history.replaceState(null, "", location.pathname + location.hash);
-    if (still || !document.startViewTransition) put(to); else document.startViewTransition(() => put(to)).ready.catch(() => { /* the slider was already moved on */ });
+    if (still || !document.startViewTransition) { put(to); return; }
+    const mine = moving = document.startViewTransition(() => put(to)); mine.ready.catch(() => { /* the slider was already moved on */ }); mine.finished.finally(() => { if (moving === mine) moving = null; });
   });
+  // While the page changes, the browser holds still pictures over it, and a press reaches only the page as a whole. One on the slider counts all the same
+  let pulled = false;
+  const follow = (event) => { const r = slider.getBoundingClientRect(), to = 1 + Math.round(Math.max(0, Math.min(1, (event.clientX - r.left) / r.width)) * 2); if (to !== Number(slider.value)) { slider.value = to; slider.dispatchEvent(new Event("input")); } };
+  addEventListener("pointerdown", (event) => {
+    if (!moving || event.target !== root) return; const r = slider.getBoundingClientRect(); moving.skipTransition();
+    if (event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom) { pulled = true; follow(event); }
+  });
+  addEventListener("pointermove", (event) => { if (pulled) follow(event); }); for (const end of ["pointerup", "pointercancel"]) addEventListener(end, () => { pulled = false; });
   const away = () => bar.classList.toggle("away", scrollY > innerHeight * 0.35); addEventListener("scroll", away, { passive: true }); away(); label();
 }
 

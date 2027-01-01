@@ -1,5 +1,5 @@
 // More toys. How a toy works is told at the top of toys.js.
-import { any, between, cells, COLOURS, disc, rgb, sparks, inked, ink } from "./toybox.js";
+import { any, between, cells, COLOURS, disc, rgb, sparks, inked, ink, narrow } from "./toybox.js";
 import { sfx } from "./sound.js";
 
 /** Coloured sand that piles up, slides over ramps and drains away when there is too much. */
@@ -260,7 +260,7 @@ export const MORE = {
   trampoline: { name: "Trampoline", hint: "Click in the air for a ball. Pull the sheet down and let go.", make: trampolineToy },
   dominoes: { name: "Dominoes", hint: "Click one to push it over.", make: dominoToy },
   octopus: { name: "Octopus", hint: "It swims after your mouse and eats fish. Click to scare it.", make: octopusToy },
-  flock: { name: "Flock", hint: "The birds avoid your mouse. Hold to call them.", make: flockToy },
-  chaos: { name: "Chaos", hint: "Thirty pendulums, almost the same start. Drag them and let go.", make: inked(chaosToy) },
+  flock: { name: "Flock", hint: "The birds avoid your mouse. Hold to call them.", make: narrow(flockToy, 1.1) },
+  chaos: { name: "Chaos", hint: "Thirty pendulums, almost the same start. Drag them and let go.", make: inked(narrow(chaosToy, 1.02)) },
   galaxy: { name: "Galaxies", hint: "Hold for a black hole. Click for a shock wave.", make: galaxyToy },
 };

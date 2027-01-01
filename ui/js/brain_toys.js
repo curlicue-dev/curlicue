@@ -29,12 +29,21 @@ function drawChart(pen, lines, x, y, wide, high, label, top) {
   pen.globalAlpha = 0.3; pen.strokeStyle = INK; pen.lineWidth = 1; pen.beginPath(); pen.moveTo(x, y); pen.lineTo(x, y + high); pen.lineTo(x + wide, y + high); pen.stroke(); write(pen, label, x + 6, y + high * 0.09, Math.min(high * 0.15, wide * 0.062), "left", 0.7); const most = top ?? Math.max(1e-6, ...lines.flatMap((l) => l.data));
   for (const { data, colour, alpha = 1 } of lines) { if (data.length < 2) continue; const n = data.length, skip = Math.max(1, Math.floor(n / 140)); pen.globalAlpha = alpha; pen.strokeStyle = colour; pen.lineWidth = Math.max(1.4, high * 0.02); pen.lineJoin = "round"; pen.beginPath(); for (let i = 0; i < n; i += skip) pen.lineTo(x + wide * i / (n - 1), y + high - high * 0.78 * Math.min(1, data[i] / most)); pen.lineTo(x + wide, y + high - high * 0.78 * Math.min(1, data[n - 1] / most)); pen.stroke(); } pen.globalAlpha = 1;
 }
+/** On an upright phone the game stands above, and what goes on in its head below: make gets the height of that place as its third number. */
+const upright = (make) => (w, tall) => {
+  if (tall < w * 1.15) return make(w, tall, 0); const high = Math.min(tall * 0.66, w * 1.02), up = (high - tall) / 2, toy = make(w, high, tall - high);
+  return { ...toy, frame(pen, dt, seen) { pen.save(); pen.translate(0, up); toy.frame(pen, dt, { ...seen, mouse: seen.mouse && { ...seen.mouse, y: seen.mouse.y - up } }); pen.restore(); }, poke: (x, y) => toy.poke(x, y - up) };
+};
+function below(pen, w, tall, under, head, side, net, names, lines, label, top) {
+  const x = -w / 2 + 12, pw = w - 24, y = tall / 2, size = clamp(w * 0.038, 12, 20); write(pen, head, x, y + size * 1.3, size); write(pen, side, x + pw, y + size * 1.3, size * 0.9, "right", 0.7);
+  drawNet(pen, net, x, y + size * 2.3, pw * 0.5, under - size * 2.9, names); drawChart(pen, lines, x + pw * 0.56, y + size * 2.5, pw * 0.44, under - size * 3.3, label, top);
+}
 /** The best ones stay, the rest are their children. */
 function breed(all, fresh) { all.sort((a, b) => b.fit - a.fit); const top = all.slice(0, Math.max(3, Math.ceil(all.length * 0.2))); return all.map((_, i) => (i < 3 ? top[i].net : i > all.length - 4 ? brain(all[0].net.sizes) : any(top).net.child(any(top).net, 0.22, i % 3 ? 0.35 : 1.1))).map(fresh); }
 
 /** Flappy birds that learn by breeding. */
-function flapToy(w, tall) {
-  const wide = w * 0.64, left = -w / 2, X = left + wide * 0.24, r = tall * 0.024, pipeW = tall * 0.1, many = 50, bits = sparks(), birth = (net) => ({ net, y: between(-0.12, 0.12) * tall, v: 0, fit: 0, on: true, rest: 0, flap: 0, hue: between(20, 330) }); let birds, pipes, score, speed, generation = 1, best = 0, chart = { best: [], mean: [] }, clock = 0, pause = 0, leader, scroll = 0, flash = 0;
+function flapToy(w, tall, under) {
+  const wide = under ? w : w * 0.64, left = -w / 2, X = left + wide * 0.24, r = tall * 0.024, pipeW = tall * 0.1, many = 50, bits = sparks(), birth = (net) => ({ net, y: between(-0.12, 0.12) * tall, v: 0, fit: 0, on: true, rest: 0, flap: 0, hue: between(20, 330) }); let birds, pipes, score, speed, generation = 1, best = 0, chart = { best: [], mean: [] }, clock = 0, pause = 0, leader, scroll = 0, flash = 0;
   const pipe = (x) => ({ x, y: between(-0.27, 0.27) * tall, gap: tall * Math.max(0.2, 0.32 - score * 0.003), done: false }), begin = () => { score = 0; speed = tall * 0.4; pipes = [pipe(X + tall * 0.75)]; leader = birds[0]; pause = 0; }, fresh = () => { birds = Array.from({ length: many }, () => birth(brain([5, 7, 1]))); generation = 1; best = 0; chart = { best: [], mean: [] }; begin(); }; fresh();
   function tick(h) {
     clock += h; speed = tall * Math.min(0.72, 0.4 + score * 0.006); scroll += speed * h; for (const p of pipes) p.x -= speed * h; if (pipes.at(-1).x < left + wide - tall * 0.5) pipes.push(pipe(pipes.at(-1).x + tall * between(0.52, 0.66))); if (pipes[0].x < left - pipeW) pipes.shift(); const k = pipes.findIndex((p) => p.x + pipeW / 2 > X - r), next = pipes[k], after = pipes[k + 1] || next;
@@ -49,6 +58,7 @@ function flapToy(w, tall) {
       pen.globalAlpha = 1; for (const p of pipes) for (const s of [-1, 1]) { const y = p.y + s * p.gap / 2, far = s * tall; pen.fillStyle = "#5da05a"; pen.fillRect(p.x - pipeW * 0.44, Math.min(y, far), pipeW * 0.88, Math.abs(far - y)); pen.fillStyle = "#8fcf86"; pen.fillRect(p.x - pipeW * 0.34, Math.min(y, far), pipeW * 0.13, Math.abs(far - y)); pen.fillStyle = "#74bb6e"; pen.beginPath(); pen.roundRect(p.x - pipeW * 0.54, s > 0 ? y : y - tall * 0.035, pipeW * 1.08, tall * 0.035, tall * 0.006); pen.fill(); } pen.fillStyle = "#6b5a44"; pen.fillRect(left, tall * 0.47, wide, tall * 0.03);
       for (const b of [...birds.filter((o) => o !== leader), leader]) { if (!b.on) continue; pen.save(); pen.translate(X, b.y); pen.rotate(clamp(b.v / tall * 0.8, -0.5, 0.9)); pen.globalAlpha = b === leader ? 1 : 0.3; pen.fillStyle = b === leader ? "#ffd166" : `hsl(${b.hue} 70% 62%)`; disc(pen, 0, 0, r); if (b === leader) { pen.fillStyle = "#f0584a"; pen.beginPath(); pen.moveTo(r * 0.8, -r * 0.2); pen.lineTo(r * 1.6, r * 0.1); pen.lineTo(r * 0.8, r * 0.4); pen.fill(); pen.fillStyle = "#fff"; disc(pen, r * 0.4, -r * 0.35, r * 0.32); pen.fillStyle = "#17191d"; disc(pen, r * 0.5, -r * 0.35, r * 0.16); pen.fillStyle = "#fff1c9"; pen.beginPath(); pen.ellipse(-r * 0.4, r * 0.1 - b.flap * r * 0.5, r * 0.6, r * 0.35, -b.flap, 0, 6.2832); pen.fill(); } pen.restore(); }
       bits.draw(pen, dt); write(pen, String(score), left + wide / 2, -tall * 0.37, tall * (0.12 + flash * 0.02), "center", 0.8, "#fff"); pen.restore();
+      if (under) { below(pen, w, tall, under, `Generation ${generation}`, `${birds.filter((b) => b.on).length} of ${many} flying`, leader.net, ["gap", "speed", "pipe", "next", "height"], [{ data: chart.mean, colour: "#4668d6", alpha: 0.7 }, { data: chart.best, colour: "#ffd166" }], `Pipes passed, best ${best}`); return; }
       const px = left + wide + w * 0.02, pw = w * 0.33, size = Math.min(tall * 0.05, pw * 0.075); write(pen, `Generation ${generation}`, px, -tall * 0.44, size * 1.15); write(pen, `${birds.filter((b) => b.on).length} of ${many} flying`, px + pw, -tall * 0.44, size * 0.9, "right", 0.6); drawNet(pen, leader.net, px, -tall * 0.39, pw, tall * 0.44, ["gap", "speed", "pipe", "next", "height"]); drawChart(pen, [{ data: chart.mean, colour: "#4668d6", alpha: 0.7 }, { data: chart.best, colour: "#ffd166" }], px, tall * 0.12, pw, tall * 0.33, `Pipes passed, best ${best}`);
     },
     poke() { if (score > 4 || generation > 6) { fresh(); sfx.whoosh(0.4); } },
@@ -56,8 +66,8 @@ function flapToy(w, tall) {
 }
 
 /** Cars that learn to drive with five feelers. */
-function carToy(w, tall) {
-  const wide = w * 0.66, cx = -w / 2 + wide / 2, half = tall * 0.046, many = 36, S = 3, mw = Math.ceil(wide / S), mh = Math.ceil(tall / S), bits = sparks(), N = 260; let line, mask, road, cars, generation = 1, track = 0, clock = 0, pause = 0, leader, chart = { best: [], mean: [] };
+function carToy(w, tall, under) {
+  const wide = under ? w : w * 0.66, cx = -w / 2 + wide / 2, half = tall * 0.046, many = 36, S = 3, mw = Math.ceil(wide / S), mh = Math.ceil(tall / S), bits = sparks(), N = 260; let line, mask, road, cars, generation = 1, track = 0, clock = 0, pause = 0, leader, chart = { best: [], mean: [] };
   function lay() {
     track++; const n = 11, spin = between(0, 6.28), points = Array.from({ length: n }, (_, i) => { const a = i / n * 6.2832 + spin, k = between(0.5, 1); return [Math.cos(a) * (wide / 2 - half * 1.5) * k, Math.sin(a) * (tall / 2 - half * 1.5) * k]; }); for (let q = 0; q < 2; q++) points.forEach((p, i) => { const a = points[(i + n - 1) % n], b = points[(i + 1) % n]; p[0] += ((a[0] + b[0]) / 2 - p[0]) * 0.17; p[1] += ((a[1] + b[1]) / 2 - p[1]) * 0.17; });
     line = Array.from({ length: N }, (_, k) => { const f = k / N * n, i = Math.floor(f), t = f - i, [a, b, c, d] = [-1, 0, 1, 2].map((o) => points[(i + o + n) % n]); return [0, 1].map((q) => 0.5 * (2 * b[q] + (c[q] - a[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * t * t + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * t ** 3)); });
@@ -74,6 +84,7 @@ function carToy(w, tall) {
       if (pause) { pause += dt; if (pause > 0.8) { generation++; if (leader.fit >= 3) lay(); cars = breed(cars, birth); begin(); } } else for (let k = 0, n = mouse?.down ? 4 : 1; k < n && !pause; k++) tick(Math.min(0.02, dt));
       pen.drawImage(road, cx - wide / 2, -tall / 2, wide, tall); if (leader.on) { pen.strokeStyle = "#ffd166"; pen.globalAlpha = 0.45; pen.lineWidth = 1.4; pen.beginPath(); eyes.forEach((e, i) => { pen.moveTo(leader.x + cx, leader.y); pen.lineTo(leader.x + cx + Math.cos(leader.a + e) * leader.see[i] * reach, leader.y + Math.sin(leader.a + e) * leader.see[i] * reach); }); pen.stroke(); }
       const long = tall * 0.036, thick = tall * 0.019; for (const c of [...cars.filter((o) => o !== leader), leader]) { pen.save(); pen.translate(c.x + cx, c.y); pen.rotate(c.a); pen.globalAlpha = c.on ? (c === leader ? 1 : 0.6) : 0.13; pen.fillStyle = c === leader ? "#ffd166" : `hsl(${c.hue} 65% 60%)`; pen.fillRect(-long / 2, -thick / 2, long, thick); pen.fillStyle = "#17191d"; pen.fillRect(long * 0.05, -thick * 0.36, long * 0.18, thick * 0.72); pen.restore(); } pen.globalAlpha = 1; bits.draw(pen, dt);
+      if (under) { below(pen, w, tall, under, `Generation ${generation}`, `${cars.filter((c) => c.on).length} driving`, leader.net, ["left", "", "ahead", "", "right", "speed"], [{ data: chart.mean, colour: "#4668d6", alpha: 0.7 }, { data: chart.best, colour: "#ffd166" }], `Laps, now ${leader.fit.toFixed(1)}`); return; }
       const px = -w / 2 + wide + w * 0.015, pw = w * 0.315, size = Math.min(tall * 0.05, pw * 0.075); write(pen, `Generation ${generation}`, px, -tall * 0.44, size * 1.15); write(pen, `${cars.filter((c) => c.on).length} driving`, px + pw, -tall * 0.44, size * 0.85, "right", 0.6); drawNet(pen, leader.net, px, -tall * 0.39, pw, tall * 0.44, ["left", "", "ahead", "", "right", "speed"]); drawChart(pen, [{ data: chart.mean, colour: "#4668d6", alpha: 0.7 }, { data: chart.best, colour: "#ffd166" }], px, tall * 0.12, pw, tall * 0.33, `Laps, now ${leader.fit.toFixed(1)}`);
     },
     poke() { fresh(); sfx.whoosh(0.4); },
@@ -81,8 +92,8 @@ function carToy(w, tall) {
 }
 
 /** A network that learns which colour belongs where. */
-function borderToy(w, tall) {
-  const wide = w * 0.64, high = tall * 0.96, left = -w / 2 + w * 0.01, cx = left + wide / 2, rows = 48, cols = Math.min(110, Math.round(rows * wide / high)), look = cells(cols, rows), tints = [COLOURS[0], COLOURS[4], COLOURS[2]], shades = tints.map(rgb), aspect = wide / high, bits = sparks(); let net, points, name = "", clock = 0, off = [], right = 0, seen = 0, order = 0, done = 0, odd = 0, last = "";
+function borderToy(w, tall, under) {
+  const wide = under ? w * 0.98 : w * 0.64, high = tall * 0.96, left = -w / 2 + w * 0.01, cx = left + wide / 2, rows = 48, cols = Math.min(110, Math.round(rows * wide / high)), look = cells(cols, rows), tints = [COLOURS[0], COLOURS[4], COLOURS[2]], shades = tints.map(rgb), aspect = wide / high, bits = sparks(); let net, points, name = "", clock = 0, off = [], right = 0, seen = 0, order = 0, done = 0, odd = 0, last = "";
   const spot = (x, y, c) => ({ x, y, c, t: 0 }), SETS = {
     "Spirals": () => Array.from({ length: 210 }, (_, i) => { const c = i % 3, t = Math.random() ** 0.7, a = t * 5.2 + c * 2.0944; return spot(Math.cos(a) * t * 0.92 + between(-0.03, 0.03), Math.sin(a) * t * 0.92 + between(-0.03, 0.03), c); }),
     "Rings": () => Array.from({ length: 200 }, (_, i) => { const c = i % 3, a = between(0, 6.28), r = 0.12 + c * 0.36 + between(-0.08, 0.08); return spot(Math.cos(a) * r, Math.sin(a) * r, c); }),
@@ -100,6 +111,7 @@ function borderToy(w, tall) {
       pen.save(); pen.translate(cx, 0); look.draw(pen, wide, high, true); const s = high / 2, r = Math.max(2.4, tall * 0.0105); for (const p of points) { p.t = Math.min(1, p.t + dt * 4); pen.fillStyle = "#17191d"; disc(pen, p.x * s, p.y * s, r * 1.35 * p.t); pen.fillStyle = tints[p.c]; disc(pen, p.x * s, p.y * s, r * p.t); } pen.restore(); bits.draw(pen, dt);
       if (right > 0.975 && clock > 4 && !done) { done = 0.01; sfx.party(); for (let k = 0; k < 5; k++) bits.add(cx + between(-0.4, 0.4) * wide, between(-0.3, 0.3) * tall, any(tints), 14, tall * 0.6); } if (done) done += dt; if (done > 3.5 || clock > 50) fresh(); if (Math.random() < dt * 5) sfx.tick(Math.floor(right * 10), 0.05);
       const probe = mouse && Math.abs(mouse.x - cx) < wide / 2 ? [(mouse.x - cx) / s, mouse.y / s] : [Math.cos(clock * 0.8) * 0.6, Math.sin(clock * 1.1) * 0.6]; net.run(input(...probe)); pen.strokeStyle = "#fff"; pen.lineWidth = 2; pen.beginPath(); pen.arc(cx + probe[0] * s, probe[1] * s, r * 2, 0, 6.2832); pen.stroke();
+      if (under) { below(pen, w, tall, under, name, `${Math.round(right * 100)}% right`, net, [], [{ data: off, colour: "#f0584a" }], "How wrong it is", 1.1); return; }
       const px = left + wide + w * 0.02, pw = w * 0.32, size = Math.min(tall * 0.05, pw * 0.075); write(pen, name, px, -tall * 0.44, size * 1.15); write(pen, `${Math.round(right * 100)}% right`, px + pw, -tall * 0.44, size, "right", 0.8, right > 0.95 ? "#3f9b6c" : INK); drawNet(pen, net, px, -tall * 0.39, pw, tall * 0.46); drawChart(pen, [{ data: off, colour: "#f0584a" }], px, tall * 0.13, pw, tall * 0.32, "How wrong it is", 1.1);
     },
     poke(x, y) { if (Math.abs(x - cx) > wide / 2) { fresh(); sfx.whoosh(0.4); return; } const s = high / 2, c = Math.floor(clock * 1.3) % 3; for (let k = 0; k < 9; k++) points.push(spot((x - cx) / s + between(-0.07, 0.07), y / s + between(-0.07, 0.07), c)); if (points.length > 380) points.splice(0, 9); done = 0; clock = Math.min(clock, 20); sfx.pop(); },
@@ -127,8 +139,8 @@ function guessToy(w, tall) {
 }
 
 export const BRAINS = {
-  flap: { name: "Bird school", hint: "50 birds learn to fly. The best ones get children. Hold to go faster, click to start again.", make: flapToy },
-  cars: { name: "Driving school", hint: "Cars learn to drive with five feelers. Hold to go faster, click for a new track and new brains.", make: carToy },
-  border: { name: "Colour borders", hint: "It learns which colour belongs where. Click to add dots.", make: borderToy },
+  flap: { name: "Bird school", hint: "50 birds learn to fly. The best ones get children. Hold to go faster, click to start again.", make: upright(flapToy) },
+  cars: { name: "Driving school", hint: "Cars learn to drive with five feelers. Hold to go faster, click for a new track and new brains.", make: upright(carToy) },
+  border: { name: "Colour borders", hint: "It learns which colour belongs where. Click to add dots.", make: upright(borderToy) },
   guess: { name: "Fortune teller", hint: "It guesses how the line goes on. Click for another line, hold to go faster.", make: inked(guessToy) },
 };

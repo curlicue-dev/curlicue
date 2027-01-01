@@ -437,6 +437,22 @@ class Handler(LocalHandler):
         self.server.phone.fresh_link()
         return self.server.phone.view()
 
+    def post_phone_open(self, _):
+        self.server.phone.open_door()
+        return self.server.phone.view()
+
+    def post_phone_shut(self, _):
+        self.server.phone.shut_door()
+        return self.server.phone.view()
+
+    def post_phone_in(self, _):
+        self.server.phone.let_in()
+        return self.server.phone.view()
+
+    def post_phone_away(self, _):
+        self.server.phone.turn_away()
+        return self.server.phone.view()
+
     def post_phone_remove(self, d):
         self.server.phone.remove(str(d["sign"]))
         return self.server.phone.view()
@@ -810,6 +826,9 @@ class Handler(LocalHandler):
 
     def post_shop_link(self, d):
         return {"key": self.server.shop.link(d["path"])}
+
+    def post_shop_strata(self, d):
+        return {"key": self.server.shop.with_strata(d["key"])}
 
     def post_shop_folder(self, d):
         return {"found": self.server.shop.use_folder(d["path"])}

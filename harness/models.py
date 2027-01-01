@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import config
-from harness import monitor, native
+from harness import monitor, native, strata
 from harness.commands import own_format
 from harness.sandbox import NO_WINDOW, Job
 
@@ -79,6 +79,7 @@ def circling(text):
 
 
 class ModelManager:
+    private = False                  # True: private mode, where nothing may be left behind
     quiet = False                    # True: no logs, and no conversations on disk (the Chat section and private mode)
     catalogue = config.MODELS
     make_room = staticmethod(lambda: None)      # called before loading, so that the Chat section and private mode give their memory back
@@ -93,6 +94,7 @@ class ModelManager:
         self.swaps, self.began = 0, False                        # began: the last try to open a model came as far as starting its program
         self.log = None
         self.open_chat, self.open_tokens = None, 0               # the long conversation that the model has in its memory now
+        self.letters = 3.0                                       # letters in a token, for an engine that cannot count them
         self.kept = {}                                           # conversation: the model that read it, for those saved on disk
 
     # ------------------------------------------------------------ loading
@@ -162,13 +164,13 @@ class ModelManager:
                 if old.stem not in self.kept:
                     old.unlink(missing_ok=True)
             self.api_key = secrets.token_urlsafe(24)
-            command = [str(model.program or config.LLAMA_SERVER), "-m", str(model.path), "-c", str(model.context), *model.flags,
+            command = self._strata(model) if model.engine == "strata" else [str(model.program or config.LLAMA_SERVER), "-m", str(model.path), "-c", str(model.context), *model.flags,
                        "--host", config.HOST, "--port", str(config.MODEL_PORT), "--no-ui",
                        "--cors-origins", "localhost", "--no-slots", *(() if self.quiet else ("--slot-save-path", str(config.CHATS_DIR)))]
             if model.mmproj:
                 command += ["--mmproj", str(model.mmproj)]
 
-            environment = {**os.environ, **model.environment, "LLAMA_API_KEY": self.api_key}      # not on the command line, where others can see it
+            environment = strata.surroundings(model, self.api_key) if model.engine == "strata" else {**os.environ, **model.environment, "LLAMA_API_KEY": self.api_key}      # not on the command line, where others can see it
             log = config.LOGS_DIR / f"{key}-server.log"
             if not self.quiet and log.exists():                                     # the one before may show why it had to be started again
                 try:
@@ -179,6 +181,8 @@ class ModelManager:
             self.job, self.name, self.began, room = Job(), model.name, True, monitor.free_mb()
             self.process = self.job.popen(command, stdout=self.log or subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                           env=environment, creationflags=NO_WINDOW)
+            if model.engine == "strata":
+                self.process = strata.Served(self.process, self.job, model, environment)
             if self.quiet:
                 self._listen()
             size, least, low_since = model.path.stat().st_size, room, None
@@ -196,7 +200,7 @@ class ModelManager:
                                 raise LowMemory(f"The graphics card has too little free memory for {model.name}. Close other apps, then press Resume.", model.name, 0, "VRAM")
                             raise short()
                         raise ModelError(f"{model.name} did not open. Its file may be damaged, or this kind of model is not supported yet.", self._log_tail(key))
-                    if time.monotonic() - started > config.MODEL_LOAD_TIMEOUT:
+                    if time.monotonic() - started > (config.STRATA_LOAD_TIMEOUT if model.engine else config.MODEL_LOAD_TIMEOUT):
                         raise ModelError(f"{model.name} took too long to open, so it was stopped. A smaller model opens faster.")
                     free = monitor.free_mb()
                     least = min(least, free)
@@ -214,7 +218,22 @@ class ModelManager:
             self.swaps += 1
             self._say("ready", seconds=round(time.monotonic() - started, 1), swaps=self.swaps, context=model.context)
 
+    def _strata(self, model):
+        """Chat may use it, private mode not: we do not decide what it writes down."""
+        if model.key in config.PRIVATE_MODELS or self.private:
+            raise NeedsUser("Strata is not used in private mode, because Curlicue cannot promise that it keeps nothing. Choose another model.")
+        if not model.program or not model.program.exists():
+            raise NeedsUser("Strata is not on this computer any more. Install it again, or unlink this model.")
+        if strata.health() is not None:
+            raise NeedsUser(f"Another program uses the address that Strata needs ({config.HOST}:{config.MODEL_PORT}). Close it, then try again.")
+        try:
+            return strata.command(model)
+        except ValueError as error:
+            raise NeedsUser(str(error)) from None
+
     def _healthy(self):
+        if isinstance(self.process, strata.Served):
+            return self.process.ready()
         try:
             connection = http.client.HTTPConnection(config.HOST, config.MODEL_PORT, timeout=2)
             connection.request("GET", "/health")
@@ -266,6 +285,8 @@ class ModelManager:
                 return
             before = monitor.gpu_mb()
             self.on_event("model", {"state": "unloading", "model": self.key})
+            if isinstance(self.process, strata.Served):
+                self.process.stop()
             self.job.kill()
             try:
                 self.process.wait(20)
@@ -287,6 +308,8 @@ class ModelManager:
     # MEASURED: going back to a chat of 7,000 tokens takes 6 s with this and 27 s without. The file is about 600 MB and is gone when the conversation ends.
     def _slot(self, action, chat):
         """Saves or restores what the model has read. False if that did not work: then it simply reads it again."""
+        if isinstance(self.process, strata.Served):
+            return False
         try:
             connection, response = self._post(f"/slots/0?action={action}", {"filename": f"{chat}.bin"}, timeout=60)
             ok = response.status == 200
@@ -337,6 +360,8 @@ class ModelManager:
 
     def _end_thinking(self, reply_id):
         """Tells the server to end the thinking of a reply that is being written. If that fails, it thinks on until its budget is used."""
+        if isinstance(self.process, strata.Served):
+            return False
         try:
             connection, response = self._post("/v1/chat/completions/control", {"id": reply_id, "action": "reasoning_end"}, timeout=10)
             answer = json.loads(response.read())
@@ -347,6 +372,8 @@ class ModelManager:
 
     def count_tokens(self, messages, thinking=False, tools=None):
         """Exact size of a request, using the model's own template. Pictures are estimated."""
+        if self.catalogue[self.key].engine == "strata":
+            return strata.about_tokens(messages, tools, self.letters)
         plain, pictures = [], 0
         if self.catalogue[self.key].native:
             messages = native.outgoing(messages)
@@ -400,6 +427,8 @@ class ModelManager:
         body.update(extra or {})                                 # for trials: a seed or other sampling
         if body.get("tools"):
             body.pop("logit_bias", None)                         # MEASURED: a model whose own tool words were forbidden, for the agent, only talked about using tools
+        if other := model.engine == "strata":
+            body = strata.request(body, thinking, effort or model.effort)
         started = time.monotonic()
         reply, text, thoughts, last = Reply(""), [], [], 0.0
         seen_at, looked, hidden = 0, 0, ""
@@ -438,6 +467,15 @@ class ModelManager:
                     reply.speed = round(timings.get("predicted_per_second") or 0, 1)
                     reply.tokens = timings.get("predicted_n") or reply.tokens
                     reply.prompt_tokens = (timings.get("prompt_n") or 0) + (timings.get("cache_n") or 0)
+                if other and not timings:                          # it says how fast it was only at the end: until then the pieces are counted
+                    if used := chunk.get("usage"):
+                        reply.tokens, reply.prompt_tokens = used.get("completion_tokens") or reply.tokens, used.get("prompt_tokens") or 0
+                    elif any(choice.get("delta", {}).get(k) for choice in chunk.get("choices", []) for k in ("content", "reasoning_content", "tool_calls")):
+                        if not reply.tokens:
+                            self._patience(connection, response, STALL_SECONDS)
+                            began = time.monotonic()
+                        reply.tokens += 1
+                        reply.speed = round((reply.tokens - 1) / max(0.05, time.monotonic() - began), 1)
                 for choice in chunk.get("choices", []):
                     delta = choice.get("delta", {})
                     if delta.get("reasoning_content") or delta.get("content"):
@@ -489,6 +527,8 @@ class ModelManager:
         self.open_chat, self.open_tokens = chat, reply.prompt_tokens
         reply.text, reply.thinking, reply.hidden = own_format("".join(text)) if model.native else "".join(text), "".join(thoughts), hidden
         reply.seconds = round(time.monotonic() - started, 1)
+        if other and letters > 3000 and reply.prompt_tokens > 500:       # the next guess of a length is a better one, and still a little high
+            self.letters = max(1.5, min(4.0, letters / reply.prompt_tokens * 0.93))
         if first and ended[1] - first[1] >= 60 and ended[0] > first[0]:      # fewer say little about the speed
             reply.thought_speed = round((ended[1] - first[1]) / (ended[0] - first[0]), 1)
         self.on_event("speed", {"tokens": reply.tokens, "speed": reply.speed, "done": True,
