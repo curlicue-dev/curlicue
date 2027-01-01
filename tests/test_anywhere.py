@@ -25,7 +25,7 @@ from harness.anywhere import Anywhere
 from harness.pages import PageResult, _Browser, _Tab
 box = Path(sys.argv[1])
 harness = Harness(box / "h.db", port=0)
-harness.store.set_settings({"toured": True, "simple": True})
+harness.store.set_settings({"toured": True, "picked": True, "simple": True})
 centre = harness.centre
 centre.anywhere = Anywhere(lambda: centre.live("anywhere", {}), again=lambda: True, read=lambda: "Dear all,\r\nthe meating is on Friday.", where=lambda: 77)
 asked, front = [], []

@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <b>Your own AI, on your own PC. For people who don't want to learn about AI.</b><br>
+  <b>Your own AI, on your own PC. 100% private: your chats stay there, and nobody else can read them.</b><br>
   You press one button. Curlicue finds the best model for your computer, makes it fast, and you start talking.
 </p>
 

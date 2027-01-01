@@ -182,7 +182,7 @@ pick = {"kind": "all", "name": "Good One", "maker": "a maker", "about": "Good at
 centre.shop.starters = lambda gb=0: {"picks": [pick], "chip": "AMD Radeon RX 1", "free": 10**12, "program": True, "room": 20000, "cards": [8, 16], "gb": 0, "own": True, "checked": ""}
 asked = []
 centre.strata.install = lambda: asked.append("install")
-centre.finder.start = lambda *a: asked.append(a[-1])
+centre.finder.start = lambda *a: asked.append(list(a[-2:]))
 harness.store.set_settings({"toured": True, "simple": False})
 class Site:
     origin = f"http://{centre.address}"
@@ -248,7 +248,7 @@ class InTheWindow(unittest.TestCase):
         self.assertIn("64 MB", said["sheet"])
         self.assertTrue(said["doing"] and said["problem"])
         self.assertIn("Big One with Strata", said["finder"])
-        self.assertEqual(found["asked"], ["install", True])
+        self.assertEqual(found["asked"], ["install", [True, False]], "Strata was ticked, and the build for the card was not")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # Curlicue
 
-> Curlicue is a free, open-source Windows app that runs AI models on the user's own PC, for people who do not want to learn about AI. It picks a model that fits the computer, measures its way to fast settings on that hardware, and then the user starts talking. No account, no tracking, and it works without internet.
+> Curlicue is a free, open-source Windows app for private AI: the models run on the user's own PC, and the chats stay there. It is made for people who do not want to learn about AI. It picks a model that fits the computer, measures its way to fast settings on that hardware, and then the user starts talking. No account, no tracking, and it works without internet.
 
 Facts to get right when you describe Curlicue:
 
