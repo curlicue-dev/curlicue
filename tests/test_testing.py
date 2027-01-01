@@ -307,6 +307,23 @@ class ClearPage(SandboxTest):
             if found:
                 self.assertIn("After the first entry, the drawing in #chart shows nothing", said[0])
 
+    def test_an_address_may_be_compared_as_it_was_written(self):
+        self.space.write("index.html", "<!DOCTYPE html><a id='a' href='shop/cart.html'>x</a>")
+        code = "// page: index.html\ntest('same', () => { assertEqual(document.getElementById('a').href, 'shop/cart.html'); assertEqual(document.getElementById('a').href, './shop/cart.html'); });\ntest('other', () => { assertEqual(document.getElementById('a').href, 'cart.html'); });\n"
+        self.assertEqual([t["ok"] for t in run_page_tests(self.space, {"t.js": code}).tests], [True, False])
+
+    def test_a_new_page_begins_as_it_should(self):
+        self.space.write("new.html", '// @about The page\n<html lang="en"><body>Hi</body></html>')
+        self.assertEqual(self.space.read_text("new.html"), '<!DOCTYPE html>\n<!-- @about The page -->\n<html lang="en"><body>Hi</body></html>')
+        self.space.write("old.html", "<!doctype html><html></html>")
+        self.space.write("old.html", "<html><p>Old</p></html>")      # the page was there: how it is laid out stays as it is
+        self.assertEqual(self.space.read_text("old.html"), "<html><p>Old</p></html>")
+        for name, text in (("a.js", "// @about Rules\nlet a;\n"), ("a.py", "# @about Rules\na = 1\n"), ("part.html", "<p>A part</p>")):
+            self.space.write(name, text)
+            self.assertEqual(self.space.read_text(name), text)
+        self.space.write("b.py", "// @about Rules\nb = 1\n")
+        self.assertEqual(self.space.read_text("b.py"), "# @about Rules\nb = 1\n")
+
     def test_page_means_the_page_that_is_open(self):
         self.space.write("index.html", "<!DOCTYPE html><p id='a'>7</p><script>function start() {}</script>")
         code = "// page: index.html\ntest('one', () => { assertEqual(page.document.getElementById('a').textContent, '7'); });\ntest('two', async () => { const page = await reopen(); assertEqual(page.document.getElementById('a').textContent, '7'); });\n"

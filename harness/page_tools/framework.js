@@ -7,6 +7,8 @@
   const show = (v) => { try { return typeof v === "string" ? JSON.stringify(v) : (JSON.stringify(v) ?? String(v)); } catch { return String(v); } };
   const same = (a, b) => {
     if (Object.is(a, b)) return true;
+    // MEASURED: link.href was compared with "lib/look.css", but a browser answers with the whole address, so no code could pass
+    if (typeof a === "string" && typeof b === "string" && b && a.startsWith(`${location.origin}/`) && !/^[a-z]+:/i.test(b)) return a.slice(location.origin.length + 1) === b.replace(/^\.?\//, "");
     if (Number.isFinite(a) && Number.isFinite(b)) return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));      // 379.99999999999955 is 380: adding up fractions is never exact
     if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
     if (Array.isArray(a) !== Array.isArray(b)) return false;

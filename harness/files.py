@@ -283,10 +283,14 @@ class Workspace:
             raise CommandError(f"{path} is a folder.")
         if len(content.encode("utf-8")) > MAX_FILE_BYTES:
             raise CommandError("That is too long for one file. Split it up.")
-        if re.match(r"\s*@about\s", content):                   # MEASURED: the note stood in the HTML as plain text, so visitors saw it
+        note = re.match(r"\s*(//|#)?[ \t]*(@about\s[^\n]*)", content)
+        if note:                                                 # MEASURED: the note stood in the HTML as plain text, so visitors saw it. Later also with the // of a script before it
             from harness.notes import MARKS
             before, after = MARKS.get(file.suffix.lower(), ("", ""))
-            content = re.sub(r"\s*(@about[^\n]*)", lambda m: f"{before}{m[1].strip()}{after}", content, count=1)
+            if not note[1] or before and before.strip() != note[1]:
+                content = f"{before}{note[2].strip()}{after}{content[note.end():]}"
+        if file.suffix.lower() in (".html", ".htm") and not file.exists():      # without it a browser lays the page out by the rules of 1998
+            content = re.sub(r"\A((?:\s*<!--.*?-->)*\s*)(?=<html\b)", lambda m: f"<!DOCTYPE html>\n{m[1].lstrip()}", content, count=1, flags=re.S | re.I)
         content = closed_comments(file.name, bare_script(file.name, content))
         before = self._peek(file)
         self._save(file, content)
