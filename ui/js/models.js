@@ -398,7 +398,7 @@ export function modelRoom() {
     kinds.replaceChildren(...[want === "words" && segments("Kind", KINDS, kind, (v) => { kind = v; })].filter(Boolean), segments("Order", ORDERS, order, (v) => { order = v; }));
     results.replaceChildren(...(looking ? [h("p", { class: "muted" }, "Asking Hugging Face…")] : !found ? [h("p", { class: "faint small" }, "Hugging Face could not be asked just now. Press Search to try again.")] : !found.length ? [h("p", { class: "muted" }, "Nothing found.")]
       : found.map((r) => { const [maker, name] = r.repo.split("/"); return h("button", { class: `found-row ${r.works === false ? "off" : ""}`, onclick: () => repository(r.repo) }, h("span", { class: "break" }, h("b", {}, name), h("span", { class: "faint small" }, ` by ${maker}`), r.about && r.works && h("span", { class: "muted small block" }, r.about)), h("span", { class: "faint small num" }, [`${many(r.downloads)} downloads`, `${many(r.likes)} likes`, r.context && `${tokens(r.context)} tokens`, r.licence, r.gated && "asks for a sign-in", r.works === false && "not supported yet"].filter(Boolean).join(" · "))); })));
-    side.replaceChildren(h("h2", {}, "Yours"), ...view.models.map((m) => h("button", { class: "slot-row", title: m.name, onclick: () => details(m) }, h("span", { class: "clip" }, m.name))));
+    side.replaceChildren(...[view.models.length > 0 && h("h2", {}, "Yours")].filter(Boolean), ...view.models.map((m) => h("button", { class: "slot-row", title: m.name, onclick: () => details(m) }, h("span", { class: "clip" }, m.name))));
   };
   draw();
   lookAtStrata();
