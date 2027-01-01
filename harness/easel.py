@@ -39,11 +39,20 @@ def painters():
     return [{"key": k, "name": p.name, "about": p.about, "ready": p.ready(), "makes": p.makes, "edit": p.edit, "strength": p.strength, "begins": p.begins, "seconds": list(p.seconds)} for k, p in config.PICTURE_MODELS.items()]
 
 
+LETTERS, TO_IMPROVE = 2000, 12_000                                # about 500 tokens. A longer text can be made shorter by a text model first
+
+
+def _too_long(prompt, most, what):
+    return CommandError(f"That is {len(prompt):,} characters, and {what} takes at most {most:,}. {'Press Improve the words, and a model makes it shorter.' if most == LETTERS and len(prompt) <= TO_IMPROVE else 'Make it shorter.'}")
+
+
 def check_picture(prompt, model, shape, size, count):
     """What a request for a picture must be, here and in private mode. Without a model it takes the first one."""
     prompt, model = " ".join(str(prompt).split()), model or config.PICTURES
-    if not 3 <= len(prompt) <= 2000:
+    if len(prompt) < 3:
         raise CommandError("Describe the picture in a sentence or two.")
+    if len(prompt) > LETTERS:
+        raise _too_long(prompt, LETTERS, "a picture model")
     size_of(shape, size)
     kind = config.PICTURE_MODELS.get(model)
     if not kind:
@@ -64,9 +73,11 @@ def _png(data, what):
     return raw
 
 
-def check_more(kind, start="", mask="", strength=None, seconds=0):
+def check_more(kind, start="", mask="", strength=None, seconds=0, makes=""):
     """What comes with the words: a picture to change or to begin a video with, the part of it that may change, how much, and for how long."""
     more = {}
+    if makes and makes != kind.makes:                            # never a picture for somebody who asked for a video
+        raise CommandError(f"{kind.name} makes {kind.makes}s. Choose a model for {makes}s.")
     if start:
         if kind.begins == "words" if kind.makes == "video" else not kind.edit:
             raise CommandError(f"{kind.name} cannot start from a picture.")
@@ -166,8 +177,10 @@ def quick(kind):
 
 def check_words(prompt):
     prompt = " ".join(str(prompt).split())
-    if not 3 <= len(prompt) <= 2000:
+    if len(prompt) < 3:
         raise CommandError("Write a few words first.")
+    if len(prompt) > TO_IMPROVE:
+        raise _too_long(prompt, TO_IMPROVE, "this")
     return prompt
 
 
@@ -175,6 +188,8 @@ def improved(models, prompt, mode, model, pictures, few_steps, stop):
     """A better description by a text model. It leaves the memory again, because the picture model needs it."""
     few_steps = few_steps and mode != "edit"                     # an instruction may say what stays as it is
     ask = BETTER[mode] + (" The picture is what the video begins with: describe how it goes on from there." if pictures and mode == "video" else "") + (MARKED if len(pictures) > 1 else "") + EXACT + (WORDS if (words := mode == "edit" or bool(WANTS_WORDS.search(prompt))) else "") + (QUICK if few_steps else "")
+    if len(prompt) > LETTERS:
+        ask += "\nThe text of the user is too long for the picture model. Keep what can be seen and matters most, in at most 200 words."
     ask += f"\nWrite in English, no list and no title. Give only the new text.\n\nTHE USER WROTE\n{prompt}"
     talk = [{"role": "user", "content": [*({"type": "image_url", "image_url": {"url": p}} for p in pictures), {"type": "text", "text": ask}] if pictures else ask}]
     try:
@@ -238,7 +253,7 @@ class ImageRoom(Room):
 
     def view(self):
         with self.lock:
-            return {"pictures": self.pictures(), "working": self.working, "status": self.status, "meter": self.meter, "now": dict(self.now), "problem": self.problem, "trouble": self.trouble, "better": self.better, "writers": writers(), "folder": str(config.PICTURES_DIR), "models": painters(), "sizes": SIZES, "video_sizes": VIDEO_SIZES}
+            return {"pictures": self.pictures(), "working": self.working, "status": self.status, "meter": self.meter, "now": dict(self.now), "problem": self.problem, "trouble": self.trouble, "better": self.better, "letters": LETTERS, "writers": writers(), "folder": str(config.PICTURES_DIR), "models": painters(), "sizes": SIZES, "video_sizes": VIDEO_SIZES}
 
     def make(self, prompt, model="", shape="square", count=1, seed=None, size="small", **more):
         prompt, model, count = check_picture(prompt, model, shape, size, count)

@@ -561,7 +561,7 @@ class Handler(LocalHandler):
 
     def post_easel_make(self, d):
         self.server.easel.make(d["prompt"], d.get("model", ""), d.get("shape", "square"), d.get("count", 1), d.get("seed"), d.get("size", "small"),
-            start=d.get("start", ""), mask=d.get("mask", ""), strength=d.get("strength"), seconds=d.get("seconds", 0))
+            start=d.get("start", ""), mask=d.get("mask", ""), strength=d.get("strength"), seconds=d.get("seconds", 0), makes=d.get("makes", ""))
 
     def post_easel_improve(self, d):
         self.server.easel.improve(d["prompt"], d.get("mode", "draw"), d.get("model", ""), d.get("painter", ""), d.get("photo", ""), d.get("marked", ""))
@@ -608,7 +608,7 @@ class Handler(LocalHandler):
 
     def post_private_make(self, d):
         self.server.private.make(d["prompt"], d.get("model", ""), d.get("shape", "square"), d.get("count", 1), d.get("seed"), d.get("size", "small"),
-            start=d.get("start", ""), mask=d.get("mask", ""), strength=d.get("strength"), seconds=d.get("seconds", 0))
+            start=d.get("start", ""), mask=d.get("mask", ""), strength=d.get("strength"), seconds=d.get("seconds", 0), makes=d.get("makes", ""))
 
     def post_private_delete(self, d):
         for name in _names(d):

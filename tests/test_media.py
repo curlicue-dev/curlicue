@@ -90,6 +90,12 @@ class Rooms(unittest.TestCase):
         output.write_bytes(b"0123456789")
         return {"seconds": 1}
 
+    def test_a_picture_model_is_refused_for_a_video(self):
+        for kind, makes in ((PAINTER, "video"), (MOVER, "picture")):
+            with self.assertRaisesRegex(Exception, f"Choose a model for {makes}s"):
+                check_more(kind, PNG, makes=makes)
+        self.assertIn("seconds", check_more(MOVER, PNG, makes="video"))
+
     def test_edit_and_video(self):
         room = ImageRoom()
         room.models.make_image = self.paint

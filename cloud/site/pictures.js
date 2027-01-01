@@ -7,14 +7,15 @@ const SHAPES = { square: "Square", tall: "Upright", wide: "Wide" };
 export function gallery(say, again) {
   const small = new Map(), asked = new Set(); let view = null, painters = [], waits = false, painter = "", shape = "square", open = null;
   const words = h("textarea", { rows: 1, placeholder: "Describe a picture…", "aria-label": "Describe a picture", oninput: () => { words.style.height = "auto"; words.style.height = `${words.scrollHeight}px`; buttons(); } });
+  const MOST = 2000, long = () => words.value.trim().replace(/\s+/g, " ").length, counted = h("div", { class: "counted", role: "status", hidden: true });      // the PC takes no more
   const pick = h("select", { "aria-label": "Model", onchange: () => { painter = pick.value; } }), form = h("select", { "aria-label": "Shape", onchange: () => { shape = form.value; } }, Object.entries(SHAPES).map(([key, name]) => h("option", { value: key }, name)));
   const go = h("button", { class: "main round", onclick: () => {
     if (view?.working) return say("halt");
     waits = true; buttons(); say("make", { prompt: words.value.trim(), model: painter, shape }); setTimeout(() => { waits = false; buttons(); }, 8000);
   } });
-  const foot = h("div", { class: "box" }, words, h("div", { class: "row" }, form, h("div", { class: "grow" }, pick), go));
+  const foot = h("div", { class: "box" }, words, counted, h("div", { class: "row" }, form, h("div", { class: "grow" }, pick), go));
   const making = h("div", { class: "tile making" }, h("div", { class: "busy" }), h("div", { class: "bar" }, h("i"))), grid = h("div", { class: "tiles" }); let shown = "";
-  function buttons() { const stop = view?.working; go.replaceChildren(icon(stop ? "stop" : "send")); go.setAttribute("aria-label", stop ? "Stop" : "Make it"); go.disabled = waits || (!stop && words.value.trim().length < 3); }
+  function buttons() { const stop = view?.working; go.replaceChildren(icon(stop ? "stop" : "send")); go.setAttribute("aria-label", stop ? "Stop" : "Make it"); const n = long(); go.disabled = waits || (!stop && (n < 3 || n > MOST)); counted.hidden = !n; counted.classList.toggle("over", n > MOST); counted.textContent = `${n.toLocaleString("en")} of ${MOST.toLocaleString("en")} characters${n > MOST ? ". Make it shorter" : ""}`; }
 
   // Only what is on the screen is fetched
   const eye = new IntersectionObserver((seen) => { for (const e of seen) if (e.isIntersecting) { const name = e.target.dataset.name; if (!small.has(name) && !asked.has(name)) { asked.add(name); say("see", { name }); } } }, { rootMargin: "120px" });

@@ -2,10 +2,13 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
-## 1.43.0
+## 1.44.0
 
 ### Better
 
+- **Video makes videos again.** After switching from Draw or Edit, the picture model could stay chosen, and you got a picture.
+- **Image shows how long your words may be**: 2,000 characters. Before, a longer text only got "Write a few words first".
+- **Improve the words takes a long text too**, up to 12,000 characters, and a model makes it short enough to draw.
 - **The model search finds many more models.** Under Chat it left out every model that can also see pictures, and today that is most of them.
 - **Strata is offered only for models that it can run.** Before, it was offered for any model too big for the graphics card.
 - **Short messages appear at the top** and no longer cover the message box.

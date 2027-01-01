@@ -165,6 +165,13 @@ class BetterWords(Case):
             with self.assertRaises(CommandError):
                 self.room.improve("make it night", "edit", photo=bad)
 
+    def test_a_long_text_is_made_shorter(self):
+        seen = []
+        with mock.patch.object(easel, "improved", lambda models, prompt, *more: seen.append(len(prompt)) or "a short one"):
+            self.room.improve("a fox " * 1000, "draw")
+            self.room.thread.join(10)
+        self.assertEqual((seen, self.room.better["text"]), ([5999], "a short one"))
+
     def test_an_empty_answer_keeps_the_old_words(self):
         self.answer = "  "
         self.room.improve("a fox", "draw")
@@ -173,8 +180,15 @@ class BetterWords(Case):
         self.assertIn("no answer", self.room.problem)
 
     def test_what_is_refused(self):
-        with self.assertRaises(CommandError):
+        with self.assertRaisesRegex(CommandError, "few words"):
             self.room.improve("  ")
+        with self.assertRaisesRegex(CommandError, "12,001 characters"):
+            self.room.improve("x" * 12001)
+        with mock.patch.object(config, "PICTURE_MODELS", {"p": mock.Mock()}):
+            for words, said in (("x" * 2001, "2,001 characters, and a picture model takes at most 2,000. Press Improve"), ("x" * 12001, "Make it shorter"), ("a", "sentence or two")):
+                with self.assertRaisesRegex(CommandError, said):
+                    easel.check_picture(words, "p", "square", "small", 1)
+            self.assertEqual(len(easel.check_picture("x  " * 1000, "p", "square", "small", 1)[0]), 1999, "only what is left after the spaces counts")
         with mock.patch.object(config, "MODELS", {}), self.assertRaisesRegex(CommandError, "model to talk to"):
             self.room.improve("a fox")
         self.assertEqual([w["key"] for w in easel.writers()], ["b", "a"])

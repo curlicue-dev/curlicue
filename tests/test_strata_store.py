@@ -174,6 +174,7 @@ strata.shutil.which = lambda name: None
 monitor.own_card = lambda: 16000
 monitor.graphics = lambda: [("AMD Radeon RX 1", 16000)]
 Finder._experts = lambda self, key: True
+strata.runs = lambda path: True
 harness = Harness(box / "h.db", port=0)
 harness.start()
 centre = harness.centre

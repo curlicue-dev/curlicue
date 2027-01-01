@@ -11,7 +11,7 @@ from collections import ChainMap
 
 import config
 from harness import contexts, effort, extras
-from harness.easel import SIZES, VIDEO_SIZES, check_more, check_picture, check_wish, draw, improved, painters, told, writers
+from harness.easel import LETTERS, SIZES, VIDEO_SIZES, check_more, check_picture, check_wish, draw, improved, painters, told, writers
 from harness.files import CommandError
 from harness.room import FAILED, Room, with_pictures
 from harness.talk import FILE_LETTERS, TalkRoom
@@ -44,7 +44,7 @@ class PrivateRoom(Room):
 
     def easel(self):
         with self.lock:
-            return {"pictures": [dict(p) for p in self.pictures], "working": self.working and self.drawing, "status": self.status, "meter": self.meter, "now": dict(self.now), "problem": self.problem, "trouble": self.trouble, "better": self.better, "writers": writers(), "models": painters(), "sizes": SIZES, "video_sizes": VIDEO_SIZES,
+            return {"pictures": [dict(p) for p in self.pictures], "working": self.working and self.drawing, "status": self.status, "meter": self.meter, "now": dict(self.now), "problem": self.problem, "trouble": self.trouble, "better": self.better, "letters": LETTERS, "writers": writers(), "models": painters(), "sizes": SIZES, "video_sizes": VIDEO_SIZES,
                     "holds": bool(self.entries or self.pictures)}
 
     # ------------------------------------------------------------ talking

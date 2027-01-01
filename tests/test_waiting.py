@@ -114,6 +114,37 @@ class Waiting(unittest.TestCase):
             self.assertTrue(until("run.querySelector('pre')?.textContent === 'Who? Bo\\nHi Bo\\n' && !run.querySelector('input') && run.innerText.includes('Done in')"))
             self.js("run.remove()")
 
+    def test_a_video_is_made_by_the_video_model(self):
+        """The model of Draw stayed behind Video until the page heard something new, and painted a picture."""
+        from harness import easel
+        brush = lambda key, makes, begins: {"key": key, "name": key, "about": "", "ready": True, "makes": makes, "edit": "start", "strength": 0.8, "begins": begins, "seconds": [2]}
+        asked = []
+        with mock.patch.object(easel, "painters", lambda: [brush("still", "picture", ""), brush("film", "video", "both")]), mock.patch.object(self.centre.easel, "make", lambda *a, **k: asked.append((a[1], k.get("makes")))):
+            self.tab.open(self.centre.launch_address())
+            self.tab.pump(1.2)
+            self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Image').click()")
+            self.tab.pump(0.8)
+            press = lambda name: self.js(f"[...document.querySelectorAll('.easel-room button')].find((b) => b.textContent.trim() === '{name}').click()")
+            self.js("const t = document.querySelector('.easel-inner textarea'); t.value = 'a fox runs'; t.dispatchEvent(new Event('input'))")
+            for mode, go in (("Video", "Make the video"), ("Draw", "Draw it"), ("Video", "Make the video")):
+                press(mode)
+                press(go)
+                self.tab.pump(0.4)
+        self.assertEqual(asked, [("film", "video"), ("still", "picture"), ("film", "video")])
+
+    def test_how_long_the_words_for_a_picture_may_be(self):
+        self.tab.open(self.centre.launch_address())
+        self.tab.pump(1.2)
+        self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Image').click()")
+        self.tab.pump(0.8)
+        write = lambda what: json.loads(self.js(f"(() => {{ const t = document.querySelector('.easel-room textarea, .easel-inner textarea'); t.value = {what}; t.dispatchEvent(new Event('input')); const c = document.querySelector('.counted'); return JSON.stringify([c.hidden, c.textContent, c.classList.contains('over')]); }})()"))
+        self.assertTrue(write("''")[0])
+        self.assertEqual(write("'a fox'"), [False, "5 of 2,000 characters", False])
+        hidden, words, over = write("'word '.repeat(500)")
+        self.assertEqual((hidden, over, words), (False, True, "2,499 of 2,000 characters. Make it shorter"))
+        if os.environ.get("SHOT"):
+            self.tab.screenshot(Path(os.environ["SHOT"]) / "counted.png")
+
     def test_the_wheel_makes_the_plan_bigger(self):
         """What lies under the mouse stays there, pulling moves it, and a pull is not a click."""
         self.tab.open(self.centre.launch_address())
