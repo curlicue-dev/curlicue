@@ -684,7 +684,7 @@ class ModelManager:
                 for raw in iter(process.stdout.readline, b""):
                     line = raw.decode("utf-8", "replace").strip()
                     lines.append(line)
-                    if (found := maker.stage(line)) and found[1] >= far:      # never back again: some things are done twice
+                    if (found := maker.stage(line, far)) and found[1] >= far:      # never back again: some things are done twice
                         far = found[1]
                         hear(*found)
             try:

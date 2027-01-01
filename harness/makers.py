@@ -26,6 +26,7 @@ class Maker:
     chip: tuple = ()                                             # what the command gets for the graphics chip
     licence: str = ""                # under which its parts come, said before they are fetched
     slow: dict = field(default_factory=dict)                     # the same for the processor alone, and how much memory that needs: {"command", "needs_mb"}
+    steps: str = ""                                              # where it counts its steps, with two groups: 3 of 12
     stages: list = field(default_factory=list)                   # [[pattern in what the program says, words for the window, how far it is then]]
 
     @property
@@ -74,11 +75,17 @@ class Maker:
 
     LEVELS = {"quick": ["--res", "512"], "fine": ["--res", "1024"]}
 
-    def stage(self, line):
-        """(words, part) when this line says that something new began, or None."""
+    def stage(self, line, far=0.0):
+        """(words, part) when this line says that something new began, or that one more step of it is done ("3/12"). None if it says neither. far: the part so far."""
         for pattern, words, part in self.stages:
             if re.search(pattern, line):
                 return words, part
+        if self.steps and (found := re.search(self.steps, line)) and int(found[2]):
+            now = max((i for i, s in enumerate(self.stages) if s[2] <= far), default=None)
+            if now is not None:
+                words, begin = self.stages[now][1:]
+                end = self.stages[now + 1][2] if now + 1 < len(self.stages) else 1
+                return words, round(begin + (end - begin) * min(1, int(found[1]) / int(found[2])) * 0.999, 4)      # never as far as the next one
         return None
 
 

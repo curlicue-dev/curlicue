@@ -241,6 +241,16 @@ class TheList(unittest.TestCase):
             self.assertEqual(parts, sorted(parts))
             self.assertTrue(r["licence"])
 
+    def test_the_bar_moves_with_every_counted_step(self):
+        solid, far, seen = makers.MAKERS["solid"], 0.0, []
+        for line in ("[1/6] preprocess a.png", "[3/6] sparse", "[flow] [....]  0/12  starting", "[flow] [##..]  6/12   9.0s", "[4/7] shape", "[flow] [....]  0/12", "[flow] [####]  12/12", "nothing of that"):
+            if found := solid.stage(line, far):
+                self.assertGreaterEqual(found[1], far)
+                far = found[1]
+                seen.append(found[0])
+        self.assertEqual(seen, ["Looking at the picture", *["Finding the shape"] * 3, *["Working out the details"] * 3])
+        self.assertLess(far, solid.stages[3][2])
+
 
 class InTheWindow(Home):
     def setUp(self):
