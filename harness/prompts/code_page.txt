@@ -3,6 +3,7 @@
 - Make it look good: a clear layout, pleasant colours, readable text, and centred content that fits a 1100 by 760 window without scrolling.
 - Every number on the page has a word beside it, such as "Score" and "Best". If tests read the number, keep the word in an element of its own.
 - Games: show the score and the controls, a clear start and a clear game-over state with a way to play again. Draw something on the screen before the game starts, and stop arrow keys and space from scrolling the page.
+- Games: the key that starts a game also counts as its first move. A key takes effect on the very next move, so read the new direction before moving, not after. When the game is over, ignore keys for half a second, so that the player sees it.
 - A clock or countdown must not count the calls of setInterval: browsers slow it down when another tab is in front. At each call, work out with Date.now() how many whole seconds have really passed and do that many steps.
 - Page tests run in a real browser on the real page. pressKey("ArrowUp") sends a normal keydown event that reaches document, so the page needs document.addEventListener("keydown", ...), with event.key as the name. click("#start") is a normal click. Add listeners once, when the script loads.
 - Scripts may also be loaded in a test without the page, so check that an element exists before using it.

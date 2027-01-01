@@ -669,7 +669,7 @@ class ModelManager:
             self.make_room()
             self.check_free()
             hear("Loading the model", 0)
-            processor = maker.on_processor()
+            processor = maker.on_processor() or maker.crowded()
             if processor or not monitor.own_card():
                 self._wait_for_memory(maker.needs(processor), f"Making {maker.noun if maker.key == 'music' else 'a ' + maker.noun}", stop)
             what = "music" if maker.key == "music" else maker.noun

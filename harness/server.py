@@ -18,6 +18,7 @@ import config
 import uninstall
 from harness import contexts, devices, documents, environments, extras, helpers, ideas, leaving, make_room, maps, monitor, newcomers, news, notes, report, scheduler, share, speech, speeds, strata, survey, taskbar, timers, trust, tryout, voice
 from harness.anywhere import Anywhere
+from harness.folders import Folders
 from harness.lend import Lend
 from harness.tryout import Tryout
 from harness.copilot import CopilotKey
@@ -29,6 +30,7 @@ from harness.files import CommandError, Workspace, check_project_folder, inside,
 from harness.local_site import LocalHandler, LocalSite
 from harness.phone import Phone
 from harness.private import PrivateRoom
+from harness.saved_prompts import Prompts
 from harness.room import AGENT_BUSY
 from harness.running import Running
 from harness.sandbox import NO_WINDOW
@@ -104,6 +106,8 @@ class ControlCentre(LocalSite):
         self.timers = timers.Timers(self.live, lambda title, text: taskbar.notify(title, text))
         self.talk = TalkRoom(store.broadcast, engine)
         self.connectors = self.talk.connectors = Connectors(store.broadcast)
+        self.prompts = Prompts(store.folder / "prompts.json")
+        self.folders = self.talk.folders = Folders(store.broadcast, store.folder / "folders")
         self.speaker = speech.Speaker()
         self.easel = ImageRoom(store.broadcast, engine)
         self.other = OtherRoom(store.broadcast, engine)
@@ -487,10 +491,47 @@ class Handler(LocalHandler):
         return {"text": documents.read(d["name"], data)}
 
     def post_talk_send(self, d):
-        return self.server.talk.send(d.get("text", ""), d["model"], d.get("id", ""), d.get("thinking", False), d.get("image", ""), d.get("files", ()), d.get("notes", False), d.get("search", False), d.get("images", ()), d.get("tools", ()))
+        return self.server.talk.send(d.get("text", ""), d["model"], d.get("id", ""), d.get("thinking", False), d.get("image", ""), d.get("files", ()), d.get("notes", False), d.get("search", False), d.get("images", ()), d.get("tools", ()), folder=d.get("folder"))
+
+    def get_prompts(self, _):
+        return {"prompts": self.server.prompts.view()}
+
+    def post_prompts(self, d):
+        if d["do"] == "save":
+            return {"prompts": self.server.prompts.save(d.get("name", ""), d.get("text", ""), str(d.get("id", "")))}
+        if d["do"] == "drop":
+            return {"prompts": self.server.prompts.drop(d["id"])}
+        raise CommandError("That is not known.")
+
+    # ------------------------------------------------------------ folders to ask about
+    def get_folders(self, _):
+        return {"folders": self.server.folders.view()}
+
+    def post_folders(self, d):
+        """add: the user chooses one in a box of Windows, so no page can name one."""
+        folders, do = self.server.folders, d["do"]
+        if do == "add":
+            path = self._pick("folder", "", "Choose a folder with documents")
+            return {"id": folders.add(path) if path else "", "folders": folders.view()}
+        if do == "look":
+            folders.look(d["id"])
+        elif do == "drop":
+            folders.drop(d["id"])
+        elif do == "pdf":
+            return folders.next_pdf()
+        elif do == "told":
+            folders.told(d["id"], d["file"], str(d.get("text", "")), str(d.get("why", ""))[:200])
+        elif do == "show":                                       # only shown in its folder: opening it could start something
+            row = folders.load(d["id"])
+            if d["file"] not in row["files"]:
+                raise CommandError("That file is not there any more.")
+            subprocess.Popen(["explorer", "/select,", str(Path(row["path"]) / d["file"])])
+        else:
+            raise CommandError("That is not known.")
+        return {"folders": folders.view()}
 
     def post_talk_again(self, d):
-        self.server.talk.again(d["id"], d["model"], d.get("thinking", False), d.get("search", False), d.get("tools", ()))
+        self.server.talk.again(d["id"], d["model"], d.get("thinking", False), d.get("search", False), d.get("tools", ()), folder=d.get("folder"))
 
     def post_talk_unqueue(self, d):
         self.server.talk.unqueue(d["key"])
@@ -540,7 +581,10 @@ class Handler(LocalHandler):
         return {"found": self.server.talk.search(query.get("words", ""))}
 
     def post_talk_edit(self, d):
-        self.server.talk.edit(d["id"], d["index"], d["text"], d.get("model", ""), d.get("thinking", False), d.get("search", False), d.get("tools", ()))
+        self.server.talk.edit(d["id"], d["index"], d["text"], d.get("model", ""), d.get("thinking", False), d.get("search", False), d.get("tools", ()), folder=d.get("folder"))
+
+    def post_talk_flip(self, d):
+        self.server.talk.flip(d["id"], d["index"], d["to"])
 
     def post_talk_cut(self, d):
         self.server.talk.cut(d["id"], d.get("index", -1), bool(d.get("after")), bool(d.get("back")))

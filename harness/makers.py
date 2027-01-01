@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -26,6 +27,7 @@ class Maker:
     chip: tuple = ()                                             # what the command gets for the graphics chip
     licence: str = ""                # under which its parts come, said before they are fetched
     slow: dict = field(default_factory=dict)                     # the same for the processor alone, and how much memory that needs: {"command", "needs_mb"}
+    room_mb: int = 0                                             # of it have to be free. 0: nobody has measured it
     steps: str = ""                                              # where it counts its steps, with two groups: 3 of 12
     stages: list = field(default_factory=list)                   # [[pattern in what the program says, words for the window, how far it is then]]
 
@@ -48,6 +50,16 @@ class Maker:
         """Is there too little memory for the graphics chip, but enough without it? MEASURED on a laptop with 16 GB: the chip needs 9 GB for a song, the processor 7."""
         card = monitor.own_card() if card is None else card
         return bool(self.slow) and (card < self.card_mb * 0.95 if card else (monitor.free_mb() if free is None else free) < self.needs_mb)
+
+    def crowded(self, free=None):
+        """Is the graphics card big enough, but too full just now? MEASURED on a card of 16 GB: a song takes 6.8 GB of it. With less it stops after seconds."""
+        if not self.slow or not self.room_mb or not monitor.own_card():
+            return False
+        for _ in range(8 if free is None else 1):                # Windows counts a model that was just closed for a moment longer
+            if (monitor.free_of("VRAM") if free is None else free) >= self.room_mb:
+                return False
+            time.sleep(0.5 if free is None else 0)
+        return True
 
     def needs(self, processor):
         return self.slow["needs_mb"] if processor else self.needs_mb

@@ -1389,6 +1389,7 @@
    },
    "needs_mb": 9600,
    "card_mb": 8192,
+   "room_mb": 7500,
    "limit": 5400,
    "lengths": [
     30,

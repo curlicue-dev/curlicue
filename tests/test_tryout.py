@@ -84,7 +84,7 @@ class InTheCorner(unittest.TestCase):
     def js(self, code):
         return self.tab.evaluate(code, 20)
 
-    def until(self, code, seconds=8):
+    def until(self, code, seconds=15):
         end = time.monotonic() + seconds
         while time.monotonic() < end and not self.js(code):
             self.tab.pump(0.1)
@@ -118,10 +118,10 @@ class InTheCorner(unittest.TestCase):
         self.centre.store.update_job(self.job, state="paused")
         self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Agent').click()")
         self.tab.pump(0.6)
-        self.js("location.reload()")
-        self.tab.pump(1.5)
+        self.js("window.old = true; location.reload()")
+        self.until("!window.old && Boolean([...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Agent'))")
         self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Agent').click()")
-        self.until("Boolean(document.querySelector('.slot .new, #nav .new'))")
+        self.until("Boolean(document.querySelector('.studio')) && Boolean(document.querySelector('.slot .new, #nav .new'))")      # the open job is there, so nothing comes in late
         self.js("document.querySelector('.slot .new, #nav .new').click()")
         self.until("[...document.querySelectorAll('.home button')].some((b) => b.textContent === 'Queue it')")
         self.js("document.querySelector('.home .line .small').click()")

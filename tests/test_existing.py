@@ -1,4 +1,5 @@
 """Changing a project that was there before: reading it, being careful with it, leaving notes and undoing it."""
+import re
 import shutil
 import subprocess
 import tempfile
@@ -299,6 +300,29 @@ class Existing(EngineTest):
         self.assertIn('ul#list', facts[0])
         self.assertIn('says \\"Apples\\"' if '\\"Apples' in facts[0] else 'says "Apples"', facts[0])
         self.assertNotIn("attempt_failed", self.kinds())
+
+    def test_a_second_look_asks_for_what_the_first_one_found(self):
+        """FOUND by a real job: the first look missed a word on how to start, the second had forgotten that and passed the page."""
+        folder = Path(tempfile.mkdtemp(dir=config.PROJECTS_DIR, prefix="_old-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        (folder / "index.html").write_text("<!doctype html>\n<html><body>\n<h1>Snake</h1>\n</body></html>\n")
+        step = {**STEP, "title": "Heading", "goal": "index.html says how to start.", "files": ["index.html"], "test": "none", "must": []}
+        asked, heads = [], ["Snake", "Snake!", "Snake, a game", "Press a key to start"]
+
+        def code(messages, title):
+            if len(messages) > 2:
+                return "<done>\nok\n</done>"
+            now = re.search("<h1>(.*?)</h1>", (folder / "index.html").read_text())[1]
+            return edit("index.html", f"<h1>{now}", f"<h1>{heads[heads.index(now) + 1]}")
+
+        def look(messages, title):
+            asked.append(str(messages[-1]["content"]))
+            return [{"seen": "a page", "verdict": "fix", "problems": ["Nothing says how to start."]}, {"seen": "a page", "still": [1, 7], "verdict": "ok", "problems": ["matter of taste"]}, {"seen": "a page", "still": [], "verdict": "ok", "problems": []}][len(asked) - 1]
+        _, job = self.run_job(folder, {"plan": {"steps": [step]}, "code": code, "look": look, "look_check": lambda *_: {"checked": [{"fact": "It says Snake.", "true": True}]}}, "Say how to start")
+        self.assertEqual(job["state"], "finished")
+        self.assertEqual(["Nothing says how to start." in a for a in asked], [False, True, True])
+        self.assertEqual([(e["verdict"], e["problems"]) for e in self.events("looked")], [("fix", ["Nothing says how to start."])] * 2 + [("ok", [])])
+        self.assertIn("Press a key to start", (folder / "index.html").read_text())
 
     def test_a_second_request_to_a_finished_job(self):
         folder = self.project()

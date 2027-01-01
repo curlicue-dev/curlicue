@@ -7,13 +7,14 @@ export const GROUPS = {
   Puzzles: "curllion pins curldle mahjong cupboard parking cube maze life opening unwrap border guess",
   Physics: "oval rings marbles trampoline dominoes cradle pendulums chaos chain press jelly cloth gears magnet ferro",
   Calm: "tiles fractal corner boat clocks snow rain mirror gold zen lava pond tree swirl water sand wrap popcorn fireworks spiro",
-  Music: "hop walls marimba harp plate",
+  Music: "loop hop walls marimba harp plate",
   Living: "pet garden creature octopus flock slime foodweb",
   Worlds: "airport train planets planetmaker galaxy pipes",
   "Learning & sorting": "flap cars sort race pie puzzle words",
 };
 // Other words that somebody may look for
 const ALSO = {
+  loop: "drum machine beat maker sequencer music grid tune song",
   clicker: "idle incremental cookie tycoon squirrel helpers upgrade",
   oval: "ellipse focus foci whispering gallery waves balls bounce maths",
   pet: "tamagotchi virtual pet acorn feed animal", garden: "plants pots flowers water grow seeds windowsill",

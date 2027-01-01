@@ -1537,7 +1537,7 @@ class Engine:
 
     # ------------------------------------------------------------ phase: the planner looks at the page
     def _worth_looking(self, step):
-        if step.get("looks", 0) >= 2 or not self.store.settings().get("look", True):
+        if step.get("looks", 0) >= (3 if step.get("complaints") else 2) or not self.store.settings().get("look", True):
             return False
         if step.get("start"):
             job = self.store.job(step["job"])
@@ -1562,8 +1562,14 @@ class Engine:
         later = [s for s in steps if s["state"] not in ("passed", "failed", "skipped") and s["id"] != step["id"]]
         note = ("\n\nLATER STEPS, NOT MADE YET (what they do is not missing here)\n" + "\n".join(f"- {s['title']}: {s['goal']}" for s in later[:4])) if later else ""
         pictures = before + result.screenshots[-1:] if before else result.screenshots[:2]      # three small pictures are harder to compare than two
+        earlier = step.get("complaints") or []
+        if earlier:                                              # without them it forgot what it had found before, and passed a page with the same fault
+            note += "\n\nWHAT YOU FOUND WRONG BEFORE. It was worked on since. Look whether each of these is really gone.\n" + "\n".join(f"{n}. {p}" for n, p in enumerate(earlier, 1))
         found = self.ask_json("look", self.cast.planner, f"PROJECT\n{job.get('brief')}\n\n{step_text(step)}{note}\n\nABOUT THE PAGE\n{result.summary()}\n\n" + ("The first screenshot is from before the change, the second from now. " if before else "") + (f"The second screenshot was taken after {result.did}." if result.did else "Nothing was clicked."),
-                              obj(seen=TEXT, problems=TEXTS, verdict={"enum": ["ok", "fix"]}), job, step, pictures=pictures)
+                              obj(seen=TEXT, **({"still": {"type": "array", "items": {"type": "integer"}, "maxItems": 5}} if earlier else {}), problems=TEXTS, verdict={"enum": ["ok", "fix"]}), job, step, pictures=pictures)
+        still = [earlier[n - 1] for n in dict.fromkeys(found.pop("still", None) or []) if 0 < n <= len(earlier)]
+        if still:
+            found = {**found, "verdict": "fix", "problems": [*still, *(found["problems"] if found["verdict"] == "fix" else [])][:5]}
         if found["verdict"] == "fix" and found["problems"] and result.boxes:      # MEASURED: it said a list was empty that was plainly there
             checked = self.ask_json("look_check", self.cast.planner, f"{step_text(step)}{note}\n\nCOMPLAINTS\n" + "\n".join(f"{n}. {p}" for n, p in enumerate(found["problems"][:5], 1))
                                     + f"\n\nMEASURED IN THE REAL PAGE\n{result.summary()}\n{result.boxes}",
@@ -1580,8 +1586,8 @@ class Engine:
         looks = step.get("looks", 0) + 1
         self.store.update_step(step["id"], looks=looks)
         if found["verdict"] == "fix" and found["problems"]:
-            if looks < 2:
-                self.store.update_step(step["id"], phase="code", look_problem="; ".join(found["problems"]))
+            if looks < 2 or looks < 3 and any(p in found["problems"] for p in still):      # once more for something that it was told and did not mend
+                self.store.update_step(step["id"], phase="code", look_problem="; ".join(found["problems"]), complaints=found["problems"][:5])
                 raise AttemptFailed("The tests pass, but the page does not look right: " + "; ".join(found["problems"]))
             self.store.event(job["id"], "warning", {"text": "The check still sees problems with the look: " + "; ".join(found["problems"])}, step["id"])
         self._passed(job, step, step["summary"])

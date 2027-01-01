@@ -160,6 +160,7 @@ class Harness:
         self.centre.easel.close()
         self.centre.other.close()
         self.centre.lend.close()
+        self.centre.folders.close()
         self.centre.sync.last_call()
         self.centre.shop.cancel()
         self.centre.workshop.release()

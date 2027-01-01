@@ -57,6 +57,47 @@ class Talking(unittest.TestCase):
         self.assertEqual([e["text"] for e in other.view(name)["talk"]["entries"]], ["Hello there", "answer 1", "And again", "answer 2"])
         self.assertEqual([t["title"] for t in other.list()], ["Hello there"])
 
+    def test_every_answer_to_a_question_stays(self):
+        name = self.say("Hello there")
+        last = lambda: self.room.view(name)["talk"]["entries"][-1]
+        for _ in range(2):
+            self.room.again(name, "big")
+            self.room.thread.join(10)
+        entry = last()
+        self.assertEqual((entry["text"], entry["at"], [e["text"] for e in entry["others"]]), ("answer 3", 2, ["answer 1", "answer 2"]))
+        self.assertNotIn("others", entry["others"][1])
+        self.assertEqual([m["content"] for m in self.asked[-1] if m["role"] != "system"], ["Hello there"], "the model does not see its other answers")
+        self.room.flip(name, 1, 0)
+        entry = last()
+        self.assertEqual((entry["text"], entry["at"], [e["text"] for e in entry["others"]]), ("answer 1", 0, ["answer 2", "answer 3"]))
+        self.say("Go on", name)
+        self.assertEqual([m["content"] for m in self.asked[-1] if m["role"] == "assistant"], ["answer 1"])
+        self.room.flip(name, 1, 2)
+        self.assertEqual(self.room.view(name)["talk"]["entries"][1]["text"], "answer 3")
+        for index, to in ((1, 3), (1, -1), (3, 0), (9, 0), (0, 0)):
+            with self.assertRaises(CommandError):
+                self.room.flip(name, index, to)
+
+    def test_an_answer_that_failed_hides_nothing(self):
+        name = self.say("Hello there")
+        good, self.room.models.chat = self.room.models.chat, mock.Mock(side_effect=ModelError("It broke."))
+        self.room.again(name, "big")
+        self.room.thread.join(10)
+        entry = self.room.view(name)["talk"]["entries"][-1]
+        self.assertEqual((entry["text"], [e["text"] for e in entry["others"]]), ("", ["answer 1"]))
+        self.room.flip(name, 1, 0)
+        entry = self.room.view(name)["talk"]["entries"][-1]
+        self.assertEqual((entry["text"], entry["others"]), ("answer 1", []))
+        self.room.models.chat = good
+
+    def test_only_so_many_answers_stay(self):
+        name = self.say("Hello there")
+        for _ in range(10):
+            self.room.again(name, "big")
+            self.room.thread.join(10)
+        entry = self.room.view(name)["talk"]["entries"][-1]
+        self.assertEqual((entry["text"], entry["at"], len(entry["others"]), entry["others"][0]["text"]), ("answer 11", 7, 7, "answer 4"))
+
     def test_a_model_without_room_can_be_tried_again(self):
         """The window hears which model it was, and the same question is answered once there is room."""
         told, full = [], [True]

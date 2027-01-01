@@ -3,6 +3,7 @@ import base64
 import json
 import os
 import re
+import shutil
 import tempfile
 import threading
 import time
@@ -235,7 +236,7 @@ class Waiting(unittest.TestCase):
         (home / "before" / "one" / "x.gguf").write_bytes(b"x" * 2_000_000)
         with mock.patch.object(config, "MODELS_DIR", home / "before"), mock.patch.object(config, "LINKED_FILE", home / "linked.json"), mock.patch.dict(config.PICTURE_MODELS, clear=True):
             config.LINKED_FILE.write_text(json.dumps({"folders": {"now": str(home / "now"), "all": [str(home / "before"), str(home / "gone")]}}), "utf-8")
-            self.js("document.querySelectorAll('.link')[4].click()")
+            self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Models').click()")
             self.tab.pump(3)
             self.js("document.querySelector('.folders > summary').click()")
             self.tab.pump(0.5)
@@ -265,7 +266,7 @@ class Waiting(unittest.TestCase):
             output.write_bytes(b"\x89PNG\r\n\x1a\n")
             return {"seconds": 1}
         room.models.make_image = paint
-        self.js("document.querySelectorAll('.link')[1].click()")
+        self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Image').click()")
         self.tab.pump(0.4)
         room.make("a fox in snow", next(iter(config.PICTURE_MODELS)), count=4)
         seen = []
@@ -316,7 +317,7 @@ class Waiting(unittest.TestCase):
             output.write_bytes(PICTURE)
             return {"seconds": 1}
         room.models.make_image = paint
-        self.js("document.querySelectorAll('.link')[1].click()")
+        self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Image').click()")
         self.tab.pump(0.4)
         room.make("a fox in snow", next(iter(config.PICTURE_MODELS)))
         opened = "(() => { const now = document.querySelector('.easel-now .wait')?.offsetHeight ?? 0, same = now > 200 && now === window.before; window.before = now; return same; })()"
@@ -374,6 +375,59 @@ class Waiting(unittest.TestCase):
         self.assertEqual((said[0]["images"], said[0]["file"]["name"], said[0]["file"]["note"], said[1]), ([], "a.pdf", "2 pages", True))
         self.assertIn("[Page 2]\nCats are allowed.", said[0]["file"]["text"])
 
+    def test_saved_prompts_and_earlier_answers(self):
+        self.centre.prompts.save("Answer a mail", "Write a friendly answer to {mail}, please")
+        self.centre.prompts.save("Shorter", "Make it shorter")
+        self.centre.talk._save({"id": "b" * 16, "title": "Two answers", "created": 1, "updated": 2e9, "entries": [{"who": "you", "text": "Hi"}, {"who": "model", "model": "A", "text": "The second one", "others": [{"who": "model", "model": "B", "text": "The first one"}], "at": 1}]})
+        self.centre.store.broadcast({"type": "talk", "changed": True})
+        self.js("location.hash = '#/talk'")
+        self.tab.pump(0.5)
+        typed = "(() => { const box = document.querySelector('.composer textarea'); box.focus(); box.value = '%s'; box.dispatchEvent(new Event('input')); })()"
+        names = "JSON.stringify([...document.querySelectorAll('.slash:not([hidden]) .menu-name')].map((e) => e.textContent))"
+        key = "document.querySelector('.composer textarea').dispatchEvent(new KeyboardEvent('keydown', { key: '%s', bubbles: true, cancelable: true }))"
+        self.js(typed % "/")
+        self.tab.pump(0.5)
+        self.assertEqual(json.loads(self.js(names)), ["Answer a mail", "Shorter", "Change the list"])
+        self.js(typed % "/mail")
+        self.assertEqual(json.loads(self.js(names)), ["Answer a mail", "Change the list"])
+        self.js(key % "Enter")
+        box = json.loads(self.js("(() => { const b = document.querySelector('.composer textarea'); return JSON.stringify([b.value, b.value.slice(b.selectionStart, b.selectionEnd)]); })()"))
+        self.assertEqual(box, ["Write a friendly answer to {mail}, please", "{mail}"], "it is not sent, and the blank is marked")
+        self.assertEqual(json.loads(self.js(names)), [])
+        self.js(typed % "/usr/bin is a folder")
+        self.assertEqual(json.loads(self.js(names)), [])
+        self.js(typed % "")
+        self.js("[...document.querySelectorAll('.talk')].find((e) => e.textContent.includes('Two answers')).querySelector('button, a')?.click() ?? [...document.querySelectorAll('.talk')].find((e) => e.textContent.includes('Two answers')).click()")
+        self.tab.pump(0.6)
+        self.assertEqual(self.js("document.querySelector('.answer .prose').innerText.trim() + document.querySelector('.flip').innerText.trim()"), "The second one2 of 2")
+        self.js("document.querySelector('.flip button').click()")
+        self.tab.pump(0.6)
+        self.assertEqual(self.js("document.querySelector('.answer .prose').innerText.trim() + document.querySelector('.flip').innerText.trim()"), "The first one1 of 2")
+
+    def test_a_folder_is_asked_with_its_pdf(self):
+        from tests.test_phone import small_pdf
+        place = Path(tempfile.mkdtemp()) / "Flat papers"
+        self.addCleanup(shutil.rmtree, place.parent, True)
+        place.mkdir()
+        (place / "notes.txt").write_text("The key hangs in the kitchen.", "utf-8")
+        (place / "lease.pdf").write_bytes(small_pdf("The rent is 1850 dollars."))
+        self.js("location.hash = '#/talk'")
+        self.tab.pump(0.5)
+        folders = self.centre.folders
+        which = folders.add(place)
+        end = time.monotonic() + 15
+        while time.monotonic() < end and (folders.reading or not (row := folders.view()[0])["files"] == 2):
+            self.tab.pump(0.1)                                   # the window reads the PDF by itself
+        self.assertEqual((folders.view()[0]["files"], folders.view()[0]["pdfs"]), (2, 0))
+        self.assertEqual(folders.ready(which)[1].find([("rent", 1)], 2500)[1], ["lease.pdf"])
+        self.js("document.querySelector('.composer [aria-label=Folder]').click()")
+        self.tab.pump(0.5)
+        self.assertIn("2 documents", self.js("document.querySelector('#sheet').innerText"))
+        self.js("[...document.querySelectorAll('#sheet button')].find((b) => b.textContent === 'Ask it').click()")
+        self.tab.pump(0.5)
+        self.assertEqual(self.js("document.querySelector('.composer [aria-label=Folder]').getAttribute('aria-pressed')"), "true")
+        self.assertIn("Flat papers", self.js("document.querySelector('.composer .pill').innerText"))
+
     def test_a_deleted_chat_shrinks_away_where_it_was(self):
         for n in range(4):
             self.centre.talk._save({"id": f"{n:016x}", "title": f"Chat {n}", "created": n + 1, "updated": 2e9 - n, "entries": [{"who": "you", "text": "x"}]})
@@ -404,7 +458,7 @@ class Waiting(unittest.TestCase):
                 return view(results)
         self.centre.shop.view = slow
         look = "JSON.stringify([Boolean(document.querySelector('.shop-part .checking')?.offsetWidth), document.querySelectorAll('.card-soon').length])"
-        self.js("document.querySelectorAll('.link')[4].click()")
+        self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Models').click()")
         self.tab.pump(0.5)
         self.assertEqual(json.loads(self.js(look)), [True, 2])
         go.set()
@@ -432,7 +486,7 @@ class Waiting(unittest.TestCase):
         computer.results = Path(box.name) / "claw-tests.json"    # never the results of this computer
         (Path(box.name) / "claw-tests.json").write_text(json.dumps({"weak": test(31, 9), "strong": test(82, 20), "older": old}), "utf-8")
         with mock.patch.object(config, "MODELS", models), mock.patch.object(computer_module, "fits", lambda key: ""):
-            self.js("document.querySelectorAll('.link')[2].click()")
+            self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Agent').click()")
             self.js("[...document.querySelectorAll('.sides button')].find((b) => b.textContent === 'Computer').click()")
             self.tab.pump(0.8)
             self.js("document.querySelector('.computer .controls button').click()")
@@ -451,7 +505,7 @@ class Waiting(unittest.TestCase):
         for name in names:
             (config.PICTURES_DIR / name).write_bytes(PICTURE)
             (config.PICTURES_DIR / name).with_suffix(".json").write_text(json.dumps({"prompt": f"Picture {name[8:10]}"}), "utf-8")
-        self.js("document.querySelectorAll('.link')[1].click()")
+        self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Image').click()")
         self.tab.pump(0.8)
         there = "JSON.stringify([...document.querySelectorAll('.wall .bare')].map((b) => b.dataset.id))"
         self.assertEqual(json.loads(self.js(there)), names)
@@ -486,7 +540,7 @@ class Waiting(unittest.TestCase):
         self.assertEqual(self.js(toast), "")
 
     def test_the_other_agent_pages_scroll(self):
-        self.js("document.querySelectorAll('.link')[2].click()")
+        self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Agent').click()")
         for name in ("Tasks",):
             with self.subTest(name):
                 self.js(f"[...document.querySelectorAll('.sides button')].find((b) => b.textContent === '{name}').click()")
@@ -508,7 +562,7 @@ class Waiting(unittest.TestCase):
             setattr(room, name, new)
         press = "[...document.querySelectorAll('.computer button')].find((b) => b.innerText.trim() === '%s').click()"
         with mock.patch.object(config, "MODELS", models), mock.patch.object(computer_module, "_uses_tools", lambda *_: True), mock.patch.object(hands, "folders", lambda: {"Documents": docs}), mock.patch.object(hands, "closed", lambda *_: ""):
-            self.js("document.querySelectorAll('.link')[2].click()")
+            self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Agent').click()")
             self.js("[...document.querySelectorAll('.sides button')].find((b) => b.textContent === 'Computer').click()")
             self.tab.pump(0.6)
             self.js("(() => { const i = document.querySelector('.computer textarea'); i.value = 'Add eggs'; i.dispatchEvent(new Event('input')); document.querySelector('.computer [aria-label=Send]').click(); })()")
@@ -517,7 +571,9 @@ class Waiting(unittest.TestCase):
             self.assertEqual((docs / "list.txt").read_text(), "milk\nbread\n")      # nothing happens before the answer
             self.assertIn("Waits for your answer", self.js("document.querySelector('.running').innerText"))
             self.js(press % "Allow")
-            self.tab.pump(1.5)
+            end = time.monotonic() + 8
+            while time.monotonic() < end and not self.js("Boolean(document.querySelector('.computer .answer > .prose strong'))"):
+                self.tab.pump(0.1)
             self.assertEqual((docs / "list.txt").read_text().split(), ["milk", "bread", "eggs"])
             self.assertEqual(self.js("document.querySelector('.computer .answer > .prose strong').textContent"), "eggs")
             self.js(press % "Undo")

@@ -143,6 +143,10 @@ class Making(Home):
         self.assertEqual([music.on_processor(card, 20_000) for card in (0, 4096, 8192)], [False, True, False])
         self.assertIn("takes minutes", music.fits(4096))
         self.assertEqual(music.fits(8192), "")
+        music.room_mb = 7000
+        self.assertFalse(music.crowded(100), "a chip without memory of its own")
+        with mock.patch.object(makers.monitor, "own_card", lambda: 8192):
+            self.assertEqual([music.crowded(free) for free in (6000, 7500)], [True, False])
 
     def test_a_lost_graphics_card_gets_small_portions(self):
         self.room.make("music", "lost and found")
