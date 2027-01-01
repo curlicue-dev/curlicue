@@ -14,22 +14,40 @@ import config
 
 KEY, NAME = "CURLICUE_STRATA_KEY", "Curlicue"
 NO_WINDOW, LOADING = 0x08000000, 6                               # the launcher ends with 6 when the model is not ready yet
-# Nothing is fetched or changed by itself, and the two switches that are faster but answer differently stay off
+# It fetches the engine for a model when there is none yet, and never a newer one by itself. And the two switches that are faster but answer differently stay off
 CALM = {"STRATA_NO_AUTO_UPDATE": "1", "STRATA_UPDATE_CHECK": "0", "STRATA_ROUTE_TAIL_SKIP": "0"}
 LOUD = ("STRATA_ROUTE_PRIOR", "STRATA_ROUTE_RESIDENT", "STRATA_ROUTE_RESIDENT_MTP", "STRATA_BIND", "STRATA_API_KEY")
+HOME = config.APPS_DIR / "strata"                                # the one that Curlicue installs (strata_store.py), with its engines
 ODD = re.compile(r'["&|<>^%!\r\n]')                              # strata.cmd is read by cmd, which takes these for orders
 EFFORTS = ("low", "medium", "high")
 
 
+def ours():
+    """The command of the copy that Curlicue installed, or None."""
+    place = HOME / "terminal" / "bin" / "strata.cmd"
+    return place if place.is_file() else None
+
+
+def longer(path):
+    """Windows takes paths of more than 260 letters only when they are written like this."""
+    return "\\\\?\\" + str(Path(path).absolute())
+
+
 def program():
-    """Where its command is, or None when it is not installed."""
+    """Where its command is, or None when it is not installed. One that somebody installed by hand comes first: it is the one they look after."""
     own = Path(os.environ.get("STRATA_DATA_DIR") or Path(os.environ.get("LOCALAPPDATA", "")) / "Strata") / "terminal" / "current" / "bin" / "strata.cmd"
     found = own if own.is_file() else shutil.which("strata.cmd") or shutil.which("strata.exe")
-    return Path(found) if found else None
+    return Path(found) if found else ours()
+
+
+def quiet_world(home=None):
+    """What it is started with. home: the folder of our own copy, which keeps its engines there too."""
+    world = {**{k: v for k, v in os.environ.items() if k.upper() not in LOUD}, **CALM}
+    return {**world, "STRATA_COMPONENTS_DIR": str(home / "components")} if home else world
 
 
 def surroundings(model, key):
-    return {**{k: v for k, v in os.environ.items() if k.upper() not in LOUD}, **CALM, **model.environment, KEY: key}
+    return {**quiet_world(HOME if model.program and Path(model.program).is_relative_to(HOME) else None), **model.environment, KEY: key}
 
 
 def command(model):

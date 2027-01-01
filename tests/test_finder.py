@@ -3,11 +3,13 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import tests.helpers                                        # noqa: F401  (sets the import path)
 from harness import monitor
 from harness.files import CommandError
+from harness import finder as finder_module
 from harness.finder import MOST, Finder, choose, graded, family, sense, silent
 from harness.workshop import CODE_EXAM, EXAM
 
@@ -76,7 +78,7 @@ class Bench:
         self.pushed, self.how, self.working = True, "stopped", False
 
 
-class FinderTests(unittest.TestCase):
+class Ready(unittest.TestCase):
     def setUp(self):
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
@@ -99,6 +101,8 @@ class FinderTests(unittest.TestCase):
         self.models["big-one"] = ("Big One", Path("big-one/big.gguf"))
         self.shop.load = {"state": "done", "repo": PICK["repo"]}
 
+
+class FinderTests(Ready):
     def test_from_nothing_to_the_best(self):
         self.finder.start("all")
         self.assertEqual(self.shop.asked, [("maker/big-one", ["big.gguf"])])
@@ -273,6 +277,75 @@ class FinderTests(unittest.TestCase):
             self.finder.start("all", get=False)
         with self.assertRaises(CommandError):
             self.finder.offer("everything")
+
+
+class WithStrata(Ready):
+    """The second engine, when the user wants it compared. Nothing is fetched here."""
+    def setUp(self):
+        super().setUp()
+        case = self
+
+        class Store:
+            doing, problem, asked = None, "", 0
+            view = staticmethod(lambda card="": {"here": case.here, "megabytes": 64, "engine": "about 0.9 GB"})
+
+            def install(self):
+                self.asked, self.doing = self.asked + 1, {"doing": "Downloading", "part": 0}
+        self.here, self.store, self.linked = False, Store(), {}
+
+        def with_strata(key):
+            new = key + "-strata"
+            self.linked[new] = SimpleNamespace(name=key + " (Strata)", engine="strata", path=self.linked[key].path)
+            self.models[new] = (key + " (Strata)", self.linked[new].path)
+            return new
+        self.shop.with_strata = with_strata
+        for patch in (mock.patch.object(finder_module.config, "MODELS", self.linked), mock.patch.object(finder_module.strata, "program", lambda: Path("strata.cmd") if self.here else None),
+                      mock.patch.object(monitor, "own_card", lambda: 2000), mock.patch.object(Finder, "_experts", lambda _, key: key != "b")):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.finder = Finder(self.shop, self.bench, self.said.append, lambda: self.occupied, self.file, self.store)
+        for key in "ab":
+            self.models[key], self.linked[key] = (key.upper(), Path(key + ".gguf")), SimpleNamespace(name=key.upper(), engine="", path=Path(key + ".gguf"))
+
+    def test_it_is_offered_only_where_it_can_help(self):
+        self.assertEqual(self.finder.offer()["strata"]["for"], ["a"])
+        with mock.patch.object(monitor, "own_card", lambda: 24000):
+            self.assertEqual(self.finder.offer()["strata"]["for"], [])
+
+    def test_not_chosen_means_not_fetched(self):
+        self.finder.start(get=False, keys=["a"])
+        self.run_all()
+        self.assertEqual((self.store.asked, self.finder.view()["state"], [m["key"] for m in self.finder.view()["models"]]), (0, "done", ["a"]))
+
+    def test_it_is_fetched_once_linked_and_compared(self):
+        self.finder.start(get=False, keys=["a"], strata=True)
+        self.run_all()
+        self.assertEqual((self.store.asked, self.finder.view()["step"]), (1, "strata"))
+        self.assertFalse(self.finder.turn())                     # it waits for the download
+        self.store.doing, self.here = None, True
+        self.run_all()
+        view = self.finder.view()
+        self.assertEqual((view["state"], [m["key"] for m in view["models"]], self.store.asked), ("done", ["a", "a-strata"], 1))
+        self.assertEqual([m for k, m in self.bench.ran if k == "a-strata"], ["quick", "quiz", "code"])      # never tuned by us
+        self.assertIn(("a", "code"), self.bench.ran)             # with two there is something to compare
+
+    def test_its_long_first_start_waits_until_nobody_is_there(self):
+        self.here = True
+        self.finder.start(get=False, keys=["a"], strata=True)
+        while ("a", "setup") not in self.bench.ran:
+            self.finder.turn()
+        self.idle = 0
+        self.run_all()
+        self.assertEqual(self.finder.waits, "away")
+        self.assertNotIn("a-strata", [k for k, _ in self.bench.ran])
+
+    def test_without_it_the_rest_goes_on(self):
+        self.finder.start(get=False, keys=["a", "b"], strata=True)
+        self.run_all()
+        self.store.doing, self.store.problem = None, "No connection"
+        self.run_all()
+        view = self.finder.view()
+        self.assertEqual((view["state"], [m["missed"] for m in view["models"]], self.store.asked), ("done", ["No connection", ""], 1))
 
 
 class SameModel(unittest.TestCase):

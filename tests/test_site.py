@@ -354,8 +354,7 @@ class OnAScreen(unittest.TestCase):
         wait("document.querySelector('#film').open && document.querySelector('#film video').currentTime > 0.3", 20)
         self.assertEqual(js("(() => { const v = document.querySelector('#film video'); return [v.videoWidth, v.videoHeight, v.duration > 25 && v.duration < 35, v.error]; })()"), [1600, 1000, True, None])
         js("document.querySelector('#film button').click()")
-        self.tab.pump(0.3)
-        self.assertEqual(js("[document.querySelector('#film').open, document.querySelector('#film video').paused]"), [False, True])
+        wait("!document.querySelector('#film').open && document.querySelector('#film video').paused", 10)
         # an iPhone asks for it in pieces
         js("""(async () => { const { part } = await import("/worker.js"), file = () => new Response(new Uint8Array(100).map((_, i) => i), { headers: { "Content-Type": "video/mp4" } }), out = [];
             for (const range of ["bytes=0-1", "bytes=90-", "bytes=-5", "bytes=50-900", "bytes=100-", null]) { const r = await part(new Request("/film.mp4", range ? { headers: { Range: range } } : {}), file()), d = new Uint8Array(await r.arrayBuffer()); out.push([r.status, r.headers.get("Content-Range"), d.length, d[0] ?? -1]); } window.pieces = out; })()""")

@@ -29,11 +29,13 @@ Only the first one is needed for chatting. If something is missing, that part of
 
 ### Strata, a second engine (a trial)
 
-[Strata](https://github.com/Niko1221/Strata) is another program that runs models. It is made for models with experts that are bigger than the memory of the graphics card, and knows only some kinds of models. Curlicue does not install it.
+[Strata](https://github.com/Niko1221/Strata) is another program that runs models. It is made for models with experts that are bigger than the memory of the graphics card, and knows only some kinds of models. It does not come with Curlicue.
 
-1. Install its Terminal version as its own page says, and let `strata launch` run once, so that it gets the engine for your card.
-2. Open Curlicue, **Models**, **Details** of a model, and press **Try it with Strata**. The same file is then linked a second time.
-3. Press **Test it**, then look at **Compare them**. The first start can take many minutes, because Strata prepares the model.
+1. Open Curlicue, **Models**, in the full view, and press **Install Strata**. It says what it fetches first. If you installed Strata's Terminal version yourself, Curlicue uses that one.
+2. Open **Details** of a model, and press **Try it with Strata**. The same file is then linked a second time.
+3. Press **Test it**, then look at **Compare them**. The first start can take many minutes, because Strata fetches its engine for your graphics card then (0.1 to 1.3 GB) and prepares the model.
+
+**Find my best model** can do all of this by itself: tick Strata before you start.
 
 In a terminal, with Curlicue closed, `py -3.13 tools/bench.py` lists the linked models, and `py -3.13 tools/bench.py KEY KEY-strata --times 3` tests the two in turns.
 

@@ -914,7 +914,7 @@ class Shop:
         """Links the same file once more, run by Strata, so that the two can be compared. Answers its key."""
         place, model = strata.program(), None if config.NO_MODELS else config.MODELS.get(key)
         if not place:
-            raise CommandError("Strata is not on this computer. Get it at github.com/Niko1221/Strata, then look here again.")
+            raise CommandError("Strata is not on this computer. Install it first, under Models.")
         if not model or model.engine:
             raise CommandError("Choose a model that llama.cpp runs.")
         if any(m.engine == "strata" and m.path == model.path for m in config.MODELS.values()):

@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 import config
-from harness import contexts, devices, documents, environments, extras, ideas, make_room, maps, monitor, news, notes, report, scheduler, speech, survey, taskbar, timers, trust, voice
+from harness import contexts, devices, documents, environments, extras, ideas, make_room, maps, monitor, news, notes, report, scheduler, speech, strata, survey, taskbar, timers, trust, voice
 from harness.anywhere import Anywhere
 from harness.coder import Coder
 from harness.computer import Computer
@@ -29,6 +29,7 @@ from harness.running import Running
 from harness.sandbox import NO_WINDOW
 from harness.talk import TalkRoom
 from harness.finder import Finder
+from harness.strata_store import StrataStore
 from harness.shop import Shop, verdict
 from harness.snapshots import Snapshots
 from harness.direct import Direct
@@ -92,7 +93,8 @@ class ControlCentre(LocalSite):
             room.others = [r for r in self.rooms if r is not room]
         engine.real_models.make_room = lambda: [room.release() for room in self.rooms]
         self.running = Running(self)
-        self.finder = Finder(self.shop, self.workshop, store.broadcast, self._occupied)
+        self.strata = StrataStore(store.broadcast, lambda: self._occupied() or bool(engine.real_models.key))
+        self.finder = Finder(self.shop, self.workshop, store.broadcast, self._occupied, strata=self.strata)
         self.open_again = open_again                         # closes the app and starts it once more
         self.updater = Updater(tell=store.broadcast)
         self.sync = Sync(self.talk, store.broadcast, store.folder / "sync")
@@ -780,7 +782,7 @@ class Handler(LocalHandler):
     def post_finder(self, d):
         finder = self.server.finder
         if d["do"] == "start":
-            finder.start(d.get("goal", "all"), d.get("get", True), d.get("keys"), bool(d.get("helpers")), bool(d.get("send")))
+            finder.start(d.get("goal", "all"), d.get("get", True), d.get("keys"), bool(d.get("helpers")), bool(d.get("send")), bool(d.get("strata")))
         elif d["do"] in ("hurry", "stop", "go_on", "forget"):
             getattr(finder, d["do"])()
         elif d["do"] == "use":                                   # the agent plans with the one and writes with the other
@@ -826,6 +828,21 @@ class Handler(LocalHandler):
 
     def post_shop_link(self, d):
         return {"key": self.server.shop.link(d["path"])}
+
+    def get_strata(self, _):
+        return self.server.strata.view(next((name for name, _ in sorted(monitor.graphics(), key=lambda g: -g[1])), ""))
+
+    def post_strata(self, d):
+        """It goes online after this click only."""
+        if d["do"] not in ("install", "renew", "stop", "remove"):
+            raise CommandError("That is not known.")
+        if d["do"] == "remove":                                  # what it ran cannot run any more
+            store, mine = self.server.strata, [k for k, m in config.MODELS.items() if m.engine == "strata" and m.program and Path(m.program).is_relative_to(strata.HOME)]
+            store.remove()
+            for key in mine:
+                self.server.shop.unlink(key)
+            return
+        getattr(self.server.strata, d["do"])()
 
     def post_shop_strata(self, d):
         return {"key": self.server.shop.with_strata(d["key"])}

@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent          # this folder
-VERSION = "1.31.0"
+VERSION = "1.32.0"
 
 # ---------------------------------------------------------------- this computer
 MACHINE_FILE = Path(os.environ.get("CURLICUE_MACHINE") or PROJECT_DIR / "machine.toml")
@@ -293,7 +293,7 @@ PICTURES = _role("pictures", next((k for k, p in PICTURE_MODELS.items() if p.mak
 REPLY_ROOM = {key: model.reply_room for key, model in MODELS.items()}
 
 MODEL_LOAD_TIMEOUT = 180             # seconds
-STRATA_LOAD_TIMEOUT = 1800           # it prepares a model, and may measure it, when it sees it for the first time
+STRATA_LOAD_TIMEOUT = 3600           # at the first start it fetches its engine, prepares the model, and may measure it
 MIN_FREE_MB = _LIMITS.get("min_free_mb", 300)           # a running model is stopped if less than this stays free for LOW_SECONDS
 LOW_SECONDS = _LIMITS.get("low_seconds", 12)            # Windows often gets some memory back by itself
 GPU_LIMIT_MB = _LIMITS.get("gpu_mb", 0)                 # what models may use of the graphics memory, for the gauge. 0: not known, no gauge

@@ -24,6 +24,9 @@ async function refresh() {
   draw?.();
 }
 const redraw = onFrame(() => draw?.());
+let second = null;                       // Strata, the second engine: {here, ours, doing, problem, megabytes, engine}
+async function lookAtStrata() { if (simple()) return; try { second = await get("strata"); redraw(); } catch { /* it is only an extra */ } }
+on("strata", (message) => { const came = message.here && second && !second.here; second = second && { ...second, ...message }; if (came) toast("Strata is ready. Open Details of a model to try it."); if (came || !message.doing) { lookAtStrata(); refresh(); } redraw(); });
 on("shop", (message) => {
   if (message.note) toast(message.note);
   if (message.changed) return refresh();
@@ -318,6 +321,27 @@ function laterCard() {
 
 /** Where models are kept: the folder for new ones, and those that were used before, which may still hold some. */
 let foldersOpen = false;
+/** Installs, renews or removes Strata, and says what that means before anything is fetched. */
+function getStrata() {
+  const sheet = showSheet("Strata, a second engine", [
+    h("p", {}, "Strata is another program that runs models. It can be faster with a model that is too big for the graphics card and is made of many parts, of which only a few work on each word. With others it wins little or nothing, so compare the two with Tests."),
+    h("p", {}, `It is free and open source, and comes from its makers on GitHub (Niko1221/Strata). Now ${second.megabytes} MB are fetched. At the first start of a model it fetches its engine for your graphics card, ${second.engine}. On the disk it can take 3 GB.`),
+    h("p", { class: "muted small" }, "It is not checked by Windows as a known program, and it is not used in private mode. It may write its own settings and prepared files into your user folder."),
+    h("div", { class: "row wrap" }, h("button", { class: "main", onclick: async () => { if (await post("strata", { do: "install" })) sheet.close(); } }, icon("save"), "Install Strata")),
+  ]);
+}
+function dropStrata() {
+  const sheet = showSheet("Remove Strata?", [h("p", {}, "Strata and its engines go, and the models linked with it are unlinked. The files of your models stay."),
+    h("div", { class: "row wrap" }, h("button", { class: "danger", onclick: async () => { if (await post("strata", { do: "remove" })) { sheet.close(); refresh(); } } }, icon("cross"), "Remove"), h("button", { onclick: () => sheet.close() }, "Keep it"))]);
+}
+function strataCard() {
+  if (!second || !(second.doing || second.problem || second.ours || !second.here)) return null;
+  const go = (what) => () => post("strata", { do: what });
+  return h("div", { class: "loose" }, h("div", { class: "row wrap" }, h("div", { class: "grow" }, h("b", {}, "Strata, a second engine"), h("p", { class: "small muted" }, second.doing ? `${second.doing.doing}…` : second.ours ? "Installed by Curlicue. Link a model with it under Details." : "Can be faster with models that are too big for the graphics card.")),
+    second.doing ? h("button", { class: "small", onclick: go("stop") }, icon("stop"), "Stop") : second.ours ? [h("button", { class: "small", title: "Fetches its newest version and the newest engines", onclick: go("renew") }, icon("again"), "Update"), h("button", { class: "small danger", title: "Takes away Strata and its engines, and unlinks what it ran. The files of your models stay", onclick: dropStrata }, "Remove")] : h("button", { class: "small", onclick: getStrata }, "Install Strata")),
+    second.doing && progress(second.doing.part), second.problem && h("div", { class: "line warn small" }, icon("alert"), second.problem));
+}
+
 function folderCard() {
   const rows = view.folders || [], use = async (path) => { const done = await post("shop-folder", { path }); if (done) { toast(done.found ? `New models go there now. ${plural(done.found, "model")} found again there.` : "New models go there now."); refresh(); } };
   const pick = async () => { const picked = await post("browse", { keep: true }); if (picked?.folder) use(picked.folder); };
@@ -361,7 +385,7 @@ export function modelRoom() {
       view.restart && h("div", { class: "banner" }, h("div", { class: "grow" }, "Almost there: Curlicue has to open again to use what you added."), h("button", { class: "main", onclick: () => post("open-again") }, icon("again"), "Open again")), !(finding().state === "on" && finding().step === "get") && loadCard(), laterCard(), !(view.bench.chain && finding().state !== "off") && benchCard()].filter(Boolean));
     swap(cards, view.models.map((m) => card(m, busy)));
     yours.replaceChildren(...[h("div", { class: "row" }, h("h2", {}, "Yours"), checking), view.models.length ? cards : lost && !asking ? h("div", { class: "line warn" }, icon("alert"), h("span", { class: "grow break" }, `Your models could not be read. ${lost}`), h("button", { class: "small", onclick: refresh }, "Try again")) : !known ? h("div", { class: "model-cards", "aria-hidden": "true" }, [1, 2].map(() => h("div", { class: "card-soon" }))) : h("p", { class: "muted" }, "None yet. Pick one below: the first is a good start."),
-      !simple() && compared(view.models), !simple() && sideBySide(), view.pictures.length > 0 && h("div", { class: "model-cards" }, view.pictures.map(painter)), !simple() && view.loose.length > 0 && h("div", { class: "loose" }, h("p", { class: "muted small" }, "Also in your models folder, but not in use:"), view.loose.map((f) => h("div", { class: "size-row" }, h("span", { class: "grow break small" }, f.name), h("span", { class: "num small faint" }, gb(f.mb)), h("button", { class: "small", onclick: () => link(f.path) }, "Add")))), known && folderCard()].filter(Boolean));
+      !simple() && compared(view.models), !simple() && sideBySide(), view.pictures.length > 0 && h("div", { class: "model-cards" }, view.pictures.map(painter)), !simple() && view.loose.length > 0 && h("div", { class: "loose" }, h("p", { class: "muted small" }, "Also in your models folder, but not in use:"), view.loose.map((f) => h("div", { class: "size-row" }, h("span", { class: "grow break small" }, f.name), h("span", { class: "num small faint" }, gb(f.mb)), h("button", { class: "small", onclick: () => link(f.path) }, "Add")))), !simple() && strataCard(), known && folderCard()].filter(Boolean));
     const have = JSON.stringify([view.models.map((m) => m.file), view.load.state, view.waiting.length, view.pictures.length]);
     if (known && have !== shown) { shown = have; firsts.look(); paints.look(); }
     kinds.replaceChildren(...[want === "words" && segments("Kind", KINDS, kind, (v) => { kind = v; })].filter(Boolean), segments("Order", ORDERS, order, (v) => { order = v; }));
@@ -370,6 +394,7 @@ export function modelRoom() {
     side.replaceChildren(h("h2", {}, "Yours"), ...view.models.map((m) => h("button", { class: "slot-row", title: m.name, onclick: () => details(m) }, h("span", { class: "clip" }, m.name))));
   };
   draw();
+  lookAtStrata();
   refresh();
   lookAtComputers();
   return Object.assign(room, { side });

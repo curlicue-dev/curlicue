@@ -2,6 +2,15 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.32.0
+
+Strata, the second engine, can be installed with one button.
+
+### New
+
+- **Install Strata** under Models in the full view. Curlicue says how much it downloads before it starts, checks the file, and can update or remove it again. Nothing comes with Curlicue itself, and a Strata that you installed on your own is left alone.
+- **Find my best model** can try Strata too, if you tick it. It is offered for models that are too big for the graphics card, and for those only. Speed and answers are compared with the same questions as always.
+
 ## 1.31.0
 
 Your phone is better protected, and the toys fit its screen.

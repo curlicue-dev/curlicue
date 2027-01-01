@@ -35,7 +35,7 @@ function resultText() {
 /** others: draws the full list, for "Show others". chat(key): opens the chat. begun(): something is on its way. */
 export function finderPanel({ others, pictures, chat = (key) => state.unlinked ? post("open-again") : chatWith(key), begun = () => {}, closed = () => false }) {
   const box = h("section", { class: "finder", "aria-live": "polite" });
-  let there = false, opened = false, goal = "", offer = null, problem = "", listed = false, seen = "", helpers = true, send = true, chosen = new Set();
+  let there = false, opened = false, goal = "", offer = null, problem = "", listed = false, seen = "", helpers = true, send = true, second = false, chosen = new Set();
   const act = (what, more) => async () => { const made = await post("finder", { do: what, ...more }); if (made) { now = made; redraw(); } return made; };
   async function choose(which) {
     goal = which; offer = null; listed = false; problem = ""; draw(true);
@@ -43,8 +43,10 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
     try { offer = await get("finder-offer", { goal: which }); chosen = new Set(offer.here.filter((m) => m.chosen).map((m) => m.key)); } catch (error) { problem = error.message; }
     draw(true);
   }
-  const begin = (fetch) => async () => { if (await act("start", { goal, get: fetch, keys: [...chosen], helpers, send: send && own() })()) { goal = ""; offer = null; begun(); draw(true); } };
+  const begin = (fetch) => async () => { if (await act("start", { goal, get: fetch, keys: [...chosen], helpers, send: send && own(), strata: second && Boolean(theirs().length) })()) { goal = ""; offer = null; begun(); draw(true); } };
 
+  /** The models that Strata could help with: too big for the graphics card, and made of parts that can be shared out. */
+  const theirs = () => { const s = offer?.strata; return s ? [...(s.pick && offer.pick ? [offer.pick.name] : []), ...offer.here.filter((m) => chosen.has(m.key) && s.for.includes(m.key)).map((m) => m.name)] : []; };
   function question() {
     if (closed() && !opened) return [h("div", { class: "row wrap" }, h("div", { class: "grow" }, h("h2", {}, "Which model is best here?"), h("p", { class: "muted small" }, "Curlicue can find out by itself, and make it as fast as it gets.")), h("button", { class: "main", onclick: () => { opened = true; draw(true); } }, icon("fast"), "Find my best model"))];
     return [h("h2", {}, "What do you want it for?"), h("p", { class: "muted" }, "Curlicue looks at your computer and finds the model that suits it. A model is the part that thinks. It stays on your computer."),
@@ -65,6 +67,9 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
       all.length > 1 && h("div", {}, h("p", { class: "small muted" }, "Choose which to compare. Each takes 10 to 30 minutes, and the slow part waits until you are away."), h("div", { class: "row wrap", role: "group", "aria-label": "Models to compare" }, all.map((m) => h("button", { class: "chip", "aria-pressed": String(chosen.has(m.key)), onclick: () => { if (!chosen.delete(m.key)) chosen.add(m.key); draw(true); } }, m.name, m.over && h("span", { class: "faint" }, " (big)")))), all.some((m) => m.over) && h("p", { class: "small faint" }, "(big): larger than the graphics memory. Some of these are still quick, others are slow.")),
       all.length < 2 && have.length > 0 && h("p", { class: "muted" }, p ? `It is compared with what you have: ${have.map((m) => m.name).join(", ")}.` : have.length > 1 ? `Curlicue finds out which is best for what: ${have.map((m) => m.name).join(", ")}.` : `Curlicue makes ${have[0].name} as fast as it can be here.`),
       have.length > 0 && h("label", { class: "row small muted" }, h("input", { type: "checkbox", checked: helpers, onchange: (event) => { helpers = event.target.checked; } }), h("span", {}, "Look on Hugging Face for a helper for each: a small file that guesses ahead. With one, a model can be much faster.")),
+      theirs().length > 0 && h("label", { class: "row small muted" }, h("input", { type: "checkbox", checked: second, onchange: (event) => { second = event.target.checked; } }), h("span", {}, simple()
+        ? `Also try ${theirs().join(", ")} with Strata, another program that runs models. It can be faster, or not. ` : `Also run ${theirs().join(", ")} with Strata, a second engine for models that are too big for the graphics card, and compare speed and answers. `,
+        offer.strata.here ? "It is here already. Its first start can take long." : `It is free and comes from its makers on GitHub: ${offer.strata.megabytes} MB now, and ${offer.strata.engine} at the first start. You can remove it again under Models.`)),
       have.length + (p ? 1 : 0) > 1 && own() && h("label", { class: "row small muted" }, h("input", { type: "checkbox", checked: send, onchange: (event) => { send = event.target.checked; } }), h("span", {}, "Put everything they answer and write in the test into my private repository, so I can read it later.")),
       !offer.program && h("div", { class: "line warn" }, icon("alert"), "The program that runs models is missing. Run the installer again while you are online."),
       h("div", { class: "row wrap" }, h("button", { class: "main", disabled: !offer.program || !(p || have.length), onclick: begin(Boolean(p)) }, icon(p ? "save" : "fast"), p ? "Get this one" : have.length > 1 ? "Compare them" : "Make it fast"),
@@ -79,6 +84,7 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
       h("div", { class: "row" }, h("h2", { class: "grow" }, stopped ? "Not finished yet" : usable ? "You can start. The rest happens by itself" : "Getting your model ready"), !stopped && h("button", { class: "quiet", onclick: act("stop") }, icon("stop"), "Stop")),
       h("div", { class: "bar", role: "progressbar", "aria-label": "Everything together", "aria-valuenow": Math.round((now.part + now.weight * inner) * 100), "aria-valuemin": 0, "aria-valuemax": 100, vars: { "--part": now.part + now.weight * inner } }, h("i")),
       now.models.map((m) => h("div", { class: "find-row" }, h("b", { class: "clip" }, m.name), m.failed ? h("span", { class: "small muted" }, m.big ? "Too big to run here, so it is left out" : "Does not run well here, so it is left out") : h("span", { class: "row wrap small find-steps" }, m.steps.map((s) => h("span", { class: s.state }, s.state === "done" ? icon("check") : h("i"), s.name))))),
+      now.models.filter((m) => m.missed).map((m) => h("p", { class: "small muted" }, `${m.name} without Strata: ${m.missed}`)),
       getting && h("p", { class: "small faint num" }, load.total ? [`${size(load.done)} of ${size(load.total)}`, left && (left > 90 ? `about ${Math.round(left / 60)} min left` : `about ${Math.max(1, Math.round(left))} s left`)].filter(Boolean).join(" · ") : "Starting the download"),
       stopped ? h("div", { class: `line ${now.problem ? "warn" : ""} small` }, icon(now.problem ? "alert" : "pause"), now.problem || "You stopped it. What is done is kept.") : now.waits ? h("p", { class: "small muted" }, now.waits === "away" && item ? `${WAITS.away} It makes ${item.name} faster then, so nothing slows you down now.` : WAITS[now.waits]) : null,
       h("div", { class: "row wrap" }, usable && h("button", { class: "main", onclick: () => chat(usable.key) }, icon("chat"), "Start chatting"), stopped && h("button", { class: usable ? "" : "main", onclick: act("go_on") }, icon("play"), "Go on"),
