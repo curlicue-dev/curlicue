@@ -394,6 +394,36 @@ class Talking(unittest.TestCase):
         self.assertLess(sum(len(m["content"]) for m in self.asked[-1]) // 3, limit)
         self.assertTrue(self.room.view(name)["talk"]["entries"][-1]["dropped"])
 
+    def test_what_had_to_go_is_looked_up_again(self):
+        self.room.models.key, self.room.models.count_tokens = "big", lambda messages, _: sum(len(m["content"]) for m in messages) // 3
+        self.room._check_room = lambda *_: None
+        name = self.say("My sister Ada has a parrot called Biscuit, and the vet is Doctor Lind.")
+        for letter in "bcdefgh":
+            self.say(f"{letter} " * 15000, name)
+        self.say("What is the parrot of my sister called?", name)
+        last, limit = self.asked[-1], config.MODELS["big"].context - config.REPLY_ROOM["big"]
+        self.assertNotIn("Biscuit", "".join(m["content"] for m in last[:-1]))
+        self.assertIn("Biscuit", last[-1]["content"])
+        self.assertIn("does not fit in your memory", last[-1]["content"])
+        self.assertLess(sum(len(m["content"]) for m in last) // 3, limit)
+        starts = []
+        for n in range(4):                                       # the beginning stays the same for a while, so it is not read again each time
+            self.say(f"Short question {n}", name)
+            starts.append(self.asked[-1][1]["content"][:20])
+        self.assertLessEqual(len(set(starts)), 2)
+
+    def test_details_from_before_a_summary_are_looked_up(self):
+        name = self.say("My sister Ada has a parrot called Biscuit, and the vet is Doctor Lind.")
+        self.say("Thanks", name)
+        self.room.models.chat = lambda messages, **_: (self.asked.append(messages), mock.Mock(text="They talked about a family."))[1]
+        new = self.room.compact(name, "big")["id"]
+        self.room.thread.join(10)
+        talk = self.room._load(new)
+        self.room.open, self.room.entries, self.room.gone = talk, [talk["entries"][0], {"who": "you", "text": "What is the parrot of my sister called?"}, {"who": "model", "text": ""}], []
+        self.assertIn("Biscuit", self.room._earlier())
+        self.room.entries[1]["text"] = "Write a poem about the sea"
+        self.assertEqual(self.room._earlier(), "")
+
     def slowly(self):
         """The model waits until the test lets it answer."""
         go = threading.Semaphore(0)

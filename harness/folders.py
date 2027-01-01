@@ -152,8 +152,14 @@ class Folders:
             self.reading.pop(which, None)
             if self.index and self.index[0] == which:
                 self.index = None
-            shutil.rmtree(place, ignore_errors=True)
+            for turn in range(40):                               # FOUND in a test: Windows or a virus scanner can hold a file for a moment, and then all of it silently stayed
+                shutil.rmtree(place, ignore_errors=True)
+                if not place.exists():
+                    break
+                time.sleep(0.05)
         self._show()
+        if place.exists():
+            raise CommandError("Windows still holds a file of that list. Try again in a moment.")
 
     # ------------------------------------------------------------ reading
     def look(self, which):

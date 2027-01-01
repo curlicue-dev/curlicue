@@ -86,15 +86,19 @@
     },
     async run() {
       if (!tests.length) this.results.push({ name: "the test file", ok: false, error: "it defines no tests. " + this.loadErrors.join(" | ") });
-      for (const { name, run } of tests) {
+      for (const [turn, { name, run }] of tests.entries()) {
         let timer;
+        const before = turn ? document.body?.innerText || "" : "";      // all tests of a file share one page
         wrong = []; right = 0; opened = null; stopped = new Set();
         try {
           await Promise.race([Promise.resolve().then(run), new Promise((_, no) => { timer = setTimeout(() => no(new Error("took longer than 5 seconds")), 5000); })]);
         } catch (error) { wrong.push(error); } finally { clearTimeout(timer); }
         const [first, ...more] = wrong.map((error) => { const at = line(error); return String(error && error.message || error) + (at ? ` (${at[1]} line ${at[2]})` : ""); });
-        if (first === undefined) this.results.push({ name, ok: true });
-        else this.results.push({ name, ok: false, error: first + more.map((m) => `\n  Also in this test: ${m}`).join("") + (right ? `\n  ${right} other ${right === 1 ? "check was" : "checks were"} right` : "")
+        if (first === undefined) { this.results.push({ name, ok: true }); continue; }
+        // MEASURED: "Required" was the message of the test before. Coder and judge looked for 15 minutes for the code that had written it.
+        const old = [...new Set(wrong.map((e) => /got "([^"]{3,80})/.exec(String(e && e.message))?.[1]).filter((text) => text && before.includes(text)))];
+        this.results.push({ name, ok: false, error: first + more.map((m) => `\n  Also in this test: ${m}`).join("") + (right ? `\n  ${right} other ${right === 1 ? "check was" : "checks were"} right` : "")
+          + (old.length ? `\n  ${old.map((text) => JSON.stringify(text)).join(", ")} was on the page before this test began, left by an earlier test. So the code may have shown nothing at all this time.` : "")
           + (stopped.size ? `\n  The browser stopped the form itself, because these fields are not valid: ${[...stopped].slice(0, 4).join(", ")}. No submit event came, so the code that checks the form never ran. If the page checks it with its own messages, the form needs novalidate.` : "") });
       }
       this.done = true;

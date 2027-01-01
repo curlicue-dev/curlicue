@@ -10,6 +10,7 @@ import zipfile
 from pathlib import PurePosixPath
 from xml.etree import ElementTree
 
+from harness import sums
 from harness.files import CommandError
 
 BIGGEST = 40 * 2**20                 # bytes that may come out of a zipped document: a small file can hold an enormous one
@@ -242,4 +243,6 @@ def read(name, data):
     text = re.sub(r"\n{3,}", "\n\n", text.replace("\r\n", "\n").replace("\0", "")).strip()
     if not text:
         raise CommandError(f"There is no text in {short}.")
+    if kind in (".csv", ".tsv", ".xlsx", ".ods") and (added := sums.told(text)):      # above the table, so that it is never what gets cut off
+        text = f"{added}\n\n{text}"
     return text[:LETTERS]

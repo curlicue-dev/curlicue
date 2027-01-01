@@ -7,7 +7,7 @@
 .talk .icon { display: none; width: 26px; height: 26px; padding: 5px; } .talk:hover .icon, .talk:focus-within .icon { display: inline-flex; }
 .talk .where { display: inline-flex; color: var(--ink-3); opacity: .7; } .talk .where.pc { color: var(--warn); opacity: 1; } .talk .where:hover { opacity: 1; color: var(--ink); }
 .talk .name:has(input) { display: flex; flex-flow: row nowrap; align-items: center; } .talk.chosen { background: var(--accent-soft); } .talk .name input { width: auto; flex: none; margin: 0 8px 0 0; pointer-events: none; accent-color: var(--accent); }
-.finder { gap: 4px; flex-wrap: nowrap; } .finder input { flex: 1; min-width: 0; } .finder .icon { flex: none; } .finder .icon[aria-pressed=true] { color: var(--accent-strong); background: var(--accent-soft); }
+.seek { gap: 4px; flex-wrap: nowrap; } .seek input { flex: 1; min-width: 0; } .seek .icon { flex: none; } .seek .icon[aria-pressed=true] { color: var(--accent-strong); background: var(--accent-soft); }
 .choosing { display: grid; gap: 7px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); } .choosing .row { flex-wrap: nowrap; gap: 5px; }
 .bins { display: grid; gap: 7px; max-height: 46vh; overflow-y: auto; } .toast button { margin-left: 12px; background: none; color: inherit; border-color: currentColor; }
 .talk-main { height: 100%; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
@@ -82,3 +82,5 @@
 .launch .first-step button { display: inline-flex; gap: 8px; align-items: center; width: auto; padding: 9px 16px; background: var(--accent); border-color: var(--accent); } .launch .first-step button svg.i { color: inherit; width: 16px; height: 16px; }
 .trouble { align-items: flex-start; } .trouble .grow { display: grid; gap: 9px; min-width: 0; } .trouble details { margin: 0; } .trouble summary { cursor: pointer; } .trouble .grow > button { justify-self: start; }
 .talk-box .composer { position: relative; } .composer .slash { left: 0; right: 0; width: auto; } .slash button { grid-template-columns: minmax(0, 1fr); } .slash button.now { background: var(--accent-soft); }
+.talk.topic .name .clip { display: flex; align-items: center; gap: 7px; font-weight: 600; } .talk.topic .name .i { display: inline-block; flex: none; width: 13px; height: 13px; transition: transform .18s; } .talk.topic [aria-expanded=true] .i { transform: rotate(90deg); } .in-topic { display: grid; gap: 1px; padding-left: 14px; margin-bottom: 6px; } .in-topic > p { margin: 4px 11px; }
+button.pill { cursor: pointer; }

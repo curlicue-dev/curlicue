@@ -13,6 +13,7 @@ Music, 3D models, an AI that can use your screen while you talk with it, and a f
 - **Call it.** Talk with it while it works on your screen, and change your mind in the middle. It listens and answers on your PC. English only for now.
 - **Your models in other programs.** Editors, notes apps and your own scripts can use the models of Curlicue through an address and a key. Only on this PC, and off until you switch it on: Settings, in Advanced.
 - **Ask a folder.** The folder button in the message box: choose a folder on this PC, and ask about everything in it, such as contracts, notes, papers or manuals. Each answer shows which files it comes from, and a click shows the file in its folder. PDF, Word, Excel, PowerPoint, mails, web pages, text and code can be read, pictures and scans cannot. Nothing goes online, your documents are not changed, and when a file changes it is read again by itself
+- **Topics in Chat.** Keep chats together that belong together, and give them instructions of their own, such as "I rent a flat, answer in plain words". A topic can have a folder too, and every new chat in it asks that folder.
 - **Every answer stays.** "Answer again" used to throw the old answer away. Now you can go back and forth between them with the two arrows under the answer, also between those of different models. The one you see is the one that counts for the rest of the chat
 - **Saved prompts.** Type / in an empty message box to use what you ask often. Write {something} in a prompt where you want to fill in a word each time. The star under one of your messages saves it
 - **A new toy, Loop:** light squares on a grid and make a beat that goes round and round
@@ -22,6 +23,8 @@ Music, 3D models, an AI that can use your screen while you talk with it, and a f
 - **A full disk no longer means a weaker model without a word.** The setup says which better one your computer could run, and how much to free for it.
 - **If the suggested model is on your disk already**, one button uses it, and nothing is downloaded twice.
 - **A model that suddenly crawls:** when other programs fill the graphics card, the small helper that makes a model fast can make it slow. Curlicue notices, and goes on without the helper.
+- **Long chats forget less.** When the beginning no longer fits, or a full chat went on in a new one, Curlicue looks up the earlier parts that fit your question and shows them to the model. If it still cannot see something, it is told to say so and not to guess.
+- **Tables are added up exactly.** Small models add badly. So Curlicue works out the totals, averages and sums by month or kind in CSV and Excel files itself, and the model reads them off. Meter readings are not added up: it gives what was used between the dates.
 - **The Agent remembers its own complaints.** When it looks at a page again, it checks whether each thing that it found wrong before is really gone
 - **Forms by the Agent:** when the browser itself stops a form, the Agent is told so. And a second model has a go as soon as the same failure comes back, not only at the fourth try.
 - **Games by the Agent** say how to start, count the first key as a move, and turn at once

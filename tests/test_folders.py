@@ -98,6 +98,12 @@ class TheFolder(unittest.TestCase):
         self.shelf.drop(self.id)
         self.assertEqual((self.shelf.view(), (self.home / "kept" / self.id).exists(), (self.place / "lease.txt").exists()), ([], False, True))
 
+    def test_it_is_gone_even_when_windows_holds_a_file(self):
+        held = open(self.home / "kept" / self.id / "folder.json", "rb")      # no other program can delete it now
+        threading.Timer(0.4, held.close).start()
+        self.shelf.drop(self.id)
+        self.assertEqual((self.shelf.view(), (self.home / "kept" / self.id).exists()), ([], False))
+
     def test_an_answer_from_the_folder(self):
         from harness.talk import TalkRoom
         room = TalkRoom()

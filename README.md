@@ -93,7 +93,7 @@ These are tokens a second. A token is about three quarters of a word. Your compu
 
 | | |
 |---|---|
-| **Chat** | Attach pictures, PDFs, Office files, code or sound. A document that is too long for your model is searched for what fits your question, or read part by part. Or choose a whole folder and ask about everything in it: each answer names its files. Talk, and be answered aloud. Edit any message, switch models halfway, search everything |
+| **Chat** | Keep chats that belong together in a topic, with instructions of its own. Attach pictures, PDFs, Office files, code or sound. A document that is too long for your model is searched for what fits your question, or read part by part. Or choose a whole folder and ask about everything in it: each answer names its files. Talk, and be answered aloud. Edit any message, switch models halfway, search everything |
 | **From any program** | Mark text anywhere, hold Ctrl and press C twice. It opens in Curlicue: explain it, fix the writing, make it shorter, write a reply. Off until you switch it on, and a single copy is never read |
 | **Tools in Chat** | Recipes you cook from, with timers. Quizzes, charts, maps, checklists, small apps, and Python that runs in a sandbox. Each one is a switch |
 | **Image** | Make pictures, change a picture or only a part of it, and make short videos |
@@ -114,7 +114,7 @@ These are tokens a second. A token is about three quarters of a word. Your compu
 
 **Settings > Sync > Switch on.** Then press **Add another PC**, and type the code that you see there on your other computer. That is all: no account.
 
-Your chats, memory and instructions are then the same on all your computers. They are locked on your PC before they leave it. The server (`cloud/vault.js`, at Cloudflare) keeps them, up to 10 MB of text, and cannot read them: only your computers have the key. It does see how much there is, when it changes, when your computers are on, and from which internet address. **Delete it from the server** removes it there, and what nobody asked for in 180 days goes by itself. If you lose all your computers, nobody can open it.
+Your chats, memory and instructions are then the same on all your computers. They are locked on your PC before they leave it. The server (`cloud/vault.js`, at Cloudflare) keeps them, up to 10 MB of text, and cannot read them: only your computers have the key. It does see how much there is, when it changes, when your computers are on, and from which internet address. **Delete it from the server** removes it there, and what nobody asked for in 180 days goes by itself. If you lose all your computers, nobody can open it. Topics and the folders that Chat can be asked about are not synced: they stay on the PC where you made them.
 
 Pictures stay on the computer where they are, until you switch on **Pictures too**, on both computers. Then they go from one to the other while both are on, those in chats and those of the Image section. They are locked in the same way, and pass through the server without being kept there. A picture that you delete on one computer stays on the other.
 

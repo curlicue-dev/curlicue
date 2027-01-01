@@ -396,8 +396,12 @@ class Room:
             turns[-1][2].extend(images)
         room = room or self.models.catalogue[model].context * 2  # letters
         size = lambda turn: sum(map(len, turn[1])) + 4000 * len(turn[2])
-        while len(turns) > 1 and sum(map(size, turns)) > room:
-            turns.pop(0)
+        over, step, self.gone = sum(map(size, turns)) - room, self.models.catalogue[model].context // 2, []
+        if over > 0:                                             # a whole piece at a time: if one old message went with each new one, the model would read everything again every time
+            over = -(-over // step) * step
+        while len(turns) > 1 and (over > 0 or self.gone and turns[0][0] == "assistant"):
+            over -= size(turns[0])
+            self.gone.append(turns.pop(0))
         while len(turns) > 1 and turns[0][0] == "assistant":
             turns.pop(0)
         system = self.system + extras.teach(self.tools)

@@ -375,6 +375,35 @@ class Waiting(unittest.TestCase):
         self.assertEqual((said[0]["images"], said[0]["file"]["name"], said[0]["file"]["note"], said[1]), ([], "a.pdf", "2 pages", True))
         self.assertIn("[Page 2]\nCats are allowed.", said[0]["file"]["text"])
 
+    def test_topics_hold_chats_together(self):
+        for n, title in enumerate(("The lease", "The kitchen", "Something else")):
+            self.centre.talk._save({"id": f"{n}" * 16, "title": title, "created": 1, "updated": 2e9 + n, "entries": [{"who": "you", "text": "Hi"}, {"who": "model", "model": "A", "text": "Hello"}]})
+        flat = self.centre.topics.save("My flat", "I rent.")
+        self.centre.topics.put(["0" * 16, "1" * 16], flat)
+        self.centre.store.broadcast({"type": "talk", "changed": True})
+        self.js("location.hash = '#/talk'")
+        self.tab.pump(0.6)
+        names = "JSON.stringify([...document.querySelectorAll('.talk-list .talk .name')].map((e) => e.innerText.trim().replace(/\\s+/g, ' ')))"
+        press = "document.querySelector('%s').click()"
+        self.assertEqual(json.loads(self.js(names))[:2], ["My flat 2", "Something else"])
+        self.js(press % ".topic .name")
+        self.tab.pump(0.6)
+        self.assertEqual(json.loads(self.js(names))[:4], ["My flat 2", "The kitchen", "The lease", "Something else"])
+        self.js(press % '[aria-label="New chat in My flat"]')
+        self.tab.pump(0.6)
+        self.assertIn("My flat", self.js("document.querySelector('.composer button.pill').innerText"))
+        self.js("[...document.querySelectorAll('.talk')].find((e) => e.textContent.includes('Something else')).querySelector('[aria-label=\"Move to a topic\"]').click()")
+        self.tab.pump(0.4)
+        self.js("[...document.querySelectorAll('#sheet button')].find((b) => b.textContent === 'Move here').click()")
+        self.tab.pump(0.8)
+        self.assertEqual(len(self.centre.topics.view()[0]["chats"]), 3)
+        self.js(press % '[aria-label="Change My flat"]')
+        self.tab.pump(0.4)
+        self.js("(() => { const b = document.querySelector('#sheet input'); b.value = 'Home'; [...document.querySelectorAll('#sheet button')].find((x) => x.textContent === 'Save').click(); })()")
+        self.tab.pump(0.8)
+        self.assertEqual(json.loads(self.js(names))[0], "Home 3")
+        self.assertEqual(self.js("document.getElementById('sheet').hidden"), True)
+
     def test_saved_prompts_and_earlier_answers(self):
         self.centre.prompts.save("Answer a mail", "Write a friendly answer to {mail}, please")
         self.centre.prompts.save("Shorter", "Make it shorter")

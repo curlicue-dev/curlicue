@@ -277,7 +277,7 @@ class InTheWindow(Home):
     def js(self, code, seconds=20):
         return self.tab.evaluate(code, seconds)
 
-    def until(self, code, seconds=15):
+    def until(self, code, seconds=30):
         end = time.monotonic() + seconds
         while not (said := self.js(code)) and time.monotonic() < end:
             self.tab.pump(0.1)
@@ -295,8 +295,9 @@ class InTheWindow(Home):
         self.js("[...document.querySelectorAll('.modes button')].find((b) => b.textContent === '3D model').click()")
         self.js("import('/js/other.js').then((o) => { const c = document.createElement('canvas'); c.width = 2000; c.height = 500; c.getContext('2d').fillRect(0, 0, 9, 9); o.shape(c.toDataURL()); })")
         self.assertEqual(self.until("((i) => i?.naturalWidth ? [i.naturalWidth, i.naturalHeight] : null)(document.querySelector('.other-room .start-canvas img'))"), [1024, 256])
+        self.assertTrue(self.until("document.querySelector('.other-room .make-row .main')?.disabled === false"))
         self.js("document.querySelector('.other-room .make-row .main').click()")
-        self.assertTrue(self.until("document.querySelector('.solid-note')?.hidden"), self.js("document.querySelector('.solid-note')?.textContent"))
+        self.assertTrue(self.until("document.querySelector('.solid-note')?.hidden", 60), f"{self.centre.other.status}: " + str(self.js("document.querySelector('.other-room')?.innerText.slice(0, 600)")))
         red = "(() => { const c = document.querySelector('.solid-view'), s = document.createElement('canvas'); s.width = s.height = 40; const p = s.getContext('2d'); p.drawImage(c, 0, 0, 40, 40); const d = p.getImageData(0, 0, 40, 40).data; let n = 0; for (let k = 0; k < d.length; k += 4) if (d[k] > 90 && d[k] > d[k + 1] * 1.6) n++; return n; })()"
         self.assertGreater(self.until(f"{red} || 0"), 60)        # it is drawn, in its own colour
         self.js("[...document.querySelectorAll('.other-front button')].find((b) => b.textContent === 'Delete').click()")

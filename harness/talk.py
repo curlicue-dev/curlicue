@@ -10,6 +10,7 @@ import time
 import config
 from harness import connectors, contexts, effort, extras, reading, speeds, web_search
 from harness.files import CommandError
+from harness.folders import Index, _terms
 from harness.models import ModelError, Stopped
 from harness.room import FAILED, Room, pictures_of, with_pictures
 
@@ -23,6 +24,7 @@ ASKED = re.compile(r"\b(remember|forget|memori[sz]e)\b", re.I)
 JUST_ASKING = re.compile(r"\b(do|did|does) (you|i|we) (still )?(remember|forget)\b", re.I)
 CHANGES = {"type": "object", "properties": {"add": {"type": "array", "maxItems": 4, "items": {"type": "string", "maxLength": 200}}, "remove": {"type": "array", "maxItems": 20, "items": {"type": "integer"}}},
            "required": ["add", "remove"], "additionalProperties": False}
+EARLIER = 3000                                                   # letters of a long chat that are looked up again when its beginning is gone
 SEARCHES = {"type": "object", "properties": {"searches": {"type": "array", "maxItems": 3, "items": {"type": "object", "properties": {
     "where": {"enum": ["news", "facts", "code"]}, "words": {"type": "string", "maxLength": 120}}, "required": ["where", "words"], "additionalProperties": False}}}, "required": ["searches"], "additionalProperties": False}
 ADDRESS = re.compile(r"https?://[^\s<>()\"']+")
@@ -41,6 +43,7 @@ HONEST = ("Facts. Without search results, your memory for details is often wrong
 class TalkRoom(Room):
     kind = "talk"
 
+    topics = None                                            # topics.Topics
     folder, folders = "", None                                  # the folder that is asked about in this answer, and folders.Folders
 
     def __init__(self, tell=lambda message: None, agent=None):
@@ -54,9 +57,10 @@ class TalkRoom(Room):
 
     @property
     def system(self):
-        own = self.instructions()
+        own, topic = self.instructions(), self.topics and self.open and self.topics.of(self.open["id"])
         return ("You are a friendly, helpful assistant in an app on the user's own computer. You only know what is new when search results come with a message. "
                 f"Answer plainly and to the point. Use Markdown where it helps, and put code in fenced blocks. Today is {time.strftime('%A %d %B %Y')}.\n\n{HONEST}" + (f"\n\nWhat the user wants you to know and do in every conversation:\n{own}" if own else "")
+                + (f"\n\nThis chat belongs to the topic “{topic['name']}”. What the user wants you to know and do there:\n{topic['text']}" if topic and topic["text"] else "")
                 + ("\n\nYour memory of earlier conversations. Use it when it helps, and do not list it unasked:\n" + "\n".join(f"- {m}" for m in self.memory()) if self.memory() else ""))
 
     # ------------------------------------------------------------ the memory: one fact on each line, which the user can change too
@@ -265,6 +269,7 @@ class TalkRoom(Room):
         limit = options.context - config.REPLY_ROOM.get(model, 4096) - 300 if options else 0
         letters = lambda: sum(len(m["content"]) if isinstance(m["content"], str) else 4000 for m in messages) + sum(map(len, extra))
         if options:
+            self.gone = []
             messages = self._messages(self.entries[:-1], model, room=options.context * 4)      # the longest that could fit, then count
             for _ in range(8):
                 if letters() < limit * 1.5:                      # no text has more tokens than this
@@ -272,9 +277,37 @@ class TalkRoom(Room):
                 tokens = self.models.count_tokens(messages, thinking) + sum(map(len, extra)) // 3
                 if tokens <= limit or len(messages) < 3:
                     break
+                if not self.entries[-1].get("dropped"):
+                    limit, self.entries[-1]["dropped"] = limit - EARLIER // 3, True      # room for what is looked up below
                 messages = self._messages(self.entries[:-1], model, room=int(letters() * limit / tokens * 0.85))
-                self.entries[-1]["dropped"] = True
+            if told := self._earlier():
+                extra.append(told)
         return self._before_question(messages, extra)
+
+    def _earlier(self):
+        """What fits the last message in the parts of the chat that the model cannot see: the beginning that had to go, and the chats that were summed up before this one."""
+        asked = [e.get("text", "") for e in self.entries if e["who"] == "you" and not e.get("summary")][-3:]
+        rows = [({"user": "The user", "assistant": "You"}[who], "\n\n".join(filter(None, texts))) for who, texts, _ in self.gone]
+        older, entries = [], self.entries
+        for _ in range(5):                                       # a summary loses details, and the whole chat is still there unless the user deleted it
+            if not (entries and entries[0].get("summary") and entries[0].get("from")):
+                break
+            try:
+                entries = self._load(entries[0]["from"])["entries"]
+            except CommandError:
+                break
+            older = [("The user" if e["who"] == "you" else "You", e["text"]) for e in entries if e.get("text") and not e.get("summary")] + older
+        if not asked or not rows and not older:
+            return ""
+        index = Index([(who, text) for who, text in older + rows])
+        found, _ = index.find([(asked[-1][:1500], 1), (" ".join(asked[:-1])[:1000], 0.25)], EARLIER - 500)
+        words = {w for w in _terms(asked[-1][:1500], asked=True) if not w.endswith("*")}
+        if not rows and not any(len(words & set(_terms(piece))) >= min(2, len(words)) for _, _, piece in found):
+            return ""                                            # the summary is there, and one shared word says nothing
+        told = "\n\n".join(f"{who} wrote:\n{piece}" for who, _, piece in found)
+        return ((f"(The beginning of this chat, {len(rows)} messages, does not fit in your memory any more. " if rows else "(")
+                + ("These parts of what was said earlier fit the last message, word for word and in their order:\n\n" + told + "\n\nUse them if they help. " if told else "")
+                + "If you are asked about something from earlier that you cannot see here, say so, and do not guess.)")
 
     # ------------------------------------------------------------ a full chat goes on in a new one
     def compact(self, name, model):
@@ -290,6 +323,8 @@ class TalkRoom(Room):
             talk = {"id": secrets.token_hex(8), "title": f"{title[:68]} (part {number})", "created": now, "updated": now, "entries": [{"who": "model", "model": choice["name"], "text": ""}]}
             self.open, self.entries, self.looked = talk, talk["entries"], ""
             self._save(talk)
+            if self.topics:
+                self.topics.follow(name, talk["id"])
             self._begin(self._compact, choice["key"], old)
         return {"id": talk["id"]}
 
@@ -476,7 +511,7 @@ class TalkRoom(Room):
         return " ".join((brought[:500] or text or (files[0]["name"] if files else "A picture")).split())[:60]
 
     # ------------------------------------------------------------ talking
-    def send(self, text, model, name="", thinking=False, image="", files=(), notes=False, search=False, images=(), tools=(), folder=None):
+    def send(self, text, model, name="", thinking=False, image="", files=(), notes=False, search=False, images=(), tools=(), folder=None, topic=""):
         text, images = str(text).strip(), [i for i in (image, *images) if i]
         files = [{"name": str(f["name"])[:120], "text": str(f["text"])} for f in files]
         if sum(len(f["text"]) for f in files) > FILE_LETTERS:
@@ -489,6 +524,8 @@ class TalkRoom(Room):
         with self.lock:
             talk = self._load(name) if name else {"id": secrets.token_hex(8), "title": self._title(text, files), "created": time.time(), "entries": []}
             item["id"] = talk["id"]
+            if topic and not name and self.topics:
+                self.topics.put([talk["id"]], topic)             # before the answer begins, because its instructions count from the first one on
             self._check_room(talk, choice, item)
             try:
                 if self.queue:
@@ -643,6 +680,8 @@ class TalkRoom(Room):
             now = time.time()
             talk = {"id": secrets.token_hex(8), "title": f"{old['title'][:70]} (copy)", "created": now, "updated": now, "entries": old["entries"][:int(index) + 1], "here_only": bool(old.get("here_only"))}
             self._save(talk)
+        if self.topics:
+            self.topics.follow(name, talk["id"])
         return {"id": talk["id"]}
 
     def take_in(self, talk):

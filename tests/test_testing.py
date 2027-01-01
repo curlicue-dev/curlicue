@@ -237,6 +237,15 @@ class ClearPage(SandboxTest):
         self.space.write("index.html", form % " novalidate")
         self.assertTrue(run_page_tests(self.space, {"t.js": code}).tests[0]["ok"])
 
+    def test_a_text_that_was_there_before_is_named(self):
+        self.space.write("index.html", "<!doctype html><p id='said'></p><script>function check(v) { if (!v) said.textContent = 'Required'; }</script>")
+        code = "// page: index.html\ntest('empty', () => { check(''); assertEqual(said.textContent, 'Required'); });\ntest('wrong', () => { check('x'); assertEqual(said.textContent, 'Invalid format'); });\n"
+        first, second = run_page_tests(self.space, {"t.js": code}).tests
+        self.assertTrue(first["ok"])
+        self.assertIn('"Required" was on the page before this test began', second["error"])
+        alone = run_page_tests(self.space, {"t.js": code.replace("check('x')", "check('')")}).tests      # written anew, but the same words: still worth a hint, never an error of its own
+        self.assertEqual([t["ok"] for t in alone], [True, False])
+
     def test_a_page_can_be_opened_again(self):
         self.space.write("index.html", '<!DOCTYPE html><b id="best"></b><button id="up" onclick="up()">Up</button><script src="page.js"></script>')
         self.space.write("page.js", "let best = Number(localStorage.getItem('best') || 0); const show = () => { document.getElementById('best').innerText = best; };\n"

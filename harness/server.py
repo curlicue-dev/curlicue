@@ -31,6 +31,7 @@ from harness.local_site import LocalHandler, LocalSite
 from harness.phone import Phone
 from harness.private import PrivateRoom
 from harness.saved_prompts import Prompts
+from harness.topics import Topics
 from harness.room import AGENT_BUSY
 from harness.running import Running
 from harness.sandbox import NO_WINDOW
@@ -107,6 +108,7 @@ class ControlCentre(LocalSite):
         self.talk = TalkRoom(store.broadcast, engine)
         self.connectors = self.talk.connectors = Connectors(store.broadcast)
         self.prompts = Prompts(store.folder / "prompts.json")
+        self.topics = self.talk.topics = Topics(store.folder / "topics.json")
         self.folders = self.talk.folders = Folders(store.broadcast, store.folder / "folders")
         self.speaker = speech.Speaker()
         self.easel = ImageRoom(store.broadcast, engine)
@@ -480,7 +482,7 @@ class Handler(LocalHandler):
     def get_talk(self, query):
         view = self.server.talk.view(query.get("id", ""))
         view["models"] = [{**m, "mb": round(self.server.shop.size_of(config.MODELS[m["key"]].path)) if m["key"] in config.MODELS else 0} for m in view["models"]]
-        return {**view, "synced": self.server.sync.synced(), "hears": voice.ready(), "voices": speech.voices(), "picks": self.server.finder.picks()}
+        return {**view, "synced": self.server.sync.synced(), "hears": voice.ready(), "voices": speech.voices(), "topics": self.server.topics.view(), "picks": self.server.finder.picks()}
 
     def post_read_file(self, d):
         """The text of a document that somebody wants to add to a message. Nothing of it is kept."""
@@ -491,7 +493,7 @@ class Handler(LocalHandler):
         return {"text": documents.read(d["name"], data)}
 
     def post_talk_send(self, d):
-        return self.server.talk.send(d.get("text", ""), d["model"], d.get("id", ""), d.get("thinking", False), d.get("image", ""), d.get("files", ()), d.get("notes", False), d.get("search", False), d.get("images", ()), d.get("tools", ()), folder=d.get("folder"))
+        return self.server.talk.send(d.get("text", ""), d["model"], d.get("id", ""), d.get("thinking", False), d.get("image", ""), d.get("files", ()), d.get("notes", False), d.get("search", False), d.get("images", ()), d.get("tools", ()), folder=d.get("folder"), topic=str(d.get("topic") or ""))
 
     def get_prompts(self, _):
         return {"prompts": self.server.prompts.view()}
@@ -502,6 +504,18 @@ class Handler(LocalHandler):
         if d["do"] == "drop":
             return {"prompts": self.server.prompts.drop(d["id"])}
         raise CommandError("That is not known.")
+
+    def post_topics(self, d):
+        topics, do = self.server.topics, d["do"]
+        if do == "save":
+            return {"id": topics.save(d.get("name", ""), d.get("text", ""), d.get("folder", ""), str(d.get("id", "")))}
+        if do == "drop":
+            topics.drop(d["id"])
+        elif do == "put":
+            topics.put([str(c) for c in d["chats"]][:5000], str(d.get("id", "")))
+        else:
+            raise CommandError("That is not known.")
+        return {}
 
     # ------------------------------------------------------------ folders to ask about
     def get_folders(self, _):

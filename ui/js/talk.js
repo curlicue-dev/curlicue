@@ -14,6 +14,7 @@ import { folderOf, folderSheet, folderSources, folderWords, watchFolders } from 
 import { promptSheet, slash } from "./prompts.js";
 import { getEars, getVoice } from "./ears.js";
 import { searchNote } from "./sheets.js";
+import { moveSheet, topicSheet } from "./topics.js";
 import { card, cookAt, forget, inPlace, placing, readReport, resultCard, runner, typeOut } from "./cards.js";
 import { kitchen } from "./cook.js";
 import { pagesOf, showable, stage, titleOf } from "./stage.js";
@@ -43,7 +44,10 @@ const think = () => thinking && (efforts[picked] || true);
 const savedTools = () => { try { const all = JSON.parse(kept("tools") || "[]"); return Array.isArray(all) ? all : []; } catch { return []; } };
 let tools = savedTools(), aimed = null, act = { say() {}, page() {}, put() {}, retake() {}, toEnd() {}, cook() {} };
 let folder = null;                                  // the folder that is asked about. null: as this chat had it
-const asksFolder = () => state.private ? "" : folder ?? view.talk?.folder ?? "";
+let topic = "";                                     // the topic that a new chat begins in
+const topicNow = () => (state.private ? null : (view.topics || []).find((t) => (current ? t.chats.includes(current) : t.id === topic)));
+const asksFolder = () => state.private ? "" : folder ?? view.talk?.folder ?? topicNow()?.folder ?? "";
+const unfolded = new Set((kept("topics") || "").split(" ").filter(Boolean));
 const using = () => (view.tools || []).map((t) => t.key).filter((k) => tools.includes(k));
 /** Blocks in an answer that are more than code. A page can always be opened, also when the tool is off: that takes nothing from the conversation. */
 let writing = false;
@@ -284,7 +288,7 @@ export function talkRoom() {
     const aloud = view.voices?.length > 0 && (choice.when === "always" || choice.when === "talk" && spoken);
     if (speaking()) hush();
     const theirs = own && files.some((f) => f.brought);
-    const done = await order("send", { text, images: own ? images : [], files: (own ? files : []).map(({ name, text: words }) => ({ name, text: words })), id: current, model: picked, thinking: think(), notes, search: online(), tools: using(), folder: asksFolder() });
+    const done = await order("send", { text, images: own ? images : [], files: (own ? files : []).map(({ name, text: words }) => ({ name, text: words })), id: current, model: picked, thinking: think(), notes, search: online(), tools: using(), folder: asksFolder(), topic: current ? "" : topic });
     sending = false;
     if (!done) return false;
     if (theirs) goback = done.id;
@@ -305,7 +309,8 @@ export function talkRoom() {
     if (text.length > 6000 && text.length + files.reduce((all, f) => all + f.text.length, 0) < 385000) { event.preventDefault(); files.push({ name: files.some((f) => f.name === "Pasted text") ? `Pasted text ${files.length + 1}` : "Pasted text", text, note: `${text.trim().split(/\s+/).length} words` }); draw(); } });
   const drop = (event) => { if (event.dataTransfer?.types.includes("Files")) { event.preventDefault(); if (event.type === "drop") [...event.dataTransfer.files].forEach(add); } };
   const search = h("input", { type: "text", placeholder: "Search", "aria-label": "Search in chats", autocomplete: "off" }), shelf = h("div", { class: "talk-list" }), foot = h("div", { class: "row side-foot" });
-  const several = h("button", { class: "icon quiet", title: "Choose several chats", "aria-label": "Choose several chats", onclick: () => choose(chosen ? null : new Set()) }, icon("choose")), finder = h("div", { class: "row finder" }, search, several);
+  const several = h("button", { class: "icon quiet", title: "Choose several chats", "aria-label": "Choose several chats", onclick: () => choose(chosen ? null : new Set()) }, icon("choose")),
+    grouping = h("button", { class: "icon quiet", title: "New topic: chats that belong together", "aria-label": "New topic", onclick: () => topicSheet(null, (id) => { if (id) { unfolded.add(id); fresh(id); } }) }, icon("files")), finder = h("div", { class: "row seek" }, search, grouping, several);
   let typing;
   search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(async () => { const words = search.value.trim(); try { found = words ? (await get("talk-search", { words })).found : null; } catch { found = null; } draw(); }, 200); });
   const toEnd = h("button", { class: "icon to-end", title: "To the end", "aria-label": "To the end", hidden: true, onclick: () => { list.scrollTop += past(); } }, icon("down2"));
@@ -355,7 +360,7 @@ export function talkRoom() {
 
   const queuedMessage = (q) => h("div", { class: "mine" }, resultCard(q.text) || h("div", { class: "bubble you break queued" }, q.image && h("div", { class: "file" }, icon("file"), "A picture"), q.files.map((name) => h("div", { class: "file" }, icon("file"), name)), q.text),
     h("div", { class: "row small faint" }, h("span", {}, "Queued"), tool("cross", "Take it back", async () => { if (!await post("talk-unqueue", { key: q.key })) return; if (!input.value.trim()) { input.value = draft = q.text; grow(); } input.focus(); })));
-  const fresh = async () => { images = []; files = []; doing = ""; reads++; await open(""); input.focus(); };
+  const fresh = async (into = "") => { topic = typeof into === "string" ? into : ""; images = []; files = []; doing = ""; reads++; await open(""); input.focus(); };
   function row(talk) {
     const name = h("button", { class: "clip name", title: talk.title, onclick: () => { goal = "end"; open(talk.id); } }, h("span", { class: "clip" }, talk.title), talk.state && h("span", { class: `state ${talk.state}` }, h("i"), talk.state === "running" ? "Answering" : "Queued"), talk.piece && h("span", { class: "clip faint small" }, talk.piece));
     const rename = () => {
@@ -370,7 +375,7 @@ export function talkRoom() {
     name.addEventListener("click", (event) => { if (!chosen && (event.ctrlKey || event.shiftKey)) choose(new Set()); if (chosen) { event.stopImmediatePropagation(); mark(talk, event.shiftKey); } }, true);
     if (chosen) { name.setAttribute("aria-pressed", String(chosen.has(talk.id))); name.prepend(box); }
     return h("div", { "data-id": talk.id, class: `talk ${talk.id === current ? "on" : ""} ${talk.pinned ? "pinned" : ""} ${chosen?.has(talk.id) ? "chosen" : ""}` }, name,
-      !chosen && [tool("pin", talk.pinned ? "Unpin" : "Pin to the top", async () => { await post("talk-pin", { id: talk.id, pinned: !talk.pinned }); open(); }), h("button", { class: "icon quiet", title: "Rename", "aria-label": `Rename ${talk.title}`, onclick: rename }, icon("pencil")),
+      !chosen && [tool("pin", talk.pinned ? "Unpin" : "Pin to the top", async () => { await post("talk-pin", { id: talk.id, pinned: !talk.pinned }); open(); }), h("button", { class: "icon quiet", title: "Rename", "aria-label": `Rename ${talk.title}`, onclick: rename }, icon("pencil")), tool("files", "Move to a topic", () => moveSheet(view.topics || [], [talk.id], () => open())),
         h("button", { class: "icon quiet", title: "Delete", "aria-label": `Delete ${talk.title}`, onclick: () => remove([talk.id]) }, icon("bin"))], where(talk));
   }
 
@@ -433,7 +438,7 @@ export function talkRoom() {
   function choosing() {
     const ids = [...chosen], none = !ids.length, all = seen().length > 0 && seen().every((t) => chosen.has(t.id));
     return h("div", { class: "choosing" }, h("div", { class: "row small" }, h("span", { class: "grow" }, none ? "Choose chats" : `${ids.length} chosen`), h("button", { class: "quiet small", onclick: () => { chosen = new Set(all ? [] : seen().map((t) => t.id)); draw(); } }, all ? "None" : "All"), h("button", { class: "quiet small", onclick: () => choose(null) }, "Done")),
-      h("div", { class: "row" }, h("button", { class: "small danger grow", disabled: none, onclick: () => remove(ids) }, icon("bin"), "Delete"),
+      h("div", { class: "row" }, h("button", { class: "small danger grow", disabled: none, onclick: () => remove(ids) }, icon("bin"), "Delete"), h("button", { class: "icon small", disabled: none, title: "Move to a topic", "aria-label": "Move to a topic", onclick: () => moveSheet(view.topics || [], ids, () => { choose(null); open(); }) }, icon("files")),
         (view.synced || view.talks.some((t) => t.here)) && h("button", { class: "icon small", disabled: none, title: "Sync these, and show them on the phone", "aria-label": "Sync these, and show them on the phone", onclick: () => settle(ids, false) }, icon("cloudup")), view.synced && h("button", { class: "icon small", disabled: none, title: "Keep these on this PC only", "aria-label": "Keep these on this PC only", onclick: () => settle(ids, true) }, icon("pc")),
         h("button", { class: "icon small", title: "Deleted chats", "aria-label": "Deleted chats", onclick: bins }, icon("back"))));
   }
@@ -442,10 +447,18 @@ export function talkRoom() {
   let many = 200;                                                  // somebody who brings their chats along can have thousands
   function shelves(talks) {
     if (found) return talks.map(row);
+    const topics = view.topics || [], taken = new Set(topics.flatMap((t) => t.chats));
+    const fold = (t) => { if (!unfolded.delete(t.id)) unfolded.add(t.id); keep("topics", [...unfolded].join(" ")); draw(); };
+    const top = topics.map((t) => {
+      const own = talks.filter((talk) => t.chats.includes(talk.id)), on = unfolded.has(t.id);
+      return [h("div", { class: `talk topic ${!current && topic === t.id ? "on" : ""}`, "data-id": `topic ${t.id}` }, h("button", { class: "clip name", "aria-expanded": String(on), onclick: () => fold(t) }, h("span", { class: "clip" }, icon("right"), t.name, h("span", { class: "faint num" }, own.length || ""))),
+        tool("plus", `New chat in ${t.name}`, () => { unfolded.add(t.id); fresh(t.id); }), tool("pencil", `Change ${t.name}`, () => topicSheet(t, () => open()))), on && h("div", { class: "in-topic", "data-id": `in ${t.id}` }, own.length ? own.map(row) : h("p", { class: "faint small" }, "No chats yet"))];
+    }).flat().filter(Boolean);
+    talks = talks.filter((t) => !taken.has(t.id));
     const today = new Date().setHours(0, 0, 0, 0) / 1000, day = 86400;
     const shelf = (t) => (t.pinned ? "Pinned" : t.updated >= today ? "Today" : t.updated >= today - day ? "Yesterday" : t.updated >= today - 7 * day ? "This week" : t.updated >= today - 30 * day ? "This month" : "Older");
     let last = ""; const hidden = talks.length - many;
-    return [...talks.slice(0, many).flatMap((t) => { const name = shelf(t), top = name !== last && h("h2", { class: "slot-title", "data-id": `shelf ${name}` }, name); last = name; return [top, row(t)].filter(Boolean); }), hidden > 0 && h("button", { class: "quiet small", "data-id": "more chats", onclick: () => { many += 300; draw(); } }, `Show more (${hidden.toLocaleString("en")} older)`)].filter(Boolean);
+    return [...top, ...talks.slice(0, many).flatMap((t) => { const name = shelf(t), top = name !== last && h("h2", { class: "slot-title", "data-id": `shelf ${name}` }, name); last = name; return [top, row(t)].filter(Boolean); }), hidden > 0 && h("button", { class: "quiet small", "data-id": "more chats", onclick: () => { many += 300; draw(); } }, `Show more (${hidden.toLocaleString("en")} older)`)].filter(Boolean);
   }
 
   function save() {
@@ -583,7 +596,7 @@ export function talkRoom() {
     const tight = !state.private && u.part >= 0.8 && canCompact();
     full.hidden = !tight;
     if (tight) full.replaceChildren(h("span", { class: "grow" }, u.full ? "This chat is full. Compact it to go on." : "This chat is nearly full."), h("button", { class: "small", onclick: compact }, icon("shrink"), "Compact into a new chat"));
-    const newSide = JSON.stringify([many, state.private, view.talks, view.synced, current, found, chosen && [...chosen]]);
+    const newSide = JSON.stringify([many, [...unfolded], view.topics, topic, state.private, view.talks, view.synced, current, found, chosen && [...chosen]]);
     if (newSide !== sideKey) {
       sideKey = newSide;
       if (state.private) side.replaceChildren(privateSide());
@@ -624,11 +637,12 @@ export function talkRoom() {
       rightRow.replaceChildren(...right.filter(Boolean));
     }
     const seers = view.models.filter((m) => m.sees && m.ready && !m.only), eye = view.models.find((m) => m.key === view.eye), blind = images.length > 0 && !sees() && eye;
-    const addedNow = JSON.stringify([files.map((f) => [f.name, f.note]), images.length, images.at(-1)?.length, doing, blind && eye.key, aimed, asksFolder(), folderOf(asksFolder())]);
+    const addedNow = JSON.stringify([files.map((f) => [f.name, f.note]), images.length, images.at(-1)?.length, doing, blind && eye.key, aimed, asksFolder(), folderOf(asksFolder()), topicNow()]);
     if (addedNow !== addedKey) {
       addedKey = addedNow;
       added.replaceChildren(...[...files.map((f, i) => h("span", { class: "pill" }, icon("file"), h("span", { class: "clip" }, f.name), f.note && h("span", { class: "faint" }, f.note), h("button", { class: "icon quiet", "aria-label": `Remove ${f.name}`, onclick: () => { files.splice(i, 1); draw(); } }, icon("cross")))),
         ...images.map((src, i) => h("span", { class: "thumb" }, h("img", { src, alt: "A picture to send" }), h("button", { class: "icon quiet", "aria-label": "Remove the picture", onclick: () => { images.splice(i, 1); draw(); } }, icon("cross")))),
+        topicNow() && h("button", { class: "pill", title: "The topic of this chat. Its instructions count here", onclick: () => topicSheet(topicNow(), () => open()) }, icon("note"), h("span", { class: "clip" }, topicNow().name)),
         asksFolder() && h("span", { class: "pill", title: folderOf(asksFolder()) ? folderWords(folderOf(asksFolder())) : "" }, icon("files"), h("span", { class: "clip" }, folderOf(asksFolder()) ? `${folderOf(asksFolder()).name}: ${folderWords(folderOf(asksFolder()))}` : "A folder that is not in the list any more"), h("button", { class: "icon quiet", "aria-label": "Do not ask the folder", onclick: () => { folder = ""; draw(); } }, icon("cross"))),
         aimed && h("span", { class: "pill" }, icon("aim"), h("span", { class: "clip" }, `About: ${aimed.text || aimed.tag}`), h("button", { class: "icon quiet", "aria-label": "Not about this part", onclick: () => { aimed = null; draw(); } }, icon("cross"))),
         doing && h("span", { class: "pill reading" }, doing),
