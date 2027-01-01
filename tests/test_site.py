@@ -76,6 +76,7 @@ class Website(unittest.TestCase):
         graph, page, readme = ((cloud.HOME / f).read_text("utf-8") for f in ("cloud/www/js/thirst.js", "cloud/www/index.html", "README.md"))
         self.assertIn("SEEN = [[2014, 21.2], [2023, 66]], HIGH = 124", graph)
         self.assertIn("21 in 2014, 66 in 2023, and 60 to 124 expected in 2028", page)
+        self.assertEqual(page.count("After 2028 there is no forecast"), 2, "the line goes on after the last number, and the page has to say that this is no number")
         for text in (page, readme):
             self.assertIn("66 billion", text)
             self.assertIn(f"{66e9 // (3 * 365) // 1e6:.0f} million people", text)
@@ -110,19 +111,21 @@ class Website(unittest.TestCase):
 @unittest.skipUnless(config.EDGE.exists(), "needs Edge")
 class OnAScreen(unittest.TestCase):
     def grows(self, js, wait):
-        """The page holds still while the people and the water grow with the scrolling, and it goes back as well."""
-        go = lambda name, part: js(f"(() => {{ const h = document.querySelector('{name}').parentElement, b = h.getBoundingClientRect(); scrollTo(0, scrollY + b.top + (b.height - innerHeight) * {part}); }})()")
+        """The people and the water grow by themselves, and nothing holds the page."""
+        self.tab.open(js("location.origin") + "/index.html?detail=techy")
+        wait("document.querySelector('#crowd')?.children.length === 60")
+        js("document.documentElement.style.scrollBehavior = 'auto'")
+        up = "document.querySelectorAll('#crowd .up').length"
+        self.assertEqual(js(up), 0, "nobody is there to see it yet")
+        js("document.querySelector('#drink').scrollIntoView({ block: 'center' })")
+        where = js("scrollY")
+        wait(f"{up} > 5 && {up} < 55")
+        wait(f"{up} === 60 && document.querySelector('#many').textContent === '60 million people'")
+        self.assertEqual(js("scrollY"), where)
         for name in ("#drink", "#rise"):
-            self.assertEqual("hold pinned", js(f"document.querySelector('{name}').parentElement.className"), name)
-            for part in (0.1, 0.5, 0.95):
-                go(name, part)
-                self.tab.pump(0.2)
-                self.assertLess(abs(js(f"document.querySelector('{name}').getBoundingClientRect().top")), 2, (name, part))
-        for part, few, most in ((0.01, 0, 3), (0.5, 25, 45), (0.95, 60, 60), (0.5, 25, 45)):
-            go("#drink", part)
-            wait(f"(() => {{ const n = document.querySelectorAll('#crowd .up').length; return n >= {few} && n <= {most}; }})()")
-        go("#drink", 1)
-        wait("document.querySelector('#many').textContent === '60 million people'")
+            self.assertLess(js(f"document.querySelector('{name}').parentElement.offsetHeight - document.querySelector('{name}').offsetHeight"), 2, name)
+        js("document.querySelector('#toys').scrollIntoView()")      # the page was opened anew, and the toys come only now
+        wait("document.querySelectorAll('#toytabs button').length === 6")
 
     def walk(self, size, detail="techy"):
         box = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -206,13 +209,18 @@ class OnAScreen(unittest.TestCase):
             self.tab.pump(0.3)
             self.choose(js, wait, after)
             self.assertTrue(js("(() => { const b = document.querySelector('#toys').getBoundingClientRect(); return b.top < innerHeight / 2 && b.bottom > innerHeight / 2; })()"), (before, after))
-        # it takes itself apart and builds itself again: in about a second, and nothing of that stays behind
+        # it falls to dust and forms again, and nothing of that stays behind
         js("document.querySelector('#private').scrollIntoView()")
         self.tab.pump(0.3)
         js("(() => { const s = document.querySelector('#level'); s.value = 3; s.dispatchEvent(new Event('input')); })()")
-        wait("document.getAnimations().some((a) => /image-pair.piece/.test(a.effect?.pseudoElement))")
-        self.assertLess(js("Math.max(...document.getAnimations().filter((a) => /view-transition/.test(a.effect?.pseudoElement)).map((a) => a.effect.getComputedTiming().endTime))"), 1100)
-        wait("!document.getAnimations().some((a) => /view-transition/.test(a.effect?.pseudoElement)) && !document.querySelector('[style*=view-transition-name]')")
+        wait("document.querySelector('#private').style.maskImage && document.documentElement.dataset.to === '3'")
+        wait("document.documentElement.dataset.level === '3' && !document.querySelector('main [style*=mask]')", 5)
+        self.assertEqual(js("[...document.querySelectorAll('#main > section')].filter((s) => s.style.opacity).length"), 0)
+        # turned round before it is done: the last choice counts, and only that page is put in place
+        js("""(async () => { window.seen = []; new MutationObserver(() => seen.push(document.documentElement.dataset.level)).observe(document.documentElement, { attributeFilter: ["data-level"] });
+          const s = document.querySelector('#level'); for (const v of [1, 2, 1]) { s.value = v; s.dispatchEvent(new Event('input')); await new Promise((r) => setTimeout(r, 60)); } })()""")
+        wait("document.documentElement.dataset.level === '1' && !document.querySelector('main [style*=mask]')", 5)
+        self.assertEqual(js("seen"), ["1"])
         # one that is not there at the other level: the next one, and not the end of the page
         self.choose(js, wait, 3)
         js("document.querySelector('#hood').scrollIntoView()")

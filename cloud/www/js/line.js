@@ -48,7 +48,7 @@ function dots({ lines, solid = [], fat, turns = () => 0, alive = [] }, n) {
 
 const VERTEX = `#version 300 es
 layout(location=0) in vec4 a; layout(location=1) in vec4 b; layout(location=2) in vec4 r;
-uniform vec4 uA, uB; uniform vec2 uFlow, uTilt, uMouse; uniform vec3 uBang; uniform float uToss, uBlink, uRun, uSpin, uMix, uTime, uDraw, uN, uWide, uPx, uGlow, uPush, uBurst; out float light; out float tone;
+uniform vec4 uA, uB; uniform vec2 uFlow, uTilt, uMouse; uniform vec3 uBang[8]; uniform float uDust, uToss, uBlink, uRun, uSpin, uMix, uTime, uDraw, uN, uWide, uPx, uGlow, uPush, uBurst; out float light; out float tone;
 vec3 place(vec4 s, vec4 how, float flow) {
   vec3 p = s.xyz; float kind = floor(s.w * .5); if (kind > 4.5) p.y = -.0667 * -1. + (p.y - .0667) * uBlink; else if (kind > 3.5) { vec2 mid = vec2(.4111, -.1444), q = p.xy - mid; float k = cos(uToss * 6.283), l = sin(uToss * 6.283); p.xy = mid + vec2(q.x * k - q.y * l, q.x * l + q.y * k); p.y += uToss * (1. - uToss) * 1.5; } else if (kind > .5) { vec2 mid = kind < 1.5 ? vec2(-.4, .02) : kind < 2.5 ? vec2(.3, .02) : vec2(0.), q = p.xy - mid; float far = length(q), by = kind < 2.5 ? -uSpin : uTime * (.16 + .1 * sin(floor(far / .11 + .5) * 2.4)) * (mod(floor(far / .11 + .5), 2.) < .5 ? 1. : -1.); if (kind > 2.5 && flow < -.5) by = -uTime * .09; float k = cos(by), l = sin(by); p.xy = mid + vec2(q.x * k - q.y * l, q.x * l + q.y * k); }
   if (flow > .5) { float row = floor(s.y / .092 + .5), run = .5 + fract(sin(row * 12.9) * 437.5) * 1.3; float group = fract(r.y * 9.) * 5.2; p.x = mod(group - r.w * r.w * .62 + uRun * run, 5.2) - 2.6; p.y += sin(p.x * 2.1 + row * .7) * .05; }
@@ -64,11 +64,14 @@ void main() {
   float lens = 1. / (1. - p.z * .55); p.xy *= mix(1., lens, .6);
   vec2 away = p.xy - uMouse; float near = exp(-dot(away, away) * 26.); p.xy += normalize(away + 1e-4) * near * uPush * (.05 + r.w * .16);
   p.xy += (r.yz - .5) * uBurst * (1. + r.w * 3.);
-  if (uBang.z < 2.4) { vec2 from = p.xy - uBang.xy; float wave = length(from) - uBang.z * 1.7, hit = exp(-wave * wave * 34.) * exp(-uBang.z * 1.5); p.xy += normalize(from + 1e-4) * hit * (.1 + r.w * .34); }
+  vec2 thrown = vec2(0.); for (int i = 0; i < 8; i++) if (uBang[i].z < 2.4) { vec2 from = p.xy - uBang[i].xy; float wave = length(from) - uBang[i].z * 1.7, hit = exp(-wave * wave * 34.) * exp(-uBang[i].z * 1.5); thrown += normalize(from + 1e-4) * hit * (.1 + r.w * .34); }
+  p.xy += thrown;
+  float dust = smoothstep(r.x * .45, r.x * .45 + .55, uDust), swirl = p.x * 2.6 + p.y * 3.4 + r.y * 2.2 + uTime * .9;
+  p.xy = mix(p.xy, vec2((r.y * 2. - 1.) * uWide * 1.06, fract(r.z * 7.3 + r.w * 3.1) * 2.12 - 1.06) + vec2(sin(turn * 1.7), cos(turn * 1.4)) * .03, dust) + vec2(cos(swirl), sin(swirl)) * sin(dust * 3.14159) * (.1 + r.w * .22);
   float head = exp(-abs(id - uDraw) * 60.) * step(uDraw, .999), seen = 1. - smoothstep(uDraw - .004, uDraw + .001, id);
   gl_Position = vec4(p.x / uWide, p.y, 0., 1.);
   gl_PointSize = uPx * (.55 + r.w * r.w * 1.9) * lens * (1. + head * 1.6 + near * uPush * .8);
-  light = uGlow * mix(uA.w, uB.w, f) * seen * (.32 + r.z * .5) * (.72 + .28 * sin(turn * 2.4)) * (1. + head * 3. + near * uPush); tone = mix(mod(a.w, 2.), mod(b.w, 2.), f) + near * uPush * .5;
+  light = uGlow * mix(mix(uA.w, uB.w, f), .85, dust) * seen * (.32 + r.z * .5) * (.72 + .28 * sin(turn * 2.4)) * (1. + head * 3. + near * uPush); tone = mix(mod(a.w, 2.), mod(b.w, 2.), f) + near * uPush * .5;
 }`;
 const FRAGMENT = `#version 300 es
 precision mediump float; in float light; in float tone; uniform vec3 uWarm, uCool; out vec4 colour;
@@ -87,7 +90,7 @@ export function line(canvas, parts) {
   const chance = new Float32Array(most * 4).map(() => Math.random()), random = buffer(chance);
   gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1); gl.enableVertexAttribArray(2); gl.bindBuffer(gl.ARRAY_BUFFER, random); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR); gl.uniform3f(at.uWarm, 0.96, 0.86, 0.66); gl.uniform3f(at.uCool, 0.52, 0.68, 0.84);
-  let ran = 0, pull = 1, pulling = 1, spin = 0, rush = 3, bang = [0, 0, 9], stops = [], wide = 1, slow = 0, last = 0, begun = 0, now = 0, whole = 0, burst = 0, scrolled = scrollY; const mouse = { x: 9, y: 9, tx: 9, ty: 9, push: 0, on: false }, tilt = [0, 0];
+  let ran = 0, pull = 1, pulling = 1, spin = 0, rush = 3, bangs = Array.from({ length: 8 }, () => [0, 0, 9]), dust = 0, blown = false, stops = [], wide = 1, slow = 0, last = 0, begun = 0, now = 0, whole = 0, burst = 0, scrolled = scrollY; const mouse = { x: 9, y: 9, tx: 9, ty: 9, push: 0, on: false }, tilt = [0, 0];
   function measure() {
     const sharp = Math.min(devicePixelRatio || 1, 2), w = innerWidth, high = canvas.clientHeight || innerHeight; canvas.width = w * sharp; canvas.height = high * sharp; gl.viewport(0, 0, canvas.width, canvas.height); wide = w / high;
     gl.uniform1f(at.uWide, wide); gl.uniform1f(at.uPx, Math.max(1.5, high / 1000 * 2.5) * sharp * (w < 760 ? 0.95 : 1));
@@ -111,7 +114,7 @@ export function line(canvas, parts) {
     const ends = drawn * drawn * (3 - 2 * drawn);
     gl.bindBuffer(gl.ARRAY_BUFFER, shape(a.name)); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ARRAY_BUFFER, shape(b.name)); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
     gl.uniform4f(at.uA, ...a.how); gl.uniform4f(at.uB, ...b.how); gl.uniform2f(at.uFlow, a.flow, b.flow); gl.uniform2f(at.uTilt, ...tilt); gl.uniform2f(at.uMouse, mouse.x, mouse.y);
-    pull += (pulling - pull) * Math.min(1, dt * 6); ran += dt * pull; gl.uniform1f(at.uRun, ran); { if (drawn < 1) whole = now; const v = (now - whole + 3.4) % 5.2, t = Math.max(0, Math.min(1, (v - 4) / 1.05)), k = now % 3.7; gl.uniform1f(at.uToss, drawn < 1 ? 0 : t);      /* the first throw begins 0.6 s after the line is whole, and never in the middle */ gl.uniform1f(at.uBlink, k < 0.16 ? 0.12 : 1); } spin = (spin + dt * rush) % (Math.PI * 200); bang[2] += dt; gl.uniform1f(at.uSpin, spin); gl.uniform3f(at.uBang, ...bang); gl.uniform1f(at.uMix, mix); gl.uniform1f(at.uTime, now); gl.uniform1f(at.uDraw, ends >= 1 ? 1.1 : ends); gl.uniform1f(at.uN, most); gl.uniform1f(at.uPush, mouse.push); gl.uniform1f(at.uBurst, burst); gl.uniform1f(at.uGlow, 0.95 * Math.min(1.7, Math.sqrt(most / n)));
+    pull += (pulling - pull) * Math.min(1, dt * 6); ran += dt * pull; gl.uniform1f(at.uRun, ran); { if (drawn < 1) whole = now; const v = (now - whole + 3.4) % 5.2, t = Math.max(0, Math.min(1, (v - 4) / 1.05)), k = now % 3.7; gl.uniform1f(at.uToss, drawn < 1 ? 0 : t);      /* the first throw begins 0.6 s after the line is whole, and never in the middle */ gl.uniform1f(at.uBlink, k < 0.16 ? 0.12 : 1); } spin = (spin + dt * rush) % (Math.PI * 200); for (const one of bangs) one[2] += dt; dust = Math.max(0, Math.min(1, dust + (blown ? dt / 0.4 : -dt / 1.3))); gl.uniform1f(at.uSpin, spin); gl.uniform3fv(at.uBang, bangs.flat()); gl.uniform1f(at.uDust, dust); gl.uniform1f(at.uMix, mix); gl.uniform1f(at.uTime, now); gl.uniform1f(at.uDraw, ends >= 1 ? 1.1 : ends); gl.uniform1f(at.uN, most); gl.uniform1f(at.uPush, mouse.push); gl.uniform1f(at.uBurst, burst); gl.uniform1f(at.uGlow, 0.95 * Math.min(1.7, Math.sqrt(most / n)));
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     if (n >= most) gl.drawArrays(gl.POINTS, 0, most); else for (let k = 0, piece = 256, part = Math.ceil(256 * n / most); k < most; k += piece) gl.drawArrays(gl.POINTS, k, Math.min(part, most - k));
   }
@@ -124,12 +127,12 @@ export function line(canvas, parts) {
     if (s && s.at > 0 && s.at < 1) { if (!next) setTimeout(function look() { const now = swaps.get(part); if (now.at > 0 && now.at < 1) return setTimeout(look, 80); const word = next; next = null; write(part, word); }, 80); next = word; return; }
     on = !on; put(on ? "word1" : "word0", word); swaps.set(part, { at: on ? 0 : 1, name: "word1", how: [stop.how[0] / wide, ...stop.how.slice(1)], on, quick: 0.85 });
   }
-  if (still.matches) { const paint = () => draw(1, 0); paint(); addEventListener("scroll", () => requestAnimationFrame(paint), { passive: true }); return { burst() {}, swap() {}, rush() {}, flow() {}, count: most, write(part, word) { put("word0", word); paint(); } }; }
+  if (still.matches) { const paint = () => draw(1, 0); paint(); addEventListener("scroll", () => requestAnimationFrame(paint), { passive: true }); return { burst() {}, dust() {}, swap() {}, rush() {}, flow() {}, count: most, write(part, word) { put("word0", word); paint(); } }; }
   addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") point(e.clientX, e.clientY); }, { passive: true }); document.documentElement.addEventListener("pointerleave", () => { mouse.on = false; });
   addEventListener("touchmove", (e) => { point(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true }); addEventListener("touchend", () => { mouse.on = false; });
-  addEventListener("pointerdown", (e) => { if (e.target.closest("a, button, input, summary, canvas, pre")) return; bang = [(e.clientX / innerWidth * 2 - 1) * wide, 1 - e.clientY / (canvas.clientHeight || innerHeight) * 2, 0]; }, { passive: true });
+  addEventListener("pointerdown", (e) => { if (e.target.closest("a, button, input, summary, canvas, pre")) return; bangs.pop(); bangs.unshift([(e.clientX / innerWidth * 2 - 1) * wide, 1 - e.clientY / (canvas.clientHeight || innerHeight) * 2, 0]);      /* the oldest makes room */ }, { passive: true });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { last = 0; requestAnimationFrame(frame); } });
   canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); canvas.hidden = true; });
   requestAnimationFrame(frame);
-  return { write, burst(strong = 0.5) { burst = strong; }, /** Bends the shape of a part into another one, and back. */ swap(part, name, how, on) { swaps.set(part, { at: 0, ...swaps.get(part), name, how, on }); }, rush(v) { rush = v; }, flow(on) { pulling = on ? 1 : 0.015; }, get count() { return n; } };
+  return { write, burst(strong = 0.5) { burst = strong; }, /** Blows all dots over the window, and lets them gather again. */ dust(on) { blown = on; }, /** Bends the shape of a part into another one, and back. */ swap(part, name, how, on) { swaps.set(part, { at: 0, ...swaps.get(part), name, how, on }); }, rush(v) { rush = v; }, flow(on) { pulling = on ? 1 : 0.015; }, get count() { return n; } };
 }

@@ -1,38 +1,35 @@
 // What moves on the page. Without it, everything that is to be read is there all the same.
 import { line } from "./line.js";
 import { plug } from "./plug.js";
-import { rebuild } from "./rebuild.js";
+import { ready, rebuild } from "./rebuild.js";
 import { thirst } from "./thirst.js";
 
 const $ = (s, from = document) => from.querySelector(s), all = (s, from = document) => [...from.querySelectorAll(s)], still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const near = (node, run, margin = "0px") => new IntersectionObserver((seen, eye) => { if (seen.some((e) => e.isIntersecting)) { eye.disconnect(); run(); } }, { rootMargin: margin }).observe(node);
 
-// ---------------------------------------------------------------- the page holds still, and scrolling makes these grow. Before the line, which measures where everything is
+// ---------------------------------------------------------------- these grow by themselves, once, when they come to the middle of the window
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
-/** How far the user has scrolled through this part, 0 to 1. Where it does not fit in the window it grows while it goes by. */
-function scrolled(stick) {
-  const hold = stick.parentElement; let wide = 0, high = 0;
-  const fit = () => { if (innerWidth === wide && Math.abs(innerHeight - high) < 130) return; wide = innerWidth; high = innerHeight; hold.classList.remove("pinned"); hold.classList.toggle("pinned", !still && stick.offsetHeight <= innerHeight - 84); };      // the bars of a phone come and go: that is no new size
-  fit(); addEventListener("resize", fit);
-  return () => { const box = hold.getBoundingClientRect(); return still ? 1 : clamp((hold.classList.contains("pinned") ? -box.top / (box.height - innerHeight) : (innerHeight * 0.85 - box.top) / box.height) / 0.88); };
+/** How far it has grown, 0 to 1. begun() is called when it starts. */
+function grown(node, seconds, begun = () => {}) {
+  let since = 0; if (!still) near(node, () => { since = performance.now(); begun(); }, "-38% 0px -38% 0px");
+  return () => still ? 1 : since && clamp((performance.now() - since) / seconds / 1000);
 }
-thirst($("#thirst"), scrolled($("#rise")));
+thirst($("#thirst"), grown($("#rise"), 5.5));
 
 // who could drink the water: one figure is a million people
 {
-  const PEOPLE = 60, crowd = $("#crowd"), many = $("#many"), far = scrolled($("#drink")), body = "M12 0a5 5 0 1 1 0 10a5 5 0 0 1 0-10M8 12h8a6 6 0 0 1 6 6v11a2 2 0 0 1-4 0V19h-1v29a2.3 2.3 0 0 1-4.6 0V32h-.8v16a2.3 2.3 0 0 1-4.6 0V19H6v10a2 2 0 0 1-4 0V18a6 6 0 0 1 6-6z", NS = "http://www.w3.org/2000/svg";
+  const PEOPLE = 60, crowd = $("#crowd"), many = $("#many"), far = grown($("#drink"), 4.5, () => requestAnimationFrame(show)), body = "M12 0a5 5 0 1 1 0 10a5 5 0 0 1 0-10M8 12h8a6 6 0 0 1 6 6v11a2 2 0 0 1-4 0V19h-1v29a2.3 2.3 0 0 1-4.6 0V32h-.8v16a2.3 2.3 0 0 1-4.6 0V19H6v10a2 2 0 0 1-4 0V18a6 6 0 0 1 6-6z", NS = "http://www.w3.org/2000/svg";
   const all60 = Array.from({ length: PEOPLE }, () => { const one = document.createElementNS(NS, "svg"); one.setAttribute("viewBox", "0 0 24 51"); for (const kind of ["dry", "wet"]) { const p = document.createElementNS(NS, "path"); p.setAttribute("d", body); p.setAttribute("class", kind); one.append(p); } crowd.append(one); return one; });
-  let before = -1, asked = false;
   function show() {
-    asked = false; const now = far() * (PEOPLE + 6); if (now === before) return; before = now;
+    const part = far(), now = part * (PEOPLE + 6);
     all60.forEach((one, i) => { one.classList.toggle("up", now > i); one.lastChild.style.clipPath = `inset(${100 - 100 * clamp((now - i - 1) / 5)}% 0 0 0)`; });
     many.textContent = `${clamp(Math.ceil(now), 1, PEOPLE)} million people`;
+    if (part > 0 && part < 1) requestAnimationFrame(show);
   }
-  const ask = () => { if (!asked) { asked = true; requestAnimationFrame(show); } };
-  addEventListener("scroll", ask, { passive: true }); addEventListener("resize", ask); show();
+  show();
 }
 
-let light = null; try { light = line($("#line"), all("[data-line]")); } catch (error) { console.warn(error); }
+let light = null; try { light = line($("#line"), all("[data-line]")) || null; } catch (error) { console.warn(error); }
 if (!light) $("#line").replaceWith(Object.assign(document.createElement("img"), { id: "line", src: "/icon.svg", alt: "", style: "opacity:.12;object-fit:contain" }));
 
 // ---------------------------------------------------------------- how much the page says. The slider at the bottom changes it, see level.js
@@ -40,32 +37,23 @@ const root = document.documentElement, level = () => Number(root.dataset.level),
 /** Runs now, and whenever another level is chosen. */
 const atLevel = (run) => { levelled.push(run); run(level()); };
 {
-  const bar = $("#levels"), slider = $("#level"), names = all("span", bar).map((s) => s.textContent), parts = all("main > section"); let moving = null;
-  const label = () => { slider.value = level(); slider.setAttribute("aria-valuetext", names[level() - 1]); };
+  const bar = $("#levels"), slider = $("#level"), names = all("span", bar).map((s) => s.textContent), parts = all("main > section");
+  const label = (to) => { root.dataset.to = slider.value = to; slider.setAttribute("aria-valuetext", names[to - 1]); };
   /** Another level, with the part that somebody is reading still in front of them. */
   function put(to) {
     const middle = innerHeight / 2, there = (p) => p.getClientRects().length > 0, box = (p) => p.getBoundingClientRect(), at = parts.findIndex((p) => there(p) && box(p).bottom > middle), was = scrollY > 60 && at >= 0 && box(parts[at]), far = was && (middle - was.top) / was.height, held = was && there(parts[at]) && parts[at];
-    root.dataset.level = to; label(); for (const run of levelled) run(to);
+    root.dataset.level = to; for (const run of levelled) run(to);
     if (!was) return;
     const now = there(held) ? held : parts.slice(at).find(there) || parts.findLast(there), next = box(now);
     scrollTo({ top: scrollY + next.top + (now === held ? far * next.height - middle : -84), behavior: "instant" });
   }
   slider.addEventListener("input", () => {
-    const to = Number(slider.value); if (to === level()) return;
+    const to = Number(slider.value); if (String(to) === root.dataset.to) return; label(to);      // the slider is there at once, and the page follows
     try { localStorage.setItem("detail", to); } catch { /* then until the page is closed */ }
     if (location.search) history.replaceState(null, "", location.pathname + location.hash);
-    if (still || !document.startViewTransition) { put(to); return; }
-    const mine = moving = rebuild(() => put(to)); mine.finished.finally(() => { if (moving === mine) moving = null; });
+    if (still) put(to); else rebuild(() => put(to), light);
   });
-  // While the page changes, the browser holds still pictures over it, and a press reaches only the page as a whole. One on the slider counts all the same
-  let pulled = false;
-  const follow = (event) => { const r = slider.getBoundingClientRect(), to = 1 + Math.round(Math.max(0, Math.min(1, (event.clientX - r.left) / r.width)) * 2); if (to !== Number(slider.value)) { slider.value = to; slider.dispatchEvent(new Event("input")); } };
-  addEventListener("pointerdown", (event) => {
-    if (!moving || event.target !== root) return; const r = slider.getBoundingClientRect(); moving.skipTransition();
-    if (event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom) { pulled = true; follow(event); }
-  });
-  addEventListener("pointermove", (event) => { if (pulled) follow(event); }); for (const end of ["pointerup", "pointercancel"]) addEventListener(end, () => { pulled = false; });
-  const away = () => bar.classList.toggle("away", scrollY > innerHeight * 0.35); addEventListener("scroll", away, { passive: true }); away(); label();
+  const away = () => bar.classList.toggle("away", scrollY > innerHeight * 0.35); addEventListener("scroll", away, { passive: true }); away(); label(level()); if (!still) ready();
 }
 
 // ---------------------------------------------------------------- what somebody could ask, for people who never did
