@@ -554,9 +554,43 @@ class Waiting(unittest.TestCase):
         self.assertEqual(self.js("""(() => { const all = [...document.querySelectorAll('.sheet .news, .sheet .news-before')]; return [all.findIndex((n) => n.className === 'news-before'), all.filter((n) => n.open).length, all.at(-1).querySelector('h3').textContent,
             document.querySelector('.sheet').scrollWidth <= document.querySelector('.sheet').clientWidth]; })()"""), [2, len(found), "Version 1.0.0", True])
 
+    def test_a_video_model_that_came_alone_can_be_finished(self):
+        from harness.shop import Shop
+        rows, asked = [{"name": "film-Q8.gguf", "mb": 1600, "id": "film||some/film-Q8.gguf", "video": True, "more": 3_900_000_000}, {"name": "strange.gguf", "mb": 900, "id": "", "video": False, "more": 0}], []
+        with mock.patch.object(Shop, "halves", lambda _: rows), mock.patch.object(Shop, "_painters", staticmethod(lambda: [])), mock.patch.object(Shop, "download_picture", lambda _, which: asked.append(which)):
+            self.js("import('/js/state.js').then((m) => m.tell('go', { to: 'models' }))")
+            self.tab.pump(2)
+            self.assertEqual(self.js("[...document.querySelectorAll('.half')].map((n) => n.querySelectorAll('button').length)"), [1, 0])
+            self.assertIn("cannot make videos yet: 3.", self.js("document.querySelector('.half').textContent"))
+            if os.environ.get("SHOT"):
+                self.js("document.querySelector('.half').scrollIntoView({ block: 'center' })")
+                self.tab.pump(0.4)
+                self.tab.screenshot(Path(os.environ["SHOT"]) / "half.png")
+            self.js("document.querySelector('.half button').click()")
+            self.tab.pump(0.5)
+            self.assertEqual(asked, [rows[0]["id"]])
+
     def test_the_microphone_offers_what_it_needs_and_search_says_that_it_is_not_private(self):
         ears, asked = self.centre.ears, []
         with mock.patch("harness.voice.ready", lambda: bool(asked) and asked[-1] == "here"), mock.patch.object(ears, "install", lambda: asked.append("get")):
+            self.js("import('/js/state.js').then((m) => m.tell('go', { to: 'image' }))")      # a page that was open while it came knows it too
+            self.tab.pump(1.5)
+            self.assertTrue(self.js("document.querySelector('.wish-box .mic') && document.querySelector('.mic').getBoundingClientRect().bottom <= document.querySelector('.make-row').getBoundingClientRect().top"))
+            offered = "Boolean(document.querySelector('.sheet .ears'))"
+            self.js("document.querySelector('.mic').click()")
+            self.tab.pump(0.5)
+            self.assertTrue(self.js(offered))
+            if os.environ.get("SHOT"):
+                self.tab.screenshot(Path(os.environ["SHOT"]) / "ears.png")
+            ears.tell({"type": "ears", "doing": {"kind": "ears", "doing": "Downloading", "part": 0.4, "left": 9}, "problem": ""})
+            asked.append("here")
+            ears.tell({"type": "ears", "doing": None, "problem": ""})
+            self.tab.pump(0.6)
+            self.assertTrue(self.js("fetch('/api/easel').then((r) => r.json()).then((v) => v.hears)"))
+            self.js("navigator.mediaDevices.getUserMedia = async () => { window.listened = (window.listened || 0) + 1; throw new Error('no microphone in the test'); }; document.querySelector('.mic').click()")
+            self.tab.pump(0.5)
+            self.assertEqual((self.js(offered), self.js("window.listened")), (False, 1))      # it listens, and offers nothing
+            asked.clear()
             self.js("location.hash = '#chat'; 1")
             self.js("location.reload(); 1")
             self.tab.pump(1.5)

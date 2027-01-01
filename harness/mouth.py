@@ -35,8 +35,12 @@ class VoiceStore(EarStore):
     TYPE = "mouth"
     HOSTS = (".github.com", ".githubusercontent.com", ".pythonhosted.org")
 
+    @staticmethod
+    def ready():
+        return bool(speech.voices())
+
     def install(self):
-        if speech.voices():
+        if self.ready():
             raise CommandError("The voice is ready already.")
         if not possible():
             raise CommandError("The voice needs Python 3.13. Install Curlicue with its own installer: it brings that.")

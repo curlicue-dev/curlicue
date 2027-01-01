@@ -39,7 +39,7 @@ on("shop", (message) => {
   if (message.load) {
     const before = view.load.state;
     view.load = message.load;
-    if (before !== "done" && message.load.state === "done") { toast(message.load.picture ? "Your picture model is ready. Open Image and draw something." : message.load.key ? "Your model is here. Press “Set it up” to make it quick." : message.load.setup ? "Everything is here. Setting the model up…" : "Downloaded."); refresh(); }
+    if (before !== "done" && message.load.state === "done") { toast(message.load.picture ? "It is ready. Open Image to use it." : message.load.key ? "Your model is here. Press “Set it up” to make it quick." : message.load.setup ? "Everything is here. Setting the model up…" : "Downloaded."); refresh(); }
   }
   if (message.bench) { const before = view.bench.working; view.bench = message.bench; if (before && !message.bench.working) refresh(); }
   redraw();
@@ -74,6 +74,7 @@ async function repository(repo, paints = kind in DRAWS) {
   const waiting = showSheet(repo, h("p", { class: "muted" }, "Looking what is in it…"), true), data = await post("shop-files", { repo });
   if (!waiting.box.isConnected) return;
   if (!data) return waiting.close();
+  if (data.draws) return painting(repo);                         // it was looked for among those to talk to
   if (!data.models.length) return showSheet(repo, h("p", { class: "muted" }, "There are no GGUF files in this repository. Many makers have a second one with “GGUF” in its name."));
   const best = data.models.find((m) => m.best), usual = best || data.models[0];
   let chosen = usual;
@@ -276,6 +277,9 @@ function report(m) {
 const totals = (rows) => { const all = (f) => rows.reduce((sum, r) => sum + (r[f] || 0), 0), time = all("seconds"); return `${rows.filter((r) => r.passed_on).length} of ${rows.length} solved, ${rows.filter((r) => r.passed_on === 1).length} on the first try, in ${time > 120 ? `${Math.round(time / 60)} min` : `${time} s`}${all("tokens") ? ` and ${all("tokens").toLocaleString("en")} tokens` : ""}`; };
 
 /** A model that draws. */
+/** One that came without its other files, so it cannot draw yet. */
+const half = (m) => h("div", { class: "line warn small half" }, icon("alert"), h("span", { class: "grow break" }, h("b", {}, m.name), m.id ? ` is here, but it cannot make ${m.video ? "videos" : "pictures"} yet: ${m.more > 0 ? `${size(m.more)} of other files that it needs are missing.` : "it is not connected."}` : " makes pictures or videos, but Curlicue does not know how to use this one. Another version of it may work: search under “For videos” or “For pictures”."),
+  m.id && h("button", { class: "small main", onclick: async () => { if (await post("shop-picture", { id: m.id })) { toTop(); refresh(); } } }, icon("save"), "Finish it"));
 const painter = (m) => h("article", { class: "model-card" }, h("div", { class: "row" }, h("h3", { class: "grow clip" }, m.name), h("span", { class: "pill" }, m.makes === "video" ? "Videos" : "Pictures")),
   h("div", { class: "small muted num" }, [m.mb >= 100 && gb(m.mb), m.makes !== "video" && (m.edit === "reference" ? "draws, and changes a picture as you say" : m.edit ? "draws, and paints over a picture" : "draws")].filter(Boolean).join(" · ")),
   h("div", { class: "row wrap card-foot" }, h("button", { class: "main", onclick: () => tell("go", { to: "image", text: "" }) }, icon("image"), m.makes === "video" ? "Make a video" : "Draw"), m.mine && h("button", { class: "quiet", onclick: () => remove(m, "shop-picture-delete") }, icon("cross"), "Delete")));
@@ -421,7 +425,7 @@ export function modelRoom() {
       view.restart && h("div", { class: "banner" }, h("div", { class: "grow" }, "Almost there: Curlicue has to open again to use what you added."), h("button", { class: "main", onclick: () => post("open-again") }, icon("again"), "Open again")), !(finding().state === "on" && finding().step === "get") && loadCard(), laterCard(), !(view.bench.chain && finding().state !== "off") && benchCard()].filter(Boolean));
     swap(cards, ordered(view.models).map((m) => card(m, busy)));
     yours.replaceChildren(...[h("div", { class: "row" }, h("h2", {}, "Yours"), checking, h("span", { class: "grow" }), view.models.length > 1 && h("div", { class: "segments", role: "group", "aria-label": "Order of your models" }, Object.entries(SORTS).map(([key, name]) => h("button", { "aria-pressed": String(key === sorting), onclick: () => { sorting = key; try { localStorage.setItem("models-sort", key); } catch { /* it is only a habit */ } draw(); } }, simple() && key === "parameters" ? "Size" : name)))), view.models.length ? cards : lost && !asking ? h("div", { class: "line warn" }, icon("alert"), h("span", { class: "grow break" }, `Your models could not be read. ${lost}`), h("button", { class: "small", onclick: refresh }, "Try again")) : !known ? h("div", { class: "model-cards", "aria-hidden": "true" }, [1, 2].map(() => h("div", { class: "card-soon" }))) : h("p", { class: "muted" }, ["running", "checking"].includes(view.load.state) ? "None yet. The first one is on its way." : "None yet. Pick one below: the first is a good start."),
-      shareLink(), !simple() && compared(view.models), !simple() && sideBySide(), view.pictures.length > 0 && h("div", { class: "model-cards" }, view.pictures.map(painter)), !simple() && view.loose.length > 0 && h("div", { class: "loose" }, h("p", { class: "muted small" }, "Also in your models folder, but not in use:"), view.loose.map((f) => h("div", { class: "size-row" }, h("span", { class: "grow break small" }, f.name), h("span", { class: "num small faint" }, gb(f.mb)), h("button", { class: "small", onclick: () => link(f.path) }, "Add")))), !simple() && strataCard(), !simple() && known && folderCard()].filter(Boolean));
+      shareLink(), !simple() && compared(view.models), !simple() && sideBySide(), view.pictures.length > 0 && h("div", { class: "model-cards" }, view.pictures.map(painter)), ...(view.halves || []).map(half), !simple() && view.loose.length > 0 && h("div", { class: "loose" }, h("p", { class: "muted small" }, "Also in your models folder, but not in use:"), view.loose.map((f) => h("div", { class: "size-row" }, h("span", { class: "grow break small" }, f.name), h("span", { class: "num small faint" }, gb(f.mb)), h("button", { class: "small", onclick: () => link(f.path) }, "Add")))), !simple() && strataCard(), !simple() && known && folderCard()].filter(Boolean));
     const have = JSON.stringify([view.models.map((m) => m.file), view.load.state, view.waiting.length, view.pictures.length]);
     if (known && have !== shown) { shown = have; firsts.look(); paints.look(); }
     kinds.replaceChildren(...[want === "words" && segments("Kind", KINDS, kind, (v) => { kind = v; })].filter(Boolean), segments("Order", ORDERS, order, (v) => { order = v; }));

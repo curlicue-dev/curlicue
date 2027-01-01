@@ -343,7 +343,7 @@ const LAYOUTS = [
 ];
 /** Clear the orange pegs with ten balls. The bucket gives a ball back, a green peg makes two more, and the fewer orange ones are left the more each counts. */
 function pegShooterToy(w, tall) {
-  const u = tall / 100, wide = w / u > 128, SIDE = 17, W = wide ? Math.min(w / u * 0.985 - SIDE * 2, 128) : w / u * 0.985, sharp = Math.min(2, Math.max(1, 1200 / tall)), wheels = [0, 0, 0, 0, 0, 0], r = 1.35, R = 1.95, G = 62, bits = sparks(), top = -46;
+  const u = tall / 100, wide = w / u > 128, SIDE = 17, W = wide ? Math.min(w / u * 0.985 - SIDE * 2, 128) : w / u * 0.985, sharp = Math.min(2, Math.max(1, 1200 / tall)), wheels = [0, 0, 0, 0, 0, 0], r = 1.35, R = 1.95, G = 95, V = 84, bits = sparks(), top = -46;
   let pegs, balls = [], left, score = 0, level = 0, aim = PI / 2, clock = 0, mine = false, notes = [], clear = [], due = 0, rest = 1, state = "play", hits = 0, zoom = 0, look = 0;
   const best = scores("pegshooter"), alive = (kind) => pegs.filter((p) => !p.gone && !p.lit && (!kind || p.kind === kind)), times = () => { const n = alive("orange").length; return n > 15 ? 1 : n > 10 ? 2 : n > 6 ? 3 : n > 3 ? 5 : 10; };
   const violet = () => { for (const p of pegs) if (p.kind === "purple" && !p.lit) p.kind = "blue"; const p = any(alive("blue")); if (p) p.kind = "purple"; };
@@ -359,7 +359,7 @@ function pegShooterToy(w, tall) {
   }
   build();
   const say = (x, y, text, big = false) => { notes.push({ x, y, text, big, t: 0 }); if (notes.length > 16) notes.shift(); };
-  const shoot = (a) => { left--; hits = 0; balls.push({ x: Math.cos(a) * 7, y: top + Math.sin(a) * 7, vx: Math.cos(a) * 74, vy: Math.sin(a) * 74, trail: [], still: 0 }); sfx.pop(0.7); sfx.whoosh(0.25); };
+  const shoot = (a) => { left--; hits = 0; balls.push({ x: Math.cos(a) * 7, y: top + Math.sin(a) * 7, vx: Math.cos(a) * V, vy: Math.sin(a) * V, trail: [], still: 0 }); sfx.pop(0.7); sfx.whoosh(0.25); };
   const bucket = () => ({ x: Math.sin(clock * 0.75) * (W / 2 - 12), y: 47, half: 9 });
   function hit(b, p) {
     if (p.lit) return; p.lit = 1; p.hot = 1; hits++; const worth = { blue: 10, orange: 100, green: 10, purple: 500 }[p.kind] * times() * (hits > 9 ? 2 : 1); score += worth; if (p.kind !== "blue") say(p.x, p.y - 3, String(worth)); sfx.chime(Math.min(16, hits), 0.24); bits.add(p.x * u, p.y * u, PEGS[p.kind], 5, tall * 0.35, u * 0.4);
@@ -371,7 +371,7 @@ function pegShooterToy(w, tall) {
     for (const p of pegs) { if (p.gone) continue; const dx = b.x - p.x, dy = b.y - p.y; if (Math.abs(dx) > R + r || Math.abs(dy) > R + r) continue; const far = Math.hypot(dx, dy); if (far >= R + r || !far) continue; const nx = dx / far, ny = dy / far, into = b.vx * nx + b.vy * ny; b.x = p.x + nx * (R + r); b.y = p.y + ny * (R + r); if (into < 0) { b.vx -= 1.76 * into * nx; b.vy -= 1.76 * into * ny; b.vx += between(-0.6, 0.6); } p.hot = 1; b.on = p; hit(b, p); }
   }
   /** The way of a ball until it meets the first peg. */
-  const preview = (a) => { const b = { x: Math.cos(a) * 7, y: top + Math.sin(a) * 7, vx: Math.cos(a) * 74, vy: Math.sin(a) * 74 }, points = []; for (let k = 0; k < 130; k++) { b.vy += G / 60; b.x += b.vx / 60; b.y += b.vy / 60; if (Math.abs(b.x) > W / 2 - r) b.vx = -b.vx * 0.8; if (k % 3 === 0) points.push(b.x, b.y); if (b.y > 48 || pegs.some((p) => !p.gone && Math.hypot(p.x - b.x, p.y - b.y) < R + r)) break; } points.push(b.x, b.y); return points; };
+  const preview = (a) => { const b = { x: Math.cos(a) * 7, y: top + Math.sin(a) * 7, vx: Math.cos(a) * V, vy: Math.sin(a) * V }, points = []; for (let k = 0; k < 130; k++) { b.vy += G / 60; b.x += b.vx / 60; b.y += b.vy / 60; if (Math.abs(b.x) > W / 2 - r) b.vx = -b.vx * 0.8; if (k % 3 === 0) points.push(b.x, b.y); if (b.y > 48 || pegs.some((p) => !p.gone && Math.hypot(p.x - b.x, p.y - b.y) < R + r)) break; } points.push(b.x, b.y); return points; };
   return {
     frame(pen, dt, { mouse }) {
       const last = state === "play" && alive("orange").length === 1 ? alive("orange")[0] : null, close = last && balls.some((b) => Math.hypot(b.x - last.x, b.y - last.y) < 13 && (last.x - b.x) * b.vx + (last.y - b.y) * b.vy > 0); zoom += ((close ? 1 : 0) - zoom) * Math.min(1, dt * 6); if (last) look = last; const slow = 1 - zoom * 0.8; clock += dt * slow;

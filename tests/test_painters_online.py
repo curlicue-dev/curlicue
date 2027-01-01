@@ -97,6 +97,7 @@ class Found(Parts):
         parts = self.list["pictures"][0]["parts"][1:]
         self.list["families"] = [{"id": "film", "match": "film", "about": "Short videos", "steps": 5, "flags": [], "edit": "", "makes": "video", "fps": 16, "frame_step": 4, "begins": "words", "parts": parts},
                                  {"id": "paint", "match": "paint", "no": "broken", "about": "Draws", "steps": 8, "flags": ["--cfg-scale", "1.0"], "edit": "start", "parts": parts}]
+        self.list["paints"] = "wan|flux"
         (self.home / "starters.json").write_text(json.dumps(self.list))
 
     def test_only_files_that_draw_are_offered(self):
@@ -119,6 +120,40 @@ class Found(Parts):
         self.assertEqual(config.PICTURES, "")                    # a model for videos is not the one that draws pictures
         with self.assertRaisesRegex(CommandError, "already"):
             self.shop.download_picture(which)
+
+    def test_one_that_was_looked_for_among_those_to_talk_to(self):
+        """A pasted name opens the right sheet, whatever kind was being searched for."""
+        for about, draws in (({"pipeline_tag": "text-to-video"}, True), ({"pipeline_tag": None, "tags": ["base_model:b/Film"]}, True), ({"gguf": {"architecture": "wan"}}, True),
+                             ({"pipeline_tag": "text-generation", "tags": ["base_model:b/Film"]}, False), ({"gguf": {"architecture": "llama"}}, False), ({}, False)):
+            with self.subTest(about), mock.patch.object(Shop, "_ask", side_effect=lambda path, **_: [] if path.endswith("/tree/main") else about):
+                self.assertEqual(bool(self.shop.files("x/Some-GGUF").get("draws")), draws)
+
+    def test_one_that_came_alone_is_finished(self):
+        """It was fetched like a model to talk to: here, but without its other files and not linked."""
+        folder = config.MODELS_DIR / "film-gguf"
+        folder.mkdir(parents=True)
+        (folder / "some-Q4.gguf").write_bytes(b"d" * 1000)
+        (config.MODELS_DIR / "odd").mkdir()
+        (config.MODELS_DIR / "odd" / "strange.gguf").write_bytes(b"d" * 10)
+        kinds = {"some-Q4.gguf": "wan", "strange.gguf": "flux"}
+        with mock.patch.object(shop, "_facts", lambda path, *_: {"kind": kinds.get(Path(path).name, "llama")}):
+            half, odd = sorted(self.shop.halves(), key=lambda r: not r["id"])
+            self.assertEqual((half["id"], half["video"], half["more"] > 0), ("film||film-gguf/some-Q4.gguf", True, True))
+            self.assertEqual((odd["name"], odd["id"]), ("strange.gguf", ""))
+            load = self.fetch(half["id"])
+            self.assertEqual((load["state"], load.get("problem")), ("done", None))
+            self.assertNotIn("some-Q4.gguf", self.asked)         # it is not fetched a second time
+            made = config.PICTURE_MODELS["some-q4"]
+            self.assertEqual((made.makes, made.ready(), made.files[0][1]), ("video", True, folder / "some-Q4.gguf"))
+            self.assertEqual([r["name"] for r in self.shop.halves()], ["strange.gguf"])
+        for which in ("film||../x.gguf", "film||film-gguf/none.gguf", "nobody||film-gguf/some-Q4.gguf"):
+            with self.subTest(which), self.assertRaises(CommandError):
+                self.shop.download_picture(which)
+
+    def test_makers_who_do_not_say_what_it_is_for(self):
+        rows = lambda path, **q: [] if "pipeline_tag" in q else [{"id": "a/film-one", "tags": []}, {"id": "a/paint-one", "tags": []}, {"id": "a/unknown", "tags": []}, {"id": "a/film-talk", "pipeline_tag": "text-generation"}]
+        with mock.patch.object(Shop, "_ask", side_effect=rows):
+            self.assertEqual([r["repo"] for r in self.shop.search("one", "videos")["found"]], ["a/film-one"])
 
     def test_made_up_names_are_refused(self):
         for which in ("nobody|a/b|x.gguf", "film|a/b|../x.gguf", "film|nowhere|x.gguf", "film|a/b|x.exe"):

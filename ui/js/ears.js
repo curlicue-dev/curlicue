@@ -22,7 +22,11 @@ function offer(kind, { title, what, how, meanwhile, get, ready }) {
         : h("div", { class: "row" }, h("button", { class: "main", onclick: async () => { if (await post(kind, { do: "get" })) { problem = ""; } } }, icon("down"), get)),
     ].flat().filter(Boolean));
   }
-  return () => { body = h("div", { class: kind }); sheet = showSheet(title, [body]); draw(); };
+  return async () => {
+    const now = await post(kind, { do: "look" }); if (!now) return;
+    if (now.ready && !now.doing) { tell(`${kind}-here`); toast(ready); return; }      // it came while this page was open
+    ({ doing, problem } = now); body = h("div", { class: `fetching ${kind}` }); sheet = showSheet(title, [body]); draw();
+  };
 }
 
 export const getEars = offer("ears", { title: "Talk instead of typing", what: "Press the microphone, talk, and your words are written into the box. For that Curlicue needs a small speech program and its model.",

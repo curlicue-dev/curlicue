@@ -55,6 +55,7 @@ function hear(message) {
 }
 on("easel", (message) => state.private || hear(message));
 on("private", (message) => state.private && hear(message));
+on("ears-here", () => state.private || fetchAll());
 on("private-wiping", () => { words = shown = ""; });
 on("private-mode", () => { asked++; view = empty; shown = arrived = words = ""; count = 1; mode = "draw"; });
 
@@ -158,6 +159,7 @@ export function easelRoom() {
     const kind = usual(), film = mode === "video", [dw, dh] = dims();
     start.show(mode === "edit" || (film && kind.begins && kind.begins !== "words"), dw / dh, mode === "edit" && kind.edit === "start");
     const newControls = JSON.stringify([view.models, model, shape, size, count, view.working, Boolean(view.queued?.length), view.hears, mode, strength, seconds, start.has, simple(), more]);
+    mic.node.hidden = view.hears === undefined;                  // not in private mode
     if (newControls !== controlsKey) {
       controlsKey = newControls;
       const all = !simple(), fitting = view.models.filter(MODES[mode].fits), full = all || more || size !== "small" || count !== 1;      // what was chosen differently is never hidden
@@ -166,8 +168,7 @@ export function easelRoom() {
         segments("Shape", Object.entries(SHAPES).map(([k, [name]]) => [k, name]), shape, (v) => { shape = v; }),
         full && segments("Size", Object.entries(SIZES).map(([k, [name, hint]]) => [k, name, hint]), size, (v) => { size = v; }),
         film ? segments("Length", (kind.seconds || []).map((n) => [n, `${n} s`]), seconds || kind.seconds?.[0], (v) => { seconds = v; }) : full && segments("How many", [1, 2, 4].map((n) => [n, `${n}×`, `${n} picture${n > 1 ? "s" : ""}`]), count, (v) => { count = v; }), !full && h("button", { class: "quiet", onclick: () => { more = true; draw(); } }, "More"), h("span", { class: "grow" }),
-        h("div", { class: "row make-row" }, view.hears !== undefined && mic.node,      // not in private mode
-        view.working && h("button", { class: "danger", onclick: () => post(from().stop) }, icon("stop"), "Stop"),
+        h("div", { class: "row make-row" }, view.working && h("button", { class: "danger", onclick: () => post(from().stop) }, icon("stop"), "Stop"),
         !(state.private && view.working) && h("button", { class: "main", disabled: !model, title: view.working ? "It begins by itself when the one before is ready" : null, onclick: () => make() }, icon(view.working || view.queued?.length ? "clock" : "spark"), view.working || view.queued?.length ? "Queue it" : MODES[mode].go))].filter(Boolean));
       heading.textContent = MODES[mode].title;
       text.placeholder = mode !== "edit" ? MODES[mode].hint : kind.edit === "reference" ? "Say what to change: make it night, take the car away…" : "Describe the whole picture, as it should become…";
@@ -201,7 +202,7 @@ export function easelRoom() {
       side.replaceChildren(...(state.private ? [privateSide()] : [h("h2", { class: "slot-title" }, "Used before"), ...(said.length ? said.map((p) => h("button", { class: "slot-row", title: p.prompt, onclick: () => { reuse(p); text.focus(); } }, h("span", { class: "clip" }, p.prompt))) : [h("p", { class: "faint small" }, "Descriptions you used will be here, to use again.")])]));
     }
   };
-  const scroll = h("div", { class: "easel-scroll" }, h("div", { class: "easel-inner" }, heading, switcher, h("div", { class: "composer" }, start.node, below, text, counted, better, controls), queue, easel), picking, wall);
+  const scroll = h("div", { class: "easel-scroll" }, h("div", { class: "easel-inner" }, heading, switcher, h("div", { class: "composer" }, start.node, below, h("div", { class: "wish-box" }, text, mic.node), counted, better, controls), queue, easel), picking, wall);
   const room = h("section", { class: "easel-room" }, bar, scroll);
   room.addEventListener("dragover", (event) => { if ([...event.dataTransfer.types].includes("Files")) event.preventDefault(); });
   room.addEventListener("drop", (event) => { const file = [...event.dataTransfer.files].find((f) => f.type.startsWith("image/")); if (!file) return; event.preventDefault(); if (mode === "draw") turn("edit"); start.take(file); });

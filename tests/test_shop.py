@@ -265,6 +265,8 @@ class Hub(Base):
         self.asked.append((address, headers))
         if "/tree/main" in address:
             return Answer(json.dumps([{"type": "file", "path": n, "size": len(d), "lfs": {"oid": hashlib.sha256(d).hexdigest()}} for n, d in self.data.items()] + [{"type": "file", "path": "../../evil.gguf", "size": 5}]).encode())
+        if "/resolve/main/" not in address:
+            return Answer(b"{}")                                 # about the repository: nothing special
         data, start = self.data[address.split("/resolve/main/")[1]], int((headers or {}).get("Range", "bytes=0-")[6:-1])
         answer = Answer(data[start:])
         answer.status = 206 if start else 200

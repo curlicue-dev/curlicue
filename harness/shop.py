@@ -161,8 +161,8 @@ class Shop:
     def _painters_online(self, words, kind, order):
         """Picture or video models. Those that Curlicue can put together by itself come first."""
         found = {}
-        for tag in DRAWS[kind]:
-            query = {"filter": "gguf", "pipeline_tag": tag, "limit": 40, "sort": order if order in ("trendingScore", "downloads", "createdAt", "likes") else "trendingScore", "expand[]": ["downloads", "likes", "gated", "createdAt", "tags", "trendingScore"]}
+        for tag in (*DRAWS[kind], *([None] if words else [])):   # None: some makers do not say what theirs is for. Then only a kind that we know is shown
+            query = {"filter": "gguf", **({"pipeline_tag": tag} if tag else {}), "limit": 40, "sort": order if order in ("trendingScore", "downloads", "createdAt", "likes") else "trendingScore", "expand[]": ["downloads", "likes", "gated", "createdAt", "tags", "trendingScore"]}
             for r in self._ask("models", **query, **({"search": words} if words else {})):
                 tags = r.get("tags") or []
                 if not words and ("not-for-all-audiences" in tags or ADULT.search(r["id"])):
@@ -170,10 +170,24 @@ class Shop:
                 if WRITES.search(r["id"]):
                     continue
                 family = self.family(r["id"], tags)
+                if not tag and (r["id"] in found or r.get("pipeline_tag") or not family or (family.get("makes") == "video") != (kind == "videos")):
+                    continue
                 found[r["id"]] = {"repo": r["id"], "downloads": r.get("downloads", 0), "likes": r.get("likes", 0), "trendingScore": r.get("trendingScore") or 0, "gated": bool(r.get("gated")), "created": str(r.get("createdAt", ""))[:10], "createdAt": str(r.get("createdAt", "")),
                                   "context": 0, "sees": False, "licence": next((t[8:] for t in tags if t.startswith("license:")), ""), "about": family["about"] if family else "", "works": bool(family) and (family.get("makes") == "video") == (kind == "videos")}
         rows = sorted(found.values(), key=lambda r: r[order if order in ("downloads", "likes", "createdAt") else "trendingScore"], reverse=True)
         return sorted(rows, key=lambda r: not r["works"])[:60]
+
+    @staticmethod
+    def _paints(kind):
+        """By the name of its kind that a model file gives itself. Such files draw, and cannot talk."""
+        return bool(re.fullmatch(json.loads(STARTERS.read_text("utf-8")).get("paints") or r"(?!)", str(kind), re.I))
+
+    @classmethod
+    def draws(cls, repo, about):
+        """Is this one for pictures or videos? By what its maker says, or by what the file says."""
+        if not isinstance(about, dict) or about.get("pipeline_tag") and about["pipeline_tag"] in TALKS:
+            return False
+        return about.get("pipeline_tag") in sum(DRAWS.values(), ()) or cls._paints((about.get("gguf") or {}).get("architecture", "")) or bool(cls.family(repo, about.get("tags") or []))
 
     @staticmethod
     def family(repo, tags=()):
@@ -222,6 +236,9 @@ class Shop:
         """The models in a repository, each with its helpers, and what fits on this computer."""
         if not REPO.fullmatch(str(repo)):
             raise CommandError("Write it as owner/name.")
+        about = self._ask(f"models/{repo}", **{"expand[]": ["tags", "pipeline_tag", "gguf"]})
+        if self.draws(repo, about):
+            return {"repo": repo, "draws": True}                 # it needs other files too, and is linked in another way: see painter_files
         tree, room, own = self._ask(f"models/{repo}/tree/main", recursive="true"), *monitor.model_room()
         whole, tables, last = {}, [], {}                         # last: how big the last piece of each model is
         for f in tree:
@@ -323,7 +340,7 @@ class Shop:
     @classmethod
     def _part(cls, part):
         """Where a file of a picture model goes. Two models that need the same file share it."""
-        return cls._folder(part["repo"]) / Path(part["file"]).name
+        return Path(part["here"]) if "here" in part else cls._folder(part["repo"]) / Path(part["file"]).name
 
     @classmethod
     def pictures(cls):
@@ -344,6 +361,12 @@ class Shop:
         """From the list of good ones by its name there, or family|owner/name|file for one that was found by searching."""
         family, _, rest = str(which).partition("|")
         repo, _, file = rest.partition("|")
+        if file and not repo:                                    # family||folder/file: it is on this computer, and only lacks its other parts
+            f = next((f for f in json.loads(STARTERS.read_text("utf-8"))["families"] if f["id"] == family), None)
+            here = next((d / file for d in config.model_folders() if Shop._safe(file) and (d / file).is_file()), None)
+            if not f or not here:
+                raise CommandError("That file is not there any more.")
+            return {**f, "id": which, "name": re.sub(r"[-_]+", " ", here.stem), "parts": [{"flag": "--diffusion-model", "here": str(here), "bytes": here.stat().st_size}, *f["parts"]]}
         if file:
             f = next((f for f in json.loads(STARTERS.read_text("utf-8"))["families"] if f["id"] == family), None)
             if not f or not REPO.fullmatch(repo) or not Shop._safe(file) or not file.lower().endswith(".gguf"):
@@ -360,7 +383,8 @@ class Shop:
         known = {f.resolve() for p in config.PICTURE_MODELS.values() for _, f in p.files}
         if "|" in str(which) and self._part(m["parts"][0]).exists() and self._part(m["parts"][0]).resolve() in known:
             raise CommandError("You have this one already.")
-        self._add({"repo": m["parts"][0]["repo"], "files": [m["parts"][0]["file"]], "setup": "", "picture": which, "title": m["name"]})
+        first = next(p for p in m["parts"] if "repo" in p)
+        self._add({"repo": first["repo"], "files": [first["file"]], "setup": "", "picture": which, "title": m["name"]})
 
     @staticmethod
     def _safe(path):
@@ -498,13 +522,15 @@ class Shop:
             m, wanted = self._picture(which), []
             painter = json.loads(STARTERS.read_text("utf-8"))["painter"]
             for part in m["parts"]:
+                if "here" in part:
+                    continue
                 known = next((f for f in self._ask(f"models/{part['repo']}/tree/main", recursive="true") if f.get("path") == part["file"]), None)
                 if not known:
                     raise CommandError(f"{Path(part['file']).name} is not at its place on Hugging Face any more. A newer version of Curlicue may know where it is.")
                 wanted.append((part, known))
             program = 0 if config.SD_CLI.exists() else painter["bytes"]
             total = program + sum(f["size"] for _, f in wanted)
-            here = self._have({"picture": which})
+            here = self._have({"picture": which}) - sum(p["bytes"] for p in m["parts"] if "here" in p)
             if shutil.disk_usage(self._reach()).free < total - here + 3 * 2**30:
                 raise CommandError(f"This needs {(total - here) / 2**30:.1f} GB, and 3 GB of the disk should stay free.")
             self._show(total=total)
@@ -525,7 +551,7 @@ class Shop:
         largest = max(self._part(p).stat().st_size for p in m["parts"]) / 2**20
         table = {"name": m["name"], "about": m["about"], "steps": m["steps"], "flags": m["flags"], "edit": m["edit"], "needs_free_mb": 2500 if own else round(largest + 700), "files": [[p["flag"], str(self._part(p))] for p in m["parts"]]}
         table |= {k: m[k] for k in ("makes", "fps", "frame_step", "begins") if k in m}
-        key = re.sub(r"[^a-z0-9]+", "-", Path(m["parts"][0]["file"]).stem.lower()).strip("-") if "|" in str(which) else which
+        key = re.sub(r"[^a-z0-9]+", "-", self._part(m["parts"][0]).stem.lower()).strip("-") if "|" in str(which) else which
         self._save(lambda saved: saved.setdefault("pictures", {}).update({key: table}))
         config.put_picture(key, table)
         self.tell({"type": "shop", "changed": True})
@@ -1123,7 +1149,7 @@ class Shop:
         waiting = [{"key": k, "name": t["name"], "file": t["path"], "mb": round(self.size_of(t["path"])), "context": t["context"], "sees": "mmproj" in t, "thinks": t["can_think"], "ready": True, "private": False, "mine": True,
                     "tuned": k in saved.get("tuned", {}), "predictor": self.predictor(t["path"]), "flags": t["flags"], "program": str(config.LLAMA_SERVER), "roles": [], "results": results.get(k)} for k, t in saved.get("models", {}).items() if config.NO_MODELS]
         running = {role: getattr(config, name) for role, name in ROLES.items()}
-        return {"strata": place is not None, "models": rows + waiting, "loose": self.loose(rows + waiting), "load": self.load, "pictures": self._painters(), "waiting": [{"id": self._id(i), "repo": i["repo"], "title": i.get("title", "")} for i in self.waiting],
+        return {"strata": place is not None, "models": rows + waiting, "loose": self.loose(rows + waiting), "load": self.load, "pictures": self._painters(), "halves": self.halves(), "waiting": [{"id": self._id(i), "repo": i["repo"], "title": i.get("title", "")} for i in self.waiting],
                 "unfinished": [{"id": self._id(i), "repo": i["repo"], "title": i.get("title", ""), "have": self._have(i), "problem": i.get("problem", ""), "lost": bool(i.get("lost"))} for i in self.unfinished], "room": round(room), "own": own, "chips": [name for name, _ in monitor.graphics()], "program": config.LLAMA_SERVER.exists(),
                 "folders": self.folders(), "restart": bool(waiting) or any(running.get(role) != key for role, key in saved.get("roles", {}).items())}
 
@@ -1131,6 +1157,23 @@ class Shop:
     def _painters():
         mine = config.linked().get("pictures", {})
         return [{"key": k, "name": p.name, "about": p.about, "makes": p.makes, "edit": p.edit, "mine": k in mine, "mb": round(sum(f.stat().st_size for _, f in p.files) / 2**20)} for k, p in config.PICTURE_MODELS.items() if p.ready()]
+
+    def halves(self):
+        """Picture and video models that are here and cannot be used: they came without their other files. With what would finish them, if that is known."""
+        used, found = {Path(f).resolve() for p in config.PICTURE_MODELS.values() for _, f in p.files}, []
+        busy = {i.get("picture") for i in (self.now if self.load["state"] in ("running", "checking") else {}, *self.waiting, *self.unfinished)}
+        for file in [f for folder in config.model_folders() if folder.is_dir() for f in sorted(folder.glob("*/*.gguf"))[:200]]:
+            name = f"{file.parent.name}/{file.name}"
+            if file.resolve() in used or BESIDES.search(file.stem) or any(str(b).endswith("|" + file.name) or str(b).endswith("/" + file.name) for b in busy if b):
+                continue
+            try:
+                kind = _facts(str(file), *file.stat()[6:9:2])["kind"]
+            except (OSError, ValueError):
+                continue
+            family = self.family(file.stem) or self.family(file.parent.name)
+            if self._paints(kind) or not kind and family:     # some say nothing about themselves, only their name does
+                found.append({"name": file.name, "mb": round(file.stat().st_size / 2**20), "id": f"{family['id']}||{name}" if family and self._safe(name) else "", "video": bool(family) and family.get("makes") == "video", "more": self._missing(family) if family else 0})
+        return found
 
     def loose(self, rows):
         """Models in the folders for models that are not linked, also not for private mode."""

@@ -104,7 +104,7 @@ class InTheCorner(unittest.TestCase):
         self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Image').click()")
         self.until("[...document.querySelectorAll('.easel-room .composer button')].some((b) => b.textContent === 'Queue it')")
         self.assertTrue(self.js("[...document.querySelectorAll('.easel-room .composer button')].some((b) => b.textContent === 'Stop') && Boolean(document.querySelector('.easel-room .mic'))"))
-        write(".easel-room .composer > textarea", "A red door")
+        write(".easel-room .wish-box > textarea", "A red door")
         self.until(f"{left} === 'A lighthouse|A red door'")
         self.assertEqual([q["prompt"] for q in easel.queue], ["A red door"])
         self.assertEqual(self.js("document.querySelectorAll('.running-one .unqueue').length + document.querySelectorAll('.easel-room .in-line .unqueue').length"), 2)

@@ -2,6 +2,19 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.48.1
+
+Video models show up after the download, and the microphone in Image works straight away.
+
+### Better
+
+- **The microphone is not offered twice.** In Image it asked for the download again although it was there already. Now it listens straight away.
+- **It stands above "Draw it"**, so the row with the sizes has room, and the red light round it is in the middle.
+- The window that offers the microphone or the voice is easier to read.
+- **Video models that came without their other files** can be finished: Models shows them, with one button. Before, one that was looked for by its name under "To talk to" was fetched alone, and never showed up under Video.
+- Searching for videos or pictures also finds models whose maker did not say what they are for, and the fast small video model gets the right settings.
+- The balls in the peg shooter fall faster.
+
 ## 1.48.0
 
 Bring your old chats along, and a clean way out if you ever want one.

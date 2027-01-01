@@ -1289,6 +1289,7 @@
     }
    ]
   },
+  {"id": "fastwan21-t2v", "match": "fastwan.?2\\.1.*t2v|fastwan.?t2v.?1\\.3b", "about": "Short videos from words, in few steps", "steps": 3, "flags": ["--cfg-scale", "1.0", "--sampling-method", "lcm", "--sigmas", "1,0.757,0.522,0"], "edit": "", "begins": "words", "makes": "video", "fps": 16, "frame_step": 4, "parts": [{"flag": "--vae", "repo": "Comfy-Org/Wan_2.1_ComfyUI_repackaged", "file": "split_files/vae/wan_2.1_vae.safetensors", "bytes": 253815318, "licence": "apache-2.0"}, {"flag": "--t5xxl", "repo": "city96/umt5-xxl-encoder-gguf", "file": "umt5-xxl-encoder-Q4_K_M.gguf", "bytes": 3655145312, "licence": "apache-2.0"}]},
   {
    "id": "wan21-t2v",
    "match": "wan.?2\\.1.*t2v",
@@ -1330,5 +1331,6 @@
   "kinds": ["qwen4exp", "qwen35moe", "nemochonk", "hy_v4_next_dfly", "deepseek41", "muse-glimmer", "bailingmoe3", "inkling2_loop"],
   "files": "qwen.?4.?35b|qwen.?3\\.8.?flash|qwen.?3\\.6.?35b|ornith.?1\\.5.?35b|nemochonk|hy.?4\\.1|deepseek.?v4\\.1|muse.?glimmer|ling.?3\\.2|inkling.?2"
  },
+ "paints": "wan|pig|flux\\d?|sd[13x].*|ltxv?|hunyuan.?(video|image).*|hyvid|qwen.?image.*|z.?image.*|lumina\\d?|chroma|cosmos.*|krea.*|mochi",
  "beside": "qwen.?(?:2\\.?5|3).?(?:vl|\\d+b)|mistral|gemma"
 }

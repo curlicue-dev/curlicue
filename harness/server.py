@@ -570,13 +570,20 @@ class Handler(LocalHandler):
     def post_talk_memory(self, d):
         self.server.talk.set_memory(str(d["text"]).splitlines())
 
+    @staticmethod
+    def _fetch_part(store, do):
+        """look: the window asks how it stands before it offers a download. A page that was open meanwhile may not know that it is here already."""
+        if do in ("stop", "get"):
+            store.stop() if do == "stop" else store.install()
+        return {"ready": store.ready(), **store.view()}
+
     def post_ears(self, d):
         """What turns speech into text, when it is missing."""
-        self.server.ears.stop() if d["do"] == "stop" else self.server.ears.install()
+        return self._fetch_part(self.server.ears, d["do"])
 
     def post_mouth(self, d):
         """What reads answers aloud, when it is missing."""
-        self.server.mouth.stop() if d["do"] == "stop" else self.server.mouth.install()
+        return self._fetch_part(self.server.mouth, d["do"])
 
     def post_talk_voice(self, d):
         return {"text": voice.listen(d["sound"])}

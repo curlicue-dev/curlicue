@@ -27,8 +27,12 @@ class EarStore(EngineStore):
     TYPE = "ears"
     HOSTS = HOSTS
 
+    @staticmethod
+    def ready():
+        return voice.ready()
+
     def install(self):
-        if voice.ready():
+        if self.ready():
             raise CommandError("The microphone is ready already.")
         if not config.WHISPER.exists() and config.WHISPER != config.APPS_DIR / "whisper.cpp" / "Release" / "whisper-cli.exe":
             raise CommandError("machine.toml names a place of its own for the speech program, and it is not there.")

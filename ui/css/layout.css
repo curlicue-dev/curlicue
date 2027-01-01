@@ -123,6 +123,7 @@ button.new { justify-content: flex-start; padding: 8px 11px; background: var(--p
 .app-rows input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .sheet.wide { width: min(1080px, 100%); }
 .sheet h2 { font-size: 24px; }
+.fetching { display: grid; gap: 14px; line-height: 1.5; } .fetching p { margin: 0; } .fetching .row { margin-top: 6px; } .fetching .bar { margin-top: 4px; }
 .setting { display: flex; align-items: center; gap: 18px; justify-content: space-between; }
 .setting > div:first-child { min-width: 0; }
 .leaving { display: grid; gap: 14px; } .leaving ul, .leaving p, .leaving h3 { margin: 0; } .leaving .setting > div { display: grid; gap: 3px; } .leaving .row { margin-top: 6px; }
