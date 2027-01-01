@@ -261,6 +261,25 @@ class Existing(EngineTest):
                                    ("The page shows raw JSON data", page, False), ("The Goal: label has no number", page, False), ("The prompt field is too narrow", page, False)):
             self.assertEqual(echoed(claim, visible), no, claim)
 
+    def test_corrections_of_a_plan_reach_their_step_and_its_statements(self):
+        """The plan of a real job, word for word. The wrong sums cost both steps a new round of tests and two long checks."""
+        from harness.planner import corrected, meant_for
+        found = ["1: With bill 100, percent 15, and people 4, get_individual_share() returns '$25.00' - individual share should be (100 + 15) / 4 = 28.75, not 25.00",
+                 "1: With bill 100, percent 10, and people 4, get_individual_share() returns '$25.00' - individual share should be (100 + 10) / 4 = 27.50, not 25.00",
+                 "2: After clicking calculate_btn with bill 100, percent 15, and people 4, result_label shows '$25.00 Per Person' - should show '$28.75 Per Person'",
+                 "3: BRIEF says 'Display total bill' but Step 2 only mentions updating result_label with tip and share"]
+        self.assertEqual(meant_for(found, 1, 2), found[:2])
+        self.assertEqual(meant_for(found, 2, 2), found[2:])
+        self.assertEqual(meant_for(["1. Step 2 has no end.", "2. Step 1 is fine but slow."], 2, 2), ["1. Step 2 has no end."])      # only a list with numbers
+        logic = ["With bill 100, percent 15, and people 4, calculate_tip() returns '$15.00'.", "With bill 100, percent 15, and people 4, get_individual_share() returns '$25.00'.",
+                 "With bill 100, percent 10, and people 4, calculate_tip() returns '$10.00' and get_individual_share() returns '$25.00'."]
+        self.assertEqual(corrected(logic, found[:2]), [logic[0], logic[1].replace("25.00", "28.75"), logic[2].replace("25.00", "27.50")])
+        window = ["After clicking calculate_btn with bill 100, percent 15, and people 4, result_label shows '$15.00 Total Tip' and '$25.00 Per Person'.", "After clicking clear_btn, bill_entry is empty."]
+        self.assertEqual(corrected(window, found[2:]), [window[0].replace("$25.00", "$28.75"), window[1]])
+        for must, problem in ((["With 3 apples, total is 5."], "With 4 apples, total is 5, but it should be 6, not 5"), (["x is 5 and y is 5 with 2 steps."], "With 2 steps x is 5, should be 6, not 5"),
+                              (["At level 1.5 speed is 15."], "At level 1.5 speed is 5, it should be 6, not 5"), (["The start is 5."], "The name is missing")):
+            self.assertEqual(corrected(must, [problem]), must)
+
     def test_a_point_that_is_no_bug_by_its_own_words(self):
         """All of these come from one real job, or are their neighbours that must stay."""
         from harness.engine import no_bug

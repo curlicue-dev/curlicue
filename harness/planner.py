@@ -187,6 +187,34 @@ def _same_idea(text, ideas):
     return len(mine) >= 2 and any(len(mine & parts(idea)) >= 0.8 * len(mine) for idea in ideas)
 
 
+def meant_for(found, n, count):
+    """The problems that are about step n. FOUND by a real job: they began with "2: After clicking ...", nobody saw that this means step 2, and it kept its wrong sums."""
+    heads = [int(m[1]) if (m := re.match(r"\W*(?:step )?(\d+)\s*[:.)]", p, re.I)) else 0 for p in found]
+    if len(found) > 1 and heads == list(range(1, len(found) + 1)):      # it only counts its own list
+        heads = [0] * len(found)
+    return [p for p, head in zip(found, heads) if head == n or (not 0 < head <= count) and re.search(rf"\bstep {n}\b", p, re.I)]
+
+
+def corrected(must, problems):
+    """Puts a corrected value into the statements themselves. FOUND: "returns '$25.00'" stayed there, with the correction to 28.75 below it, and everybody who came later stumbled over the two."""
+    number, must = r"\d+(?:\.\d+)?", list(must)
+    for problem in problems:
+        pair = re.search(rf"({number})['\"]?,? (?:and )?not ['\"]?\$?({number})(?![\d.]*\d)", problem)
+        right, wrong = (pair[1], pair[2]) if pair else ("", "")
+        if not pair and (pair := re.search(r"(['\"])([^'\"]+)\1[^'\"]*?\bshould (?:be|show|return|say|give|read)\s+(['\"])([^'\"]+)\3", problem)):
+            wrong, right = pair[2], pair[4]
+        if not wrong or wrong == right:
+            continue
+        place = re.compile(rf"(?<![\w.]){re.escape(wrong)}(?![\w]|\.\d)")
+        said = place.search(problem)
+        setting = set(re.findall(number, re.sub(r"^\W*(?:step )?\d+\s*[:.)]", "", problem[:said.start()], flags=re.I))) if said else set()
+        for i, text in enumerate(must):
+            spots = list(place.finditer(text))
+            if setting and len(spots) == 1 and setting <= set(re.findall(number, text[:spots[0].start()])):      # the same case, with the same numbers, and no doubt which value is meant
+                must[i] = text[:spots[0].start()] + right + text[spots[0].end():]
+    return must
+
+
 class Planner:
     """Uses engine.ask_json() to talk to models, so it can be tested with the fake model."""
 
@@ -350,9 +378,9 @@ class Planner:
                 good = {s["number"]: s for s in reply["steps"] if not faults(s, group, known, job.get("existing", False))}
                 self._use(group, good.values())
                 for n, step in enumerate(group, 1):              # a new version that lost details is not used: keep the old one and add what was found
-                    about_it = [p for p in found if re.search(rf"\bstep {n}\b", p, re.I)] or ([] if good else found)
+                    about_it = meant_for(found, n, len(group)) or ([] if good else found)
                     if n not in good and about_it:
-                        self.store.update_step(step["id"], interface=step["interface"] + "\nCORRECTIONS (these win over anything above and over 'must be true'):\n"
+                        self.store.update_step(step["id"], must=corrected(step["must"], about_it), interface=step["interface"] + "\nCORRECTIONS (these win over anything above and over 'must be true'):\n"
                                                + "\n".join(f"- {p}" for p in about_it))
 
     def _make_exact(self, job, group, about):

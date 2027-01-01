@@ -10,6 +10,7 @@ The Agent finds faults on a page sooner.
 
 - **Whoever repairs a page hears where the fault is.** The Agent saw a number without a word and knew its place, but did not pass it on, so nothing was mended.
 - **A review can no longer send the Agent after nothing.** A point that says itself that the code is right, or that only calls something unused, is left out.
+- **Corrections of a plan arrive.** When the check of a plan finds a wrong sum, the right one now stands in the step itself. Before, the wrong one stayed beside it, and tests and reviews stumbled over it.
 - **The same slip in several tests is corrected at once,** and not one test after the other.
 - **The Agent no longer mistakes its own question for words on the page** when it looks at a picture of it.
 - **A review asks about the end:** what somebody sees who does everything right. A quiz with nine right answers used to end in "Game over". For quizzes and mazes the plan also gets a few rules, such as walking the way that one looks.
