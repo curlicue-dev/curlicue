@@ -479,6 +479,37 @@ class Waiting(unittest.TestCase):
         self.tab.pump(0.8)
         self.assertEqual(self.js("document.querySelectorAll('details.news[open]').length"), 2)
 
+    def test_the_microphone_offers_what_it_needs_and_search_says_that_it_is_not_private(self):
+        ears, asked = self.centre.ears, []
+        with mock.patch("harness.voice.ready", lambda: bool(asked) and asked[-1] == "here"), mock.patch.object(ears, "install", lambda: asked.append("get")):
+            self.js("location.hash = '#chat'; 1")
+            self.js("location.reload(); 1")
+            self.tab.pump(1.5)
+            self.js("document.querySelector('.mic').click()")
+            self.tab.pump(0.3)
+            self.assertIn("200 MB", self.js("document.querySelector('.sheet .ears').textContent"))
+            self.js("document.querySelector('.ears .main').click()")
+            self.tab.pump(0.5)
+            self.assertEqual(asked, ["get"])
+            ears.tell({"type": "ears", "doing": {"kind": "ears", "doing": "Downloading", "part": 0.4, "left": 9}, "problem": ""})
+            self.tab.pump(0.4)
+            self.assertEqual(self.js("document.querySelector('.ears .bar').getAttribute('aria-valuenow')"), "40")
+            asked.append("here")
+            ears.tell({"type": "ears", "doing": None, "problem": ""})
+            self.tab.pump(0.6)
+            self.assertIsNone(self.js("document.querySelector('.ears')"))
+            self.assertIn("The microphone is ready", self.js("document.getElementById('toasts').textContent"))
+        press = "document.querySelector('.think[aria-label=Search]').click()"
+        self.js(press)
+        self.tab.pump(0.3)
+        self.assertIn("may keep them", self.js("document.querySelector('.sheet').textContent"))
+        self.js("document.querySelector('.sheet .main').click()")
+        self.assertEqual(self.js("document.querySelector('.think[aria-label=Search]').getAttribute('aria-pressed')"), "true")
+        self.js(press)
+        self.js(press)
+        self.tab.pump(0.3)
+        self.assertIsNone(self.js("document.querySelector('.sheet')"), "once is enough")
+
     def test_the_number_of_toys_is_told_roughly(self):
         """It changes all the time, so the texts say "over 100", and that has to be true."""
         many = self.toy("return Object.keys(TOYS).length;")

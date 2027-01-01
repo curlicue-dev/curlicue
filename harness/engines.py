@@ -57,6 +57,8 @@ def pick(releases, kind, old=False):
 
 
 class EngineStore:
+    TYPE = "engines"                                             # what its messages are called
+
     def __init__(self, tell=lambda message: None):
         self.tell, self.lock, self.quit = tell, threading.Lock(), threading.Event()
         self.doing, self.problem, self.lost = None, "", False    # {kind, doing, part, left} while something happens; lost: only the connection failed
@@ -85,6 +87,9 @@ class EngineStore:
         """In the background. Afterwards doing is None, and problem says what went wrong."""
         if kind not in KINDS:
             raise CommandError("There is no such build.")
+        self._begin(kind)
+
+    def _begin(self, kind):
         with self.lock:
             if self.doing:
                 raise CommandError("One moment, it is still busy.")
@@ -100,7 +105,7 @@ class EngineStore:
     def _show(self, **changes):
         if changes and self.doing:
             self.doing = {**self.doing, **changes}
-        self.tell({"type": "engines", **self.view()})
+        self.tell({"type": self.TYPE, **self.view()})
 
     def _guarded(self, kind):
         try:

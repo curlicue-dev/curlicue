@@ -28,7 +28,7 @@ export async function attach(file, { letters, pictures, tell, hears }) {
   if (/\.pdf$/i.test(name) || file.type === "application/pdf") return pdf(file, letters, pictures, tell);
   let text;
   if (SOUNDS.test(name)) {
-    if (!hears) throw new Error("Sound needs the speech model, and that is not on this computer.");
+    if (!hears) throw new Error("Sound needs the speech model. Press the microphone to get it, then add the file again.");
     tell("Listening to it");
     let sound;
     try { sound = await wav(file, 1200); } catch (error) { throw new Error(error.message === "long" ? `${name} is too long. Twenty minutes is the most.` : `${name} has no sound that can be read.`); }

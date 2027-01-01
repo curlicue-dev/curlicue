@@ -185,6 +185,7 @@ class OnAScreen(unittest.TestCase):
         shown = lambda: js("[...document.querySelectorAll('main > section')].filter((s) => s.getClientRects().length).map((s) => s.id || s.className)")
         read = lambda: js("document.querySelector('main').innerText.replace(/\\s+/g, ' ')")
         self.assertEqual(js("document.documentElement.dataset.level"), "1", "nobody is met with technical words")
+        self.assertTrue(js("document.querySelector('#levels').classList.contains('choose')"), "it asks for a choice")
         texts, parts = {}, {}
         for level in (1, 2, 3):
             self.choose(js, wait, level)
@@ -231,6 +232,7 @@ class OnAScreen(unittest.TestCase):
         self.choose(js, wait, 2)
         self.tab.open(js("location.origin") + "/index.html")
         wait("document.querySelector('#level')?.value === '2'")
+        self.assertFalse(js("document.querySelector('#levels').classList.contains('choose')"), "and not again")
         self.tab.open(js("location.origin") + "/index.html?detail=full")
         wait("document.querySelector('#level')?.value === '3'")
         self.tab.open(js("location.origin") + "/privacy.html")

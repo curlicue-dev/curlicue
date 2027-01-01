@@ -16,6 +16,15 @@ export function showSheet(title, content, wide = false) {
   return { close, box };
 }
 
+/** Once, when Search is switched on for the first time: this one tool is not private. */
+export function searchNote() {
+  if (state.settings.search_told) return;
+  state.settings.search_told = true; post("settings", { search_told: true });
+  const sheet = showSheet("Just so you know", [h("p", {}, "Search is not private. A few search words go to a search service on the internet. It sees them and your internet address, and may keep them."),
+    h("p", { class: "muted" }, "The rest of your chat stays on this PC. For something private, leave Search off."), h("div", { class: "row" }, h("button", { class: "main", onclick: () => sheet.close() }, "Got it"))]);
+  sheet.box.querySelector("button.main").focus({ preventScroll: true });
+}
+
 export function addStepSheet() {
   const title = h("input", { type: "text", placeholder: "Sound effects" }), goal = h("textarea", { rows: 4, placeholder: "Play a short sound when the snake eats, and another when the game ends." });
   const sheet = showSheet("Add a step", [h("label", {}, "Name", title), h("label", {}, "What should it do?", goal), h("p", { class: "faint small" }, "It goes at the end of the plan. Click it on the map to set its files and checks."),
@@ -73,7 +82,7 @@ export function settingsSheet() {
     toggle("toys", "Toys while you wait", "A chat shows a toy while the model works. Off, the squirrel draws itself."),
     all && thinks,
     !all && h("details", { class: "more-settings" }, h("summary", {}, "More"), known, thinks),
-    all && toggle("web", "Web access", "Models may search and read web pages. Scripts they write never get internet access."),
+    all && toggle("web", "Web access", "Models may search and read web pages. The search service sees the words and may keep them. Scripts they write never get internet access."),
     all && toggle("notes", "Leave notes in projects", "Short descriptions in the scripts, and a map and a change log in the agent-notes folder. They help the next change."),
     all && number("step_seconds", "Time limit for a script", "Longer runs are stopped", [[30, "30 seconds"], [60, "1 minute"], [120, "2 minutes"], [300, "5 minutes"]]),
     all && number("memory_mb", "Memory limit for a script", "Bigger ones are stopped", [[1024, "1 GB"], [2048, "2 GB"], [3072, "3 GB"]]),

@@ -60,6 +60,10 @@ const atLevel = (run) => { levelled.push(run); run(level()); };
     if (location.search) history.replaceState(null, "", location.pathname + location.hash);
     if (still) put(to); else rebuild(() => put(to), light);
   });
+  // until somebody chooses, also by pressing what is chosen already, it glows and an arrow points at it
+  const chosen = () => { bar.classList.remove("choose"); try { localStorage.setItem("detail", slider.value); } catch { /* then until the page is closed */ } };
+  let before = new URLSearchParams(location.search).get("detail"); try { before ||= localStorage.getItem("detail"); } catch { /* not chosen */ }
+  bar.classList.toggle("choose", !before); for (const kind of ["input", "click"]) slider.addEventListener(kind, chosen);
   const away = () => bar.classList.toggle("away", scrollY > innerHeight * 0.35); addEventListener("scroll", away, { passive: true }); away(); label(level()); if (!still) ready();
 }
 

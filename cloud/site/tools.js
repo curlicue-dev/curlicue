@@ -19,13 +19,21 @@ export function sheet(name, fill) {
 /** A row with a switch. */
 export const flip = (sign, name, about, is, press) => h("button", { class: "flip", role: "switch", "aria-checked": String(is), onclick: press }, icon(sign), h("span", {}, h("b", {}, name), h("small", {}, about)), h("i", { class: "knob" }));
 
+/** Once, when Search is switched on for the first time. */
+function searchNote() {
+  if (read("search-told")) return;
+  keep("search-told", "1");
+  const note = sheet("Just so you know", () => [h("p", {}, "Search is not private. Your PC sends a few search words to a search service on the internet. It sees them and your PC's internet address, and may keep them."),
+    h("p", { class: "faint" }, "The rest of your chat is not sent there. For something private, leave Search off."), h("button", { class: "main", onclick: () => note.close() }, "Got it")]);
+}
+
 /** say(text): sends it, and says whether that worked. put(text): into the message box. chat(): what is open now. changed(): something was switched. */
 export function toolbox({ say, put, chat, changed }) {
   let all = null, mine = [], searching = false;
   try { mine = JSON.parse(read("tools") || "[]").map(String); } catch { /* none */ }
   const using = () => (all || []).map((t) => t.key).filter((k) => mine.includes(k));
   const button = h("button", { class: "plain think", onclick: () => sheet("Tools", (again) => [
-    flip("globe", "Search", "Your PC looks things up on the internet, and shows you where. Off again in the next chat", searching, () => { searching = !searching; changed(); again(); }),
+    flip("globe", "Search", "Your PC looks things up on the internet, and shows you where. Off again in the next chat", searching, () => { searching = !searching; changed(); again(); if (searching) searchNote(); }),
     all.map((t) => flip(SIGNS[t.key] || "spark", t.name, t.key === "pages" ? "Web pages, small games and tools that you can try right here" : t.about, mine.includes(t.key), () => { mine = mine.includes(t.key) ? mine.filter((k) => k !== t.key) : [...mine, t.key]; keep("tools", JSON.stringify(mine)); changed(); again(); })),
     h("p", { class: "faint" }, "The model only hears about what is on. Each one takes a little of its memory.")]) });
 

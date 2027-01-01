@@ -14,7 +14,9 @@ const back = (tight) => chain([curl(31, 36, 20, tight ? 6 : 3, tight ? 1.1 : 1.6
 // how: thickness of the line, size of the eye and of the nut. Below 36 dots only the tail and a solid body are left
 const FULL = { lines: [back(false), ...BODY], width: 6.2, eye: [73, 44, 4], nut: [85, 63, 5.6] };
 const SMALL = { lines: [back(true), ...BODY], width: 9, eye: [73, 44, 5.2], nut: [85, 63, 7] };
-const TINY = { lines: [chain([curl(28, 33, 20, 7, 0.85), bend([8, 33], 8, 62, 18, 88, 44, 88, 52, 88, 58, 88, 62, 88)])], width: 12, solid: "M50 91C42 72 47 56 60 48L58 20L73 33C86 36 97 45 95 53C93 60 84 60 79 61C80 73 78 83 73 92Z" };
+// The body is filled along the same outline as the big one, so that it still has its ear, nose and arm. The eye is a hole, for every ground.
+const TINY = { lines: [chain([curl(27, 35, 19, 7, 0.95), bend([8, 35], 8, 64, 16, 87, 42, 87, 50, 87, 56, 87, 62, 87)])], width: 9, nut: [85, 64, 6.5],
+  solid: `${path(chain([BODY[0], [[62, 86], [44, 86], [40, 68]]]))}ZM68.7 45a5.3 5.3 0 1 0 10.6 0a5.3 5.3 0 1 0 -10.6 0Z`, arm: path(BODY[1]) };
 export const LOGO = FULL;                                         // for a canvas, see little_toys.js
 const shapeFor = (size) => (size < 36 ? TINY : size < 50 ? SMALL : FULL);
 
@@ -36,9 +38,9 @@ document.addEventListener("visibilitychange", start);
 /** A squirrel of this many dots. play() draws it over and over, with a rest of so many rounds in between, once() draws it and stops, toss() throws the nut, rest() goes back to the logo, at() shows one moment. */
 export function squirrel(size, name = "squirrel") {
   const how = shapeFor(size), stroke = { fill: "none", stroke: "var(--mark)", "stroke-width": how.width, "stroke-linecap": "round", "stroke-linejoin": "round", pathLength: 1 };
-  const lines = how.lines.map((points) => svg("path", { d: path(points), ...stroke })), solid = how.solid && svg("path", { d: how.solid, fill: "var(--mark)", stroke: "var(--mark)", "stroke-width": 3, "stroke-linejoin": "round" });
+  const lines = how.lines.map((points) => svg("path", { d: path(points), ...stroke })), solid = how.solid && svg("g", {}, svg("path", { d: how.solid, fill: "var(--mark)", "fill-rule": "evenodd", stroke: "var(--mark)", "stroke-width": 3, "stroke-linejoin": "round" }), svg("path", { d: how.arm, fill: "none", stroke: "var(--mark)", "stroke-width": 6, "stroke-linecap": "round" }), svg("circle", { cx: how.nut[0], cy: how.nut[1], r: how.nut[2], fill: "var(--mark)" }));
   const dot = ([x, y, r], fill) => svg("circle", { cx: x, cy: y, r, fill: `var(${fill})` });
-  const eye = how.eye && dot(how.eye, "--mark-eye"), nut = how.nut && dot(how.nut, "--mark-eye");
+  const eye = how.eye && dot(how.eye, "--mark-eye"), nut = how.eye && dot(how.nut, "--mark-eye");
   const node = svg("svg", { viewBox: "0 0 100 100", width: size, height: size, class: name, "aria-hidden": "true" }, ...lines, ...[solid, eye, nut].filter(Boolean));
   const show = (line, from, to) => {
     line.style.visibility = to - from < 0.004 ? "hidden" : "";

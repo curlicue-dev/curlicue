@@ -10,6 +10,8 @@ import { BUSY, JOB, OPEN } from "./words.js";
 import { stream, waiting } from "./waiting.js";
 import { recorder } from "./voice.js";
 import { attach, PICTURES } from "./attach.js";
+import { getEars } from "./ears.js";
+import { searchNote } from "./sheets.js";
 import { card, cookAt, forget, inPlace, placing, readReport, resultCard, runner, typeOut } from "./cards.js";
 import { kitchen } from "./cook.js";
 import { pagesOf, showable, stage, titleOf } from "./stage.js";
@@ -89,6 +91,7 @@ function hear(message) {
 on("talk", (message) => state.private || hear(message));
 on("private", (message) => state.private && hear(message));
 on("job reload finder engines", () => redraw());
+on("ears-here", () => open());
 on("connectors", () => { if (draw && !state.private) open(); });
 let syncing = "";
 on("sync", () => { const now = `${state.sync?.state}${state.sync?.last}`; if (now !== syncing && state.sync?.state !== "working" && draw && !state.private) open(); syncing = now; });      // the signs beside the chats
@@ -290,7 +293,7 @@ export function talkRoom() {
   let typing;
   search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(async () => { const words = search.value.trim(); try { found = words ? (await get("talk-search", { words })).found : null; } catch { found = null; } draw(); }, 200); });
   const toEnd = h("button", { class: "icon to-end", title: "To the end", "aria-label": "To the end", hidden: true, onclick: () => { list.scrollTop += past(); } }, icon("down2"));
-  const mic = recorder((words) => { input.value = draft = [input.value.trim(), words].filter(Boolean).join(" "); grow(); input.focus(); spoken = true; if (choice.send) send(); }, () => { if (speaking()) hush(); if (choice.when !== "never" && view.voices?.length) warm(); });
+  const mic = recorder((words) => { input.value = draft = [input.value.trim(), words].filter(Boolean).join(" "); grow(); input.focus(); spoken = true; if (choice.send) send(); }, () => { if (speaking()) hush(); if (choice.when !== "never" && view.voices?.length) warm(); }, () => { if (!view.hears) getEars(); return !view.hears; });
   let goal = "end", shown = "", nodes = [], waits = [];
   vanish = (from, to) => Promise.all(nodes.slice(from, to).map(({ node }) => { const r = node.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && leave(node); }));
   // The chat never scrolls by itself while a model thinks or writes. It moves once when you open a chat (to its end) or send something (your message goes to the top, and the answer has room below it)
@@ -585,13 +588,13 @@ export function talkRoom() {
         picker({ label: "Model", value: picked, pick: (key) => { picked = key; keep("model", key); draw(); }, options: view.models.map((m) => ({ ...m, about: [m.about, speedWords(m.speed, simple())].filter(Boolean).join(" · "), off: !m.ready && "Not downloaded yet", group: m.only ? "Only in private mode" : "" })) }),
         !simple() && !state.private && model?.contexts?.length > 1 && picker({ label: "How much it remembers", value: model.context, text: kilo(model.context), options: model.contexts.map((c) => ({ key: c.size, name: `${kilo(c.size)} tokens`, about: c.about })), pick: async (size) => { await post("talk-context", { model: model.key, size }); toast(`${model.name} remembers ${kilo(size)} tokens from your next message on.`); open(); } }),
         model?.thinks && h("div", { class: `think thinker ${thinking ? "on" : ""}` }, h("button", { class: "quiet", "aria-pressed": String(thinking), title: thinking ? "Thinks before it answers. Press to turn it off" : "Slower, but better at hard questions", onclick: () => setThinking(!thinking) }, icon("brain"), "Think"), model.effort && effortMenu(model)),
-        !state.private && h("button", { class: `think brief ${online() ? "on" : "quiet"}`, disabled: !navigator.onLine, "aria-label": "Search", "aria-pressed": String(online()), title: navigator.onLine ? "Looks things up on the internet first. The search words leave this computer" : "You are offline", onclick: () => { searching = !searching; draw(); } }, icon("globe"), "Search"),
+        !state.private && h("button", { class: `think brief ${online() ? "on" : "quiet"}`, disabled: !navigator.onLine, "aria-label": "Search", "aria-pressed": String(online()), title: navigator.onLine ? "Looks things up on the internet first. The search words leave this computer" : "You are offline", onclick: () => { searching = !searching; draw(); if (searching) searchNote(); } }, icon("globe"), "Search"),
         !state.private && h("button", { class: `think brief ${notes ? "on" : "quiet"}`, "aria-label": "Memory", "aria-pressed": String(notes), title: "On: it adds lasting facts about you to its memory by itself. Remember and forget always work", onclick: () => { notes = !notes; keep("notes", notes ? "1" : "0"); draw(); } }, icon("note"), "Memory"),
         view.tools?.length > 0 && toolbox.update(view.tools, tools, (next) => { tools = next; keep("tools", JSON.stringify(next)); draw(); }),
       ], right = [
         !state.private && ring,
         view.voices?.length > 0 && (speaking() ? h("button", { class: "icon talking", title: "Stop talking", "aria-label": "Stop talking", onclick: () => { reading = null; hush(); } }, icon("speaker")) : h("button", { class: "icon quiet", title: "Voice: when it reads aloud, and how it sounds", "aria-label": "Voice", onclick: () => voiceSheet(view.voices) }, icon("speaker"))),
-        view.hears && mic.node,
+        view.hears !== undefined && mic.node,                    // not in private mode
         view.busy && h("button", { class: "icon", title: "Stop", "aria-label": "Stop", onclick: () => { reading = null; if (speaking()) hush(); order("stop"); } }, icon("stop")),
         h("button", { class: "main icon", title: view.busy && !state.private ? "Send: it waits for its turn" : "Send", "aria-label": "Send", onclick: send }, icon("send")),
       ];

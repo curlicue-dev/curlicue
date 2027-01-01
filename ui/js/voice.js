@@ -19,13 +19,13 @@ export async function wav(blob, longest = Infinity) {
   return btoa(text);
 }
 
-/** A microphone button: press to talk, press again to put the words in the box. */
-export function recorder(onWords, onStart = () => {}) {
+/** A microphone button: press to talk, press again to put the words in the box. missing() does something else first, and answers true, when nothing here understands speech yet. */
+export function recorder(onWords, onStart = () => {}, missing = () => false) {
   let recording = null, starting = false;
   const node = h("button", { class: "icon quiet mic", title: "Talk instead of typing", "aria-label": "Talk instead of typing", onclick: press }, icon("mic"));
   async function press() {
     if (recording) return recording.stop();
-    if (starting || node.classList.contains("busy")) return;
+    if (starting || node.classList.contains("busy") || missing()) return;
     starting = true;
     let sound;
     try { sound = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, noiseSuppression: true, echoCancellation: true } }); }

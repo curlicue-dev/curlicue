@@ -2,6 +2,17 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.39.0
+
+### New
+
+- **The microphone is always there.** If your PC cannot understand speech yet, pressing it offers the download: 200 MB, once. Your voice never leaves the PC.
+- **A word about Search.** The first time you switch it on, Curlicue says that a search service sees the search words.
+
+### Better
+
+- The squirrel in the logo and the icon was drawn again. It has an ear, an eye and a nut at last.
+
 ## 1.38.0
 
 A start that nobody can get wrong, and the right program for your graphics card.

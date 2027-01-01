@@ -1178,6 +1178,10 @@ class ThePage(Base):
         js("document.querySelector('.box .think').click()")
         self.assertEqual(js("document.querySelectorAll('.flip').length"), 9)
         js("[...document.querySelectorAll('.flip')].filter((b) => /^(Search|Maps|Recipes)/.test(b.textContent)).forEach((b) => b.click())")
+        wait("document.querySelectorAll('dialog.sheet').length === 2")      # once: Search is not private
+        self.assertIn("Search is not private", js("document.querySelector('[aria-label=\"Just so you know\"]').textContent"))
+        shot("t9note")
+        js("document.querySelector('[aria-label=\"Just so you know\"] .main').click()")
         js("[...document.querySelectorAll('.flip')].filter((b) => /^(Maps|Recipes)/.test(b.textContent) && b.getAttribute('aria-checked') === 'false').forEach((b) => b.click())")
         shot("t9")
         js("document.querySelector('.sheet [aria-label=Close]').click()")
