@@ -18,7 +18,7 @@ from harness.models import LowMemory, ModelError, NeedsUser, Stopped, picture
 from harness.planner import STEP, TEXT, TEXTS, Planner, clean_step, obj, problems_with, step_list
 from harness.room import TURN
 from harness.snapshots import Snapshots
-from harness.testing import TestKeeper, changed_lines, test_file_name, try_breakages, replace_test, test_blocks, without_doubles, tidy_names, shared_fault, replace_shared, try_proof
+from harness.testing import TestKeeper, changed_lines, test_file_name, try_breakages, replace_test, test_blocks, without_doubles, tidy_names, shared_fault, replace_shared, try_proof, play_window
 
 ACTIVE = ("understanding", "planning", "working", "finishing")       # the engine is doing something
 OPEN = ACTIVE + ("asking", "approval", "paused", "waiting", "stopped")  # not finished yet
@@ -1483,9 +1483,23 @@ class Engine:
                     problem = syntax_problem(script, self.space.read_text(script))
                     if problem:
                         return f"{script} has a syntax error: {problem}."
-            return ""
+            return self._window_faults(job, step)
         finally:
             self.store.update_step(step["id"], state="running")
+
+    def _window_faults(self, job, step):
+        """A finished window program is started once where nobody sees it, and every button is pressed. Returns what goes wrong, or an empty string."""
+        seen, mine = self.store.step(step["id"]).get("window_faults") or [], any(f.endswith(".py") for f in step["files"])
+        later = [s for s in scheduler.leaves(self.store.steps(job["id"])) if s["state"] not in ("passed", "failed", "skipped") and s["id"] != step["id"] and any(f.endswith(".py") for f in s["files"])]
+        if job.get("existing") or not mine or later or len(seen) >= 2:       # said twice is enough: a false alarm must not hold up a job
+            return ""
+        found = play_window(self.keeper, self._python(), self._limits(), self.stop)
+        if not found:
+            return ""
+        self.store.update_step(step["id"], window_faults=[*seen, found])
+        self.store.event(job["id"], "note", {"text": "The finished window was tried out. " + " ".join(found[:3])}, step["id"])
+        return "All tests pass, but the finished program was started and every button pressed, with a folder of sample files (holiday.jpg, notes.txt, table.csv). This went wrong:\n" + "\n".join(f"- {f}" for f in found) \
+            + "\nA user would see nothing of these errors. Find the cause. Often one file hands over something else than the other expects. Something that the user typed wrong or left empty needs a message in the window."
 
     def _pages_of(self, job, step):
         """The pages to open after this step."""

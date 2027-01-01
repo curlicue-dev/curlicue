@@ -6,7 +6,7 @@ import unittest
 from harness import survey
 from harness.engine import BROKEN_SCRIPT
 from harness.pages import clearer, in_the_new_page, open_page, run_page_tests
-from harness.testing import replace_shared, shared_fault, without_doubles, without_musings, TestKeeper, breakages, try_breakages, try_proof, test_blocks
+from harness.testing import replace_shared, shared_fault, without_doubles, without_musings, TestKeeper, breakages, try_breakages, try_proof, test_blocks, play_window
 from harness.watching import passes_alone, statements, watch
 from tests.helpers import SandboxTest, config
 
@@ -28,6 +28,45 @@ class Testing(SandboxTest):
 
     def tearDown(self):
         shutil.rmtree(config.JOBS_DIR / ("test-" + self.id), ignore_errors=True)
+
+    def test_a_finished_window_is_used_once(self):
+        """FOUND by a real job: each part passed its tests, with made-up data for the window. Together, choosing a folder always ended in an error, and nobody saw it."""
+        logic = "from pathlib import Path\ndef plan(folder):\n    return [{'old': %s} for f in sorted(Path(folder).iterdir())]\n"
+        window = """
+import tkinter as tk
+from tkinter import filedialog, messagebox
+from logic import plan
+class App:
+    def __init__(self, root):
+        self.rows, self.price = [], tk.Entry(root)
+        self.price.pack()
+        tk.Button(root, text="Select Folder", command=self.choose).pack()
+        self.go = tk.Button(root, text="Rename", state="disabled", command=self.rename)
+        self.go.pack()
+        tk.Button(root, text="Add up", command=lambda: messagebox.showinfo("Sum", %s)).pack()
+    def choose(self):
+        self.rows = [i["old"].name for i in plan(filedialog.askdirectory())]
+        self.go["state"] = "normal"
+    def rename(self):
+        open("done.txt", "w").write(self.rows[0]) %s
+if __name__ == "__main__":
+    root = tk.Tk()
+    App(root)
+    root.mainloop()
+"""
+        self.space.write("logic.py", logic % "f.name")
+        self.space.write("main.py", window % ("self.price.get()", ""))
+        found = play_window(self.keeper)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("Pressing “Select Folder” while the fields are empty gives an error: AttributeError: 'str' object has no attribute 'name' (main.py line ", found[0])
+        self.space.write("logic.py", logic % "f")
+        self.assertEqual(play_window(self.keeper), [])
+        self.assertFalse((self.space.root / "done.txt").exists(), "it works in a copy")
+        self.space.write("main.py", window % ("float(self.price.get())", "; 1 / 0"))
+        found = play_window(self.keeper)
+        self.assertEqual([f.split(" gives")[0] for f in found], ["Pressing “Rename” while the fields are empty", "Pressing “Add up” while the fields are empty"], found)
+        self.space.write("main.py", "print('no window')\n")
+        self.assertEqual(play_window(self.keeper), [])
 
     def test_a_failing_page_test_tells_every_value(self):
         """The judge gets the real values of all checks, and need not work them out."""

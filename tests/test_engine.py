@@ -286,7 +286,9 @@ class Repeats(EngineTest):
         """FOUND by a real job: "by the date they were taken" became the date of the file, because "reading it requires other libraries"."""
         wrong, right = "The file date is used, as the other needs a library.", "As you asked: date they were taken"
         briefs = []
-        self.begin({"understand": {"title": "Photos", "brief": "Renames photos.", "assumptions": ["Names use dashes.", wrong], "questions": []},
+        self.begin({"understand": {"title": "Photos", "brief": "Renames photos.", "assumptions": ["Names use dashes.", wrong],
+                                   "questions": [{"question": "Read the photo, or use the file date?", "default": "Use the file date.", "why": "x"}]},
+                    "filter_question": lambda m, t: self.fail("It asked about what was just settled."),
                     "assumptions": {"against": [{"number": 2, "asked": "date they were taken"}, {"number": 1, "asked": "words that nobody said"}, {"number": 9, "asked": "photos"}]},
                     "plan": lambda messages, title: briefs.append(str(messages[-1]["content"])) or {"steps": [PY_STEP]}})
         self.submit("Rename my photos by the date they were taken")
@@ -295,6 +297,26 @@ class Repeats(EngineTest):
         self.assertIn(right, briefs[0])
         self.assertIn("def taken(path)", briefs[0])
         self.assertIn(f"This idea is wrong, do not follow it: {wrong}", briefs[0])
+
+    def test_a_window_that_ends_in_errors_is_not_finished(self):
+        """FOUND by a real job: all tests passed, the Agent said finished, and the first button always ended in an error."""
+        shown = []
+
+        def code(messages, title):
+            said = messages[-1]["content"]
+            window = "import tkinter as tk\n\ndef add(a, b):\n    return a + b\n\nif __name__ == '__main__':\n    root = tk.Tk()\n    tk.Button(root, text='Sum', command=lambda: print(%s)).pack()\n    root.mainloop()\n"
+            if "every button pressed" in said:
+                shown.append(said)
+                return write("calc.py", window % "add(1, 2)")
+            return write("calc.py", window % "add(1)") if len(messages) == 2 else "<done>\nok\n</done>"
+        self.begin({"plan": {"steps": [PY_STEP]}, "write_tests": test_script, "code": code})
+        self.submit()
+        self.wait("approval")
+        self.engine.approve()
+        job = self.wait("finished")
+        self.assertEqual(len(shown), 1)
+        self.assertIn("Pressing “Sum” gives an error: TypeError: add() missing 1 required positional argument", shown[0])
+        self.assertIn("add(1, 2)", (Path(job["folder"]) / "calc.py").read_text())
 
     def test_a_fault_that_the_look_names_is_mended_even_if_it_says_ok(self):
         """FOUND by a real job: it named a message far away from its field, called the page ok, and nobody heard of it again."""

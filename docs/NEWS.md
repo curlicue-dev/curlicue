@@ -10,6 +10,12 @@ Record a whole meeting with the microphone.
 
 - **Talk for as long as you like.** Press the microphone in Chat. Up to four minutes, your words go into the box as before. Keep going, and it becomes a recording that is written down on this PC with the time of each part, for two hours at most. If you go to another section, it ends, and what was said is kept until you come back. You can also save the sound.
 
+### Better
+
+- **The Agent tries out a finished window program.** It starts a copy where you do not see it, fills in the fields, presses every button and mends the errors. Before, all tests could pass while the first button did nothing. For programs made with tkinter, the windows that come with Python.
+- **The Agent notices an empty game.** When it looks at a picture of the game, a field with nobody to play against is now a fault.
+- **Renamed files keep their ending.** And the Agent no longer asks about an idea that it has just turned down because it went against your words.
+
 ## 1.52.0
 
 Long recordings, written down on your own PC.

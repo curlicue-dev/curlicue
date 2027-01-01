@@ -1,8 +1,10 @@
 Write a Python test file that uses unittest from the standard library.
 - Import the code directly, for example: from game import Game
 - Do not import the code inside try/except. If it is missing, the tests should fail.
+- If the code works with a file of an earlier step, at least one test goes through the real functions of that file, without made-up data for what they return.
 - Never open windows, ask for input, use the network or sleep.
 - If the code reads or writes files, use tempfile.TemporaryDirectory(), and make real small files in it. To give a file a date: t = datetime(2024, 3, 5).timestamp(); os.utime(path, (t, t))
+- Do not test for missing rights: on Windows a read-only file can still be renamed and deleted.
 - A line with @patch above a test runs before the test exists, so self cannot be used in it. To give input and catch what is printed, write this inside the test:
     with patch("builtins.input", return_value=path), patch("sys.stdout", new_callable=io.StringIO) as out:
         main()

@@ -180,6 +180,13 @@ def faults(item, group, known="", existing=False):
     return found
 
 
+def _same_idea(text, ideas):
+    """Is this the same as an idea that was just turned down? FOUND by a real job: 40 seconds after the correction, the user was asked with the wrong idea as the default."""
+    parts = lambda t: {w[:5] for w in re.findall(r"[^\W_]{4,}", t.lower())}
+    mine = parts(text)
+    return len(mine) >= 2 and any(len(mine & parts(idea)) >= 0.8 * len(mine) for idea in ideas)
+
+
 class Planner:
     """Uses engine.ask_json() to talk to models, so it can be tested with the fake model."""
 
@@ -212,7 +219,7 @@ class Planner:
         assumptions += [{"text": a, "source": "planner"} for a in own]
         self.store.update_job(job["id"], title=found["title"][:60] or job["title"], brief=found["brief"], round=round_number, faults=bool(faults_said))
         asked = {qa["question"].lower() for qa in job.get("answers", [])}
-        questions = [q for q in found["questions"] if q["question"].strip() and q["question"].lower() not in asked]
+        questions = [q for q in found["questions"] if q["question"].strip() and q["question"].lower() not in asked and not _same_idea(q["default"], found.get("wrong", []))]
         keep = []
         if round_number <= config.MAX_QUESTION_ROUNDS:
             for question in questions:
@@ -244,6 +251,7 @@ class Planner:
         real = {a["number"]: a for a in said if 0 < a["number"] <= len(own) and plain(a["asked"]) and plain(a["asked"]) in plain(wishes)}      # it has to show the words
         if real:
             found["brief"] += "\n\nAS THE USER ASKED (this counts more than anything above)\n" + "\n".join(f"- “{a['asked']}” is done as the user said it. This idea is wrong, do not follow it: {own[n - 1]}" for n, a in real.items())
+            found["wrong"] = [own[n - 1] for n in real]
             self.store.event(job["id"], "note", {"text": "A decision went against what you asked for, so it was changed: " + "; ".join(f"“{a['asked']}” instead of: {own[n - 1]}" for n, a in real.items())})
         return [f"As you asked: {real[n]['asked']}" if n in real else a for n, a in enumerate(own, 1)]      # MEASURED: asked what to do instead, a small model wrote the wrong decision down once more
 

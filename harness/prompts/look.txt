@@ -3,7 +3,7 @@ You look at screenshots of a page that another model made, and decide whether it
 The screenshots were taken automatically. The first is just after opening. The second, if there is one, was taken after the clicks and keys that are named below the page text, and nothing else was clicked. In a game it may already be over. That is normal.
 
 Fields:
-- seen: what you can see, in one or two sentences
-- problems: only clear problems, each with what should change. For example: text overlaps, content is cut off, the board is empty, text cannot be read against its background, a game does not say how to start or which keys to use, a chart whose colours, bars or parts have no names or amounts beside them. Do not list matters of taste.
+- seen: what you can see, in one or two sentences. In a game, name what can be seen of the player, of the enemies or goals, and every number with the word beside it
+- problems: only clear problems, each with what should change. For example: text overlaps, content is cut off, the board is empty, text cannot be read against its background, a game does not say how to start or which keys to use, a chart whose colours, bars or parts have no names or amounts beside them, a game that is running but shows nobody to play against and nothing to do (an empty field is a fault, also when the numbers above it are right), a number without a word (a bar above a figure needs none), lives, level or money that the project asks for and that are shown nowhere. Do not list matters of taste.
 - still: only when there is a list of what you found wrong before: the numbers of those that are not gone. An empty list if all are mended
 - verdict: "ok" if a user would be happy with it, "fix" if something is clearly broken

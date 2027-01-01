@@ -15,6 +15,7 @@ from harness.commands import cut_middle, never_closed, syntax_problem
 from harness.files import CommandError, Refused, Workspace, decode
 
 RUNNER = Path(__file__).with_name("runner_script.py")
+WINDOW = Path(__file__).parent / "page_tools" / "window_player.py"
 RUNNER_DIR = config.DATA_DIR / "runner"
 
 
@@ -262,11 +263,7 @@ class TestKeeper:
         return rows
 
     def _run_python(self, names, report, python, limits, stop):
-        RUNNER_DIR.mkdir(exist_ok=True)
-        runner = RUNNER_DIR / RUNNER.name
-        if not runner.exists() or runner.read_bytes() != RUNNER.read_bytes():
-            shutil.copyfile(RUNNER, runner)
-            sandbox.share(RUNNER_DIR, sandbox.ALL_APP_PACKAGES, "read")
+        runner = lent(RUNNER)
         marker = f"@@{secrets.token_hex(8)}@@"
         folder = self.space.root
         result = sandbox.run(python, [runner, folder, marker, *(folder / n for n in names)],
@@ -279,6 +276,34 @@ class TestKeeper:
             f"The program ended with code {result.exit_code} before the tests finished.")
         report.note = (reason + " Look for an endless loop, waiting for input, or a window that is never closed.\n"
                        + cut_middle(result.output.strip(), 1500)).strip()
+
+
+def lent(script):
+    """Our own script where programs in the sandbox can read it."""
+    RUNNER_DIR.mkdir(exist_ok=True)
+    runner = RUNNER_DIR / script.name
+    if not runner.exists() or runner.read_bytes() != script.read_bytes():
+        shutil.copyfile(script, runner)
+        sandbox.share(RUNNER_DIR, sandbox.ALL_APP_PACKAGES, "read")
+    return runner
+
+
+# ---------------------------------------------------------------- a finished window program
+def window_file(space):
+    """The file that opens the window of a Python program, or an empty string."""
+    files = [f.name for f in space.root.glob("*.py") if re.search(r"^\s*(import|from) (tkinter|customtkinter)\b", f.read_text("utf-8", errors="replace"), re.M)]
+    begins = [n for n in files if "mainloop(" in (code := (space.root / n).read_text("utf-8", errors="replace")) and ("__main__" in code or len(files) == 1)]
+    return next((n for n in ("main.py", "app.py") if n in begins), begins[0] if begins else "")
+
+
+def play_window(keeper: TestKeeper, python=None, limits=config.LIMITS, stop=None):
+    """Starts the program in a copy where nobody sees it, and presses every button. What went wrong, or an empty list."""
+    file, marker, folder = window_file(keeper.space), f"@@{secrets.token_hex(8)}@@", keeper.space.root
+    if not file:
+        return []
+    result = sandbox.run(python or config.SANDBOX_PYTHON, [lent(WINDOW), folder, file, marker], keeper.project_id, folder, limits=limits, stop=stop)
+    _, told, data = result.output.rpartition(marker)
+    return json.loads(data.strip().split("\n")[0])["found"] if told else []      # it may have ended by itself: then nothing is known, and nothing is claimed
 
 
 # ---------------------------------------------------------------- is a reported bug real?
