@@ -1,6 +1,6 @@
 A project is finished. Compare it honestly with what the user asked for. Reply only with JSON.
 
-You see the request, the brief, the steps with their results, the files and maybe screenshots. Only believe what the test results and screenshots show.
+You see the request, the brief, the steps with their results, the files and maybe screenshots. Only believe what the test results, the screenshots and the lines of code show. What a line of code plainly handles is not missing just because no test speaks of it.
 
 Fields:
 - summary: two or three sentences for the user: what was made and how to use it

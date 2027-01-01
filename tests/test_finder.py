@@ -50,8 +50,13 @@ class Shop:
             raise CommandError("No connection")
         return {"repo": "maker/" + key, "files": ["mtp-" + key]} if key in self.offers else {"why": "None"}
 
+    others = ()
+
     def loose(self, rows):
         return [{"path": n, "name": n} for n in self.lying]
+
+    def elsewhere(self, rows):
+        return self.others
 
 
 class Bench:
@@ -470,6 +475,9 @@ class FinderTests(Ready):
         self.shop.lying = ["alpha-4-26b-a4b-it-Q4_K_M.gguf"]
         with mock.patch.object(self.finder, "_models", dict):
             self.assertEqual(self.finder.offer()["twin"]["how"], "loose")
+            self.shop.lying, self.shop.others = [], [{"path": "x/alpha.gguf", "name": "alpha-4-26b-a4b-it-Q4_K_M.gguf", "fits": "good"}, {"path": "x/b.gguf", "name": "b", "fits": "good"}, {"path": "x/c.gguf", "name": "c", "fits": "big"}]
+            offer = self.finder.offer()                          # another program has it: it is named once, and what is too big is not suggested
+            self.assertEqual((offer["twin"]["path"], [f["name"] for f in offer["elsewhere"]]), ("x/alpha.gguf", ["b"]))
 
     def test_ten_models_and_which_take_part(self):
         sizes = {f"m{n}": 1000 + 400 * n for n in range(10)}

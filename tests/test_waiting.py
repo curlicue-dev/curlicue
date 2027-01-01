@@ -426,6 +426,54 @@ class Waiting(unittest.TestCase):
         self.assertEqual(json.loads(self.js(names))[0], "Home 3")
         self.assertEqual(self.js("document.getElementById('sheet').hidden"), True)
 
+    def test_answers_side_by_side(self):
+        """Two models on the same question: both can be read next to each other, and the better one goes on in the chat."""
+        self.centre.talk._save({"id": "9" * 16, "title": "Two models", "created": 1, "updated": 3e9, "entries": [{"who": "you", "text": "Why is the sky blue?"}, {"who": "model", "model": "A", "text": "Because of the light.", "speed": 20, "others": [{"who": "model", "model": "B", "text": "Short waves scatter **more**."}], "at": 1}]})
+        self.centre.store.broadcast({"type": "talk", "changed": True})
+        self.js("location.hash = '#/talk'")
+        self.tab.pump(0.5)
+        self.js("import('/js/state.js').then(({ tell }) => tell('go', { to: 'chat', id: '9999999999999999' }))")
+        self.tab.pump(0.6)
+        self.js("[...document.querySelectorAll('.talks button, .chat-row, .talk-row')].find((b) => b.textContent.includes('Two models'))?.click()")
+        self.tab.pump(0.6)
+        self.js("document.querySelector('[aria-label=\"See the answers side by side\"]').click()")
+        self.tab.pump(0.4)
+        seen = json.loads(self.js("JSON.stringify([document.querySelector('.beside-question').textContent, ...[...document.querySelectorAll('.beside section')].map((s) => [s.querySelector('b').textContent, s.className, s.querySelector('.prose').textContent.trim()])])"))
+        self.assertEqual(seen, ["Why is the sky blue?", ["B", "", "Short waves scatter more."], ["A", "on", "Because of the light."]])
+        self.js("document.querySelector('#sheet [aria-label=Close]').click()")
+        mark = "(() => { const p = document.querySelector('%s'); const r = document.createRange(); r.selectNodeContents(p); getSelection().removeAllRanges(); getSelection().addRange(r); p.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); })()"
+        self.js(mark % ".bubble.you")
+        self.tab.pump(0.2)
+        self.assertFalse(self.js("Boolean(document.querySelector('.ask-about'))"), "only answers are asked about")
+        self.js(mark % ".answer .prose p")
+        self.tab.pump(0.2)
+        self.js("document.querySelector('.ask-about').click()")
+        self.assertEqual(json.loads(self.js("(() => { const b = document.querySelector('.composer textarea'), said = [b.value, b.selectionStart === b.value.length, Boolean(document.querySelector('.ask-about'))]; b.value = ''; b.dispatchEvent(new Event('input')); return JSON.stringify(said); })()")),
+                         ["About this part of your answer:\n“Because of the light.”\n\n", True, False])
+        self.js("document.querySelector('[aria-label=\"See the answers side by side\"]').click()")
+        self.tab.pump(0.3)
+        self.js("[...document.querySelectorAll('.beside button')].find((b) => b.textContent === 'Use this one').click()")
+        self.tab.pump(0.6)
+        self.assertEqual([self.centre.talk._load("9" * 16)["entries"][1]["model"], self.js("document.getElementById('sheet').hidden")], ["B", True])
+
+        def again(name, model, *_, **__):                        # a third one answers, and the comparison opens by itself
+            talk = self.centre.talk._load(name)
+            old = talk["entries"][1]
+            talk["entries"][1] = {"who": "model", "model": model, "text": "Blue light is spread out.", "others": [*old.pop("others"), old], "at": 2}
+            self.centre.talk._save(talk)
+            self.centre.store.broadcast({"type": "talk", "changed": True})
+        ready = [{"key": k, "name": k, "about": "", "ready": True, "mb": 0, "thinks": False, "sees": False} for k in ("B", "C")]
+        with mock.patch.object(self.centre.talk, "choices", lambda *_, **__: ready), mock.patch.object(self.centre.talk, "again", again):
+            self.centre.store.broadcast({"type": "talk", "changed": True})
+            self.tab.pump(0.6)
+            self.js("document.querySelector('[aria-label=\"See the answers side by side\"]').click()")
+            self.tab.pump(0.3)
+            self.assertEqual(json.loads(self.js("JSON.stringify([...document.querySelectorAll('.beside-more button')].map((b) => b.textContent))")), ["C", "B again"])
+            self.js("document.querySelector('.beside-more button').click()")
+            self.tab.pump(1.2)
+            self.assertEqual(json.loads(self.js("JSON.stringify([...document.querySelectorAll('.beside section')].map((s) => [s.querySelector('b').textContent, s.className]))")), [["A", ""], ["B", ""], ["C", "on"]])
+        self.js("document.querySelector('#sheet [aria-label=Close]').click()")
+
     def test_saved_prompts_and_earlier_answers(self):
         self.centre.prompts.save("Answer a mail", "Write a friendly answer to {mail}, please")
         self.centre.prompts.save("Shorter", "Make it shorter")

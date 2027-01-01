@@ -128,6 +128,26 @@ def parameters(path):
     return count
 
 
+def usual(path):
+    """Is this a file as llama.cpp expects it? Ollama packs some models its own way: under a name of its own, or with the eyes inside the same file."""
+    try:
+        with open(path, "rb", buffering=2**20) as file:
+            read, kind = _Reader(file), ""
+            if file.read(4) != b"GGUF" or read.number("I") < 2:
+                return False
+            many = read.number("Q")
+            for _ in range(min(read.number("Q"), 4000)):
+                key, value = read.text(), read.value(read.number("I"))
+                kind = value if key == "general.architecture" else kind
+            for _ in range(min(many, 100_000)):
+                if read.text().startswith(("v.", "mm.")):
+                    return False
+                read.take(8 * read.number("I") + 12)             # its shape, its kind and its place
+        return kind != "gptoss"
+    except (OSError, ValueError):
+        return False
+
+
 def facts(path):
     """{name, kind, context, layers, experts, predicts, template...} of a model file."""
     found = {}

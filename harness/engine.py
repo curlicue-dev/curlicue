@@ -74,6 +74,7 @@ CODE_REVIEW = obj(traced=TEXTS, events={"type": "array", "maxItems": 10, "items"
 NO_FIX = re.compile(r"\W*(?:none\b|n/?a\b|nothing\b|no (?:fix|change|action|correction)s?\b|not needed|\Z)", re.I)      # a reviewer's problem that is none
 LOOKS = re.compile(r"\bctx\b|canvas|\.style\b|classList|className|innerHTML|innerText|textContent|appendChild|append\(|createElement|fillStyle|draw")     # code that changes what a page shows
 MAX_WALK = 20_000                                                # files in a folder before it is too big to work in
+COMMON = frozenset("about after again their there these those which while where would could should other every first program project users simple using button page window return value false class function import style title width height".split())
 REPEAT_LIMIT = 4                                                 # repeated looks without a change before an attempt is given up
 
 
@@ -2179,6 +2180,23 @@ class Engine:
         except (ModelError, CommandError, Refused, OSError) as error:
             self.store.event(job["id"], "warning", {"text": f"The notes in the project could not be made: {error}"})
 
+    def _in_the_code(self, job):
+        """Where the rarer words of the request stand in the code. MEASURED: the final check sees no code, called a file type missing that was there from the start, and three minutes went by."""
+        lines = []
+        for file in self.space.walk():
+            name = self.space.name(file)
+            if file.suffix.lower() in (".py", ".js", ".html", ".css") and not name.startswith(("tests/", "lib/", f"{survey.NOTES_DIR}/")) and file.stat().st_size < 200_000:
+                lines += [(name, n, line.strip()) for n, line in enumerate(file.read_text("utf-8", "replace").splitlines(), 1) if "@about" not in line and line.strip()]
+        found = []
+        for word in dict.fromkeys(re.findall(r"[^\W\d_]{3,}", f"{job['request']} {job.get('brief') or ''}")):
+            if len(word) < 5 and not word.isupper() or word.lower() in COMMON or word.lower() in {w for w, _ in found}:
+                continue
+            at = [line for line in lines if re.search(rf"(?<![^\W\d_]){re.escape(word)}", line[2], re.I)]
+            if at:
+                found.append((word.lower(), at))
+        found = sorted(found, key=lambda f: len(f[1]))[:14]      # a word that is everywhere says little
+        return "\n\nWORDS OF THE REQUEST THAT STAND IN THE CODE\n" + "\n".join(f"- {word}: " + " | ".join(f"{name} line {n}: {text[:130]}" for name, n, text in at[:2]) for word, at in found) if found else ""
+
     def _do_finishing(self, job):
         steps = scheduler.leaves(self.store.steps(job["id"]))
         leave_notes = self.store.settings()["notes"] and not all(s["state"] in ("failed", "skipped") for s in steps)
@@ -2209,7 +2227,7 @@ class Engine:
         found = self.ask_json("final_check", self.cast.planner,
                               f"REQUEST\n{job['request']}\n" + "\n".join(f"The user also said: {i}" for i in job.get("instructions", [])) + f"\n\nBRIEF\n{job.get('brief')}\n\nDECIDED WITHOUT ASKING\n" + "\n".join(f"- {a['text']}" for a in job.get("assumptions", []) if a.get("source") != "you") + f"\n\nSTEPS\n{rows}\n\nTESTS\n{tests}"
                               + (f"\nTests from before: {old_tests['passed']} of {old_tests['total']} still pass." if old_tests else "") + f"{page}\n\n"
-                              + (f"WHAT CHANGED\n{self._diff(job['first_snapshot'], changes, 8000)}" if job.get("existing") else f"FILES\n{self.space.listing(limit=40)}"),
+                              + (f"WHAT CHANGED\n{self._diff(job['first_snapshot'], changes, 8000)}" if job.get("existing") else f"FILES\n{self.space.listing(limit=40)}{self._in_the_code(job)}"),
                               obj(summary=TEXT, works=TEXTS, missing=TEXTS, run=TEXT, fixes=step_list(0, 3)), job, thinking=True, pictures=shots)
         fixes = [s for s in map(clean_step, found["fixes"]) if not problems_with(s)]
         if fixes and found["missing"] and rounds < (3 if job["persistence"] == "relentless" else 0 if job["persistence"] == "quick" else 1):

@@ -20,7 +20,7 @@ from pathlib import Path
 
 import config
 from harness.helpers import watch
-from harness import gguf, monitor, strata, trust
+from harness import gguf, monitor, neighbours, strata, trust
 from harness.files import CommandError, inside, real
 
 HUB = "https://huggingface.co"
@@ -1153,7 +1153,7 @@ class Shop:
         waiting = [{"key": k, "name": t["name"], "file": t["path"], "mb": round(self.size_of(t["path"])), "context": t["context"], "sees": "mmproj" in t, "thinks": t["can_think"], "ready": True, "private": False, "mine": True,
                     "tuned": k in saved.get("tuned", {}), "predictor": self.predictor(t["path"]), "flags": t["flags"], "program": str(config.LLAMA_SERVER), "roles": [], "results": results.get(k)} for k, t in saved.get("models", {}).items() if config.NO_MODELS]
         running = {role: getattr(config, name) for role, name in ROLES.items()}
-        return {"strata": place is not None, "models": rows + waiting, "loose": self.loose(rows + waiting), "load": self.load, "pictures": self._painters(), "halves": self.halves(), "waiting": [{"id": self._id(i), "repo": i["repo"], "title": i.get("title", "")} for i in self.waiting],
+        return {"strata": place is not None, "models": rows + waiting, "loose": self.loose(rows + waiting), "elsewhere": self.elsewhere(rows + waiting), "load": self.load, "pictures": self._painters(), "halves": self.halves(), "waiting": [{"id": self._id(i), "repo": i["repo"], "title": i.get("title", "")} for i in self.waiting],
                 "unfinished": [{"id": self._id(i), "repo": i["repo"], "title": i.get("title", ""), "have": self._have(i), "problem": i.get("problem", ""), "lost": bool(i.get("lost"))} for i in self.unfinished], "room": round(room), "own": own, "chips": [name for name, _ in monitor.graphics()], "program": config.LLAMA_SERVER.exists(),
                 "folders": self.folders(), "restart": bool(waiting) or any(running.get(role) != key for role, key in saved.get("roles", {}).items())}
 
@@ -1188,3 +1188,12 @@ class Shop:
             if file.resolve() not in used and self.role_of(file) == "model":
                 found.append({"path": str(file), "name": file.name, "mb": round(self.size_of(file))})
         return found
+
+    def elsewhere(self, rows):
+        """Models that other programs on this computer have downloaded, and that are not in use here yet. The biggest that runs well comes first."""
+        used, room, found = {Path(r["file"]).resolve() for r in rows}, monitor.model_room()[0], []
+        for file, name, program in neighbours.models():
+            if file.resolve() not in used and self.role_of(file) == "model":
+                mb = round(self.size_of(file))
+                found.append({"path": str(file), "name": name, "from": program, "mb": mb, "fits": verdict(mb, room)})
+        return sorted(found, key=lambda f: (f["fits"] == "big", f["mb"] if f["fits"] == "big" else -f["mb"]))[:40]

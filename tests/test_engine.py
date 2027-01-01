@@ -13,6 +13,7 @@ from tests.helpers import config
 from harness import scheduler
 from harness.commands import CommandError
 from harness.engine import Engine, add_tests, forgot_random, sort_out
+from harness.files import Workspace
 from harness.fake_model import STEPS, FakeModels, write
 from harness.models import LowMemory
 from harness.sandbox import sid_text, _icacls
@@ -282,6 +283,17 @@ class Control(EngineTest):
 
 
 class Repeats(EngineTest):
+    def test_the_final_check_sees_where_the_wishes_stand_in_the_code(self):
+        """MEASURED: it saw only the names of the files, and called a file type missing that the program could read from the start."""
+        with tempfile.TemporaryDirectory() as folder:
+            space = Workspace(folder)
+            space.write("rename.py", '"""Renames photos."""\n# @about Renames the holiday photos\nENDINGS = {".jpg", ".heic"}\n\ndef rename(photos):\n    return photos\n')
+            space.write("tests/test_rename.py", "# holiday\n", allow_locked=True)
+            said = Engine._in_the_code(SimpleNamespace(space=space), {"request": "Rename my holiday photos by date, HEIC and JPG too.", "brief": "A program that should rename photos."})
+            self.assertIn('- heic: rename.py line 3: ENDINGS = {".jpg", ".heic"}', said)
+            self.assertNotIn("holiday", said, "the note at the top of a file and the tests prove nothing")
+            self.assertEqual(Engine._in_the_code(SimpleNamespace(space=space), {"request": "A game of chess", "brief": None}), "")
+
     def test_a_decision_against_the_request_is_turned_round(self):
         """FOUND by a real job: "by the date they were taken" became the date of the file, because "reading it requires other libraries"."""
         wrong, right = "The file date is used, as the other needs a library.", "As you asked: date they were taken"

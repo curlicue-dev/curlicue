@@ -104,7 +104,8 @@ class Finder:
         if same:
             usable = next((r["name"] for r in here if r["key"] in same and not r["over"]), None)
             return (True, usable) if usable else ("big", linked[same[0]][0])
-        loose = next((f for f in self.shop.loose([{"file": path} for _, path in linked.values()]) if family(f["name"]) == wanted), None)
+        rows = [{"file": path} for _, path in linked.values()]
+        loose = next((f for f in [*self.shop.loose(rows), *self.shop.elsewhere(rows)] if family(f["name"]) == wanted), None)
         return ("loose", loose["name"], loose["path"]) if loose else None
 
     def offer(self, goal="all"):
@@ -117,13 +118,14 @@ class Finder:
         better = better if better and better["files"][0] != pick["files"][0] and better["bytes"] > pick["bytes"] else None
         here = self.here()
         twin = None if pick["have"] else self._twin(pick, here)
+        others = [f for f in self.shop.elsewhere([{"file": path} for _, path in self._models().values()]) if f["fits"] != "big" and (not twin or f["path"] not in twin)][:4]
         well = [r for r in here if not r["over"]]
         few = {r["key"] for r in (well if len(well) <= MOST else [*well[:MOST - 1], well[-1]])}      # with many: the biggest, and the smallest for quick answers
         big = [r["key"] for r in here if self._big(r["mb"]) and self._runs(r["key"])]
         missing = bool(self.engines and self.engines.missing())
         return {"engine": self.engines.offer() if self.engines else None, "fetch_program": missing, "strata": {**self.strata.view(seen["chip"]), "for": big, "pick": strata.may_run(pick["files"][0]) and self._big(pick.get("mb") or pick["bytes"] / 2**20)} if self.strata else None,
                 "better": {"name": better["name"], "bytes": better["bytes"], "wants": better["bytes"] + SPARE - seen["free"]} if better else None,
-                "goal": goal, "pick": None if pick["have"] or twin and twin[0] is True else pick, "twin": {"how": twin[0], "name": twin[1], "path": twin[2] if len(twin) > 2 else ""} if twin and twin[0] is not True else None,
+                "elsewhere": others, "goal": goal, "pick": None if pick["have"] or twin and twin[0] is True else pick, "twin": {"how": twin[0], "name": twin[1], "path": twin[2] if len(twin) > 2 else ""} if twin and twin[0] is not True else None,
                 "here": [{**r, "chosen": r["key"] in few} for r in here], "chip": seen["chip"], "free": seen["free"], "program": seen["program"] or missing, "minutes": round(self._guess(pick["bytes"] if pick and not (twin and twin[0] is True) else 0, missing) / 60)}
 
     # ------------------------------------------------------------ the user's buttons

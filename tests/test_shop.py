@@ -209,6 +209,31 @@ class Linking(Base):
         self.put("one/mmproj.gguf", model_file("clip", False))
         self.assertEqual([f["name"] for f in self.shop.view({})["loose"]], ["one.gguf"])
 
+    def test_models_of_other_programs_are_used_where_they_are(self):
+        """Somebody who comes from another program has gigabytes of models already."""
+        theirs = self.home / "theirs"
+        studio, blobs = theirs / ".lmstudio/models/maker/Tiny-GGUF", theirs / ".ollama/models/blobs"
+        for folder in (studio, blobs, theirs / ".ollama/models/manifests/registry/library/tiny", theirs / "moved/maker/Small-GGUF"):
+            folder.mkdir(parents=True)
+        (studio / "tiny-Q4.gguf").write_bytes(model_file())
+        (studio / "mmproj.gguf").write_bytes(model_file("clip", False))
+        (theirs / "moved/maker/Small-GGUF/small-Q4.gguf").write_bytes(model_file(more=1))
+        (theirs / ".lmstudio/settings.json").write_text(json.dumps({"downloadsFolder": str(theirs / "moved")}), "utf-8")
+        eyes = model_file()                                      # one of Ollama's own kind: the eyes are in the same file
+        at = struct.pack("<Q", 10) + b"v.patch_em" + struct.pack("<IQIQ", 1, 8, 0, 0)
+        for letter, tag, data in (("a", "4b", model_file(extra=2)), ("b", "sees", eyes[:8] + struct.pack("<Q", 1) + eyes[16:] + at), ("c", "own", model_file("gptoss"))):
+            (blobs / f"sha256-{letter * 64}").write_bytes(data)
+            (theirs / ".ollama/models/manifests/registry/library/tiny" / tag).write_text(json.dumps({"layers": [{"mediaType": "application/vnd.ollama.image.model", "digest": f"sha256:{letter * 64}"}]}), "utf-8")
+        (theirs / ".ollama/models/manifests/registry/library/tiny/bad").write_text('{"layers": [{"mediaType": "application/vnd.ollama.image.model", "digest": "sha256:../../secret"}]}', "utf-8")
+        with mock.patch("harness.neighbours.HOME", theirs), mock.patch.dict("os.environ", {"OLLAMA_MODELS": ""}):
+            found = {f["name"]: f for f in self.shop.view({})["elsewhere"]}
+            self.assertEqual({n: f["from"] for n, f in found.items()}, {"tiny-Q4.gguf": "LM Studio", "small-Q4.gguf": "LM Studio", "tiny:4b": "Ollama"})
+            key = self.shop.link(found["tiny:4b"]["path"])
+            self.assertNotIn("tiny:4b", [f["name"] for f in self.shop.view({})["elsewhere"]])
+            with self.assertRaisesRegex(CommandError, "not in one of your folders"):
+                self.shop.delete(key)
+        self.assertEqual(self.shop.view({})["elsewhere"], [], "a test never looks at the real folders")
+
     def test_tuned_settings_and_back(self):
         key, before = config.CODER, config.MODELS[config.CODER]
         self.shop.keep(key, {"flags": ["-np", "1", "-ub", "256"], "context": 9999})

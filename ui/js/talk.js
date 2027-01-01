@@ -9,6 +9,8 @@ import { squirrel } from "./squirrel.js";
 import { BUSY, JOB, OPEN } from "./words.js";
 import { stream, waiting } from "./waiting.js";
 import { recorder } from "./voice.js";
+import { besideSheet } from "./beside.js";
+import { askAbout } from "./marked.js";
 import { attach, clock, PICTURES } from "./attach.js";
 import { folderOf, folderSheet, folderSources, folderWords, watchFolders } from "./folders.js";
 import { promptSheet, slash } from "./prompts.js";
@@ -73,7 +75,7 @@ async function open(id = current) {
     if (state.private) state.holds = next.holds;
   } catch (error) { if (turn !== asked) return; if (id && !state.private) { current = ""; return open(""); } return toast(error.message); }
   if (!view.models.some((m) => m.key === picked && m.ready)) picked = view.models.find((m) => m.ready)?.key || "";
-  draw?.();
+  draw?.(); besideReady();
 }
 /** Somebody clicked on a timer: to its chat, and to the step in the cooking view. */
 on("timer-open", async ({ key, id, step, chat }) => {
@@ -87,7 +89,7 @@ on("chat-open", async (chat) => {
   if (!document.querySelector(".talk-main")) tell("go", { to: "chat" });
   if (current !== chat) await open(chat);
 });
-const redraw = onFrame(() => draw?.());
+const redraw = onFrame(() => { draw?.(); besideReady(); });
 function hear(message) {
   if (message.goto) { if (message.problem) toast(message.problem); if (message.id === current) return open(message.goto); return; }
   if (message.changed) return open();
@@ -205,6 +207,23 @@ function answers(e, i) {
   return h("span", { class: "row flip" }, turn("left", "The answer before", at - 1), h("span", { class: "faint small num" }, e.text ? `${at + 1} of ${all}` : `${all} earlier`), turn("right", "The next answer", e.text ? at + 1 : all));
 }
 
+/** Several models on the same question. Once the other one has answered, both are shown next to each other. */
+let beside = null;
+function compare(e, i, last) {
+  const question = view.talk.entries.slice(0, i).findLast((x) => x.who === "you")?.text || "";
+  besideSheet({ e, question, models: last ? view.models : [], use: async (n) => { if (await post("talk-flip", { id: current, index: i, to: n }) !== null) open(); },
+    ask: async (key) => { if (await order("again", { id: current, model: key, thinking: think(), search: online(), tools: using(), folder: asksFolder() }) !== null) beside = { chat: current, place: i, many: (e.others?.length || 0) + 1, old: e.text }; } });
+}
+/** Called with every drawing: opens the comparison when the answer that it waits for is there. */
+function besideReady() {
+  if (!beside) return;
+  if (beside.chat !== current || state.private) { beside = null; return; }
+  const { place, many, old } = beside, e = view.talk?.entries[place];
+  if (!e || place !== view.talk.entries.length - 1) { beside = null; return; }      // the chat went on without it
+  if (view.working || !e.text || (e.others?.length || 0) + 1 <= many && e.text === old) return;      // only eight are kept, so the number may stay the same
+  beside = null; if (document.getElementById("sheet").hidden) compare(e, place, true);
+}
+
 function entry(e, last, i) {
   if (editing === i) return editor(e, i);
   const edit = tool("pencil", "Edit", () => { editing = i; draw(); });
@@ -227,6 +246,7 @@ function entry(e, last, i) {
       answers(e, i),
       e.text && tool("copy", "Copy", () => copy(e.text)), e.text && edit,
       last && tool("again", "Answer again, with the model picked below. This answer stays as well", () => order("again", { id: current, model: picked, thinking: think(), search: online(), tools: using(), folder: asksFolder() })),
+      !state.private && !view.working && e.text && (e.others?.length > 0 || last && view.models.filter((m) => m.ready && !m.only).length > 1) && tool("columns", e.others?.length ? "See the answers side by side" : "Let another model answer too, and compare", () => compare(e, i, last)),
       e.text && view.voices && tool("speaker", "Read aloud, or stop", () => { if (!view.voices.length) return getVoice(); reading = null; readAloud(e.text); }), !state.private && tool("split", "New chat from here", () => branch(i)),
       !view.working && !last && tool("back", "Roll back to here: what comes after goes", () => rollBack(e, i)), !view.working && tool("bin", "Delete this message", () => drop(i)),
       h("span", { class: "faint small" }, [e.model, e.edited ? "edited by you" : e.speed && (simple() ? "" : `${e.speed} tokens/s`)].filter(Boolean).join(" · "))));
@@ -238,6 +258,7 @@ export function talkRoom() {
   list.append(inner);
   const input = h("textarea", { rows: 1, placeholder: state.private ? "Ask anything. Nothing is saved…" : "Ask anything…", "aria-label": "Message", autocomplete: "off", spellcheck: state.private ? "false" : "true", value: draft });      // autocomplete off: or Edge keeps typed text in its session file
   const grow = () => { input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight, 220)}px`; };
+  askAbout(list, (words) => { input.value = draft = `About this part of your answer:\n“${words}”\n\n${input.value.trim()}`; grow(); input.focus(); input.setSelectionRange(input.value.length, input.value.length); input.scrollTop = input.scrollHeight; });
   const toolbox = toolMenu(connectorSheet), leftRow = h("div", { class: "row wrap" }), rightRow = h("div", { class: "row" }), controls = h("div", { class: "row controls" }, leftRow, rightRow), added = h("div", { class: "added" });
   const file = h("input", { type: "file", multiple: true, hidden: true, onchange: () => { [...file.files].forEach(add); file.value = ""; } });
   // One file after another, so that each knows how much room is left. reads goes up when the message is dropped: then what was being read is dropped too
