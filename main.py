@@ -85,8 +85,13 @@ class Harness:
         self.store, self.window, self.centre, self.own = Store(database), None, None, True      # own: try our own window before Edge
         self.models = ModelManager(self._live)
         self.engine = Engine(self.store, self.models, FakeModels(self._live, delay=demo_delay))
+        self.leaving = False                             # closed for good, to be taken off the computer
         self.again = threading.Event()                   # set when the app must close and open again, for a new version or new models
-        self.centre = ControlCentre(self.store, self.engine, self.show_window, port, self.again.set)
+        self.centre = ControlCentre(self.store, self.engine, self.show_window, port, self.again.set, self.leave)
+
+    def leave(self):
+        self.leaving = True
+        self.again.set()
 
     def first_view(self):
         """Somebody new starts with the simple view, and is asked at once. Who has used Curlicue already keeps everything. Decided once."""
@@ -270,7 +275,7 @@ def main():
     harness.centre.stopping = True
     RUNNING_FILE.unlink(missing_ok=True)                     # first this: the next copy writes its own as soon as this one lets go
     harness.stop()
-    if harness.again.is_set():
+    if harness.again.is_set() and not harness.leaving:
         start_again()
 
 

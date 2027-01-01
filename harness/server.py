@@ -15,7 +15,8 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 import config
-from harness import contexts, devices, documents, environments, extras, ideas, make_room, maps, monitor, news, notes, report, scheduler, share, speech, speeds, strata, survey, taskbar, timers, trust, tryout, voice
+import uninstall
+from harness import contexts, devices, documents, environments, extras, ideas, leaving, make_room, maps, monitor, newcomers, news, notes, report, scheduler, share, speech, speeds, strata, survey, taskbar, timers, trust, tryout, voice
 from harness.anywhere import Anywhere
 from harness.tryout import Tryout
 from harness.copilot import CopilotKey
@@ -58,6 +59,8 @@ root.withdraw()
 root.attributes("-topmost", True)
 if sys.argv[1] == "model":
     print(filedialog.askopenfilename(parent=root, title="Choose a model", initialdir=sys.argv[2], filetypes=[("Models", "*.gguf")]))
+elif sys.argv[1] == "chats":
+    print(filedialog.askopenfilename(parent=root, title="Choose the file with your chats", filetypes=[("Chats", "*.zip;*.json")]))
 else:
     print(filedialog.askdirectory(parent=root, title=sys.argv[3], mustexist=not sys.argv[3].endswith("models"), initialdir=sys.argv[2] if sys.argv[3].endswith("models") else None))
 """
@@ -83,7 +86,7 @@ def keep_view(file, view):
 
 
 class ControlCentre(LocalSite):
-    def __init__(self, store, engine, open_window=lambda: None, port=config.GUI_PORT, open_again=lambda: None):
+    def __init__(self, store, engine, open_window=lambda: None, port=config.GUI_PORT, open_again=lambda: None, leave=lambda: None):
         super().__init__(Handler, port)
         self.store, self.engine, self.open_window = store, engine, open_window
         self.latest = {}                                     # last model, speed, queue... for new windows
@@ -119,6 +122,7 @@ class ControlCentre(LocalSite):
         self.ears = EarStore(store.broadcast)
         self.mouth = VoiceStore(store.broadcast)
         self.finder = Finder(self.shop, self.workshop, store.broadcast, self._occupied, strata=self.strata, engines=self.engines)
+        self.leave = leave                                   # closes the app for good
         self.open_again = open_again                         # closes the app and starts it once more
         self.updater = Updater(tell=store.broadcast)
         self.sync = Sync(self.talk, store.broadcast, store.folder / "sync")
@@ -546,7 +550,7 @@ class Handler(LocalHandler):
     def _each(self, d, work):
         """The same for one chat or for several. One that cannot be done does not stop the others."""
         problem = None
-        for name in [str(n) for n in d.get("ids") or [d["id"]]][:5000]:
+        for name in [str(n) for n in d.get("ids") or [d["id"]]][:50_000]:
             try:
                 work(name)
             except CommandError as error:
@@ -1104,6 +1108,23 @@ class Handler(LocalHandler):
     def post_full_screen(self, _):
         return {"done": taskbar.full_screen("Curlicue")}
 
+    def get_uninstall(self, _):
+        """What can go with Curlicue, and how big it is."""
+        return {"possible": uninstall.ours(config.PROJECT_DIR.parent), "things": leaving.offer(), "key": self.server.copilot.on(), "synced": bool(self.server.sync.view().get("address"))}
+
+    def post_uninstall(self, d):
+        """Only after the user has said twice that they are sure."""
+        kinds, known = [str(k) for k in d.get("things", [])], {t["id"] for t in leaving.offer()}
+        if d.get("sure") is not True or not set(kinds) <= known:
+            raise CommandError("Nothing was removed. Open the settings and choose again.")
+        if not uninstall.ours(config.PROJECT_DIR.parent):
+            raise CommandError("This copy was not put here by the installer, so it is left alone.")
+        job = self.server.engine.current()
+        if job and job["state"] in AGENT_BUSY or any(room.working for room in self.server.rooms) or self.server.shop.load["state"] in ("running", "checking"):
+            raise CommandError("Something is still running. Stop it first, then remove Curlicue.")
+        uninstall.begin(kinds)
+        self.server.leave()
+
     def post_open_again(self, d):
         """Closes the app and opens it again, with the new version if there is one. update: first looks whether an even newer one has come out since, so that one restart is enough."""
         job = self.server.engine.current()
@@ -1130,17 +1151,29 @@ class Handler(LocalHandler):
         return {"folder": str(folder), "exists": True, "code": len(found["files"]), "words": survey.in_words(found), "tests": len(found["tests"]), "missing": missing[:8],
                 "notes": (folder / notes.LOG).is_file()}
 
-    def post_browse(self, d):
-        """Opens the normal Windows box for choosing a folder. Only ever started by the user's click."""
+    def _pick(self, what, start="", title=""):
+        """Opens the normal Windows box for choosing something. Only ever started by the user's click."""
         if not self.server.browsing.acquire(blocking=False):
-            raise CommandError("The box for choosing a folder is already open. It may be behind this window.")
+            raise CommandError("The box for choosing is already open. It may be behind this window.")
         try:
-            done = subprocess.run([sys.executable, "-c", PICK, "model" if d.get("model") else "folder", str(config.model_folders()[0]), "Choose a folder for models" if d.get("keep") else "Choose the project folder"], capture_output=True, text=True, encoding="utf-8", creationflags=NO_WINDOW, timeout=600)
-            return {"folder": done.stdout.strip().replace("/", "\\")}
+            done = subprocess.run([sys.executable, "-c", PICK, what, start, title], capture_output=True, text=True, encoding="utf-8", creationflags=NO_WINDOW, timeout=600)
+            return done.stdout.strip().replace("/", "\\")
         except subprocess.TimeoutExpired:
-            return {"folder": ""}
+            return ""
         finally:
             self.server.browsing.release()
+
+    def post_browse(self, d):
+        return {"folder": self._pick("model" if d.get("model") else "folder", str(config.model_folders()[0]), "Choose a folder for models" if d.get("keep") else "Choose the project folder")}
+
+    def post_bring_chats(self, _):
+        """Chats from another service. The user picks the file in a box of Windows, so no page can name one."""
+        path = self._pick("chats")
+        if not path:
+            return {"chosen": False}
+        said = newcomers.bring(path, self.server.talk)
+        self.server.talk._show(changed=True)
+        return {"chosen": True, **said}
 
     def post_measure_packs(self, d):
         """Looks up sizes online. Started only by the user's click."""

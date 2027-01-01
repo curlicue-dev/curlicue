@@ -1,9 +1,13 @@
-"""Takes a copy that came as a zip off this computer, from the list of apps in Windows. Only the program goes: chats, pictures and models stay
-where they are, and the user is told where that is. A copy from git is never touched: it is not in that list."""
+"""Takes a copy that came as a zip off this computer. From the list of apps in Windows only the program goes: chats, pictures and models stay
+where they are, and the user is told where that is. From the settings of Curlicue the user can tick what else goes (harness/leaving.py).
+A copy from git is never touched: it is not in that list."""
 import ctypes
+import json
 import os
 import subprocess
+import sys
 import tempfile
+import time
 import winreg
 from pathlib import Path
 
@@ -89,8 +93,33 @@ def say(text, buttons=0x40):
     return ctypes.WinDLL("user32").MessageBoxW(None, ctypes.c_wchar_p(text), ctypes.c_wchar_p("Curlicue"), buttons | 0x10000)      # in front of other windows
 
 
+def begin(kinds, top=HOME.parent):
+    """Starts the work beside the app, which then closes."""
+    subprocess.Popen([str(top / "python" / "pythonw.exe"), str(top / "app" / "uninstall.py"), "--with=" + json.dumps(list(kinds))], cwd=tempfile.gettempdir(), creationflags=subprocess.DETACHED_PROCESS)
+
+
+def asked(kinds, top=HOME.parent, tell=say, waits=60):
+    """The user has chosen in the app already. It waits until the app is closed, then everything ticked goes, then the program."""
+    if not ours(top):
+        return None
+    until = time.monotonic() + waits
+    while in_use(top):
+        if time.monotonic() > until:
+            if tell("Curlicue is still open. Close it first, then press Try again.\n\nWith Cancel nothing is removed.", 0x5 | 0x30) != 4:
+                return None
+            until = time.monotonic() + waits
+        time.sleep(0.3)
+    from harness import leaving
+    left = leaving.wipe(kinds)
+    done = remove(top)
+    tell("Curlicue is removed." + ("\n\nThese could not be deleted, because something still uses them:\n" + "\n".join(left[:8]) + ("\n…" if len(left) > 8 else "") if left else ""))
+    return done
+
+
 def main():
     os.chdir(tempfile.gettempdir())
+    if given := next((a[7:] for a in sys.argv[1:] if a.startswith("--with=")), ""):
+        return asked(json.loads(given))
     top, things = HOME.parent, own_things()
     if not ours(top):
         return say("This copy was not put here by the installer, so it is left alone.")

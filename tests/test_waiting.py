@@ -902,8 +902,13 @@ class Waiting(unittest.TestCase):
         self.assertEqual((said["alone"], said["kept"]), (None, best))
 
     def test_the_fractal_goes_where_the_mouse_is(self):
-        said = self.toy("""const t = TOYS.fractal.make(500, 300), go = async (n, mouse) => { for (let k = 0; k < n; k++) { frame(t, mouse); if (t.now().ready && !t.now().covered) open++; if (k % 40 === 0) await rest(0); } return t.now(); }; let open = 0;
-            const begun = await go(30); const alone = await go(200); const inside = await go(300, { x: 100, y: 0, down: true }); const outside = await go(300, { x: 0, y: 0, down: false, right: true }); return { begun, alone, open, inside, outside };""")
+        go = "const go = async (n, mouse) => { for (let k = 0; k < n; k++) { frame(t, mouse); if (t.now().ready && !t.now().covered) window.open_edges++; if (k % 3 === 0) await rest(4); } return t.now(); }; "
+        said = self.toy("window.open_edges = 0; const t = window.fractal = TOYS.fractal.make(500, 300); " + go + "const begun = await go(30), alone = await go(200); return { begun, alone };")
+        said |= self.toy("const t = window.fractal; " + go + "const inside = await go(300, { x: 100, y: 0, down: true }), outside = await go(300, { x: 0, y: 0, down: false, right: true }); return { inside, outside, open: window.open_edges };")
+        said |= self.toy("const t = window.fractal; " + go + "let calm = await go(150); for (let k = 0; k < 200 && !(calm.still && !calm.busy); k++) { await rest(30); calm = await go(1); } const after = await go(20); return { calm, after };")
+        self.assertTrue(said["calm"]["still"], said["calm"])
+        self.assertGreater(said["calm"]["fine"], 1.9)             # standing still it has two by two dots for each one of the screen
+        self.assertEqual((said["after"]["still"], said["after"]["busy"]), (True, False))      # and then nothing is counted any more
         self.assertTrue(said["begun"]["ready"])
         self.assertLess(said["open"], 25)                         # no empty border, but for a moment when it turns round
         self.assertTrue(0.02 < said["begun"]["inside"] < 0.6, said["begun"])      # the black body is there, and it is not everything

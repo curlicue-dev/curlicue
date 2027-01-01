@@ -122,7 +122,7 @@ In both ways one small file about each computer goes along: its chip, its memory
 
 ## New versions
 
-To remove a copy from the zip: Windows Settings, Apps, Curlicue, Uninstall. Your chats, pictures and models stay until you delete their folder.
+To remove a copy from the zip: **Uninstall** in the settings of Curlicue. There you tick whether your models, projects, images and chats go too. From Windows Settings, Apps, only the program goes, and your things stay until you delete their folder.
 
 Curlicue updates itself: a copy from the zip takes the newest [release](../../releases/latest), a copy that was cloned with git follows the branch `stable`. It downloads a new version, starts it out of sight to see that it works, and installs it the next time you open the app. A version that does not start is skipped. Files you changed yourself are never touched. The switch for this is in the settings.
 

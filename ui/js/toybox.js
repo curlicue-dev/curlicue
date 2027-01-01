@@ -65,7 +65,9 @@ export function sparks() {
 export function cells(cols, rows) {
   const canvas = document.createElement("canvas"); canvas.width = cols; canvas.height = rows;
   const small = canvas.getContext("2d"), image = small.createImageData(cols, rows);
-  return { data: image.data, draw(pen, w, tall, smooth) { small.putImageData(image, 0, 0); pen.imageSmoothingEnabled = smooth; pen.drawImage(canvas, -w / 2, -tall / 2, w, tall); pen.imageSmoothingEnabled = true; } };
+  return { data: image.data,
+    fresh() { small.putImageData(image, 0, 0); }, lay(pen, w, tall) { pen.drawImage(canvas, -w / 2, -tall / 2, w, tall); },      // in two steps, for a big one that does not change with every frame
+    draw(pen, w, tall, smooth) { small.putImageData(image, 0, 0); pen.imageSmoothingEnabled = smooth; pen.drawImage(canvas, -w / 2, -tall / 2, w, tall); pen.imageSmoothingEnabled = true; } };
 }
 export const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 

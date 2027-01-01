@@ -1,5 +1,6 @@
 // Small games and a wonder: a row of three with things from the forest, scissors paper rock against the squirrel, and a fractal without an end.
-import { any, between, cells, disc, rgb, scores, sparks } from "./toybox.js";
+import { any, between, cells, disc, power, rgb, scores, sparks } from "./toybox.js";
+import { INSIDE, WIDE, rows } from "./fractal.js";
 import { sfx } from "./sound.js";
 import { LOGO } from "./squirrel.js";
 
@@ -186,43 +187,59 @@ function handsToy(w, tall) {
 // ---------------------------------------------------------------- the fractal
 const SHADES = (() => { const stops = ["#12172c", "#24406b", "#5f93a8", "#efe6cc", "#e2a94f", "#a8472c", "#3b1a2b", "#12172c"].map(rgb), out = new Uint8Array(1024 * 3); for (let i = 0; i < 1024; i++) { const v = i / 1024 * (stops.length - 1), k = Math.floor(v), u = ease(v - k); for (let c = 0; c < 3; c++) out[i * 3 + c] = stops[k][c] + (stops[k + 1][c] - stops[k][c]) * u; } return out; })();
 const SPOTS = [[-0.743643887037151, 0.13182590420533], [-0.7746806106269039, -0.1374168856037867], [0.2869513150, 0.0142837640], [-1.2561120832, 0.3820740014], [-0.1010963638, 0.9562865109], [-1.7499219297, 0.0000000100]];
-/** Mandelbrot's set. A picture is counted bit by bit while the one before it is shown, only larger. So it goes on evenly on any computer. */
+const INKS = Uint32Array.from({ length: 1024 }, (_, i) => 0xff000000 | SHADES[i * 3 + 2] << 16 | SHADES[i * 3 + 1] << 8 | SHADES[i * 3]), BLACK = 0xff140b0b;
+/** Mandelbrot's set, as fine as the screen. Each picture is counted in the background, a little larger than what is seen, while the one before it is shown. When nothing moves, one more with four times the dots makes every line smooth. */
 function fractalToy(w, tall) {
-  const cols = clamp(Math.round(w * 0.62), 120, 620), rows = Math.max(60, Math.round(cols * tall / w)), WIDE = 3.4, DEEP = 2e-11;
-  const fresh = () => ({ v: new Float32Array(cols * rows), x: 0, y: 0, s: WIDE, row: 0, art: cells(cols, rows) });
-  let seen = null, next = fresh(), place = 0, view = { x: -0.6, y: 0, s: Math.max(WIDE, 2.7 * w / tall) }, speed = 0, clock = 0, fade = 0, painted = -1, mine = false, rest = 0;
-  function count(cx, cy, most) {
-    const q = (cx - 0.25) ** 2 + cy * cy; if (q * (q + cx - 0.25) <= 0.25 * cy * cy || (cx + 1) ** 2 + cy * cy <= 0.0625) return -1;
-    let x = 0, y = 0, xx = 0, yy = 0, n = 0, ox = 0, oy = 0, stop = 8; while (xx + yy < 64 && n < most) { y = 2 * x * y + cy; x = xx - yy + cx; xx = x * x; yy = y * y; n++; if (x === ox && y === oy) return -1; if (n === stop) { ox = x; oy = y; stop *= 2; } }
-    return n >= most ? -1 : n + 1 - Math.log2(Math.log2(xx + yy) / 2);
+  const DEEP = 2e-11, MOST = 3e6, home = () => ({ x: -0.6, y: 0, s: Math.max(WIDE, 2.7 * w / tall) });
+  let seen = null, next = null, spare = [], place = 0, view = home(), speed = 0, clock = 0, fade = 0, painted = -1, mine = false, rest = 0, sharp = 1, grain = 1, team = null, number = 0, away = 0, looked = 0;
+  /** One processor stays free for the rest, and with a model at work most of them do. */
+  const hands = () => clamp(Math.floor((navigator.hardwareConcurrency || 4) / (power.best && power.free ? 1.4 : 4)), 1, power.best && power.free ? 8 : 3);
+  function gather() {
+    const wanted = hands(); if (team?.length === wanted) return;
+    dismiss(); team = Array.from({ length: wanted }, () => { const one = new Worker(new URL("./fractal_worker.js", import.meta.url), { type: "module" }); one.onmessage = ({ data }) => take(one, data); return one; });
   }
-  function work(until) {
-    const px = next.s / cols, most = Math.min(1500, 110 + 36 * Math.log2(WIDE / next.s + 1));
-    do { const y = next.y + (next.row - rows / 2) * px, at = next.row * cols; for (let c = 0; c < cols; c++) next.v[at + c] = count(next.x + (c - cols / 2) * px, y, most); next.row++; } while (next.row < rows && performance.now() < until);
-    if (next.row >= rows) { const old = seen; seen = next; next = old || fresh(); painted = -1; aim(); }
+  const dismiss = () => { team?.forEach((one) => one.terminate()); team = null; next = null; clearInterval(away); away = 0; };
+  const sheet = (cols, high) => { const at = spare.findIndex((p) => p.cols === cols && p.high === high); if (at >= 0) return spare.splice(at, 1)[0]; spare = []; const art = cells(cols, high); return { cols, high, v: new Uint16Array(cols * high), art, dots: new Uint32Array(art.data.buffer) }; };
+  /** Begins a picture that is `more` times as wide as what is seen, with `fine` dots for each dot of the screen. */
+  function aim(more, fine, still = false) {
+    const wide = w * sharp * more * fine, high = tall * sharp * more * fine, fit = Math.min(1, Math.sqrt(MOST / (wide * high))), cols = Math.max(80, Math.round(wide * fit / 16) * 16), lines = Math.max(50, Math.round(cols * tall / w));
+    next = Object.assign(sheet(cols, lines), { id: ++number, x: view.x, y: view.y, s: view.s * more, still, row: 0, done: 0, begun: performance.now() });
+    gather(); for (const one of team) give(one);
   }
-  const aim = () => { const ahead = speed < 0 ? 2.2 : 1.06;                       // always a little more than what is seen, so no edge ever shows
-    Object.assign(next, { x: view.x, y: view.y, s: view.s * ahead, row: 0 }); };
-  function paint(one) {
-    const d = one.art.data, v = one.v, shift = clock * 22; for (let i = 0, k = 0; i < v.length; i++, k += 4) { const n = v[i]; if (n < 0) { d[k] = 11; d[k + 1] = 11; d[k + 2] = 20; } else { const j = (Math.floor(Math.sqrt(n) * 118 + shift) & 1023) * 3; d[k] = SHADES[j]; d[k + 1] = SHADES[j + 1]; d[k + 2] = SHADES[j + 2]; } d[k + 3] = 255; }
+  const give = (one) => { if (!next || next.row >= next.high) return; const from = next.row, to = Math.min(next.high, from + Math.max(4, Math.ceil(next.high / 40))); next.row = to; one.postMessage({ id: next.id, x: next.x, y: next.y, s: next.s, cols: next.cols, high: next.high, from, to }); };
+  function take(one, { id, from, out }) {
+    if (next && id === next.id) {
+      next.v.set(out, from * next.cols); next.done += out.length / next.cols;
+      if (next.done >= next.high) { const took = performance.now() - next.begun; if (!next.still) grain = clamp(grain * clamp(Math.sqrt(350 / Math.max(20, took)), 0.75, 1.3), 0.9, 1.3); show(next); next = null; return; }      // a quick computer gets more dots than the screen has. A slow one dives slower, and stays sharp
+    }
+    give(one);
   }
-  const start = () => { place = (place + 1) % SPOTS.length; view = { x: -0.6, y: 0, s: Math.max(WIDE, 2.7 * w / tall) }; aim(); seen = null; fade = 1; };
-  aim();
+  function show(one) { if (seen) spare = [seen]; seen = one; painted = -1; }
+  function paint(one) { const { v, dots } = one, shift = Math.floor(clock * 22); for (let i = 0; i < v.length; i++) { const n = v[i]; dots[i] = n === INSIDE ? BLACK : INKS[n + shift & 1023]; } }
+  const covers = (one) => Math.abs(one.x - view.x) * 2 <= one.s - view.s && Math.abs(one.y - view.y) * 2 <= (one.s - view.s) * tall / w;
+  const start = () => { place = (place + 1) % SPOTS.length; view = home(); next = null; first(); fade = 1; };
+  /** The very first one is there at once, and coarse. */
+  function first() { const cols = 240, high = Math.max(50, Math.round(cols * tall / w)), one = Object.assign(sheet(cols, high), { x: view.x, y: view.y, s: view.s * 1.06, still: false }); one.v.set(rows({ ...one, from: 0, to: high })); show(one); }
   return {
-    slow: false,
-    now: () => ({ deep: WIDE / view.s, covered: Boolean(seen) && Math.abs(seen.x - view.x) * 2 <= seen.s - view.s + view.s / 200 && Math.abs(seen.y - view.y) * 2 <= (seen.s - view.s + view.s / 200) * rows / cols, x: view.x, y: view.y, ready: Boolean(seen), mine, inside: seen ? seen.v.filter((n) => n < 0).length / seen.v.length : 0 }),
+    slow: false, dots: 3.2e6,                                      // it is one picture for the graphics chip, whatever its size
+    now: () => ({ deep: WIDE / view.s, covered: Boolean(seen) && Math.abs(seen.x - view.x) * 2 <= seen.s - view.s + view.s / 200 && Math.abs(seen.y - view.y) * 2 <= (seen.s - view.s + view.s / 200) * tall / w, x: view.x, y: view.y, ready: Boolean(seen), mine, inside: seen ? seen.v.filter((n) => n === INSIDE).length / seen.v.length : 0,
+      fine: seen ? seen.cols * view.s / seen.s / (w * sharp) : 0, still: Boolean(seen?.still), busy: Boolean(next) }),      // fine: dots of the picture for each dot of the screen
     frame(pen, dt, { mouse }) {
-      clock += dt; const begun = performance.now(); work(begun + (seen ? 5 : 60)); if (!seen) return;
+      clock += dt; sharp = clamp(Math.hypot(pen.getTransform().a, pen.getTransform().b), 0.5, 3); if (!seen) first();
+      if (!away) away = setInterval(() => { if (performance.now() - looked > 3000) dismiss(); }, 1500); looked = performance.now();      // nobody looks any more: the helpers go home
       const by = view.s / w; let want = 0, tx = SPOTS[place][0], ty = SPOTS[place][1];
       if (mouse?.down || mouse?.right) { mine = true; rest = 0; want = mouse.down ? 0.85 : -1.1; tx = view.x + mouse.x * by; ty = view.y + mouse.y * by; } else if (!mine) want = 0.42; else if ((rest += dt) > 25) { mine = false; start(); return; }
-      const behind = seen.s / view.s; if (want > 0 && behind > 2.4) want *= clamp((3.4 - behind), 0.05, 1); if (want < 0 && behind < 1.3) want *= clamp((behind - 1.02) * 3.5, 0, 1);                    // waits for the finer picture
+      const behind = seen.s / view.s; if (want > 0 && behind > 1.4) want *= clamp((1.9 - behind) / 0.5, 0.03, 1); if (want < 0 && behind < 1.3) want *= clamp((behind - 1.02) * 3.5, 0, 1);                    // waits for the finer picture
       speed += (want - speed) * Math.min(1, dt * 3); if (Math.abs(speed) < 0.002) speed = 0;
-      const f = Math.exp(-speed * dt), s = clamp(view.s * f, DEEP, Math.max(WIDE, 2.7 * w / tall)), g = s / view.s;
+      const was = { ...view }, f = Math.exp(-speed * dt), s = clamp(view.s * f, DEEP, home().s), g = s / view.s;
       if (mine) { view.x = tx + (view.x - tx) * g; view.y = ty + (view.y - ty) * g; } else { const pull = Math.min(1, dt * (0.9 + speed)); view.x = tx + (view.x - tx) * g * (1 - pull * 0.5); view.y = ty + (view.y - ty) * g * (1 - pull * 0.5); }
-      view.s = s; if (s <= DEEP * 1.01) { if (!mine) return start(); speed = Math.min(speed, 0); }
-      if (Math.abs(next.x - view.x) > next.s * 0.3 || next.s < view.s * 0.6 || next.s > view.s * 2.6) aim();
-      if (Math.floor(clock * 30) !== painted) { painted = Math.floor(clock * 30); paint(seen); }
-      const z = seen.s / view.s; pen.fillStyle = "#12172c"; pen.fillRect(-w / 2, -tall / 2, w, tall); pen.save(); pen.translate((seen.x - view.x) / view.s * w, (seen.y - view.y) / view.s * w); pen.scale(z, z); seen.art.draw(pen, w, w * rows / cols, true); pen.restore();
+      view.s = s; if (speed < 0 && !covers(seen)) { view = was; speed = -0.01; }                    // never past the edge of the picture: the wider one is on its way
+      if (s <= DEEP * 1.01) { if (!mine) return start(); speed = Math.min(speed, 0); }
+      const moves = speed !== 0 || g !== 1, fits = Math.abs(seen.x - view.x) < view.s * 1e-3 && Math.abs(seen.y - view.y) < view.s * 1e-3 && Math.abs(seen.s / view.s - 1.02) < 2e-3;
+      if (next && (Math.abs(next.x - view.x) > next.s * 0.3 || next.s < view.s * 0.6 || next.s > view.s * 2.6 || (speed < 0 && next.s < view.s * 1.2) || (next.still && moves))) next = null;
+      if (!next) { if (moves) aim(speed < 0 ? 2.2 : 1.06, grain); else if (!seen.still || !fits) aim(1.02, 2, true); }      // standing still: two by two dots for each of the screen, once, and then nothing is counted
+      const beat = Math.floor(clock * (seen.v.length > 2e6 ? 10 : 15)); if (beat !== painted) { painted = beat; paint(seen); seen.art.fresh(); }
+      const z = seen.s / view.s; pen.fillStyle = "#12172c"; pen.fillRect(-w / 2, -tall / 2, w, tall); pen.save(); pen.translate((seen.x - view.x) / view.s * w, (seen.y - view.y) / view.s * w); pen.scale(z, z); pen.imageSmoothingQuality = "high"; seen.art.lay(pen, w, w * seen.high / seen.cols); pen.restore();
       if (fade > 0) { fade -= dt * 1.2; pen.fillStyle = `rgb(18 23 44 / ${clamp(fade, 0, 1)})`; pen.fillRect(-w / 2, -tall / 2, w, tall); }
       const deep = WIDE / view.s, text = deep < 1000 ? `${deep.toFixed(deep < 10 ? 1 : 0)}×` : deep < 1e6 ? `${Math.round(deep / 1000)} thousand ×` : deep < 1e9 ? `${Math.round(deep / 1e6)} million ×` : `${Math.round(deep / 1e9)} billion ×`;
       pen.font = `${clamp(tall * 0.03, 12, 17)}px ${SERIF}`; pen.textAlign = "right"; pen.textBaseline = "alphabetic"; const wide = pen.measureText(text).width; pen.fillStyle = "rgb(12 14 26 / .5)"; pen.beginPath(); pen.roundRect(w / 2 - wide - 30, tall / 2 - 38, wide + 20, 27, 13); pen.fill(); pen.fillStyle = INK; pen.fillText(text, w / 2 - 20, tall / 2 - 19);

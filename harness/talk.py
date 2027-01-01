@@ -573,6 +573,21 @@ class TalkRoom(Room):
             self._save(talk)
         return {"id": talk["id"]}
 
+    def take_in(self, talk):
+        """A chat from another service (newcomers.py): "new", "newer" when it has gone on there, or "same" and nothing changes."""
+        with self.lock:
+            kind = "new"
+            if self._file(talk["id"]).exists() or self._thrown(talk["id"]).exists():
+                try:
+                    old = self._load(talk["id"])
+                    if old["updated"] != old["brought"]["updated"] or talk["brought"]["updated"] <= old["brought"]["updated"] or self.open and self.open["id"] == talk["id"]:
+                        return "same"
+                    talk, kind = {**old, **{k: talk[k] for k in ("updated", "entries", "brought")}}, "newer"      # its name and its place stay as the user made them
+                except (CommandError, KeyError, TypeError):
+                    return "same"
+            self._save(talk)
+            return kind
+
     def copy(self, name):
         """The messages of a chat, for private mode to go on with. Nothing is changed here."""
         with self.lock:

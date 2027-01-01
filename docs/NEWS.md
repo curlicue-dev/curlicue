@@ -2,6 +2,20 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.48.0
+
+Bring your old chats along, and a clean way out if you ever want one.
+
+### New
+
+- **Your chats from elsewhere.** Under Settings, "Chats from elsewhere" reads the file that ChatGPT, Open WebUI and some others give you with everything you wrote there. The chats stand under their old dates, and you can go on with any of them. All of it happens on your PC, and they stay there until you choose to sync some. Pictures don't come along.
+- **Uninstall, in the settings.** Tick what else should go: models, projects, images, chats, and the engines. It shows how big each one is and where it lies, and asks once more before anything is deleted.
+
+### Better
+
+- **The endless fractal is sharp.** It is counted as finely as your screen can show, and twice as finely when it stands still.
+- **Long lists of chats open quickly.** The newest 200 are shown, with a button for more.
+
 ## 1.47.0
 
 Nothing has to wait for you any more: what you ask for while something runs, stands in line.

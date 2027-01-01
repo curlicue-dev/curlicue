@@ -420,17 +420,18 @@ export function talkRoom() {
     const ids = [...chosen], none = !ids.length, all = seen().length > 0 && seen().every((t) => chosen.has(t.id));
     return h("div", { class: "choosing" }, h("div", { class: "row small" }, h("span", { class: "grow" }, none ? "Choose chats" : `${ids.length} chosen`), h("button", { class: "quiet small", onclick: () => { chosen = new Set(all ? [] : seen().map((t) => t.id)); draw(); } }, all ? "None" : "All"), h("button", { class: "quiet small", onclick: () => choose(null) }, "Done")),
       h("div", { class: "row" }, h("button", { class: "small danger grow", disabled: none, onclick: () => remove(ids) }, icon("bin"), "Delete"),
-        view.synced && h("button", { class: "icon small", disabled: none, title: "Sync these", "aria-label": "Sync these", onclick: () => settle(ids, false) }, icon("cloudup")), view.synced && h("button", { class: "icon small", disabled: none, title: "Keep these on this PC only", "aria-label": "Keep these on this PC only", onclick: () => settle(ids, true) }, icon("pc")),
+        (view.synced || view.talks.some((t) => t.here)) && h("button", { class: "icon small", disabled: none, title: "Sync these, and show them on the phone", "aria-label": "Sync these, and show them on the phone", onclick: () => settle(ids, false) }, icon("cloudup")), view.synced && h("button", { class: "icon small", disabled: none, title: "Keep these on this PC only", "aria-label": "Keep these on this PC only", onclick: () => settle(ids, true) }, icon("pc")),
         h("button", { class: "icon small", title: "Deleted chats", "aria-label": "Deleted chats", onclick: bins }, icon("back"))));
   }
 
   /** The chats under the days they belong to, as one looks for them. */
+  let many = 200;                                                  // somebody who brings their chats along can have thousands
   function shelves(talks) {
     if (found) return talks.map(row);
     const today = new Date().setHours(0, 0, 0, 0) / 1000, day = 86400;
     const shelf = (t) => (t.pinned ? "Pinned" : t.updated >= today ? "Today" : t.updated >= today - day ? "Yesterday" : t.updated >= today - 7 * day ? "This week" : t.updated >= today - 30 * day ? "This month" : "Older");
-    let last = "";
-    return talks.flatMap((t) => { const name = shelf(t), top = name !== last && h("h2", { class: "slot-title", "data-id": `shelf ${name}` }, name); last = name; return [top, row(t)].filter(Boolean); });
+    let last = ""; const hidden = talks.length - many;
+    return [...talks.slice(0, many).flatMap((t) => { const name = shelf(t), top = name !== last && h("h2", { class: "slot-title", "data-id": `shelf ${name}` }, name); last = name; return [top, row(t)].filter(Boolean); }), hidden > 0 && h("button", { class: "quiet small", "data-id": "more chats", onclick: () => { many += 300; draw(); } }, `Show more (${hidden.toLocaleString("en")} older)`)].filter(Boolean);
   }
 
   function save() {
@@ -568,7 +569,7 @@ export function talkRoom() {
     const tight = !state.private && u.part >= 0.8 && canCompact();
     full.hidden = !tight;
     if (tight) full.replaceChildren(h("span", { class: "grow" }, u.full ? "This chat is full. Compact it to go on." : "This chat is nearly full."), h("button", { class: "small", onclick: compact }, icon("shrink"), "Compact into a new chat"));
-    const newSide = JSON.stringify([state.private, view.talks, view.synced, current, found, chosen && [...chosen]]);
+    const newSide = JSON.stringify([many, state.private, view.talks, view.synced, current, found, chosen && [...chosen]]);
     if (newSide !== sideKey) {
       sideKey = newSide;
       if (state.private) side.replaceChildren(privateSide());

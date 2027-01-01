@@ -69,6 +69,8 @@ export function settingsSheet() {
     row("What is new", "What the last versions brought", h("button", { onclick: async () => (await import("./news.js")).newsSheet() }, "Read")),
     row("Tour", "What is where, in a minute", h("button", { onclick: () => welcome() }, "Show me")),
     row("Something not working?", "Write a report. You read it first, and it is only sent if you press Send", h("button", { onclick: () => reportSheet() }, "Write one")),
+    row("Chats from elsewhere", "Bring your chats from ChatGPT, Open WebUI and others here", h("button", { onclick: () => bringSheet() }, "Bring them in")),
+    row("Uninstall", "Take Curlicue off this computer. You choose what goes with it", h("button", { class: "danger", onclick: () => uninstallSheet() }, "Uninstall…")),
     toggle("updates", "Look for new versions by itself", "Now and then, online. A new version is tried out first and installed when you open the app.")];
   showSheet("Settings", [
     row("How much Curlicue shows", all ? "Everything: Agent, tests, all numbers and all settings" : "Only what most people need. Advanced brings Agent, tests and all settings", viewPicker(async (on) => { if (await post("settings", { simple: on })) { state.settings.simple = on; settingsSheet(); } }).node),
@@ -89,6 +91,46 @@ export function settingsSheet() {
     all && h("div", { class: "setting", vars: { display: "grid" } }, h("div", {}, h("b", {}, "Other folders"), h("div", { class: "muted small" }, "The project folder is always allowed. Add others here. Everything else on your computer is off limits. Changes apply to the next job.")), folders,
       h("div", { class: "row" }, path, mode, h("button", { onclick: async () => { if (path.value.trim() && (await save([...state.settings.projects, { path: path.value.trim(), mode: mode.value }]))) path.value = ""; } }, "Add"))),
   ].filter(Boolean));
+}
+
+/** Chats from other services, out of the file that they send to whoever asks for it. */
+function bringSheet() {
+  const WAYS = [["ChatGPT", "Settings, Data controls, Export data. A link to a zip comes by email"], ["Open WebUI", "Settings, Data controls, Export chats"], ["Others", "Look in their settings under Privacy or Data for an export. If the zip has a list called conversations.json, try it"]];
+  const end = h("div", { class: "leaving" }), pick = h("button", { class: "main", onclick: async () => {
+    pick.disabled = true; end.replaceChildren(h("p", { class: "muted" }, "Choose the file in the window of Windows. A big one takes a minute to read."));
+    const done = await post("bring-chats"); pick.disabled = false;
+    if (!done?.chosen) { end.replaceChildren(); return; }
+    const n = done.new.length, count = (k, one, more) => (k === 1 ? one : `${k.toLocaleString("en")} ${more}`), back = h("button", { onclick: async () => { back.disabled = true; if (await post("talk-delete", { ids: done.new })) end.replaceChildren(h("p", {}, "They are out again. For 30 days they are among the deleted chats.")); else back.disabled = false; } }, "Take them out again");
+    end.replaceChildren(h("p", {}, h("b", {}, n ? `${count(n, "One chat is", "chats are")} here now.` : "Nothing new in this file."), " ", [done.newer && `${count(done.newer, "One", "others")} had gone on and ${done.newer === 1 ? "is" : "are"} up to date again.`, done.same && `${count(done.same, "One was", "were")} here already, or among the deleted ones.`, done.empty && `${count(done.empty, "One was", "were")} empty and left out.`].filter(Boolean).join(" ")),
+      ...(n ? [h("p", { class: "muted small" }, "You find them in Chat under their old dates, and can go on with any of them. They stay on this PC only. To sync some or to see them on your phone, choose them with the small button under Search."), h("div", { class: "row" }, h("span", { class: "grow" }), back)] : []));
+  } }, icon("plus"), "Choose the file");
+  showSheet("Chats from elsewhere", [h("p", {}, "Ask the other service for your data. Curlicue reads the file here on this PC: nothing goes online, and you sign in nowhere."),
+    h("ul", {}, WAYS.map(([name, way]) => h("li", {}, h("b", {}, name), `: ${way}.`))), h("p", { class: "muted small" }, "Choose the zip as it came. Questions, answers and the text of attached files come along. Pictures don't."), h("div", { class: "row" }, pick), end]);
+}
+
+/** Curlicue goes, and with it what is ticked. First the choice, then the question. Nothing is deleted before the second button. */
+async function uninstallSheet() {
+  const NAMES = { models: ["All models", "You can download them again"], projects: ["All projects", "What the Agent made and changed, with its undo steps"], pictures: ["All images and videos", "Everything made under Image"],
+    chats: ["All chats", "With what Curlicue remembers about you, your settings and the test results"], engines: ["The engines", "Programs that Curlicue downloaded to run the models. They are of no use without it"] };
+  const body = h("div", { class: "leaving" }, h("p", { class: "muted" }, "Looking what is there…")), sheet = showSheet("Uninstall Curlicue", [body]);
+  let view; try { view = await get("uninstall"); } catch (error) { body.replaceChildren(h("p", {}, error.message)); return; }
+  if (!view.possible) { body.replaceChildren(h("p", {}, "This copy was not put here by the installer, so Curlicue leaves it alone. To remove it, delete its folder.")); return; }
+  if (view.key) { body.replaceChildren(h("p", {}, "The Copilot key of your keyboard still opens Curlicue. Switch that off in the settings first, or the key does nothing afterwards."), h("div", { class: "row" }, h("button", { onclick: settingsSheet }, "Back to the settings"))); return; }
+  const there = view.things.filter((t) => t.many), picked = new Set(there.filter((t) => t.id === "engines").map((t) => t.id));
+  const name = (t) => NAMES[t.id]?.[0] || "Models in another folder", about = (t) => NAMES[t.id]?.[1] || "Other programs may use this folder too";
+  function choose() {
+    body.replaceChildren(h("p", {}, "Curlicue itself goes. Tick what else you want to delete. What you leave stays where it is."),
+      ...there.map((t) => h("label", { class: "setting" }, h("div", {}, h("b", {}, name(t)), h("div", { class: "muted small" }, about(t)), h("div", { class: "faint small break" }, `${size(t.bytes)} in ${t.place}`)), h("input", { type: "checkbox", checked: picked.has(t.id), "data-thing": t.id, "aria-label": name(t), onchange: (e) => { if (e.target.checked) picked.add(t.id); else picked.delete(t.id); } }))),
+      ...(view.synced ? [h("p", { class: "muted small" }, "Your synced chats stay on your other computers.")] : []),
+      h("div", { class: "row" }, h("span", { class: "grow" }), h("button", { onclick: sheet.close }, "Keep Curlicue"), h("button", { class: "danger", onclick: sure }, "Go on…")));
+  }
+  function sure() {
+    const goes = there.filter((t) => picked.has(t.id)), stays = there.filter((t) => !picked.has(t.id)), list = (rows) => h("ul", {}, rows.map((t) => h("li", {}, `${name(t)}, ${size(t.bytes)}`, NAMES[t.id] ? "" : ` (${t.place})`)));
+    const go = h("button", { class: "danger", onclick: async () => { go.disabled = true; const done = await post("uninstall", { things: [...picked], sure: true }); if (done) body.replaceChildren(h("p", {}, "Curlicue closes now and removes itself. A small window tells you when it is done.")); else go.disabled = false; } }, icon("bin"), "Remove Curlicue");
+    body.replaceChildren(h("h3", {}, "Are you sure?"), h("p", {}, goes.length ? "This is deleted for good, and cannot be brought back:" : "Only the program is removed."), ...(goes.length ? [list(goes)] : []), h("p", {}, stays.length ? "This stays on your computer:" : "Nothing of yours stays on this computer."), ...(stays.length ? [list(stays)] : []),
+      h("div", { class: "row" }, h("span", { class: "grow" }), h("button", { onclick: choose }, "Back"), go));
+  }
+  choose();
 }
 
 /** What is known about a problem, to read, to shorten and to copy. */
