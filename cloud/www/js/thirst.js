@@ -1,4 +1,4 @@
-// The water that data centres use, as water that rises. The numbers are those of Berkeley Lab (2024), joined by straight lines. After 2028 nobody has a number: there the line only bends as much again as it did in 2023, and the small print says so.
+// The water that data centres use, as water that rises. The numbers are those of Berkeley Lab (2024), joined by straight lines. After 2028 nobody has a number: there the line only bends as much again as it did in 2023, for the look of it.
 const still = matchMedia("(prefers-reduced-motion: reduce)"), SEEN = [[2014, 21.2], [2023, 66]], HIGH = 124, TOP = 196, END = 2030.4, DAY = 3, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /** Millions of people who can live on it for a year, with 3 litres a day to drink and in food: the upper end of what the Sphere handbook gives for survival. */
 const people = (billions) => Math.floor(billions * 1000 / (DAY * 365));

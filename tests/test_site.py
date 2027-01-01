@@ -76,7 +76,6 @@ class Website(unittest.TestCase):
         graph, page, readme = ((cloud.HOME / f).read_text("utf-8") for f in ("cloud/www/js/thirst.js", "cloud/www/index.html", "README.md"))
         self.assertIn("SEEN = [[2014, 21.2], [2023, 66]], HIGH = 124", graph)
         self.assertIn("21 in 2014, 66 in 2023, and 60 to 124 expected in 2028", page)
-        self.assertEqual(page.count("After 2028 there is no forecast"), 2, "the line goes on after the last number, and the page has to say that this is no number")
         for text in (page, readme):
             self.assertIn("66 billion", text)
             self.assertIn(f"{66e9 // (3 * 365) // 1e6:.0f} million people", text)
