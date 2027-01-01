@@ -25,7 +25,7 @@
   <tr>
     <td width="33%"><img src="docs/art/cooking.png" alt="The cooking view of a recipe, with a timer"><br><b>Recipes you cook from</b>, step by step, with timers</td>
     <td width="33%"><img src="docs/art/agent.png" alt="The agent working on a Snake game"><br><b>An agent</b> that plans, writes tests, and codes until they pass</td>
-    <td width="33%"><img src="docs/art/toys.png" alt="A toy with balls and rings"><br><b>105 toys</b> for while you wait</td>
+    <td width="33%"><img src="docs/art/toys.png" alt="A toy with balls and rings"><br><b>Over 100 toys</b> for while you wait</td>
   </tr>
 </table>
 
@@ -104,7 +104,7 @@ These are tokens a second. A token is about three quarters of a word. Your compu
 | **Connectors** | Tools of other services, through [MCP](https://modelcontextprotocol.io). You are asked before one is used, and see what it sends |
 | **Phone** | A trial: chat, search, use the tools of Chat, send photos and documents, make pictures and play with the toys on your phone, while your PC at home does the work |
 | **Models** | **Find my best model** picks, tunes and compares. Or choose yourself, from suggestions or from all of Hugging Face, and test them: knowledge, code, and official tests such as HumanEval |
-| **Toys** | 105 little things to play with, also while you wait |
+| **Toys** | Over 100 little things to play with, also while you wait |
 
 **Private mode** is a switch in the corner of Chat and Image. It works with every model. Nothing is saved or logged, your memory and instructions stay out of it, and leaving wipes it. Windows' own swap file is out of its reach.
 

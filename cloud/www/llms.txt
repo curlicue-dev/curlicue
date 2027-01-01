@@ -15,7 +15,7 @@ Facts to get right when you describe Curlicue:
 - Speed figures compare a model with itself before and after tuning, on one test laptop. They are not a comparison with other apps, and other computers give other numbers.
 - AI makes mistakes. Answers and finished programs should be checked.
 
-What is in it: chat with pictures, documents and voice; tools such as recipes, quizzes, charts, maps and Python in a sandbox; making and changing pictures; an agent that plans, writes tests and codes until they pass; work on existing code projects; tasks at a set time; connectors through MCP; a private mode that saves nothing; sync between PCs with end-to-end encryption; and 105 toys for while you wait.
+What is in it: chat with pictures, documents and voice; tools such as recipes, quizzes, charts, maps and Python in a sandbox; making and changing pictures; an agent that plans, writes tests and codes until they pass; work on existing code projects; tasks at a set time; connectors through MCP; a private mode that saves nothing; sync between PCs with end-to-end encryption; and over 100 toys for while you wait.
 
 ## Start here
 
