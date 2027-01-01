@@ -6,7 +6,7 @@ import { count, phoneCame } from "./count.js";
 import { vault } from "./vault.js";
 export { Vault, Register } from "./vault.js";
 
-const PHONES = 6, BIGGEST = 1_000_000, FORGET = 90 * 24 * 3600 * 1000, NAME = "curlicue.v1";
+const PHONES = 50, BIGGEST = 1_000_000, FORGET = 90 * 24 * 3600 * 1000, NAME = "curlicue.v1";
 const hash = async (text) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 export default {
@@ -38,8 +38,8 @@ export class Room extends DurableObject {
       if (!known) await this.ctx.storage.put({ pass: mine, born: Date.now() });
       await this.ctx.storage.setAlarm(Date.now() + FORGET);
       for (const old of this.ctx.getWebSockets("pc")) old.close(4001, "Another copy took over");
-    } else if (this.ctx.getWebSockets("phone").length >= PHONES) return new Response("Too many phones.", { status: 429 });
-    else {
+    } else {
+      const all = this.ctx.getWebSockets("phone"); for (const old of all.slice(0, Math.max(0, all.length - PHONES + 1))) old.close(4002, "Newer pages took its place");      // nobody is turned away: pages that a phone forgot go first
       const { counts, keep } = phoneCame(Object.fromEntries(await this.ctx.storage.get(["born", "used"])));
       if (keep) await this.ctx.storage.put("used", keep);
       for (const what of counts) this.ctx.waitUntil(count(this.env, what));

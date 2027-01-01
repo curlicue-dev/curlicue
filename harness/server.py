@@ -473,8 +473,8 @@ class Handler(LocalHandler):
         self.server.phone.shut_door()
         return self.server.phone.view()
 
-    def post_phone_in(self, _):
-        self.server.phone.let_in()
+    def post_phone_in(self, d):
+        self.server.phone.let_in(str(d.get("id") or ""))
         return self.server.phone.view()
 
     def post_phone_away(self, _):

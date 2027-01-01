@@ -99,7 +99,7 @@ async function undo(id, label) {
 
 const MOMENTS = ["user", "plan_ready", "approved", "step_passed", "step_failed", "step_skipped", "attempt_failed", "replanned", "snapshot", "undo", "halt", "report"];
 export function timeline(view) {
-  const list = h("div", { class: "timeline" }), past = h("div", { hidden: true }), label = h("span", { class: "grow clip" }), slider = h("input", { type: "range", min: 0, max: 1000, value: 1000, "aria-label": "Scroll back through the job" });
+  const list = h("div", { class: "timeline" }), past = h("div", { class: "past", hidden: true }), label = h("span", { class: "grow clip" }), slider = h("input", { type: "range", min: 0, max: 1000, value: 1000, "aria-label": "Scroll back through the job" });
   const back = h("button", { class: "quiet", hidden: true, onclick: () => { slider.value = 1000; move(); } }, "Back to now");
   const pane = h("div", { class: "view" }, past, list);
   view.replaceChildren(h("div", { class: "files", vars: { "grid-template-columns": "1fr", "grid-template-rows": "minmax(0, 1fr) auto" } }, pane, h("div", { class: "scrub" }, h("div", { class: "row" }, label, back), h("div", { class: "rail" }, slider))));

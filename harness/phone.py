@@ -26,7 +26,8 @@ from harness.room import pictures_of
 
 FILE = config.DATA_DIR / "phone.json"
 NAME, LOOK, PING, POWER = "curlicue.v1", 0.2, 45, 5      # seconds: how often changes go out, when a silent line is asked, and how often the power is looked at
-MOST_PHONES = 6
+MOST_PHONES = 20                        # each has a line of its own to the server. This is only so that it stays a number
+KNOCK = 40                              # a page that waits says hello at least every 15 seconds. This long without one, and it has gone
 DOOR, CODE, MOVE = 150, 600, 120        # seconds: how long the code is good after the window asked for it last, how old one code gets, and how long a phone has to take its own key
 REST = 300                              # seconds that a page may be away before the PIN is asked for again
 OFTEN = {"send": (40, 600), "again": (40, 600), "make": (40, 600), "run": (40, 600), "find": (40, 600)}      # how many of these one phone may ask for in how many seconds
@@ -186,7 +187,7 @@ class Phone:
         self.lock, self.closing = threading.RLock(), threading.Event()
         self.boot, self.lines, self.thread, self.shown = secrets.token_hex(8), {}, None, None
         self.sent, self.dirty, self.ended = (None, 0), set(), False
-        self.until, self.born, self.asking, self.moved = 0.0, 0.0, None, {}      # the door: open until, how old its code is, who stands there, and {old key: what it became}
+        self.until, self.born, self.knocking, self.moved = 0.0, 0.0, {}, {}      # the door: open until, how old its code is, {page: who stands there}, and {(old key, page): what it became}
         self.saved = self._read()
 
     # ------------------------------------------------------------ on, off, and who may come
@@ -219,6 +220,22 @@ class Phone:
         return next((s for s in ("ready", "elsewhere", "connecting") if s in now), "offline")
 
     @property
+    def asking(self):
+        """The first one that waits, or None."""
+        return next(iter(self._waiting()), None)
+
+    def _waiting(self):
+        """Who stands at the door. One phone can open the page twice, in the preview of its camera and in its browser: what is not there any more does not count."""
+        with self.lock:
+            fresh = [k for k in self.knocking.values() if time.monotonic() - k["heard"] < KNOCK and not k["line"].gone]
+            for line in {id(k["line"]): k["line"] for k in fresh}.values():
+                here = sorted((k for k in fresh if k["line"] is line), key=lambda k: -k["heard"])
+                for k in here[line.pages:]:
+                    fresh.remove(k)
+            self.knocking = {k["page"]: k for k in fresh}
+            return fresh
+
+    @property
     def phones(self):
         return sum(line.pages > 0 for line in list(self.lines.values()))
 
@@ -228,7 +245,8 @@ class Phone:
             lines, room = self.lines, len(self.saved["phones"]) < MOST_PHONES
             rows = [{"sign": lock.part(lock.from_letters(p["key"]), "curlicue room").hex()[:12], "name": p["name"], "seen": p["seen"], "here": bool(p["key"] in lines and lines[p["key"]].pages), "pin": "pin" in p} for p in self.saved["phones"]]
             return {"possible": bool(self.server), "on": self.saved["on"], "state": self.state, "phones": self.phones, "awake": self.saved["awake"], "list": rows,
-                    "link": f"{self.server}/#k={self.saved['key']}" if self.saved["on"] and room and self._open() else "", "asking": {"name": self.asking["name"]} if self.asking else None}
+                    "link": f"{self.server}/#k={self.saved['key']}" if self.saved["on"] and room and self._open() else "", "full": not room,
+                    "asking": [{"id": k["page"], "name": k["name"], "number": k["number"]} for k in self._waiting()]}
 
     def show(self):
         """Tells the window, when something is different."""
@@ -252,7 +270,7 @@ class Phone:
     def fresh_link(self):
         """Another code for the next phone. The one that was shown is good for nothing any more. Phones that are in stay in."""
         with self.lock:
-            self.asking, self.born = None, time.monotonic()
+            self.knocking, self.born = {}, time.monotonic()
             self._keep(key=lock.letters(os.urandom(32)))
         self.watch()
 
@@ -273,28 +291,36 @@ class Phone:
         self.until = 0.0
         self.turn_away() if self.asking else self.watch()
 
-    def let_in(self):
-        """Somebody at this PC said yes. The phone gets a key that was never on a screen."""
+    def let_in(self, page=""):
+        """Somebody at this PC said yes. The phone gets a key that was never on a screen, and that no other one with the same code can read."""
         with self.lock:
-            one = self.asking
-            if not one or one["line"].pages < 1:
-                self.asking = None
+            waiting = self._waiting()
+            one = next((k for k in waiting if k["page"] == page), None) if page else waiting[0] if len(waiting) == 1 else None
+            if not one and waiting and not page:
+                raise CommandError("More than one phone is waiting. Choose the one with the number that your phone shows.")
+            if not one:
                 self.show()
                 raise CommandError("That phone has gone. Point its camera at the code once more.")
-            if one["line"].pages > 1:
-                raise CommandError("More than one phone has this code open. Press New code, and show it to one phone only.")
+            if not one["pub"] and one["line"].pages > 1:         # a page from before, which cannot be told alone
+                raise CommandError("Close the page on the phone, and point its camera at the code once more.")
+            if len(self.saved["phones"]) >= MOST_PHONES:
+                raise CommandError(f"{MOST_PHONES} phones are in. Remove one first.")
             names, key = [p["name"] for p in self.saved["phones"]], lock.letters(os.urandom(32))
             name = next(n for n in (one["name"], *(f"{one['name']} {k}" for k in range(2, 99))) if n not in names)
-            self.moved = {one["line"].key: {"key": key, "page": one["page"], "until": time.monotonic() + MOVE}}
-            self.asking, self.born = None, time.monotonic()
+            del self.knocking[one["page"]]                       # the others may still be let in
+            self.moved = {k: m for k, m in self.moved.items() if time.monotonic() < m["until"]}
+            self.moved[one["line"].key, one["page"]] = {"key": key, "pub": one["pub"], "until": time.monotonic() + MOVE}
+            self.born = time.monotonic()
             self._keep(phones=[*self.saved["phones"], {"key": key, "name": name, "seen": time.time(), "push": ""}], key=lock.letters(os.urandom(32)))
         self.watch()
-        one["line"].say("moved", phone=one["page"], key=key)
+        self._hand_over(one["line"], one["page"], key, one["pub"])
+
+    def _hand_over(self, line, page, key, pub):
+        line.say("moved", phone=page, **(lock.seal(pub, lock.from_letters(key)) if pub else {"key": key}))
 
     def turn_away(self):
-        one = self.asking
-        if one:
-            one["line"].say("removed", refused=True)
+        for one in self._waiting():
+            one["line"].say("removed", phone=one["page"], refused=True)
         self.fresh_link()
 
     def remove(self, sign):
@@ -316,18 +342,27 @@ class Phone:
                 if time.time() - known["seen"] > 60:
                     known["seen"] = time.time()
                     self._keep()
-                if old := [k for k, m in self.moved.items() if m["key"] == line.key]:      # it has its own key now: the one of the code is good for nothing
+                if old := [k for k, m in self.moved.items() if m["key"] == line.key]:      # it has its own key now
                     del self.moved[old[0]]
                     threading.Thread(target=self.watch, daemon=True).start()
                 return True
             page = str(d.get("phone", ""))[:32]
-            if moved := self.moved.get(line.key):                # it was let in, and did not hear it
-                if moved["page"] == page and line.pages == 1:
-                    line.say("moved", phone=page, key=moved["key"])
+            if moved := self.moved.get((line.key, page)):        # it was let in, and did not hear it
+                if moved["pub"] or line.pages == 1:
+                    self._hand_over(line, page, moved["key"], moved["pub"])
                 return False
-            if line.key != self.saved["key"] or not self._open():      # the code was changed at this moment
+            waits = self.knocking.get(page)
+            if not (waits and waits["line"] is line) and (line.key != self.saved["key"] or not self._open()):      # the code was changed at this moment
                 return False
-            self.asking = {"line": line, "page": page, "name": re.sub(r"[^\w .-]", "", str(d.get("device", ""))).strip()[:24] or "Phone"}
+            if waits:                                            # its half of the key stays the first one that it showed
+                waits["heard"] = time.monotonic()
+            else:
+                pub = lock.from_letters(str(d.get("pub") or "")[:100])
+                if pub and (len(pub) != 65 or pub[0] != 4):
+                    return False
+                if len(self.knocking) >= 2 * MOST_PHONES:
+                    return False
+                self.knocking[page] = {"line": line, "page": page, "pub": pub, "number": lock.number(pub) if pub else "", "heard": time.monotonic(), "name": re.sub(r"[^\w .-]", "", str(d.get("device", ""))).strip()[:24] or "Phone"}
         line.say("wait", phone=page)
         self.show()
         return False
@@ -379,9 +414,10 @@ class Phone:
             wanted = [] if not self.saved["on"] or not self.server or self.closing.is_set() else [p["key"] for p in self.saved["phones"]]
             if self.saved["on"] and self.server and not self.closing.is_set():
                 wanted += [self.saved["key"]] if self._open() and len(wanted) < MOST_PHONES else []
-                wanted += [key for key, m in self.moved.items() if time.monotonic() < m["until"]]
-            if self.asking and self.asking["line"].key not in wanted:
-                self.asking = None
+                wanted += [key for (key, _), m in self.moved.items() if time.monotonic() < m["until"]]
+                wanted += [k["line"].key for k in self._waiting()]
+            wanted = list(dict.fromkeys(wanted))
+            self.knocking = {page: k for page, k in self.knocking.items() if k["line"].key in wanted}
             out = [self.lines.pop(key) for key in list(self.lines) if key not in wanted]
             for key in wanted:
                 if key not in self.lines:

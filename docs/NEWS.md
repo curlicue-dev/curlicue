@@ -14,6 +14,8 @@ The newest version comes first. Curlicue shows this after an update, and under S
 ### Better
 
 - **The model menu in Chat is shorter**: the speed and the size, and nothing else.
+- **Letting in an iPhone works again.** The preview of its camera counted as a second phone. Now several can wait at once, each with its own number, and up to 20 can stay in. Each gets a key that no other phone can read.
+- **Zoom in the agent's plan**: turn the wheel to zoom in on a step, and pull the plan to move it.
 - **The agent uses the models you chose, and no others.** A model that you give Code under Models now writes the agent's code too, and one that you give Chat plans for it. Before, an older model could still step in.
 - **Models in Chat make up less.** They are told to say "I don't know" instead of inventing a name or a date. In our test with a small model, confident wrong answers fell from 12 to 3 of 41. They still happen: check what matters.
 - **The numbers behind a searched answer, such as 1 or 2, are now links** to the page that it came from.

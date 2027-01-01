@@ -60,16 +60,28 @@ function told(data) {
   let d; try { d = JSON.parse(data); } catch { return; }
   if (typeof d.pc === "boolean") { const back = d.pc && !state.pc; state.pc = d.pc; if (back) greet(); draw(); }
 }
+/** A key pair of this page alone. The PC locks the new key with it, so that nobody else who saw the code can read it. */
+let half = null, sign = "";
+async function pair() {
+  if (!half) { const made = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]); half ||= { own: made.privateKey, pub: new Uint8Array(await crypto.subtle.exportKey("raw", made.publicKey)) }; }
+  const sum = new DataView(await crypto.subtle.digest("SHA-256", half.pub)); sign = String(sum.getUint32(0) % 10000).padStart(4, "0"); return half;
+}
+async function unseal(d) {
+  const them = await crypto.subtle.importKey("raw", bytes(d.pub), { name: "ECDH", namedCurve: "P-256" }, false, []), base = await crypto.subtle.importKey("raw", await crypto.subtle.deriveBits({ name: "ECDH", public: them }, half.own, 256), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const key = await crypto.subtle.importKey("raw", await crypto.subtle.sign("HMAC", base, text.encode("curlicue for this page alone")), "AES-GCM", false, ["decrypt"]), all = bytes(d.sealed);
+  return letters(new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: all.slice(0, 12) }, key, all.slice(12))));
+}
 /** Says hello until the PC answers. One alone can get lost, when the PC is just making its own line anew: the server says all the while that it is there. */
 let greeting = null;
-function greet(wait = 2000) { clearTimeout(greeting); heard = 0; say("hello", { device }); greeting = setTimeout(() => { if (state.pc && socket?.readyState === 1) greet(Math.min(15000, wait * 1.6)); }, wait); }
+function greet(wait = 2000) { clearTimeout(greeting); heard = 0; pair().then((p) => say("hello", { device, pub: letters(p.pub) })).catch(() => say("hello", { device })); greeting = setTimeout(() => { if (state.pc && socket?.readyState === 1) greet(Math.min(15000, wait * 1.6)); }, wait); }
 async function open(data) {
   const all = new Uint8Array(data); let d;
   try { d = JSON.parse(words.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: all.slice(0, 12) }, keys.into, all.slice(12)))); } catch { return; }      // not from the own PC
   if (d.phone && d.phone !== me) return;
   if (d.t === "wait") { knocks = true; draw(); return; }
   if (d.t === "moved") {                                           // it is in, and gets a key that was never on a screen
-    secret = d.key; hold(secret); keys = null; boot = ""; heard = 0; knocks = false; clearTimeout(greeting); const was = socket; socket = null; was.onclose = null; was.close(); state.line = false; state.pc = null; tries = 0; draw(); connect(); return;
+    let key = d.key; if (d.sealed) try { key = await unseal(d); } catch { return; }
+    secret = key; hold(secret); keys = null; boot = ""; heard = 0; knocks = false; clearTimeout(greeting); const was = socket; socket = null; was.onclose = null; was.close(); state.line = false; state.pc = null; tries = 0; draw(); connect(); return;
   }
   if (d.t === "removed") {                                         // the PC wants this phone no more: the key goes, and the address with it
     secret = null; removed = d.refused ? "Your PC did not let this phone in" : "This phone was removed"; knocks = false; clearTimeout(greeting); pin.open(); state.talks = state.chat = null; state.id = null; state.list = true; state.room = "chats"; looks.clear(); try { localStorage.removeItem("key"); } catch { /* it was not kept */ }
@@ -100,7 +112,8 @@ function hide() { state.talks = state.chat = null; state.work = []; shown = ""; 
 setInterval(() => { if (document.hidden || !socket || socket.readyState !== 1) return; if (Date.now() - alive > 50000) { socket.close(); return; } if (Date.now() - alive > 25000) socket.send("ping"); }, 5000);
 const again = () => { if (document.hidden || !secret) return; if (!socket || socket.readyState > 1) { tries = 0; connect(); } else if (socket.readyState === 1) { socket.send("ping"); const asked = Date.now(), was = socket; setTimeout(() => { if (was === socket && alive < asked) { was.onclose = null; was.close(); socket = null; state.line = false; connect(); } }, 2500); } };
 let left = 0;
-document.addEventListener("visibilitychange", () => { if (document.hidden) left = Date.now(); else if (pin.on && !pin.locked && Date.now() - left > 300000) { hide(); pin.ask({ wait: true }); draw(); } if (boot) say(document.hidden ? "away" : "back"); again(); }); addEventListener("online", again); addEventListener("pageshow", again);
+document.addEventListener("visibilitychange", () => { if (document.hidden && !boot && socket) { const was = socket; socket = null; was.onclose = null; was.close(); state.line = false; state.pc = null; knocks = false; clearTimeout(greeting); }      // a page that waits behind another one, as the preview of a camera does, must not count as a second phone
+  if (document.hidden) left = Date.now(); else if (pin.on && !pin.locked && Date.now() - left > 300000) { hide(); pin.ask({ wait: true }); draw(); } if (boot) say(document.hidden ? "away" : "back"); again(); }); addEventListener("online", again); addEventListener("pageshow", again);
 
 // ---------------------------------------------------------------- what is seen
 let pictures = [], sent = null; const looks = new Map();             // pictures to send, those just sent, and those that are shown
@@ -217,7 +230,7 @@ function draw() {
   if (lost || state.list || !state.chat || key !== shown) {
     const before = state.list ? main.scrollTop : 0;
     if (lost === "pin") { const page = pin.page(); if (main.firstChild !== page) main.replaceChildren(page); }
-    else if (lost) main.replaceChildren(lost === "knock" ? middle("Almost in", h("p", {}, "Press “Let it in” on your PC. Curlicue asks there, on the page with the code.")) : lost === "link" ? middle(removed || (secret ? "This link has ended" : "Hello"), h("p", {}, "On your PC, open Curlicue, then Settings, Phone. Point the camera of this phone at the code there.")) : lost === "off" ? middle("Your PC is off", h("p", {}, "Turn it on and open Curlicue. This page connects by itself.")) : shown === key ? main.firstChild : middle("One moment", h("p", {}, "Looking for your PC.")));
+    else if (lost) main.replaceChildren(lost === "knock" ? middle("Almost in", h("p", {}, "Press “Let it in” on your PC. Curlicue asks there, on the page with the code."), sign && h("p", { class: "faint" }, `If it shows more than one phone, this one is ${sign}.`)) : lost === "link" ? middle(removed || (secret ? "This link has ended" : "Hello"), h("p", {}, "On your PC, open Curlicue, then Settings, Phone. Point the camera of this phone at the code there.")) : lost === "off" ? middle("Your PC is off", h("p", {}, "Turn it on and open Curlicue. This page connects by itself.")) : shown === key ? main.firstChild : middle("One moment", h("p", {}, "Looking for your PC.")));
     else if (play) { const page = toys(); if (main.firstChild !== page) main.replaceChildren(page); }
     else if (own) { const page = paint.page(); if (main.firstChild !== page) main.replaceChildren(page); }
     else if (state.list) { main.replaceChildren(atWork(), state.talks.length ? h("div", { class: "talks" }, state.talks.map((t) => h("button", { onclick: () => show(t.id) }, h("b", {}, t.title || "Chat"), h("span", {}, t.state === "running" ? "Answering…" : t.state === "queued" ? "Waiting" : when(t.updated))))) : middle("No chats yet", h("button", { class: "main", onclick: () => show("") }, icon("plus"), "New chat"))); main.scrollTop = before; }

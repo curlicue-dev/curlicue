@@ -1,5 +1,6 @@
 /* The map, model stage, gauges, activity, files, gallery and timeline */
 .map { position: relative; min-width: 100%; min-height: 100%; background-image: radial-gradient(var(--line-soft) 1px, transparent 1px); background-size: 22px 22px; }
+.past { overflow: auto; } .view:has(> .map), .past { cursor: grab; position: relative; } .pulled, .pulled .node { cursor: grabbing; user-select: none; } .map-whole { position: sticky; left: 14px; bottom: 14px; z-index: 3; margin: -46px 0 0 14px; }
 .map svg.edges { position: absolute; inset: 0; pointer-events: none; }
 .edges path { fill: none; stroke: var(--line); stroke-width: 2; transition: stroke .4s; }
 .edges path.done { stroke: var(--good); opacity: .65; }

@@ -50,9 +50,9 @@ class Picks(unittest.TestCase):
             best = {"chat": a, "code": b, "quick": b}
             case.finder.saved = {"state": "done", "goal": "code", "models": [{}, {}]}
             with mock.patch.object(case.finder, "view", lambda: {"chosen": best}):
-                self.assertEqual(case.finder.picks(), [{"jobs": ["Chat"], "key": a}, {"jobs": ["Code", "Speed"], "key": b}])
+                self.assertEqual(case.finder.picks(), [{"jobs": ["Chat"], "key": a, "mine": []}, {"jobs": ["Code", "Speed"], "key": b, "mine": []}])
                 case.finder.saved["goal"] = "all"                # nobody asked for code
-                self.assertEqual(case.finder.picks(), [{"jobs": ["Chat"], "key": a}, {"jobs": ["Speed"], "key": b}])
+                self.assertEqual(case.finder.picks(), [{"jobs": ["Chat"], "key": a, "mine": []}, {"jobs": ["Speed"], "key": b, "mine": []}])
                 case.finder.forget()
             self.assertEqual([p["key"] for p in case.finder.picks()], [a, b])      # the choice outlives the comparison
         finally:

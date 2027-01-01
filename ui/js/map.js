@@ -42,10 +42,36 @@ export function statesAt(time) {
 
 export function map(view) {
   const edges = svg("svg", { class: "edges" }), field = h("div", { class: "map" }, edges), nodes = new Map();
-  let focused = null;
-  view.replaceChildren(field);
+  let focused = null, by = 1, fits = 1, drawn = 1;                         // by: how much the user made it bigger. drawn: with what fits by itself (fits)
+  const whole = h("button", { class: "small map-whole", hidden: true, title: "The size that it had by itself", onclick: () => closer(1 / by) }, "Normal size");
+  view.replaceChildren(field, whole);
+  view.addEventListener("wheel", (event) => {
+    if (!field.isConnected || event.shiftKey) return;            // with Shift it scrolls, as everywhere else
+    event.preventDefault();
+    closer(Math.exp(-Math.max(-120, Math.min(120, event.deltaY * (event.deltaMode ? 30 : 1))) * 0.0018), event.clientX, event.clientY);
+  }, { passive: false });
+  let held = null;                                               // the wheel makes it bigger, so the map is moved by pulling it
+  view.addEventListener("pointerdown", (event) => { if (field.isConnected && event.button === 0 && event.pointerType !== "touch" && event.target.closest(".map")) held = { x: event.clientX, y: event.clientY, left: view.scrollLeft, top: view.scrollTop, moved: false }; });
+  view.addEventListener("pointermove", (event) => {
+    if (!held) return;
+    if (!(event.buttons & 1)) { held = null; view.classList.remove("pulled"); return; }
+    const x = event.clientX - held.x, y = event.clientY - held.y;
+    if (!held.moved && Math.hypot(x, y) < 5) return;
+    held.moved = true; view.classList.add("pulled"); view.scrollLeft = held.left - x; view.scrollTop = held.top - y;
+  });
+  view.addEventListener("pointerup", () => { const pulled = held?.moved; held = null; view.classList.remove("pulled"); if (pulled) { const stop = (event) => { event.stopPropagation(); event.preventDefault(); }; view.addEventListener("click", stop, { capture: true, once: true }); setTimeout(() => view.removeEventListener("click", stop, { capture: true })); } });
   let size = "";                                                 // the map is laid out again when its place changes
   new ResizeObserver((_, watcher) => { if (!field.isConnected) return watcher.disconnect(); const now = `${view.clientWidth} ${view.clientHeight}`; if (now !== size) { size = now; render(); } }).observe(view);
+
+  /** Bigger or smaller, and what lies under the mouse stays there. */
+  function closer(times, mx, my) {
+    const box = view.getBoundingClientRect(), before = field.getBoundingClientRect(), was = drawn;
+    mx ??= box.left + box.width / 2; my ??= box.top + box.height / 2;
+    by = Math.max(0.4, Math.min(3, by * times)); if (Math.abs(by - 1) < 0.02) by = 1;
+    drawn = fits * by; field.style.zoom = drawn; whole.hidden = by === 1;
+    const after = field.getBoundingClientRect(), grown = drawn / was;
+    view.scrollLeft += after.left + (mx - before.left) * grown - mx; view.scrollTop += after.top + (my - before.top) * grown - my;
+  }
 
   render();
   return render;
@@ -104,7 +130,7 @@ export function map(view) {
     }
     field.style.width = `${wide}px`;
     field.style.height = `${height - 2}px`;
-    field.style.zoom = zoom;
+    fits = zoom; drawn = zoom * by; field.style.zoom = drawn;
     edges.setAttribute("width", wide);
     edges.setAttribute("height", height - 2);
 

@@ -114,6 +114,30 @@ class Waiting(unittest.TestCase):
             self.assertTrue(until("run.querySelector('pre')?.textContent === 'Who? Bo\\nHi Bo\\n' && !run.querySelector('input') && run.innerText.includes('Done in')"))
             self.js("run.remove()")
 
+    def test_the_wheel_makes_the_plan_bigger(self):
+        """What lies under the mouse stays there, pulling moves it, and a pull is not a click."""
+        self.tab.open(self.centre.launch_address())
+        self.tab.pump(1.2)
+        found = json.loads(self.js("""(async () => { const [{ map }, { state }] = await Promise.all([import('/js/map.js'), import('/js/state.js')]);
+          const step = (i) => ({ id: `s${i}`, parent: null, role: 'code', test: 'none', state: 'queued', depends: i ? [`s${i - 1}`] : [], title: `Step ${i}`, attempts: 0 });
+          state.steps = Array.from({ length: 9 }, (_, i) => step(i)); state.job = { state: 'paused' }; state.events ||= [];
+          const view = document.createElement('div'); view.className = 'view'; view.style.cssText = 'position:fixed;left:0;top:0;width:700px;height:500px;z-index:99;background:#111'; document.body.append(view); map(view);
+          const node = [...view.querySelectorAll('.node')][3], at = () => { const r = node.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width]; }, wait = () => new Promise((r) => setTimeout(r, 60));
+          await wait(); view.scrollTop = 200; const [x, y, w] = at();
+          const wheel = (by, more) => { const e = new WheelEvent('wheel', { deltaY: by, clientX: x, clientY: y, bubbles: true, cancelable: true, ...more }); node.dispatchEvent(e); return e.defaultPrevented; };
+          const took = [wheel(-120), wheel(-120), wheel(-120)], left = wheel(-120, { shiftKey: true }), big = at(), button = !view.querySelector('.map-whole').hidden;
+          let clicks = 0; node.addEventListener('click', () => clicks++); const point = (kind, px, py, buttons) => node.dispatchEvent(new PointerEvent(kind, { clientX: px, clientY: py, button: 0, buttons, bubbles: true, pointerType: 'mouse' })), was = view.scrollTop;
+          point('pointerdown', x, y, 1); point('pointermove', x, y - 60, 1); point('pointerup', x, y - 60, 0); node.click(); const pulled = view.scrollTop - was; await wait(); const before = clicks; SHOT
+          for (let i = 0; i < 40; i++) wheel(120); const small = at()[2]; view.querySelector('.map-whole').click(); const again = at()[2], hidden = view.querySelector('.map-whole').hidden; if (!window.keepMap) view.remove();
+          return JSON.stringify({ took, left, off: [big[0] - x, big[1] - y], w, big: big[2], button, pulled, before, small, again, hidden }); })()""".replace("SHOT", ""), 30))
+        self.assertEqual((found["took"], found["left"], found["button"], found["hidden"]), ([True] * 3, False, True, True))
+        self.assertGreater(found["big"], found["w"] * 1.6)
+        self.assertLess(max(map(abs, found["off"])), 3, found)
+        self.assertAlmostEqual(found["pulled"], 60, delta=2)
+        self.assertEqual(found["before"], 0)
+        self.assertLess(found["small"], found["w"] * 0.5)
+        self.assertAlmostEqual(found["again"], found["w"], delta=1)
+
     def test_models_for_one_job_and_as_the_usual_ones(self):
         some = next(iter(config.MODELS.values()))
         models = {k: replace(some, key=k, name=n, trial=False, path=Path(__file__), about="Good at many things") for k, n in (("big", "Big Planner 30B"), ("quick", "Quick Coder 12B"), ("other", "Other One 20B"))}

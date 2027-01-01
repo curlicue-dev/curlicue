@@ -674,11 +674,14 @@ class WhatAPhoneMayDo(Base):
         self.assertEqual(add(times(e * w % N, G), times(rr * w % N, (number(q[1:33]), number(q[33:]))))[0] % N, rr)
         self.assertEqual((q[0], len(q), len(s_)), (4, 65, 64))
 
-    def test_no_more_than_six(self):
+    @mock.patch.object(phones, "MOST_PHONES", 6)
+    def test_no_more_than_there_are_places(self):
         self.ready()
         for _ in range(phones.MOST_PHONES):
             self.pocket(self.last_link())
-        self.assertEqual((len(self.phone.view()["list"]), self.phone.view()["link"], len(self.phone.lines)), (6, "", 6))
+        view = self.phone.view()
+        self.assertEqual((len(view["list"]), view["link"], view["full"]), (phones.MOST_PHONES, "", True))
+        self.assertTrue(self.until(lambda: len(self.phone.lines) == phones.MOST_PHONES))
         self.phone.remove(self.phone.view()["list"][3]["sign"])
         self.assertTrue(self.phone.view()["link"])
         self.pocket(self.last_link())
@@ -711,10 +714,10 @@ class WhatAPhoneMayDo(Base):
 
 class BreakingIn(Base):
     """What somebody could try who has seen the code, or has the phone in the hand."""
-    def knock(self, link):
+    def knock(self, link, **more):
         p = Pocket(self.server, link)
         self.addCleanup(p.wire.close)
-        p.say("hello", device="Evil")
+        p.say("hello", device="Evil", **more)
         return p
 
     def test_nobody_is_in_before_the_pc_says_yes(self):
@@ -727,10 +730,10 @@ class BreakingIn(Base):
         self.assertIsNone(p.hear("state", "chat", "sent", "pictures", "problem", "answer", "live", "work", seconds=1.2))
         self.talk.send("The owner writes", "good")                # nor does it overhear anything
         self.assertIsNone(p.hear("state", "chat", "live", "work", seconds=0.8))
-        self.assertEqual((self.phone.view()["asking"], self.phone.view()["list"], len(self.talk.all)), ({"name": "Evil"}, [], 3))
+        self.assertEqual(([a["name"] for a in self.phone.view()["asking"]], self.phone.view()["list"], len(self.talk.all)), (["Evil"], [], 3))
         self.phone.turn_away()
         self.assertTrue(p.hear("removed")["refused"])
-        self.assertEqual((self.phone.view()["asking"], self.phone.saved["phones"]), (None, []))
+        self.assertEqual((self.phone.view()["asking"], self.phone.saved["phones"]), ([], []))
 
     def test_a_photo_of_the_code_is_worth_nothing(self):
         link = self.ready()
@@ -750,9 +753,46 @@ class BreakingIn(Base):
         link = self.ready()
         one, two = self.knock(link), self.knock(link)
         self.assertTrue(self.until(lambda: self.phone.asking and self.phone.asking["line"].pages == 2))
+        self.assertTrue(self.until(lambda: len(self.phone.view()["asking"]) == 2))
         self.assertRaisesRegex(CommandError, "More than one phone", self.phone.let_in)
+        self.assertRaisesRegex(CommandError, "once more", self.phone.let_in, one.name)      # these two show no key of their own, so each could read what the other one gets
         self.assertIsNone(one.hear("moved", "state", seconds=0.4) or two.hear("moved", "state", seconds=0.4))
         self.assertEqual(self.phone.saved["phones"], [])
+
+    def test_several_come_in_with_one_code_and_none_can_read_the_key_of_another(self):
+        self.strict = True
+        link, halves = self.ready(), [lock.Half(), lock.Half(), lock.Half()]
+        mine, other, late = [self.knock(link, pub=lock.letters(half.public)) for half in halves]
+        self.assertTrue(self.until(lambda: len(self.phone.view()["asking"]) == 3))
+        self.assertEqual({a["id"]: a["number"] for a in self.phone.view()["asking"]}[mine.name], lock.number(halves[0].public))
+        other.n += 1                                             # somebody who knows the code cannot put his own half in the place of mine
+        other.wire.send(other.out.close(json.dumps({"t": "hello", "phone": mine.name, "boot": "", "n": 1, "device": "x", "pub": lock.letters(halves[1].public)}).encode()))
+        self.assertFalse(self.until(lambda: self.phone.knocking[mine.name]["pub"] != halves[0].public, 0.4))
+        self.phone.let_in(mine.name)
+        got, seen = mine.hear("moved"), other.hear("moved")      # both hear it
+        read = lambda half, d: lock.Lock(half.agree(lock.from_letters(d["pub"]))).open(lock.from_letters(d["sealed"]))
+        key = lock.letters(read(halves[0], got))
+        self.assertEqual((got["phone"], "key" in got, key), (mine.name, False, self.phone.saved["phones"][0]["key"]))
+        with self.assertRaises(lock.Broken):
+            read(halves[1], seen)
+        self.assertEqual(self.again(key).hear("state")["talks"][0]["title"], "Dinner")
+        self.phone.let_in(late.name)                             # the next one, with the same code
+        while (d := late.hear("moved")) and d["phone"] != late.name:      # it heard the one for the first phone too
+            pass
+        self.assertTrue(read(halves[2], d))
+        self.assertEqual(len(self.phone.saved["phones"]), 2)
+
+    def test_the_preview_of_a_camera_is_not_a_second_phone(self):
+        self.strict = True
+        link, half = self.ready(), lock.Half()
+        preview = self.knock(link, pub=lock.letters(lock.Half().public))
+        self.assertTrue(preview.hear("wait"))
+        real = self.knock(link, pub=lock.letters(half.public))
+        self.assertTrue(real.hear("wait"))
+        preview.wire.close()
+        self.assertTrue(self.until(lambda: [a["id"] for a in self.phone.view()["asking"]] == [real.name]))
+        self.phone.let_in()
+        self.assertEqual(real.hear("moved")["phone"], real.name)
 
     def test_the_code_ends_with_the_page(self):
         with mock.patch.object(phones, "DOOR", 0.6):
@@ -775,7 +815,7 @@ class BreakingIn(Base):
         key = p.hear("moved")["key"]
         p.say("hello", device="Evil")
         self.assertEqual(p.hear("moved")["key"], key)
-        other = Pocket(self.server, f"x#k={next(iter(self.phone.moved))}")      # another one with the code does not get it
+        other = Pocket(self.server, f"x#k={next(iter(self.phone.moved))[0]}")      # another one with the code does not get it
         self.addCleanup(other.wire.close)
         other.say("hello")
         self.assertIsNone(other.hear("moved", seconds=0.5))
@@ -1261,7 +1301,7 @@ class ThePage(Base):
             tab.open(link)
             says("Almost in")
             shot("knock")
-            self.assertEqual(self.phone.view()["asking"], {"name": "Browser"})
+            self.assertEqual([a["name"] for a in self.phone.view()["asking"]], ["Browser"])
             self.phone.let_in()
             wait("document.querySelectorAll('.talks button').length === 1")
             self.assertEqual(tab.evaluate("[location.hash, localStorage.getItem('key').length]", 20), ["", 43], "the key is out of sight")
