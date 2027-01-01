@@ -296,6 +296,17 @@ class ClearPage(SandboxTest):
         self.assertNotIn("There is no", two)
         self.assertEqual([bool(INVENTED.search(e)) for e in (one, two, three)], [True, False, False], "in the test itself it is the test that is wrong")
 
+    def test_a_pie_with_one_part_that_shows_nothing_is_noticed(self):
+        page = """<!DOCTYPE html><form id="f"><label>What <input id="w"></label><button>Add</button></form><div id="chart"></div><script>
+          const all = []; f.onsubmit = (e) => { e.preventDefault(); all.push(w.value); w.value = ''; let at = 0; const spot = (v) => [100 + 90 * Math.cos(v * 2 * Math.PI), 100 + 90 * Math.sin(v * 2 * Math.PI)].map((n) => n.toFixed(4));
+            chart.innerHTML = '<svg width="200" height="200">' + (WHOLE && all.length === 1 ? '<circle cx="100" cy="100" r="90"/>' : all.map(() => { const a = spot(at), b = spot(at += 1 / all.length); return `<path d="M${a}A90 90 0 0 1 ${b}"/>`; }).join('')) + '</svg>'; };</script>"""
+        for whole, found in (("false", 1), ("true", 0)):
+            self.space.write("index.html", page.replace("WHOLE", whole))
+            said = [u for u in open_page(self.space, keys=("x",), wait=0.2, explore=True).unclear if "shows nothing" in u]
+            self.assertEqual(len(said), found)
+            if found:
+                self.assertIn("After the first entry, the drawing in #chart shows nothing", said[0])
+
     def test_page_means_the_page_that_is_open(self):
         self.space.write("index.html", "<!DOCTYPE html><p id='a'>7</p><script>function start() {}</script>")
         code = "// page: index.html\ntest('one', () => { assertEqual(page.document.getElementById('a').textContent, '7'); });\ntest('two', async () => { const page = await reopen(); assertEqual(page.document.getElementById('a').textContent, '7'); });\n"

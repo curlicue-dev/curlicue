@@ -494,6 +494,10 @@ COVERED = r"""(() => { const out = [], name = (e) => { for (let n = e; n && n !=
     if (all && (middle || bad / all >= 0.3)) { const who = [...over].sort((a, b) => b[1] - a[1])[0][0], what = e.tagName === 'BUTTON' || e.tagName === 'A' ? `“${(e.innerText || e.getAttribute('aria-label') || name(e)).trim().slice(0, 40)}”` : name(e); out.push(`${who} lies over ${what} and takes its clicks (${Math.round(100 * bad / all)}% of it is covered)`); }
   }
   scrollTo({ left: sx, top: sy, behavior: 'instant' }); return out; })()"""
+# FOUND: a pie with a single part was an arc that ended where it began, so the first thing that every user of the page saw was an empty place
+BLANK = r"""(() => [...document.querySelectorAll('svg')].filter((s) => { const r = s.getBoundingClientRect(); if (r.width < 60 || r.height < 60 || !s.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+  const drawn = [...s.querySelectorAll('path, circle, rect, line, polyline, polygon, ellipse, image, use, text')].filter((e) => !e.closest('defs, clipPath, mask, symbol')); if (!drawn.length) return false;
+  return drawn.every((e) => { const b = e.getBBox(); return b.width < 1 && b.height < 1; }); }).slice(0, 2).map((s) => { for (let n = s; n && n !== document.body; n = n.parentElement) if (n.id) return '#' + n.id; return 'an svg'; }))()"""
 MEND_COVERED = "Give what lies on top its own room: no fixed height that its content is bigger than, and no position: absolute or negative margin there."
 ON_A_PHONE = r"""(() => { const wide = innerWidth + 4; if (document.documentElement.scrollWidth <= wide || getComputedStyle(document.documentElement).overflowX === 'hidden') return '';
   const inside = (e) => { for (let n = e.parentElement; n && n !== document.body; n = n.parentElement) if (getComputedStyle(n).overflowX !== 'visible') return true; return false; };
@@ -525,10 +529,11 @@ def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screen
                     tab.press(name)
                 tab.pump(0.1)
                 result.errors = [e if e in early else f"{e} (after pressing an arrow key before the game was started)" for e in result.errors]
-            filled = []
+            filled, blank = [], []
             while explore and not game and len(filled) < 3 and (did := tab.evaluate(f"({FILLER.read_text('utf-8')})({len(filled)})")):      # an empty list or chart shows nothing of what was made
                 filled.append(did)
                 tab.pump(0.4)
+                blank += [] if blank else [f"After {'the first entry' if len(filled) == 1 else f'{len(filled)} entries'}, the drawing in {where} shows nothing, although it holds shapes: they have no size. A pie with a single part needs a full circle, because an arc that ends where it starts draws nothing" for where in tab.evaluate(BLANK) or []]
             clicked = "" if filled else tab.click_start(any_button=explore and not game)
             tab.pump(0.3 if game or not explore else 0.8)        # menus often slide open
             pressed = [] if explore and not game else list(keys)[:40]      # the usual keys mean something in a game, but on a page they would press the button again
@@ -543,7 +548,7 @@ def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screen
         result.boxes = (tab.evaluate(BOXES) or "")[:4000]
         result.unclear = [str(line)[:500] for line in tab.evaluate(UNCLEAR) or []][:4] + [c for c in result.console if c.startswith("Bounce: ")][:1]      # the kit itself noticed it
         covered = [] if game else [str(line)[:300] for line in tab.evaluate(COVERED) or []]
-        result.unclear = [f"{line}. {MEND_COVERED}" for line in covered] + result.unclear
+        result.unclear = [f"{line}. {MEND_COVERED}" for line in covered] + (blank if keys else []) + result.unclear
         result.text = " ".join((tab.evaluate("document.body ? document.body.innerText : ''") or "").split())
         tab.pump()
         if explore and not game and not result.errors:
