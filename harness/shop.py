@@ -31,14 +31,16 @@ WRITES = re.compile(r"text.?encoder|[-_.]te[-_.]", re.I)      # a repository wit
 REPO = re.compile(r"[A-Za-z0-9][\w.-]{0,95}/[A-Za-z0-9][\w.-]{0,95}")
 QUANT = re.compile(r"(?:^|[-_.])((?:IQ|TQ|Q)\d(?:_[A-Z0-9]+)*|BF16|F16|F32|INT\d)(?=[-_.]|$)", re.I)
 PIECE = re.compile(r"-(\d{5})-of-(\d{5})(?=\.gguf$)", re.I)
-OWN_FILE = re.compile(r"(mtp|dflash\d?|eagle\d?|draft)[-_.]", re.I)      # a predictor in a file of its own begins with the word. One that ends with it is a model with a predictor inside
-HELPER = re.compile(r"(?:^|[-_.])(mtp|draft|dflash\d?|eagle\d?|assistant|speculator)(?=[-_.]|$)", re.I)
+OWN_FILE = re.compile(r"(mtp|dspark|dflash\d?|eagle\d?|draft)[-_.]", re.I)      # a predictor in a file of its own begins with the word. One that ends with it is a model with a predictor inside
+HELPER = re.compile(r"(?:^|[-_.])(mtp|dspark|draft|dflash\d?|eagle\d?|assistant|speculator)(?=[-_.]|$)", re.I)
 ROLES = {"planner": "PLANNER", "coder": "CODER", "second_coder": "SECOND_CODER", "helper": "HELPER"}
 PLAIN = ["-ngl", "all", "-np", "1", "--cache-ram", "0"]
 
 
 STARTERS = config.PROJECT_DIR / "profiles" / "starters.json"      # for somebody who has no model yet. The only file of the app that names any; tools/starters.py keeps it true
 CARDS = (4, 6, 8, 12, 16, 24, 32)        # GB
+DENSE = 9000                             # MB: a model that uses all of itself for each word is slow beyond this size in the computer's own memory
+SPARE = 5 * 10**9                        # bytes of the disk that stay free after a download
 
 
 def quant(name):
@@ -251,31 +253,43 @@ class Shop:
         return {"repo": repo, "models": models, "eyes": eyes, "helpers": helpers, "room": room, "own": own, "free": shutil.disk_usage(config.AI_DIR).free}
 
     @staticmethod
-    def needs(model, own):
-        """MB that a suggested model takes on a graphics card. Some leave a part of their file in the computer's memory: then the list says what was measured."""
-        return model["card"] if own and model.get("card") else model["bytes"] / 2**20
+    def needs(model):
+        """MB that a suggested model takes in the memory for graphics. Some leave a part of their file elsewhere, or only read it from the disk: then the list says what was measured."""
+        return model.get("card") or model["bytes"] / 2**20
 
     @staticmethod
     def starters(gb=0):
-        """Up to three good first models for a graphics card with so many GB, or for this computer: one for everything, one for code, one that is small."""
+        """Good first models for a graphics card with so many GB, or for this computer: one for everything, one for code, one that is small, and one that is bigger than the card if the computer can hold it.
+        The list has the best first, as they did in our tests. A chip that shares the computer's memory is slower at reading it: there, models that use only a part of themselves for each word go first."""
         here, own = monitor.model_room()
+        free = shutil.disk_usage(config.AI_DIR if config.AI_DIR.exists() else config.AI_DIR.anchor).free
         room = monitor.card_room(gb * 1024) if gb in CARDS else here
         saved, picks = json.loads(STARTERS.read_text("utf-8")), []
         for kind in ("all", "code", "small"):
-            own_kind = [(m, verdict(Shop.needs(m, gb in CARDS or own), room)) for m in saved["models"] if m["kind"] == kind]
+            own_kind = [(m, verdict(Shop.needs(m), room)) for m in saved["models"] if m["kind"] == kind and (gb in CARDS or m["bytes"] + SPARE < free or Shop._there(m))]
+            if not own and gb not in CARDS:                      # a big one that uses all of itself for each word would crawl there
+                own_kind = [(m, fits) for m, fits in own_kind if m.get("experts") or Shop.needs(m) <= DENSE] or own_kind
             fitting = [m for m, fits in own_kind if fits == "good"] or [m for m, fits in own_kind if fits == "tight"]
             if fitting:
-                best = max(fitting, key=lambda m: m["bytes"])
+                best = fitting[0] if own or gb in CARDS else next((m for m in fitting if m.get("experts")), fitting[0])
                 extra = best.get("helper")                       # its predictor comes along if there is room for both
-                if extra and verdict((best["bytes"] + extra["bytes"]) / 2**20, room) == "good":
-                    best = {**best, "files": [*best["files"], extra["file"]], "bytes": best["bytes"] + extra["bytes"]}
-                there = Shop._folder(best["repo"]) / Path(best["files"][0]).name
-                picks.append({**best, "quicker": bool(extra and extra["file"] in best["files"] or best.get("predicts")), "have": there.exists(), "fits_here": verdict(Shop.needs(best, own), here)})
+                if extra and verdict(Shop.needs(best) + extra["bytes"] / 2**20, room) == "good":
+                    best = {**best, "files": [*best["files"], extra["file"]], "bytes": best["bytes"] + extra["bytes"], "card": Shop.needs(best) + extra["bytes"] / 2**20}
+                picks.append({**best, "quicker": bool(extra and extra["file"] in best["files"] or best.get("predicts"))})
+        if picks and not gb in CARDS:
+            big = next((m for m in saved["models"] if m["kind"] == "big" and verdict(Shop.needs(m), room) == "big" and shares_well(Shop.needs(m), True, own) and m["bytes"] + SPARE < free), None)
+            picks += [{**big, "shared": True}] if big else []
         if not picks:                                            # very little memory: the smallest, which may still run slowly
             least = min(saved["models"], key=lambda m: m["bytes"])
-            picks.append({**least, "fits_here": verdict(Shop.needs(least, own), here)})
-        return {"picks": picks, "cards": CARDS, "gb": gb if gb in CARDS else 0, "checked": saved["checked"], "room": round(here), "own": own, "chip": next((name for name, mb in sorted(monitor.graphics(), key=lambda c: -c[1])), ""),
-                "free": shutil.disk_usage(config.AI_DIR if config.AI_DIR.exists() else config.AI_DIR.anchor).free, "program": config.LLAMA_SERVER.exists()}
+            picks.append(least)
+        seen = lambda m: {**m, "mb": round(Shop.needs(m)), "have": Shop._there(m), "fits_here": verdict(Shop.needs(m), here)}
+        chosen = {m["files"][0] for m in picks}
+        return {"picks": [seen(m) for m in picks], "rest": [seen(m) for m in saved["models"] if m["files"][0] not in chosen], "cards": CARDS, "gb": gb if gb in CARDS else 0, "checked": saved["checked"], "room": round(here), "own": own, "chip": next((name for name, mb in sorted(monitor.graphics(), key=lambda c: -c[1])), ""),
+                "free": free, "program": config.LLAMA_SERVER.exists()}
+
+    @staticmethod
+    def _there(model):
+        return (Shop._folder(model["repo"]) / Path(model["files"][0]).name).exists()
 
     @staticmethod
     def _folder(repo):

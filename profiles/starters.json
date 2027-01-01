@@ -2,118 +2,128 @@
  "checked": "2027-01-01",
  "models": [
   {
-   "name": "Qwen 3.5 2B",
-   "kind": "small",
-   "maker": "Alibaba",
-   "repo": "unsloth/Qwen3.5-2B-GGUF",
-   "files": [
-    "Qwen3.5-2B-Q4_K_M.gguf",
-    "mmproj-BF16.gguf"
-   ],
-   "sees": true,
-   "about": "Small and quick, for short questions and simple jobs",
-   "bytes": 1952208832,
-   "licence": "apache-2.0"
-  },
-  {
-   "name": "Qwen 3.5 4B",
-   "kind": "small",
-   "maker": "Alibaba",
-   "repo": "unsloth/Qwen3.5-4B-GGUF",
-   "files": [
-    "Qwen3.5-4B-Q4_K_M.gguf",
-    "mmproj-BF16.gguf"
-   ],
-   "sees": true,
-   "about": "Small and quick, for short questions and simple jobs",
-   "bytes": 3416507232,
-   "licence": "apache-2.0"
-  },
-  {
-   "name": "Nemotron 3.5 Bolt E4B",
-   "kind": "small",
-   "maker": "NVIDIA",
-   "repo": "unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF",
-   "files": [
-    "NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf",
-    "mmproj-Q8_0.gguf"
-   ],
-   "sees": true,
-   "about": "Very quick, and good at code and sums for its size",
-   "bytes": 5620358016,
-   "card": 4250,
-   "licence": "openmdw-1.1"
-  },
-  {
-   "name": "Gemma 4 12B",
+   "name": "Qwen 4 35B",
    "kind": "all",
-   "maker": "Google",
-   "repo": "unsloth/gemma-4-12b-it-GGUF",
+   "maker": "Alibaba",
+   "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
    "files": [
-    "gemma-4-12b-it-UD-IQ3_XXS.gguf",
-    "mmproj-BF16.gguf"
+    "Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-00001-of-00002.gguf",
+    "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
+    "mmproj-Qwen4-35B-A3B-BF16.gguf"
    ],
    "sees": true,
-   "about": "A good all-rounder for chat, writing and questions, squeezed to fit",
-   "bytes": 4814832000,
+   "about": "Knew the most in our tests, and is quick, because it uses only a part of itself for each word",
+   "bytes": 43587693184,
    "licence": "apache-2.0",
+   "card": 18414,
+   "predicts": true,
+   "experts": true
+  },
+  {
+   "name": "Qwen 4 35B",
+   "kind": "all",
+   "maker": "Alibaba",
+   "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+   "files": [
+    "Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
+    "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
+    "mmproj-Qwen4-35B-A3B-BF16.gguf"
+   ],
+   "sees": true,
+   "about": "Knew the most in our tests, and is quick, because it uses only a part of itself for each word",
+   "bytes": 39277259392,
+   "licence": "apache-2.0",
+   "card": 14300,
+   "predicts": true,
+   "experts": true
+  },
+  {
+   "name": "Qwen 4 35B",
+   "kind": "all",
+   "maker": "Alibaba",
+   "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+   "files": [
+    "Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf",
+    "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
+    "mmproj-Qwen4-35B-A3B-BF16.gguf"
+   ],
+   "sees": true,
+   "about": "Knew the most in our tests, and is quick, because it uses only a part of itself for each word. Squeezed to fit",
+   "bytes": 36049701504,
+   "licence": "apache-2.0",
+   "card": 11225,
+   "predicts": true,
+   "experts": true
+  },
+  {
+   "name": "gpt-oss 20B",
+   "kind": "all",
+   "maker": "OpenAI",
+   "repo": "unsloth/gpt-oss-20b-GGUF",
+   "files": [
+    "gpt-oss-20b-Q4_K_M.gguf"
+   ],
+   "sees": false,
+   "about": "Very quick, and good at reasoning and code. It can't see pictures",
+   "bytes": 11624759488,
+   "licence": "apache-2.0",
+   "card": 9901,
+   "experts": true
+  },
+  {
+   "name": "Inkling 2 Mini",
+   "kind": "all",
+   "maker": "Thinking Machines",
+   "repo": "ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF",
+   "files": [
+    "Inkling-2-Mini-GSQ-RCO-IQ3_XXS.gguf",
+    "mmproj-Inkling-2-Mini-BF16.gguf"
+   ],
+   "sees": true,
+   "about": "Quick and good at code, and it thinks before it answers",
+   "bytes": 11250012128,
+   "licence": "apache-2.0",
+   "card": 9512,
    "helper": {
-    "file": "mtp-gemma-4-12b-it.gguf",
-    "bytes": 465109248
-   }
+    "file": "dspark-Inkling-2-Mini-Q8_0.gguf",
+    "bytes": 404128576
+   },
+   "experts": true
   },
   {
    "name": "Gemma 4 12B",
    "kind": "all",
    "maker": "Google",
-   "repo": "unsloth/gemma-4-12b-it-GGUF",
+   "repo": "unsloth/gemma-4-12B-it-qat-GGUF",
    "files": [
-    "gemma-4-12b-it-Q4_K_M.gguf",
+    "gemma-4-12B-it-qat-UD-Q4_K_XL.gguf",
     "mmproj-BF16.gguf"
    ],
    "sees": true,
    "about": "A good all-rounder for chat, writing and questions",
-   "bytes": 7296977280,
+   "bytes": 6891472640,
    "licence": "apache-2.0",
    "helper": {
-    "file": "mtp-gemma-4-12b-it.gguf",
-    "bytes": 465109248
+    "file": "mtp-gemma-4-12B-it.gguf",
+    "bytes": 253708800
    }
   },
   {
-   "name": "Gemma 4 12B",
+   "name": "Muse Glimmer 1.5 30B",
    "kind": "all",
-   "maker": "Google",
-   "repo": "unsloth/gemma-4-12b-it-GGUF",
+   "maker": "Meta",
+   "repo": "unsloth/Muse-Glimmer-1.5-30B-GGUF",
    "files": [
-    "gemma-4-12b-it-Q5_K_M.gguf",
-    "mmproj-BF16.gguf"
+    "Muse-Glimmer-1.5-30B-UD-Q6_K_XL.gguf",
+    "mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf"
    ],
    "sees": true,
-   "about": "A good all-rounder for chat, writing and questions",
-   "bytes": 8588691840,
+   "about": "A big, recent all-rounder, close to its full quality",
+   "bytes": 28300734016,
    "licence": "apache-2.0",
    "helper": {
-    "file": "mtp-gemma-4-12b-it.gguf",
-    "bytes": 465109248
-   }
-  },
-  {
-   "name": "Gemma 4 26B",
-   "kind": "all",
-   "maker": "Google",
-   "repo": "unsloth/gemma-4-26B-A4B-it-GGUF",
-   "files": [
-    "gemma-4-26B-A4B-it-UD-IQ3_XXS.gguf",
-    "mmproj-BF16.gguf"
-   ],
-   "sees": true,
-   "about": "A bigger all-rounder that is still quick, because it uses only a part of itself for each word",
-   "bytes": 12611377088,
-   "licence": "apache-2.0",
-   "helper": {
-    "file": "mtp-gemma-4-26B-A4B-it.gguf",
-    "bytes": 461766816
+    "file": "dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf",
+    "bytes": 1883987232
    }
   },
   {
@@ -138,33 +148,201 @@
    "name": "Muse Glimmer 1.5 30B",
    "kind": "all",
    "maker": "Meta",
-   "repo": "unsloth/Muse-Glimmer-1.5-30B-GGUF",
+   "repo": "ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF",
    "files": [
-    "Muse-Glimmer-1.5-30B-UD-Q6_K_XL.gguf",
+    "Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS.gguf",
     "mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf"
    ],
    "sees": true,
-   "about": "A big, recent all-rounder, close to its full quality",
-   "bytes": 28300734016,
+   "about": "Knows a lot, and is slower than the others",
+   "bytes": 14683073056,
    "licence": "apache-2.0",
    "helper": {
-    "file": "dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf",
-    "bytes": 1883987232
+    "file": "dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf",
+    "bytes": 1883988992
    }
   },
   {
-   "name": "Ornith 1.5 9B",
-   "kind": "code",
-   "maker": "Ornith",
-   "repo": "ornith-ai/Ornith-1.5-9B-GGUF",
+   "name": "Flint 1.1",
+   "kind": "all",
+   "maker": "RecursiveSI",
+   "repo": "unsloth/flint-v1.1-GGUF",
    "files": [
-    "Ornith-1.5-9B-Q4_K_M.gguf",
-    "mmproj-Ornith-1.5-9B-BF16.gguf"
+    "flint-v1.1-UD-Q4_K_XL.gguf"
+   ],
+   "sees": false,
+   "about": "Quick for its size, and good at code. It can't see pictures",
+   "bytes": 25105479424,
+   "licence": "apache-2.0",
+   "experts": true
+  },
+  {
+   "name": "Flint 1.1",
+   "kind": "all",
+   "maker": "RecursiveSI",
+   "repo": "unsloth/flint-v1.1-GGUF",
+   "files": [
+    "flint-v1.1-UD-IQ3_XXS.gguf"
+   ],
+   "sees": false,
+   "about": "Quick for its size, and good at code. It can't see pictures",
+   "bytes": 14584710912,
+   "licence": "apache-2.0",
+   "card": 12876,
+   "experts": true
+  },
+  {
+   "name": "Qwen 3.5 9B",
+   "kind": "all",
+   "maker": "Alibaba",
+   "repo": "unsloth/Qwen3.5-9B-GGUF",
+   "files": [
+    "Qwen3.5-9B-UD-Q4_K_XL.gguf",
+    "mmproj-BF16.gguf"
    ],
    "sees": true,
-   "about": "Made for writing code, and fine for chat",
-   "bytes": 6701795488,
-   "licence": "mit",
+   "about": "Quick, for everyday questions",
+   "bytes": 6887800608,
+   "licence": "apache-2.0",
+   "card": 5524
+  },
+  {
+   "name": "Gemma 4 12B",
+   "kind": "all",
+   "maker": "Google",
+   "repo": "unsloth/gemma-4-12b-it-GGUF",
+   "files": [
+    "gemma-4-12b-it-UD-IQ3_XXS.gguf",
+    "mmproj-BF16.gguf"
+   ],
+   "sees": true,
+   "about": "A good all-rounder for chat, writing and questions, squeezed to fit",
+   "bytes": 4814832000,
+   "licence": "apache-2.0",
+   "helper": {
+    "file": "mtp-gemma-4-12b-it.gguf",
+    "bytes": 465109248
+   }
+  },
+  {
+   "name": "Gemma 4 26B",
+   "kind": "code",
+   "maker": "Google",
+   "repo": "unsloth/gemma-4-26B-A4B-it-GGUF",
+   "files": [
+    "gemma-4-26B-A4B-it-UD-Q4_K_M.gguf",
+    "mmproj-BF16.gguf"
+   ],
+   "sees": true,
+   "about": "Solved nearly all programs in our tests, and is quick, because it uses only a part of itself for each word",
+   "bytes": 18142369984,
+   "licence": "apache-2.0",
+   "helper": {
+    "file": "mtp-gemma-4-26B-A4B-it.gguf",
+    "bytes": 461766816
+   },
+   "experts": true
+  },
+  {
+   "name": "Gemma 4 31B",
+   "kind": "code",
+   "maker": "Google",
+   "repo": "unsloth/gemma-4-31B-it-GGUF",
+   "files": [
+    "gemma-4-31B-it-Q4_K_M.gguf",
+    "mmproj-BF16.gguf"
+   ],
+   "sees": true,
+   "about": "Solved the most programs in our tests, and is slower than the others",
+   "bytes": 19524459936,
+   "licence": "apache-2.0",
+   "helper": {
+    "file": "mtp-gemma-4-31B-it.gguf",
+    "bytes": 514687104
+   }
+  },
+  {
+   "name": "Gemma 4 26B",
+   "kind": "code",
+   "maker": "Google",
+   "repo": "unsloth/gemma-4-26B-A4B-it-GGUF",
+   "files": [
+    "gemma-4-26B-A4B-it-UD-IQ3_XXS.gguf",
+    "mmproj-BF16.gguf"
+   ],
+   "sees": true,
+   "about": "Solved nearly all programs in our tests, and is quick. Squeezed to fit",
+   "bytes": 12611377088,
+   "licence": "apache-2.0",
+   "helper": {
+    "file": "mtp-gemma-4-26B-A4B-it.gguf",
+    "bytes": 461766816
+   },
+   "experts": true
+  },
+  {
+   "name": "Gemma 4 31B",
+   "kind": "code",
+   "maker": "Google",
+   "repo": "unsloth/gemma-4-31B-it-GGUF",
+   "files": [
+    "gemma-4-31B-it-UD-IQ3_XXS.gguf",
+    "mmproj-BF16.gguf"
+   ],
+   "sees": true,
+   "about": "Solved the most programs in our tests, and is slower than the others",
+   "bytes": 13038509472,
+   "licence": "apache-2.0",
+   "card": 12533,
+   "helper": {
+    "file": "mtp-gemma-4-31B-it.gguf",
+    "bytes": 514687104
+   }
+  },
+  {
+   "name": "Qwen 3.8 27B",
+   "kind": "code",
+   "maker": "Alibaba",
+   "repo": "unsloth/Qwen3.8-27B-GGUF",
+   "files": [
+    "Qwen3.8-27B-UD-Q4_K_XL.gguf",
+    "mmproj-BF16.gguf"
+   ],
+   "sees": true,
+   "about": "Strong at code and hard questions, and slower than the others",
+   "bytes": 18590553696,
+   "licence": "apache-2.0",
+   "predicts": true
+  },
+  {
+   "name": "Qwen 3.8 27B",
+   "kind": "code",
+   "maker": "Alibaba",
+   "repo": "ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF",
+   "files": [
+    "Qwen3.8-27B-GSQ-RCO-IQ3_XXS-mtp.gguf",
+    "mmproj-Qwen3.8-27B-BF16.gguf"
+   ],
+   "sees": true,
+   "about": "Strong at code and hard questions, and slower than the others",
+   "bytes": 11373974368,
+   "licence": "apache-2.0",
+   "card": 10129,
+   "predicts": true
+  },
+  {
+   "name": "Swift 1.5 27B",
+   "kind": "code",
+   "maker": "Ukisai",
+   "repo": "ukisai/Swift-1.5-Qwen3.8-27B-GSQ-RCO-GGUF",
+   "files": [
+    "Swift-1.5-Qwen3.8-27B-GSQ-RCO-IQ3_XXS-mtp.gguf"
+   ],
+   "sees": false,
+   "about": "Strong at code, and quicker than it looks. It can't see pictures",
+   "bytes": 10442827776,
+   "licence": "swift-open-license-1.0",
+   "card": 9241,
    "predicts": true
   },
   {
@@ -183,34 +361,131 @@
    "predicts": true
   },
   {
-   "name": "Qwen 3.8 27B",
+   "name": "Ornith 1.5 9B",
    "kind": "code",
-   "maker": "Alibaba",
-   "repo": "unsloth/Qwen3.8-27B-GGUF",
+   "maker": "Ornith",
+   "repo": "ornith-ai/Ornith-1.5-9B-GGUF",
    "files": [
-    "Qwen3.8-27B-UD-IQ3_S.gguf",
-    "mmproj-BF16.gguf"
+    "Ornith-1.5-9B-Q4_K_M.gguf",
+    "mmproj-Ornith-1.5-9B-BF16.gguf"
    ],
    "sees": true,
-   "about": "Strong at code and hard questions, and slower than the others",
-   "bytes": 12972029536,
-   "licence": "apache-2.0",
+   "about": "Made for writing code, and fine for chat",
+   "bytes": 6701795488,
+   "licence": "mit",
    "predicts": true
   },
   {
-   "name": "Qwen 3.8 27B",
-   "kind": "code",
-   "maker": "Alibaba",
-   "repo": "unsloth/Qwen3.8-27B-GGUF",
+   "name": "Nemotron 3.5 Bolt E4B",
+   "kind": "small",
+   "maker": "NVIDIA",
+   "repo": "unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-GGUF",
    "files": [
-    "Qwen3.8-27B-UD-Q4_K_XL.gguf",
+    "NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf",
+    "mmproj-Q8_0.gguf"
+   ],
+   "sees": true,
+   "about": "Very quick, and good at code and sums for its size",
+   "bytes": 5620358016,
+   "licence": "openmdw-1.1",
+   "card": 3154,
+   "helper": {
+    "file": "dflash-NVIDIA-Nemotron-3.5-Bolt-E4B-Q8_0.gguf",
+    "bytes": 398892256
+   }
+  },
+  {
+   "name": "Qwen 3.5 4B",
+   "kind": "small",
+   "maker": "Alibaba",
+   "repo": "unsloth/Qwen3.5-4B-GGUF",
+   "files": [
+    "Qwen3.5-4B-Q4_K_M.gguf",
     "mmproj-BF16.gguf"
    ],
    "sees": true,
-   "about": "Strong at code and hard questions, and slower than the others",
-   "bytes": 18590553696,
+   "about": "Small and quick, for short questions and simple jobs",
+   "bytes": 3416507232,
+   "licence": "apache-2.0"
+  },
+  {
+   "name": "Qwen 3.5 2B",
+   "kind": "small",
+   "maker": "Alibaba",
+   "repo": "unsloth/Qwen3.5-2B-GGUF",
+   "files": [
+    "Qwen3.5-2B-Q4_K_M.gguf",
+    "mmproj-BF16.gguf"
+   ],
+   "sees": true,
+   "about": "Small and quick, for short questions and simple jobs",
+   "bytes": 1952208832,
+   "licence": "apache-2.0"
+  },
+  {
+   "name": "NemoChonk Nano 95B",
+   "kind": "big",
+   "maker": "Mistral",
+   "repo": "ISTA-DASLab/NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-GGUF",
+   "files": [
+    "NemoChonk-Nano-95B-A7B-Preview-GSQ-RCO-IQ2_XXS.gguf",
+    "mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf"
+   ],
+   "sees": true,
+   "about": "Much bigger than the others, and still pleasant to use",
+   "bytes": 29968492064,
+   "licence": "mistral-5-ecosystem-open-weight-license",
+   "experts": true
+  },
+  {
+   "name": "Nemotron 3.5 Bolt 74B",
+   "kind": "big",
+   "maker": "NVIDIA",
+   "repo": "unsloth/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-GGUF",
+   "files": [
+    "NVIDIA-Nemotron-3.5-Bolt-74B-A9B-UD-IQ2_M.gguf",
+    "mmproj-BF16.gguf"
+   ],
+   "sees": true,
+   "about": "Big, and good at code and sums",
+   "bytes": 26341185792,
+   "licence": "openmdw-1.1",
+   "helper": {
+    "file": "dflash-NVIDIA-Nemotron-3.5-Bolt-74B-A9B-NVFP4.gguf",
+    "bytes": 998242560
+   },
+   "experts": true
+  },
+  {
+   "name": "Qwen 3 Coder Next",
+   "kind": "big",
+   "maker": "Alibaba",
+   "repo": "unsloth/Qwen3-Coder-Next-GGUF",
+   "files": [
+    "Qwen3-Coder-Next-UD-Q2_K_XL.gguf"
+   ],
+   "sees": false,
+   "about": "Big, and made for writing code. It can't see pictures",
+   "bytes": 26760515584,
    "licence": "apache-2.0",
-   "predicts": true
+   "experts": true
+  },
+  {
+   "name": "Qwen 3.8 Flash Next",
+   "kind": "big",
+   "maker": "Alibaba",
+   "repo": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+   "files": [
+    "Q2_0/Qwen3.8-Flash-Next-GSQ-RCO-Q2_0-00001-of-00002.gguf",
+    "Q2_0/Qwen3.8-Flash-Next-GSQ-RCO-Q2_0-00002-of-00002.gguf",
+    "mmproj-Qwen3.8-Flash-Next-BF16.gguf"
+   ],
+   "sees": true,
+   "about": "The biggest here. It needs a lot of memory",
+   "bytes": 67331421632,
+   "licence": "apache-2.0",
+   "card": 36745,
+   "experts": true
   }
  ],
  "pictures": [

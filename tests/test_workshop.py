@@ -92,6 +92,34 @@ class Tuning(unittest.TestCase):
             self.assertEqual((now["plain"]["writing"], now["plain"]["editing"], now["plain"]["gain"] > 2), (3, 3, True), (mode, length))
             self.assertEqual(Workshop().results[self.key]["tuned"]["plain"], now["plain"])
 
+    def test_it_never_ends_slower_than_with_nothing_set(self):
+        self.speed = lambda flags, context: 60 if not flags else 30
+        for mode, length in (("tune", "short"), ("setup", "medium")):
+            now = self.run_it(mode, length)
+            self.assertEqual((now["better"]["flags"], now["gain"] > 1.5, now["plain"]["gain"]), ([], True, 1), mode)
+
+    def test_one_that_thinks_although_it_was_told_not_to(self):
+        """MEASURED: it was cut off in the editing test, so every try seemed to go wrong, and a short memory won by luck."""
+        real, room = self.chat, {"least": 900}
+
+        def chat(messages, **options):
+            reply = real(messages, **options)
+            reply.thinking = "First I think about it, and then about the rest."
+            if (options.get("max_tokens") or 0) < room["least"] and "Rename" in messages[0]["content"]:
+                reply.text, reply.finish = "", "length"
+            return reply
+        self.room.models.chat = chat
+        now = self.run_it("tune", "short")
+        self.assertEqual([t["note"] for t in now["trials"] if t["note"] == workshop.WRONG], [])
+        self.assertNotIn("A shorter memory", [t["name"] for t in now["trials"]])
+        room["least"] = 10**6                                    # and one that never gets to its answer there: then only its speed is compared
+        now = self.run_it("tune", "short")
+        self.assertEqual(now["trials"][1]["name"], "As it is now, once more")
+        self.assertNotIn("A shorter memory", [t["name"] for t in now["trials"]])
+        self.assertGreater(now["plain"]["gain"], 0.9)
+        self.room.results[self.key]["tuned"]["plain"] = {"note": workshop.WRONG}      # found by an older version: it is looked for again
+        self.assertFalse(self.room.holds(self.key, "tuned"))
+
     def test_a_warm_computer_does_not_spoil_the_comparison(self):
         """Every run is a little slower than the one before, and the settings bring nothing: then the gain is one."""
         self.speed = lambda flags, context: 60 * 0.9 ** len(self.loads)

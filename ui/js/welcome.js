@@ -4,7 +4,8 @@ import { get, on, post, state, tell, simple } from "./state.js";
 import { squirrel } from "./squirrel.js";
 import { finderPanel } from "./finder.js";
 
-const KINDS = { all: "For everything", code: "For code", small: "Small and quick" };
+const KINDS = { all: "For everything", code: "For code", small: "Small and quick", big: "Bigger than the card" };
+const OPEN = ["apache-2.0", "mit"];                               // every other licence is named
 let load = { state: "idle" }, restart = false, watching = null;
 const redraw = onFrame(() => watching?.());
 on("engines", (message) => { if (!message.doing) tell("engine-here", message); });
@@ -31,7 +32,9 @@ function progress() {
 /** A first model for this computer, or for another graphics card. after() runs when a download has begun. */
 export function quickStart(after = () => {}, later = false) {
   const box = h("div", { class: "first" });
-  let gb = 0, seen = null, problem = "";
+  let gb = 0, seen = null, problem = "", all = false;
+  const fetchIt = (m) => async () => { if (await post("shop-download", { repo: m.repo, files: m.files })) { if (load.state !== "running") load = { state: "running", total: 0, done: 0 }; draw(); after(); } };
+  const fits = (m) => m.have ? "You have it" : { good: "fits", tight: "only just fits", big: "too big for this computer's graphics" }[m.fits_here];
   async function look() {
     try { seen = await get("starters", { gb }); problem = ""; } catch (error) { problem = error.message; }
     draw();
@@ -43,14 +46,16 @@ export function quickStart(after = () => {}, later = false) {
       simple() ? h("p", { class: "muted small" }, "These suit this computer. The first one is a good start.") : h("p", { class: "muted small" }, gb ? `What suits a card with ${gb} GB of its own memory.` : [h("b", {}, seen.chip || "This computer"), seen.own ? `: its own memory gives a model about ${room.toFixed(0)} GB of room.` : `: it shares the computer's memory, and a model can use about ${room.toFixed(0)} GB of it.`]),
       !simple() && h("div", { class: "row wrap", role: "group", "aria-label": "Graphics memory" }, h("button", { class: "chip", "aria-pressed": String(!gb), onclick: () => { gb = 0; look(); } }, "This computer"), seen.cards.map((n) => h("button", { class: "chip", "aria-pressed": String(gb === n), onclick: () => { gb = n; look(); } }, `${n} GB`))),
       !seen.program && h("div", { class: "line warn small" }, icon("alert"), h("span", { class: "grow" }, "The program that runs models is missing."), h("button", { class: "small", onclick: async (e) => { e.currentTarget.disabled = true; await post("engine"); } }, "Get it, 30 MB")),
-      h("div", { class: "firsts" }, seen.picks.map((m, i) => h("article", { class: `first-card ${i ? "" : "best"}` },
+      h("div", { class: "firsts" }, seen.picks.filter((m) => m.kind !== "big" || !simple()).map((m, i) => h("article", { class: `first-card ${i ? "" : "best"}` },
         h("div", { class: "row" }, h("span", { class: "small muted grow" }, KINDS[m.kind]), m.have ? h("span", { class: "pill" }, "You have it") : !i && h("span", { class: "pill good" }, "Start with this")),
         h("h3", {}, m.name), h("p", { class: "small" }, `${m.about}.`),
-        h("div", { class: "small faint num" }, [size(m.bytes), m.sees && "sees pictures", m.quicker && "extra quick", `by ${m.maker}`].filter(Boolean).join(" · ")),
-        m.fits_here !== "good" && h("div", { class: "line warn small" }, icon("alert"), m.fits_here === "big" ? "Too big to be quick on this computer." : "Only just fits on this computer."),
-        h("div", { class: "row card-foot" }, h("button", { class: i ? "" : "main", disabled: busy || m.have, onclick: async () => { if (await post("shop-download", { repo: m.repo, files: m.files })) { if (load.state !== "running") load = { state: "running", total: 0, done: 0 }; draw(); after(); } } }, icon("save"), "Download"),
+        h("div", { class: "small faint num" }, [size(m.bytes), m.sees && "sees pictures", m.quicker && "extra quick", `by ${m.maker}`, !simple() && !OPEN.includes(m.licence) && "its own licence"].filter(Boolean).join(" · ")),
+        m.shared ? h("p", { class: "small muted" }, "A part of it runs in the computer's memory, so it is slower.") : m.fits_here !== "good" && h("div", { class: "line warn small" }, icon("alert"), m.fits_here === "big" ? "Too big to be quick on this computer." : "Only just fits on this computer."),
+        h("div", { class: "row card-foot" }, h("button", { class: i ? "" : "main", disabled: busy || m.have, onclick: fetchIt(m) }, icon("save"), "Download"),
           h("a", { class: "small", href: `https://huggingface.co/${m.repo}`, target: "_blank", rel: "noreferrer" }, "Read about it")))),
       ),
+      !simple() && seen.rest?.length > 0 && h("details", { class: "tested", open: all, ontoggle: (e) => { all = e.currentTarget.open; } }, h("summary", { class: "small" }, `All models we tested: ${seen.rest.length} more`),
+        seen.rest.map((m) => h("div", { class: "size-row" }, h("div", { class: "grow" }, h("b", {}, m.name), h("div", { class: "small muted" }, `${m.about}.`), h("div", { class: "small faint num" }, [KINDS[m.kind], size(m.bytes), fits(m), `by ${m.maker}`, !OPEN.includes(m.licence) && "its own licence"].filter(Boolean).join(" · "))), h("button", { class: "small", disabled: busy || m.have, "aria-label": `Download ${m.name}`, onclick: fetchIt(m) }, icon("save"))))),
       h("p", { class: "faint small" }, `Downloads come from huggingface.co. ${size(seen.free)} of your disk is free. ${later ? "You can start several: they come one after another." : "You can add others later, or a file you already have, under Models."}`),
     ].filter(Boolean));
   }

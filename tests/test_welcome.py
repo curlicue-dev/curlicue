@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import config
-from harness import monitor
+from harness import monitor, shop
 from harness.shop import Shop, verdict
 from tests.test_plain import HARD
 
@@ -144,14 +144,29 @@ class FirstModels(unittest.TestCase):
                 room, found = monitor.card_room(gb * 1024) if gb else 9000, Shop.starters(gb)["picks"]
                 self.assertTrue(found, gb)
                 self.assertEqual(len({p["kind"] for p in found}), len(found))
+                self.assertFalse({p["files"][0] for p in found} & {m["files"][0] for m in Shop.starters(gb)["rest"]})
                 for p in found:
-                    self.assertNotEqual(verdict(Shop.needs(p, bool(gb)), room), "big", (gb, p["name"]))
+                    self.assertNotEqual(verdict(Shop.needs(p), room), "big", (gb, p["name"]))
                     self.assertTrue(Shop.repo_in(p["repo"]) and all(Shop._safe(f) for f in p["files"]))
-                    self.assertEqual(p["fits_here"], verdict(p["bytes"] / 2**20, 9000))
+                    self.assertEqual(p["fits_here"], verdict(Shop.needs(p), 9000))
                 if gb >= 8 or not gb:
-                    self.assertEqual((found[0]["kind"], verdict(found[0]["bytes"] / 2**20, room)), ("all", "good"))
-            sizes = [Shop.starters(gb)["picks"][0]["bytes"] for gb in Shop.starters()["cards"]]
+                    self.assertEqual((found[0]["kind"], verdict(Shop.needs(found[0]), room)), ("all", "good"))
+            sizes = [Shop.starters(gb)["picks"][0]["mb"] for gb in Shop.starters()["cards"] if gb >= 8]
             self.assertEqual(sizes, sorted(sizes))               # more memory never gives a smaller one
+
+    def test_who_gets_what(self):
+        """The list has the best first. Shared memory is slow to read, so there a model that uses a part of itself goes first, and a full disk gets a smaller one."""
+        row = lambda name, kind, gb, **more: {"name": name, "kind": kind, "repo": "a/b", "files": [f"{name}.gguf"], "bytes": gb * 2**30, **more}
+        models = [row("huge", "all", 30), row("dense", "all", 9), row("parts", "all", 8, experts=True), row("tiny", "all", 2), row("table", "code", 40, card=5000), row("whale", "big", 25, experts=True), row("wall", "big", 60, experts=True)]
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "s.json"
+            file.write_text(json.dumps({"checked": "", "models": models}), "utf-8")
+            with mock.patch.object(shop, "STARTERS", file), mock.patch.object(monitor, "own_card", lambda: 16000), mock.patch.object(monitor, "reading", lambda: {"ram_total": 32000}):
+                for room, own, free, names in ((16000, True, 500, ["dense", "table", "whale"]), (16000, False, 500, ["parts", "table"]), (16000, True, 20, ["dense"]), (16000, True, 8, ["tiny"]), (4000, True, 500, ["tiny", "whale"])):
+                    with mock.patch.object(shop.shutil, "disk_usage", return_value=mock.Mock(free=free * 10**9)), mock.patch.object(monitor, "model_room", return_value=(room, own)):
+                        seen = Shop.starters()
+                        self.assertEqual([m["name"] for m in seen["picks"]], names, (room, own, free))
+                        self.assertEqual(len(seen["picks"]) + len(seen["rest"]), len(models))
 
     def test_a_very_small_computer_still_gets_the_smallest(self):
         with mock.patch.object(monitor, "model_room", return_value=(1500, False)):

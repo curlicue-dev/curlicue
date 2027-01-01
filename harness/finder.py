@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 import config
-from harness import gguf, monitor, strata
+from harness import gguf, monitor, speeds, strata
 from harness.files import CommandError
 from harness.shop import shares_well, verdict
 from harness.workshop import CODE_EXAM, EXAM
@@ -51,7 +51,7 @@ class Finder:
             self.saved = {"state": "off"}
         if len(self.saved.get("models", ())) > 1 and self.saved.get("exam") != [EXAM, CODE_EXAM]:      # compared with other questions: that choice is not worth much
             if self.saved["state"] == "done":
-                self.saved = {"state": "off"}
+                self.saved = {"state": "off", "picks": self.saved.get("picks", [])}
             else:                                                # a newer version came in the middle: only those questions are asked again
                 self.saved["exam"] = [EXAM, CODE_EXAM]
                 for item in self.saved["models"]:
@@ -112,7 +112,7 @@ class Finder:
         few = {r["key"] for r in (well if len(well) <= MOST else [*well[:MOST - 1], well[-1]])}      # with many: the biggest, and the smallest for quick answers
         big = [r["key"] for r in here if self._big(r["mb"]) and self._experts(r["key"])]
         missing = bool(self.engines and self.engines.missing())
-        return {"engine": self.engines.offer() if self.engines else None, "fetch_program": missing, "strata": {**self.strata.view(seen["chip"]), "for": big, "pick": self._big(pick["bytes"] / 2**20)} if self.strata else None,
+        return {"engine": self.engines.offer() if self.engines else None, "fetch_program": missing, "strata": {**self.strata.view(seen["chip"]), "for": big, "pick": self._big(pick.get("mb") or pick["bytes"] / 2**20)} if self.strata else None,
                 "goal": goal, "pick": None if pick["have"] or twin and twin[0] is True else pick, "twin": {"how": twin[0], "name": twin[1]} if twin and twin[0] is not True else None,
                 "here": [{**r, "chosen": r["key"] in few} for r in here], "chip": seen["chip"], "free": seen["free"], "program": seen["program"] or missing, "minutes": round(self._guess(pick["bytes"] if pick and not (twin and twin[0] is True) else 0, missing) / 60)}
 
@@ -145,7 +145,7 @@ class Finder:
                 models.insert(0, {"key": "", "name": pick["name"], "repo": pick["repo"], "files": pick["files"], "bytes": pick["bytes"], "done": [], "second": bool(strata and offer["strata"]["pick"])})
             if not models:
                 raise CommandError("There is no model here yet.")
-            self.saved = {"state": "on", "goal": goal, "models": models, "exam": [EXAM, CODE_EXAM], "now": False, "send": bool(send), "begun": time.time(), "build": "wanted" if build and offer["engine"] else ""}
+            self.saved = {"state": "on", "picks": self.picks(), "goal": goal, "models": models, "exam": [EXAM, CODE_EXAM], "now": False, "send": bool(send), "begun": time.time(), "build": "wanted" if build and offer["engine"] else ""}
             self._changed()
         self.wake.set()
 
@@ -188,8 +188,19 @@ class Finder:
         self.stop()
         if self.saved.get("build"):
             self.engines.tidy()
-        self.saved = {"state": "off"}
+        self.saved = {"state": "off", "picks": self.picks()}
         self._changed()
+
+    def picks(self):
+        """What the last comparison chose for each job, for the top of the model menus: [{"jobs": ["Chat"], "key"}]. Code only for somebody who asked for that. They outlive the comparison itself."""
+        saved = self.saved
+        if saved["state"] != "done" or len(saved["models"]) < 2:
+            return [p for p in saved.get("picks", []) if p["key"] in config.MODELS]
+        best, rows = self.view()["chosen"], {}
+        for job, name in (("chat", "Chat"), ("code", "Code"), ("quick", "Speed")):
+            if best.get(job) in config.MODELS and (job != "code" or saved.get("goal") == "code"):
+                rows.setdefault(best[job], []).append(name)
+        return [{"jobs": jobs, "key": key} for key, jobs in rows.items()]
 
     def give_way(self):
         """Something else wants the model now."""
@@ -499,7 +510,7 @@ class Finder:
     def _row(self, item):
         had = self.workshop.results.get(item["key"], {})
         quick, tuned, quiz, code = had.get("quick") or {}, had.get("tuned") or {}, (had.get("quiz") or {}).get("rows"), (had.get("code") or {}).get("rows")
-        return {"key": item["key"], "name": item["name"], "speed": quick.get("writing") or 0, "reads": quick.get("reading") or 0, "right": quick.get("right", 0), "of": quick.get("of", 0),
+        return {"key": item["key"], "name": item["name"], "speed": quick.get("writing") or 0, "rates": speeds.writing(item["key"]), "reads": quick.get("reading") or 0, "right": quick.get("right", 0), "of": quick.get("of", 0),
                 "gain": tuned.get("gain") if tuned.get("better") else None, "plain": (tuned.get("plain") or {}).get("gain"), "tuned": bool(tuned),
                 "knows": sum(r["right"] for r in quiz) / len(quiz) if quiz and not silent(quiz) else None,
                 "solved": min(1, sum(bool(r["passed_on"]) for r in code) / min(8, len(code))) if code else None, "graded": graded(code), "programs": sum(bool(r["passed_on"]) for r in code or ()), "asked": len(code or ()), "big": bool(had.get("big")), "tries": sum(r["passed_on"] or 3 for r in code or ()), "seconds": sum(r.get("seconds", 0) for r in code or ())}

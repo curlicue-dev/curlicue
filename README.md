@@ -73,7 +73,7 @@ New copies start with **Simple**. Choose **Advanced** in the corner to get Agent
 | 16 GB | A bigger one that is still quick, or a strong one for code |
 | 24 GB and more | Big, recent models, with room for long conversations |
 
-A laptop without a card of its own shares the computer's memory: with 16 GB, count on about 9 GB for a model.
+A laptop without a card of its own shares the computer's memory: with 16 GB, count on about 9 GB for a model. Some let you raise that, and Curlicue shows how.
 
 Pictures, voice, other folders and several graphics cards are covered in the [setup guide](docs/SETUP.md).
 

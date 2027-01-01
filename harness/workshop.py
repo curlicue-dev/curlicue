@@ -54,7 +54,7 @@ MIX = {"short": (("python", ("versions", "brackets")), ("js", ("run length", "ed
 MINUTES = 10                         # so long one try at a program may take
 GIVE_UP = 3                          # programming tasks in a row that were not solved: then the test ends
 CODE_EXAM = 3                        # the same for the programming tasks. 3: the first try is made with thinking too, and kept
-TUNER = 1                            # the same for the search for fast settings: a new number when it would find others
+TUNER = 2                            # the same for the search for fast settings: a new number when it would find others
 EXAM = 2                             # a new number when the questions or their checking change: older results cannot stand beside new ones
 FACTS = (("harbour", "4817"), ("violin", "2093"), ("glacier", "7756"), ("lantern", "3368"))
 AHEAD = (1, 2, 3, 4, 5, 6)                                     # how many words to guess. MEASURED: 3 was best, or within 7% of it, for nearly all that fit the card, and 2 for those with experts. 8 never won
@@ -186,6 +186,14 @@ def runs_with(model):
     return {"tuner": TUNER, "bytes": model.path.stat().st_size, "helpers": sorted(f.name for f in Shop.beside(model.path)["helper"]), "card": monitor.own_card() or 0}
 
 
+WRONG = "The answers went wrong with this"
+
+
+def misjudged(tuned):
+    """Every try of it failed for its answers, also the plain one. MEASURED: a model that thinks although it is told not to was cut off in the test. Then a lucky try won, and it was slower than before."""
+    return ((tuned or {}).get("plain") or {}).get("note") == WRONG
+
+
 def still(last, now):
     """Does an earlier result still hold? Older ones did not write down how they were made: they are believed."""
     return last.get("with") in (None, now)
@@ -199,6 +207,7 @@ class Workshop(Room):
         self.now = {}                                            # {key, name, mode, plan, trials: [...]}
         self.span = (0, 1)                                       # the piece of the bar that the running part of the work fills
         self.stays, self.held = False, False                     # the next step needs the same model: it stays open. And: it is open now, between two steps
+        self.lenient = False                                     # the answers of this model are odd with every setting, so that no setting is to blame
         self.gives_way, self.pushed = False, False               # the finder works with it: then everything else goes first
         self.keep = lambda key, better: None                     # Shop.keep, for the settings that "Set up" finds
         try:
@@ -224,7 +233,7 @@ class Workshop(Room):
         """Would the test "quiz", "code" or "tuned" find the same again? Then it need not be made once more."""
         model, last = self._model(key), self.results.get(key, {}).get(what) or {}
         try:
-            return not model or still(last, runs_with(model) if what == "tuned" else answers_with(model))
+            return not model or not (what == "tuned" and misjudged(last)) and still(last, runs_with(model) if what == "tuned" else answers_with(model))
         except OSError:                                          # the file is away: starting the test says so
             return True
 
@@ -308,6 +317,9 @@ class Workshop(Room):
     def _set_up(self, visit, stop, model):
         """Finds fast settings, uses them, and tests the model with them."""
         self.now["length"], self.span = "short", (0, 0.8)
+        if misjudged(self.results.get(model.key, {}).get("tuned")):      # what was found then goes again first
+            self.keep(model.key, None)
+            model = self._model(model.key) or model
         self._tune(visit, stop, model)
         better = self.now["better"]
         if better:
@@ -425,20 +437,24 @@ class Workshop(Room):
             begun, many = time.monotonic(), 170 if length == "medium" or model.context < 16384 else 400
             long = self._ask(stop, "A list of parcels.\n" + "\n".join(f"Parcel {i}: street {i * 11 % 97}, weight {i * 17 % 60} kg." for i in range(many)) + "\n\nSay ok.", 4, temperature=0)
             reading = long.prompt_tokens / max(0.1, time.monotonic() - begun)
-        pieces, spoiled, slow = {}, [], False
+        pieces, spoiled, slow, thinks = {}, [], False, model.always_thinks
         for name in list(WRITING)[:LENGTHS.index(length) + 1]:
             reply = write(WRITING[name], 80 if slow else 150)
             slow = slow or reply.speed < 6                       # then shorter pieces, or one try takes ten minutes
             pieces[name] = reply.speed
             said = reply.text or reply.thinking
+            thinks = thinks or bool(reply.thinking)              # it was told not to. Some do it anyway, and nobody wrote that down about them
             spoiled.append(reply.finish == "loop" or len(said) < 5 or repeats(said))
             if rival and 2000 / max(1, reading) + 400 / max(0.1, reply.speed) > rival * 1.3:
                 raise MuchSlower
         writing = round(len(pieces) / sum(1 / max(0.1, s) for s in pieces.values()), 1)
         # One that always thinks does so here too. MEASURED: it was cut off in the middle of a thought, and looked as if its answers were wrong
-        more = {"effort": "low"} if model.always_thinks else {}
-        think = self._ask(stop, PUZZLE, 30, thinking=True, budget=150 if slow or length == "short" else 400) if model.can_think or model.always_thinks else None
-        edit = write(f"Here is a file:\n```python\n{CODE}\n```\nRename the class Shelf to Rack everywhere and send the whole file back. Only code.", (160 if slow else 420) + (800 if more else 0), **more)
+        think = self._ask(stop, PUZZLE, 30, thinking=True, budget=150 if slow or length == "short" else 400) if model.can_think or thinks else None
+        rename = f"Here is a file:\n```python\n{CODE}\n```\nRename the class Shelf to Rack everywhere and send the whole file back. Only code."
+        size, calm = 160 if slow else 420, {"effort": "low"} if model.always_thinks else {}
+        edit = write(rename, size + (800 if thinks else 0), **calm)
+        if not thinks and edit.thinking and edit.finish == "length":
+            edit = write(rename, size + 800)
         speeds = [s for s in (writing, edit.speed, think and think.speed) if s is not None]
         good = not any(spoiled) and "loop" not in (edit.finish, think and think.finish) and bool(re.search(r"class\s+Rack", edit.text))
         seconds = 2000 / max(1, reading) + sum(400 / max(0.1, s) for s in speeds) * 3 / len(speeds)
@@ -463,8 +479,8 @@ class Workshop(Room):
             self._say(self.now["doing"], phase="writing")
             row.update(self._measure(stop, model, self.now["length"], rival))
             row["state"] = "done"
-            if not row["good"]:
-                row.update(note="The answers went wrong with this", seconds=None, state="failed")
+            if not row["good"] and not self.lenient:
+                row.update(note=WRONG, seconds=None, state="failed")
         except MuchSlower:
             row.update(note="Much slower, so it was stopped early", state="failed")
         except LowMemory:
@@ -476,7 +492,7 @@ class Workshop(Room):
 
     # ------------------------------------------------------------ looking for the fastest settings
     def _tune(self, visit, stop, model):
-        length = self.now["length"]
+        length, self.lenient = self.now["length"], False
         others = [b for b in builds() if b[3] != (model.program or config.LLAMA_SERVER)]
         if length == "short":                                    # the newest one for each kind of chip, and none that is only an older version of its own
             mine = next(((c, n) for _, c, n, p in builds() if p == (model.program or config.LLAMA_SERVER)), ("", 0))
@@ -488,7 +504,9 @@ class Workshop(Room):
         wanted = model.context
         first = start = self._try(stop, model, "As it is now")
         if start["seconds"] is None and start.get("reading"):    # it runs, and its answers went wrong once. Less memory would not help that
+            self.lenient = True                                  # the same again: then that is how it answers, and only the speed can be compared
             first = start = self._try(stop, model, "As it is now, once more")
+            self.lenient = start["seconds"] is not None and not start["good"]
         if start["seconds"] is None:                             # it does not even run: ask less of the computer
             for name, other in (("A shorter memory", replace(model, context=4096)), ("Part of it on the processor", replace(model, context=4096, flags=("-np", "1", "--cache-ram", "0")))):
                 start = self._try(stop, other, name)
@@ -609,7 +627,13 @@ class Workshop(Room):
             self.now["advice"] = "This model fills nearly all memory of this computer. Close other programs while you use it."
         found = {"trials": self.now["trials"], "advice": self.now["advice"], "better": self.now["better"], "gain": self.now.get("gain"), "length": length, "held": self.now.get("held")}
         self._keep(model.key, tuned=found)                       # before the last comparison, so that stopping it loses nothing
-        self.now["plain"] = self._plain(stop, best["model"] if changed else model, wanted, last)
+        final = best["model"] if changed else model
+        plain = self.now["plain"] = self._plain(stop, final, wanted, last)
+        if plain.get("gain", 1) < 0.97 and not (model.environment or model.engine):      # nothing set at all is the fastest: then that is what it gets
+            bare = {"program": str(config.LLAMA_SERVER), "flags": [], "context": min(wanted, final.context)}
+            gain = round((self.now.get("gain") or 1) / plain["gain"], 2)
+            self.now.update(better=bare, gain=gain, plain={name: 1 for name in plain})
+            found.update(better=bare, gain=gain)
         self._keep(model.key, tuned={**found, "trials": self.now["trials"], "plain": self.now["plain"], "with": runs_with(model)})
 
     def _plain(self, stop, model, context, beside=None):

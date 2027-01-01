@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 import config
-from harness import contexts, devices, documents, environments, extras, ideas, make_room, maps, monitor, news, notes, report, scheduler, speech, speeds, strata, survey, taskbar, timers, trust, voice
+from harness import contexts, devices, documents, environments, extras, ideas, make_room, maps, monitor, news, notes, report, scheduler, share, speech, speeds, strata, survey, taskbar, timers, trust, voice
 from harness.anywhere import Anywhere
 from harness.copilot import CopilotKey
 from harness.coder import Coder
@@ -421,7 +421,7 @@ class Handler(LocalHandler):
         self._media(data, query["name"]) if data else self._send(404, b"not found", "text/plain")
 
     def get_talk(self, query):
-        return {**self.server.talk.view(query.get("id", "")), "synced": self.server.sync.synced(), "hears": voice.ready(), "voices": speech.voices()}
+        return {**self.server.talk.view(query.get("id", "")), "synced": self.server.sync.synced(), "hears": voice.ready(), "voices": speech.voices(), "picks": self.server.finder.picks()}
 
     def post_read_file(self, d):
         """The text of a document that somebody wants to add to a message. Nothing of it is kept."""
@@ -759,6 +759,13 @@ class Handler(LocalHandler):
     def post_send_report(self, d):
         return {"number": report.send(d.get("text"))}
 
+    def get_share(self, _):
+        """Could the graphics chip have more of the computer's memory?"""
+        return {"advice": share.advice()}
+
+    def post_share(self, _):
+        return {"opened": share.open_program()}
+
     def get_copilot(self, _):
         return self.server.copilot.view()
 
@@ -767,7 +774,7 @@ class Handler(LocalHandler):
         return self.server.copilot.switch(d.get("on") is True)
 
     def post_settings(self, d):
-        choices = {"news": (config.VERSION,), "persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "simple": (True, False), "picked": (True, False), "search_told": (True, False), "thinking": (True, False), "web": (True, False), "notes": (True, False), "toys": (True, False), "updates": (True, False), "background": (True, False), "anywhere": (True, False), "sync_pictures": (True, False), "eyes": ("", *config.MODELS)}
+        choices = {"news": (config.VERSION,), "persistence": tuple(config.PERSISTENCE), "theme": ("dark", "light"), "simple": (True, False), "picked": (True, False), "search_told": (True, False), "share_told": (True, False), "thinking": (True, False), "web": (True, False), "notes": (True, False), "toys": (True, False), "updates": (True, False), "background": (True, False), "anywhere": (True, False), "sync_pictures": (True, False), "eyes": ("", *config.MODELS)}
         for name, value in d.items():
             if name not in config.DEFAULT_SETTINGS or (name in choices and value not in choices[name]):
                 raise CommandError("Unknown setting.")

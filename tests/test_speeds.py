@@ -91,14 +91,19 @@ class Both(unittest.TestCase):
             return speeds.writing(key)
 
     def test_what_is_known(self):
-        plain, flags = [{"name": speeds.PLAINLY, "writing": 50}], list(config.MODELS[next(iter(config.MODELS))].flags)
+        flat = {"writing": 2, "thinking": 2, "editing": 2}
+        plain, flags = [{"name": speeds.PLAINLY, "writing": 50, "thinking": 50, "editing": 50}], list(config.MODELS[next(iter(config.MODELS))].flags)
         self.assertIsNone(self.ask(None))
         self.assertIsNone(self.ask({"quick": {}}))
         self.assertEqual(self.ask({"quick": {"writing": 30}}), {"now": 30, "plain": None})
-        self.assertEqual(self.ask({"quick": {"writing": 30}, "tuned": {"better": None, "trials": plain, "plain": {"writing": 2}}}), {"now": 100, "plain": 50})
-        self.assertEqual(self.ask({"quick": {"writing": 30}, "tuned": {"better": {"flags": flags}, "trials": plain, "plain": {"writing": 2}}}), {"now": 100, "plain": 50})
+        self.assertEqual(self.ask({"quick": {"writing": 30}, "tuned": {"better": None, "trials": plain, "plain": flat}}), {"now": 100, "plain": 50})
+        self.assertEqual(self.ask({"quick": {"writing": 30}, "tuned": {"better": {"flags": flags}, "trials": plain, "plain": flat}}), {"now": 100, "plain": 50})
         # better settings were found, and nobody has pressed Use them yet
-        self.assertEqual(self.ask({"quick": {"writing": 30}, "tuned": {"better": {"flags": ["--other", "1"]}, "trials": plain, "plain": {"writing": 2}}}), {"now": 30, "plain": 50})
+        self.assertEqual(self.ask({"quick": {"writing": 30}, "tuned": {"better": {"flags": ["--other", "1"]}, "trials": plain, "plain": flat}}), {"now": 30, "plain": 50})
+        # a helper is quick with thinking and changed text, and not with new text: all three count
+        self.assertEqual(self.ask({"tuned": {"better": None, "trials": plain, "plain": {"writing": 1, "thinking": 2, "editing": 4}}}), {"now": 85.7, "plain": 50})
+        # the plain one ran and its answers went wrong, so nothing was compared with it: no second number
+        self.assertEqual(self.ask({"quick": {"writing": 30}, "tuned": {"better": None, "trials": plain, "plain": {"note": "The answers went wrong with this"}}}), {"now": 30, "plain": None})
         # it did not run without settings
         self.assertEqual(self.ask({"quick": {"writing": 30}, "tuned": {"better": None, "trials": [{"name": speeds.PLAINLY, "writing": None}], "plain": {"note": "It did not fit"}}}), {"now": 30, "plain": None})
 

@@ -11,15 +11,26 @@ PLAINLY = "Plain llama.cpp, nothing set"        # the name of that run in the re
 results = lambda key: None                       # set by the server: all that the Models section measured of a model
 
 
+KINDS = ("writing", "thinking", "editing")
+
+
+def mixed(row):
+    """One number for a model: tokens a second over the same amount of new text, thinking and changed text, as in everyday use. MEASURED: a predictor speeds up some of them and not the others, so new text alone told too little."""
+    paces = [row[kind] for kind in KINDS if (row or {}).get(kind)]
+    return len(paces) / sum(1 / p for p in paces) if paces else None
+
+
 def writing(key):
-    """{"now", "plain"}: how many tokens a second it writes as it is set now, and with nothing set. Either is None as long as nobody measured it. None if nothing is known."""
+    """{"now", "plain"}: how many tokens a second it makes as it is set now, and with nothing set. Either is None as long as nobody measured it. None if nothing is known."""
     found, model = results(key) or {}, config.MODELS.get(key) or config.PRIVATE_MODELS.get(key)
     tuned, quick = found.get("tuned") or {}, found.get("quick") or {}
     trials, better = tuned.get("trials") or [], tuned.get("better")
-    plain = next((t.get("writing") for t in trials if t.get("name") == PLAINLY), None)
-    gain, used = (tuned.get("plain") or {}).get("writing"), not better or bool(model) and list(model.flags) == list(better.get("flags") or [])
-    now = plain * gain if plain and gain and used else quick.get("writing") or next((t.get("writing") for t in trials if t.get("writing")), None)      # the two that were measured side by side belong together
-    return {"now": round(now, 1) if now else None, "plain": plain} if now or plain else None
+    gains = tuned.get("plain") or {}
+    alone = next((t for t in trials if t.get("name") == PLAINLY and any(gains.get(kind) for kind in KINDS)), None)      # only what was measured side by side is compared
+    plain, used = mixed(alone), not better or bool(model) and list(model.flags) == list(better.get("flags") or [])
+    now = mixed({kind: alone[kind] * gains[kind] for kind in KINDS if alone.get(kind) and gains.get(kind)}) if alone and used else None
+    now = now or mixed(quick) or next(filter(None, map(mixed, trials)), None)
+    return {"now": round(now, 1) if now else None, "plain": round(plain, 1) if plain else None} if now or plain else None
 
 
 def _file():

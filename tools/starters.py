@@ -8,6 +8,7 @@ from pathlib import Path
 
 FILE = Path(__file__).resolve().parent.parent / "profiles" / "starters.json"
 OPEN = ("apache-2.0", "mit")
+READ = ("openmdw-1.1", "swift-open-license-1.0", "mistral-5-ecosystem-open-weight-license")      # licences of their own that were read: free to download and use. The window names them
 
 
 def ask(path):
@@ -21,7 +22,9 @@ def main():
     for repo in sorted({m["repo"] for m in (*saved["models"], *parts)}):
         about, sizes = ask(repo), {f["path"]: f.get("size", 0) for f in ask(f"{repo}/tree/main?recursive=true")}
         licence = next((t[8:] for t in about.get("tags", []) if t.startswith("license:")), "")
-        if about.get("gated") or licence not in OPEN:
+        if licence == "other":
+            licence = (about.get("cardData") or {}).get("license_name") or licence
+        if about.get("gated") or licence not in (*OPEN, *READ):
             wrong.append(f"{repo}: licence {licence or 'unknown'}, sign-in {about.get('gated')}")
         for p in parts:
             if p["repo"] == repo:

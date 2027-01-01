@@ -1,7 +1,8 @@
 // "Find my best model": one question, one suggestion, and then it does everything by itself.
-import { h, icon, onFrame, size, toast } from "./util.js";
+import { h, icon, onFrame, size, speedWords, toast } from "./util.js";
 import { get, on, post, simple, state } from "./state.js";
 import { chatWith } from "./talk.js";
+import { lookAtShare, shareCard } from "./share.js";
 import { copy } from "./markdown.js";
 
 const GOALS = [["all", "chat", "A bit of everything", "Questions, writing, ideas"], ["code", "code", "Writing code", "Programs and web pages"], ["small", "fast", "Quick answers", "Small, and light on this computer"], ["pictures", "image", "Making pictures", "It draws what you describe"]];
@@ -10,6 +11,7 @@ let now = { state: "off" }, load = {}, looked = false, watching = new Set();
 const redraw = onFrame(() => { watching = new Set([...watching].filter((draw) => draw() !== false)); });
 export const finding = () => now;
 export async function lookAtFinder() { try { now = await get("finder"); } catch { /* the next message brings it */ } looked = true; redraw(); }
+lookAtShare().then(() => redraw());
 on("finder", (message) => {
   const over = now.state === "on" && message.state === "done";
   now = message;
@@ -35,7 +37,7 @@ const named = (key) => now.models.find((m) => m.key === key)?.name || "";
 function resultText() {
   const g = state.gauges, own = g?.gpu_own ? `, ${size(g.gpu_total * 2 ** 20)} on the graphics card` : "", jobs = { chat: "chatting", code: "writing code", quick: "speed" };
   return [`Curlicue ${state.settings.news || ""}: the best model here`.replace(" :", ":"), g && `Memory: ${size(g.ram_total * 2 ** 20)}${own}`, `Asked for: ${GOALS.find(([key]) => key === now.goal)?.[2] || now.goal}`, ...Object.entries(jobs).map(([key, what]) => now.chosen[key] && `Best for ${what}: ${named(now.chosen[key])}`), "",
-    ...now.models.map((m) => { const r = now.found[m.key]; return m.failed ? `${m.name}: ${m.big ? "too big to run" : "did not run well"}` : `${m.name}: ${[r?.speed && `${Math.round(r.speed)} tokens a second`, r?.plain ? `${r.plain}x as fast as plain llama.cpp` : r?.gain && `${r.gain}x as fast as when it arrived`, r?.of && `${r.right} of ${r.of} right`, r?.knows != null && `knowledge ${Math.round(r.knows * 100)}%`, r?.solved != null && `coding ${Math.round(r.solved * 100)}%`].filter(Boolean).join(", ")}`; })].filter((line) => line || line === "").join("\n");
+    ...now.models.map((m) => { const r = now.found[m.key]; return m.failed ? `${m.name}: ${m.big ? "too big to run" : "did not run well"}` : `${m.name}: ${[r?.speed && `${Math.round(r.rates?.now || r.speed)} tokens a second`, r?.plain ? `${r.plain}x as fast as plain llama.cpp` : r?.gain && `${r.gain}x as fast as when it arrived`, r?.of && `${r.right} of ${r.of} right`, r?.knows != null && `knowledge ${Math.round(r.knows * 100)}%`, r?.solved != null && `coding ${Math.round(r.solved * 100)}%`].filter(Boolean).join(", ")}`; })].filter((line) => line || line === "").join("\n");
 }
 
 /** others: draws the full list, for "Show others". chat(key): opens the chat. begun(): something is on its way. */
@@ -67,6 +69,8 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
   }
   function question() {
     if (closed() && !opened) return [h("div", { class: "row wrap" }, h("div", { class: "grow" }, h("h2", {}, "Which model is best here?"), h("p", { class: "muted small" }, "Curlicue can find out by itself, and make it as fast as it gets.")), h("button", { class: "main", onclick: () => { opened = true; draw(true); } }, icon("fast"), "Find my best model"))];
+    const more = shareCard(() => draw(true));                    // first of all, because it decides which models fit
+    if (more) return more;
     if (simple() && !asking) { if (looked && state.settings.picked) setTimeout(() => { if (!goal && now.state === "off") choose("all"); }); return [h("span", { class: "checking muted", role: "status" }, h("i"), "Looking at your computer")]; }      // one thing less to decide
     return [h("h2", {}, "What do you want it for?"), h("p", { class: "muted" }, "Curlicue looks at your computer and finds the model that suits it. A model is the part that thinks. It stays on your computer."),
       h("div", { class: "goals" }, GOALS.map(([key, sign, name, about]) => h("button", { class: "goal", onclick: () => choose(key) }, icon(sign), h("b", {}, name), h("span", { class: "small muted" }, about))))];
@@ -124,12 +128,12 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
   function everyone() {
     const part = (v) => v == null ? "–" : `${Math.round(v * 100)}%`, rows = now.models.map((m) => [m, now.found[m.key]]).filter(([m, r]) => r && !(m.failed && m.big)), big = now.models.filter((m) => m.big);
     return h("details", { class: "compare" }, h("summary", {}, "All results"), h("div", { class: "table-box" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Model"), ["Knowledge", "Programs solved", "Speed"].map((name) => h("th", { class: "num" }, name)))),
-      h("tbody", {}, rows.map(([m, r]) => h("tr", {}, h("td", {}, m.name), h("td", { class: "num" }, part(r.knows)), h("td", { class: "num" }, r.asked ? `${r.programs} of ${r.asked}` : "–"), h("td", { class: "num" }, simple() ? `${Math.max(1, Math.round(r.speed / 1.3))} words a second` : `${Math.round(r.speed)} tokens a second`))), big.map((m) => h("tr", {}, h("td", {}, m.name), h("td", { colspan: 3 }, "Too big to run here")))))), simple() && copying());
+      h("tbody", {}, rows.map(([m, r]) => h("tr", {}, h("td", {}, m.name), h("td", { class: "num" }, part(r.knows)), h("td", { class: "num" }, r.asked ? `${r.programs} of ${r.asked}` : "–"), h("td", { class: "num" }, simple() ? `${Math.max(1, Math.round((r.rates?.now || r.speed) / 1.3))} words a second` : `${Math.round(r.rates?.now || r.speed)} tokens a second`))), big.map((m) => h("tr", {}, h("td", {}, m.name), h("td", { colspan: 3 }, "Too big to run here")))))), simple() && copying());
   }
   function result() {
     const { chat: talk, code, quick } = now.chosen, one = new Set([talk, code, quick]).size === 1, jobs = one ? [[talk, "For everything"]] : [[talk, "For chatting"], [code, "For writing code"], [quick, "For speed"]];
     return [h("h2", {}, "This is best on your computer"),
-      h("div", { class: "firsts" }, jobs.map(([key, what]) => { const r = now.found[key]; return h("article", { class: "first-card" }, h("span", { class: "small muted" }, what), h("h3", {}, named(key)), h("p", { class: "small" }, `${pace(r?.speed || 0)}.`),
+      h("div", { class: "firsts" }, jobs.map(([key, what]) => { const r = now.found[key]; return h("article", { class: "first-card" }, h("span", { class: "small muted" }, what), h("h3", {}, named(key)), h("p", { class: "find-speed num" }, speedWords(r?.rates, simple()) || null), h("p", { class: "small" }, `${pace(r?.speed || 0)}.`),
         r?.tuned && h("p", { class: "small find-gain" }, Math.max(r.gain || 0, r.plain || 0) > 1.05 && icon("fast"), `${faster(r)}.`), h("div", { class: "row card-foot" }, h("button", { class: key === talk ? "main" : "", onclick: () => chat(key) }, icon("chat"), "Chat"))); })),
       !one && h("p", { class: "small faint" }, simple() ? "Each one had to answer questions and write small programs on this computer. When two were nearly equal, the faster one was chosen." : "Found with 54 questions and up to 16 programs that they had to write on this computer. The programs get harder one by one. A model gets two tries at each, and stops at the first that it cannot solve. Right at once counts twice as much. When two are nearly equal, the faster one is chosen. For speed, only models with good answers count."),
       now.build === "slower" && h("p", { class: "small faint" }, "The version of the program for your graphics card was tried too. It was not faster here, so it is gone again."),

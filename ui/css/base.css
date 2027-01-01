@@ -97,7 +97,7 @@ input:is([type=time], [type=datetime-local]) { width: auto; color-scheme: dark; 
 .menu-list { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 20; width: 320px; max-height: min(420px, 60vh); overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 6px; animation: rise .16s var(--ease); } .menu-list.down { bottom: auto; top: calc(100% + 8px); }
 .menu-list button { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 16px; gap: 0 10px; text-align: left; justify-content: stretch; white-space: normal; border: 0; background: none; padding: 8px 11px; } .menu-list button:hover:not(:disabled), .menu-list button:focus-visible { background: var(--raised); outline: none; } :root[data-theme="light"] .menu-list button:is(:hover, :focus-visible):not(:disabled) { background: var(--sunken); }
 .menu-name { font-weight: 600; grid-column: 1; } .menu-about { grid-column: 1; color: var(--ink-3); font-size: 12.5px; line-height: 1.4; } .menu-list svg.i { grid-area: 1 / 2 / span 2; color: var(--accent); }
-.menu-group { color: var(--ink-3); font-size: 12px; padding: 9px 11px 4px; }
+.menu-group { color: var(--ink-3); font-size: 12px; padding: 9px 11px 4px; } button + .menu-group { border-top: 1px solid var(--line); margin-top: 6px; } .menu-job { color: var(--accent-strong); }
 
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
 @keyframes spin { to { rotate: 360deg; } }

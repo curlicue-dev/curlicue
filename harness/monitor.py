@@ -165,7 +165,8 @@ NAMES = {"llama-server.exe": "The model", "sd-cli.exe": "The picture model", "cu
 @functools.cache
 def own_card():
     """MB of the biggest graphics card, or 0 when the chip shares the computer's memory."""
-    most = max((mb for _, mb in graphics()), default=0)
+    from harness import share                                    # it asks this file too
+    most = max((mb for name, mb in graphics() if not share.built_in(name)), default=0)
     return most if most >= CARD_MB else 0
 
 
@@ -263,10 +264,12 @@ def model_room():
     """MB that a model may take on this computer, and whether the graphics chip has memory of its own."""
     memory = _Memory(C.sizeof(_Memory))
     k32.GlobalMemoryStatusEx(C.byref(memory))
-    total, own = memory.total // 2**20, max((mb for _, mb in graphics()), default=0)
-    if own >= CARD_MB:
+    total, own = memory.total // 2**20, own_card()
+    if own:
         return card_room(own, held_mb()), True
-    return min(config.GPU_LIMIT_MB or total * 0.57, total * 0.7), False      # 57%: what Windows lets such a chip have
+    from harness import share
+    total += max((mb for name, mb in graphics() if share.built_in(name)), default=0)      # set aside for the chip, and then Windows does not count it
+    return min(config.GPU_LIMIT_MB or share.limit() or total * 0.5, max(total * 0.7, total - 8192)), False      # half: what Windows lets such a chip have when nobody changed it
 
 
 class _LastInput(C.Structure):

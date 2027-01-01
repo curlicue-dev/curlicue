@@ -2,6 +2,21 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.40.0
+
+### New
+
+- **Your best models on top.** After "Find my best model", the model menu in Chat starts with what won here: one for Chat, one for Speed, and one for Code if you asked for code. The others stand below.
+- **Tokens per second on the result.** Each winner shows its speed with the settings Curlicue found, and without any.
+- **More memory for models.** Some laptops let you give the graphics chip a bigger part of the memory. Curlicue sees when yours can, and shows how, step by step with pictures. Or press "I don't mind, just let me try the models".
+- **Every model we tested**, in Advanced under Models. The suggestions are better too: they follow how the models did in our tests, and not only their size.
+
+### Better
+
+- Finding fast settings never ends slower than with no settings at all. Models that always think first were measured wrongly, and are measured again the next time you look for your best model.
+- A speed now counts new text, thinking and changed text together, as in everyday use.
+- Curlicue reads from Windows how much memory the graphics chip may really use. On some laptops bigger models are suggested now.
+
 ## 1.39.0
 
 ### New
