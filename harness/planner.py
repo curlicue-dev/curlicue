@@ -187,6 +187,23 @@ def _same_idea(text, ideas):
     return len(mine) >= 2 and any(len(mine & parts(idea)) >= 0.8 * len(mine) for idea in ideas)
 
 
+CHOICES = re.compile(r"\b\w+%?(?:, ?\w+%?)+,? or \w+%?(?= (\w{3,}))")
+OPENS_UP = re.compile(r"\b(?:custom|any|others?|additional|further|arbitrary|different)\b", re.I)
+
+
+def beyond_the_choices(wishes, decision):
+    """The words of the request that name all choices, if the decision lets in others, or "".
+    MEASURED with a small model: "choose 10, 15 or 20 percent" against "allow custom tip percentages" was noticed once in 4 times, however it was asked."""
+    if not OPENS_UP.search(decision) or re.search(r"\b(?:no|not|never|only|without|cannot|isn't|aren't|don't)\b", decision, re.I):
+        return ""
+    words = re.findall(r"\w+", decision.lower())
+    for m in CHOICES.finditer(wishes):
+        thing = m[1].lower()
+        if thing not in ("and", "for", "with", "that", "how", "when", "the", "which", "from", "then", "but") and any(w.startswith(thing[:7].rstrip("s")) for w in words):
+            return f"{m[0]} {m[1]}"
+    return ""
+
+
 def meant_for(found, n, count):
     """The problems that are about step n. FOUND by a real job: they began with "2: After clicking ...", nobody saw that this means step 2, and it kept its wrong sums."""
     heads = [int(m[1]) if (m := re.match(r"\W*(?:step )?(\d+)\s*[:.)]", p, re.I)) else 0 for p in found]
@@ -265,6 +282,11 @@ class Planner:
                                                                   "reason": verdict["reason"], "default": verdict["default"]})
         else:
             assumptions += [{"text": q["default"], "source": "limit", "question": q["question"]} for q in questions]
+        late = [a for a in assumptions if a.get("source") in ("helper", "limit") and a not in (job.get("assumptions") or [])]
+        if late:                                                 # FOUND by a real job: "choose 10, 15 or 20 percent", and the answer to a question that nobody was asked was "allow custom percentages"
+            for a, text in zip(late, self._as_asked(job, [a["text"] for a in late], found)):
+                a["text"] = text
+            self.store.update_job(job["id"], brief=found["brief"])
         self.store.update_job(job["id"], assumptions=assumptions)
         return keep
 
@@ -277,9 +299,10 @@ class Planner:
                                     obj(against={"type": "array", "maxItems": 3, "items": obj(number={"type": "integer"}, asked=TEXT)}), job)["against"]
         plain = lambda text: " ".join(re.findall(r"\w+", text.lower()))
         real = {a["number"]: a for a in said if 0 < a["number"] <= len(own) and plain(a["asked"]) and plain(a["asked"]) in plain(wishes)}      # it has to show the words
+        real |= {n: {"asked": words} for n, a in enumerate(own, 1) if n not in real and (words := beyond_the_choices(wishes, a))}
         if real:
             found["brief"] += "\n\nAS THE USER ASKED (this counts more than anything above)\n" + "\n".join(f"- “{a['asked']}” is done as the user said it. This idea is wrong, do not follow it: {own[n - 1]}" for n, a in real.items())
-            found["wrong"] = [own[n - 1] for n in real]
+            found["wrong"] = found.get("wrong", []) + [own[n - 1] for n in real]
             self.store.event(job["id"], "note", {"text": "A decision went against what you asked for, so it was changed: " + "; ".join(f"“{a['asked']}” instead of: {own[n - 1]}" for n, a in real.items())})
         return [f"As you asked: {real[n]['asked']}" if n in real else a for n, a in enumerate(own, 1)]      # MEASURED: asked what to do instead, a small model wrote the wrong decision down once more
 

@@ -310,6 +310,22 @@ class Repeats(EngineTest):
         self.assertIn("def taken(path)", briefs[0])
         self.assertIn(f"This idea is wrong, do not follow it: {wrong}", briefs[0])
 
+    def test_the_answer_to_a_question_that_nobody_was_asked_is_checked_too(self):
+        """FOUND by a real job: the request named 10, 15 or 20 percent, and the default of a question let in any percentage. Plan, tests and code then contradicted each other."""
+        wrong, briefs, seen = "Allow custom tip percentages.", [], []
+
+        def against(messages, title):
+            seen.append(str(messages[-1]["content"]))
+            return {"against": []}                               # a small model notices it once in four times
+        self.begin({"understand": {"title": "Tips", "brief": "Works out tips.", "assumptions": ["Amounts have two decimals."], "questions": [{"question": "Allow custom tip percentages?", "default": "", "why": "x"}]},
+                    "filter_question": {"ask": False, "reason": "usual", "default": wrong}, "assumptions": against,
+                    "plan": lambda messages, title: briefs.append(str(messages[-1]["content"])) or {"steps": [PY_STEP]}})
+        self.submit("A tip calculator: I choose 10, 15 or 20 percent")
+        job = self.wait("approval")
+        self.assertEqual([a["text"] for a in job["assumptions"]], ["Amounts have two decimals.", "As you asked: 10, 15 or 20 percent"])
+        self.assertEqual(len(seen), 2, "one short call for all of them")
+        self.assertIn(f"This idea is wrong, do not follow it: {wrong}", briefs[0])
+
     def test_a_window_that_ends_in_errors_is_not_finished(self):
         """FOUND by a real job: all tests passed, the Agent said finished, and the first button always ended in an error."""
         shown = []

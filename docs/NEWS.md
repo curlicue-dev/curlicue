@@ -9,6 +9,7 @@ Dragging is tested as you do it.
 ### Better
 
 - **The Agent tests dragging with real events.** A board passed its tests although no card could be moved: the test had only called a function.
+- **Your words win in one more place.** Who asked for 10, 15 or 20 percent could get "any percentage", because the Agent had answered a question of its own that way.
 - **A script that replaces its own function by accident is noticed.**
 - **When the Agent uses a page like a visitor, it no longer deletes what it has just made,** and it can send a form that only knows the Enter key.
 

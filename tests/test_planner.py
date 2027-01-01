@@ -104,6 +104,14 @@ class Plans(unittest.TestCase):
         self.assertTrue(problems_with(step(files=[])))
         self.assertTrue(problems_with(step(must=[])))
 
+    def test_choices_that_the_request_names_are_all_there_are(self):
+        from harness.planner import beyond_the_choices
+        tips = "A tip calculator: I type the bill, choose 10, 15 or 20 percent and how many people share it, and see what each one pays."
+        for wishes, decision, found in ((tips, "Allow custom tip percentages.", "10, 15 or 20 percent"), (tips, "Only 10, 15 and 20 percent, no custom percentages.", ""), (tips, "Any number of people is allowed.", ""),
+                                        (tips, "Results have two decimals.", ""), ("Shirts in small, medium or large sizes", "Other sizes can be typed in.", "small, medium or large sizes"),
+                                        ("I type the bill and the percentage", "Any percentage is allowed.", ""), ("It shows cats, dogs or birds and a button", "Any button works.", "")):
+            self.assertEqual(beyond_the_choices(wishes, decision), found, decision)
+
 
 class SecondCoder(unittest.TestCase):
     def test_it_comes_sooner_when_two_tries_end_the_same_way(self):
