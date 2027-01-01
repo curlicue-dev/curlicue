@@ -10,7 +10,7 @@ from pathlib import Path
 
 import tests.helpers                                        # noqa: F401  (sets the import path)
 import config
-from harness import models
+from harness import models, running
 from harness.models import LowMemory, ModelError, NeedsUser
 from harness.room import Room
 
@@ -111,6 +111,12 @@ class SimpleView(unittest.TestCase):
     def test_an_answer_that_failed_offers_what_helps(self):
         said = self.walk(True)
         self.assertEqual((said["first"], said["folded"], said["asked"], said["there"]), ("", True, ["a" * 16], "Models"))
+
+
+class Names(unittest.TestCase):
+    def test_a_download_has_a_readable_name(self):
+        for repo, name in (("maker/Good-One-12b-it-GGUF", "Good One 12b it"), ("maker/small_one.gguf", "small one"), (None, "")):
+            self.assertEqual(running._called(repo), name)
 
 
 class WhatWentWrong(unittest.TestCase):

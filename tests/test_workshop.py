@@ -245,6 +245,28 @@ class Tuning(unittest.TestCase):
         self.room.keep = lambda key, better: kept.append(better["context"])
         self.assertEqual((self.run_it("setup")["limit"]["most"], kept), (16384, [16384]))
 
+    def test_set_up_leaves_a_context_in_which_it_forgets(self):
+        real, kept = self.room.models.chat, []
+        self.room.keep = lambda key, better: kept.append(better["context"])
+
+        def chat(messages, **options):
+            reply = real(messages, **options)
+            if "secret numbers" in messages[0]["content"]:
+                facts = workshop.FACTS if self.model.context <= self.clear else workshop.FACTS[2:]
+                reply.text = ", ".join(f"{word} {number}" for word, number in facts)
+            return reply
+        self.room.models.chat = chat
+        for self.clear, most in ((8192, []), (16384, [16384])):
+            kept.clear()
+            limit = self.run_it("setup")["limit"]
+            self.assertEqual((limit["most"], limit["clear"], kept), (16384, self.clear, most))
+
+    def test_the_length_that_is_worth_it(self):
+        row = lambda size, ok, found: {"context": size, "ok": ok, "found": found}
+        for rows, size in (([row(8, True, 4), row(16, True, 4), row(32, True, 3)], 16), ([row(8, True, 3), row(16, True, 2), row(32, True, 4)], 32), ([row(8, True, 4), row(16, False, 4)], 8),
+                           ([row(8, False, None), row(4, True, 4)], 4), ([row(8, False, 4), row(4, True, 2)], 4), ([row(8, False, None)], 8)):
+            self.assertEqual(Workshop._worth({"rows": rows, "most": max((r["context"] for r in rows if r["ok"]), default=0)}, 8), size, rows)
+
     def test_set_up_leaves_a_context_that_is_much_slower(self):
         kept = []
         self.room.keep = lambda key, better: kept.append(better["context"])

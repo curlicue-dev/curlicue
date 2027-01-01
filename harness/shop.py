@@ -2,6 +2,7 @@
 
 It goes online only when the user searches, opens a repository or downloads. What it links is saved in linked.json (see config.py).
 """
+import contextlib
 import functools
 import hashlib
 import json
@@ -68,6 +69,16 @@ def _stamp(path):
 
 # 35B-A3B in a name says: 35 billion numbers, of which 3 billion work on each word
 FEW_AT_ONCE = re.compile(r"(?<![a-z0-9])(\d+x\d+b|a\d+(\.\d+)?b|moe)(?![a-z0-9])", re.I)
+
+
+TABLE = re.compile(r"(?:^|/)(?:e|n-?)gram/", re.I)                # a folder with the lookup table of a model, the same for all its sizes
+
+
+def on_disk(files):
+    """{path in the repository: name on this computer}. A lookup table from a folder of its own takes the place of the piece that the model lacks, which is how llama.cpp finds it."""
+    piece = next((PIECE.search(f) for f in files if PIECE.search(f)), None)
+    first = next((Path(f).name for f in files if PIECE.search(f)), "")
+    return {f: PIECE.sub(f"-{piece[2]}-of-{piece[2]}", first) if piece and TABLE.search(f) and not PIECE.search(f) else Path(f).name for f in files}
 
 
 def name_of(file, repo):
@@ -202,23 +213,38 @@ class Shop:
         if not REPO.fullmatch(str(repo)):
             raise CommandError("Write it as owner/name.")
         tree, room, own = self._ask(f"models/{repo}/tree/main", recursive="true"), *monitor.model_room()
-        whole = {}
+        whole, tables, last = {}, [], {}                         # last: how big the last piece of each model is
         for f in tree:
             if f.get("type") != "file" or not f["path"].lower().endswith(".gguf") or not self._safe(f["path"]):
                 continue
-            name = PIECE.sub("", f["path"])
+            if TABLE.search(f["path"]) and not PIECE.search(f["path"]):
+                tables.append((f.get("size", 0), f["path"]))
+                continue
+            name, piece = PIECE.sub("", f["path"]), PIECE.search(f["path"])
+            if piece and piece[1] == piece[2] != "00001":
+                last[name] = f.get("size", 0)
             row = whole.setdefault(name, {"name": Path(name).name, "files": [], "bytes": 0, "quant": quant(name)})
             row["files"].append(f["path"])
             row["bytes"] += f.get("size", 0)
+        sizes = list(last.values())
+        for name, row in whole.items():
+            lacks = PIECE.search(row["files"][0])
+            if tables and lacks and name not in last and len(row["files"]) == int(lacks[2]) - 1:
+                row["table"], path = min(tables)
+                row["files"].append(path)
+                row["bytes"] += row["table"]
+            elif sizes.count(last.get(name)) > 2:                # the same last piece in three sizes or more: that is no part of the model that gets smaller, but its table
+                row["table"] = last[name]
         rows, largest = sorted(whole.values(), key=lambda r: r["bytes"]), max((r["bytes"] for r in whole.values()), default=0)
         eyes = [r for r in rows if "mmproj" in r["name"].lower()]
         helpers = [r for r in rows if r not in eyes and HELPER.search(Path(r["name"]).stem) and r["bytes"] < largest * 0.3]
         models = [r for r in rows if r not in eyes and r not in helpers]
         for r in models:
-            r["fits"] = verdict(r["bytes"] / 2**20, room)
-            r["shared"] = r["fits"] == "big" and shares_well(r["bytes"] / 2**20, FEW_AT_ONCE.search(name_of(r["name"], repo)), own)
+            card = (r["bytes"] - r.get("table", 0)) / 2**20          # the table is read from the disk
+            r["fits"] = verdict(card, room)
+            r["shared"] = r["fits"] == "big" and shares_well(card, FEW_AT_ONCE.search(name_of(r["name"], repo)), own)
         good = [r for r in models if r["fits"] == "good" and r["quant"] not in ("F16", "BF16", "F32")]
-        both = [r for r in good if helpers and verdict((r["bytes"] + helpers[0]["bytes"]) / 2**20, room) == "good"]
+        both = [r for r in good if helpers and verdict((r["bytes"] - r.get("table", 0) + helpers[0]["bytes"]) / 2**20, room) == "good"]
         good = both or good                                      # MEASURED: a smaller file with its predictor beats a bigger one without
         if good:
             good[-1]["best"] = True
@@ -417,7 +443,7 @@ class Shop:
                 return [cls._part(p) for p in cls._picture(item["picture"])["parts"]]
             except CommandError:
                 return []
-        return [cls._place(item["repo"], item.get("beside") or item.get("setup")) / Path(f).name for f in item["files"]]
+        return [cls._place(item["repo"], item.get("beside") or item.get("setup")) / name for name in on_disk(item["files"]).values()]
 
     @classmethod
     def _have(cls, item):
@@ -548,16 +574,22 @@ class Shop:
             if not folder.exists():
                 self._reach()
             folder.mkdir(parents=True, exist_ok=True)
-            total, before = sum(f["size"] for f in wanted), 0
-            here = sum(p.stat().st_size for f in wanted for p in (folder / Path(f["path"]).name, folder / (Path(f["path"]).name + ".part")) if p.exists())
+            total, before, names = sum(f["size"] for f in wanted), 0, on_disk(files)
+            here = sum(p.stat().st_size for f in wanted for p in (folder / names[f["path"]], folder / (names[f["path"]] + ".part")) if p.exists())
             if shutil.disk_usage(folder).free < total - here + 3 * 2**30:
                 raise CommandError(f"This needs {(total - here) / 2**30:.1f} GB, and 3 GB of the disk should stay free.")
             self._show(total=total)
             for f in wanted:
-                self._fetch(repo, f, folder / Path(f["path"]).name, before, stop)
+                target = folder / names[f["path"]]
+                if TABLE.search(f["path"]) and not target.exists():      # another size of this model brought the same table: both use it
+                    twin = next((p for p in folder.glob("*.gguf") if PIECE.search(p.name) and p.stat().st_size == f["size"]), None)
+                    with contextlib.suppress(OSError):
+                        if twin:
+                            os.link(twin, target)
+                self._fetch(repo, f, target, before, stop)
                 before += f["size"]
             self._show(state="checking", file="")
-            main = next((folder / Path(f["path"]).name for f in wanted if self.role_of(folder / Path(f["path"]).name) == "model"), None)
+            main = next((folder / names[f["path"]] for f in wanted if self.role_of(folder / names[f["path"]]) == "model"), None)
             key = self.link(main) if main and not self._linked(main) else ""
             if key:
                 self._save(lambda saved: saved.setdefault("sources", {}).update({key: repo}))

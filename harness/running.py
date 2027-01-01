@@ -1,4 +1,5 @@
 """What runs now and what waits for its turn, in all sections together. The sidebar shows it everywhere, and says when something is ready."""
+import re
 import threading
 
 from harness.room import AGENT_BUSY
@@ -8,6 +9,11 @@ SHOWN = 12                                                       # more would pu
 
 def _short(text, else_=""):
     return " ".join(str(text or else_).split())[:80]
+
+
+def _called(repo):
+    """What a download is called until it is here: the last part of its address, in words."""
+    return re.sub(r"(?i)[-_.]gguf$", "", str(repo or "").rsplit("/", 1)[-1]).replace("-", " ").replace("_", " ")
 
 
 def _part(meter):
@@ -52,7 +58,7 @@ class Running:
             add("tasks", "tasks", _short(next((t["name"] for t in c.tasks.tasks if t["id"] == c.tasks.now), ""), "A task"), c.tasks.status)
         load = c.shop.load
         if load["state"] in ("running", "checking"):
-            add(f"download {load.get('id')}", "models", _short(load.get("title") or load.get("repo"), "A model"), "Checking the file" if load["state"] == "checking" else "Downloading", round(load["done"] / load["total"], 3) if load.get("total") else None)
+            add(f"download {load.get('id')}", "models", _short(load.get("title") or _called(load.get("repo")), "A model"), "Checking the file" if load["state"] == "checking" else "Downloading", round(load["done"] / load["total"], 3) if load.get("total") else None)
         job = c.engine.current()
         if job and job["state"] in AGENT_BUSY:
             steps = [s for s in c.store.steps(job["id"]) if s.get("state") != "draft"]
@@ -60,7 +66,7 @@ class Running:
         for key, chat, text in waiting:
             add(f"wait {key}", "chat", _short(text), "Waits for its turn", state="queued", chat=chat)
         for item in list(c.shop.waiting):
-            add(f"wait {item['repo']} {item['files'][0]}", "models", _short(item.get("title") or item["repo"]), "Waits for its turn", state="queued")
+            add(f"wait {item['repo']} {item['files'][0]}", "models", _short(item.get("title") or _called(item["repo"])), "Waits for its turn", state="queued")
         return rows
 
     def _ended(self, row):

@@ -2,6 +2,20 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.36.0
+
+Big models with a lookup table are fetched whole, and judged by what your graphics card really has to hold.
+
+### New
+
+- **Lookup tables**: some models keep a big table in a folder of its own. It now comes along with the model, and a second size of the same model uses the same one.
+
+### Changed
+
+- **Get a model** no longer calls a model too big because of a table that is read from your disk.
+- **Models in Simple** is in plain words: no names of graphics cards, no folders, no memory sizes.
+- **Making a model faster** chooses a longer memory for it only if it still found what was said early in a long chat.
+
 ## 1.35.0
 
 Simple is simpler, and Advanced is called Advanced.

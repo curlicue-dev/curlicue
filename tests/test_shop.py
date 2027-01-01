@@ -223,7 +223,7 @@ class Hub(Base):
         self.asked.append((address, headers))
         if "/tree/main" in address:
             return Answer(json.dumps([{"type": "file", "path": n, "size": len(d), "lfs": {"oid": hashlib.sha256(d).hexdigest()}} for n, d in self.data.items()] + [{"type": "file", "path": "../../evil.gguf", "size": 5}]).encode())
-        data, start = self.data[address.rsplit("/", 1)[1]], int((headers or {}).get("Range", "bytes=0-")[6:-1])
+        data, start = self.data[address.split("/resolve/main/")[1]], int((headers or {}).get("Range", "bytes=0-")[6:-1])
         answer = Answer(data[start:])
         answer.status = 206 if start else 200
         if self.breaks:
@@ -245,6 +245,29 @@ class Hub(Base):
         self.assertEqual(([m["quant"] for m in found["models"]], found["models"][0]["best"], len(found["eyes"]), found["helpers"]), (["Q4_K_M"], True, 1, []))
         for text, right in (("https://huggingface.co/a/b-GGUF/tree/main?x=1", "a/b-GGUF"), ("hf.co/a/b", "a/b"), ("a/b", "a/b"), ("small coder", ""), ("a/../b", "")):
             self.assertEqual(Shop.repo_in(text), right, text)
+
+    def test_a_table_in_its_own_folder_comes_along(self):
+        """It becomes the piece that the model lacks, counts as no size on the card, and a second size of the model uses the same one."""
+        model, table = model_file() + b"m" * 3_000_000, model_file() + b"t" * 2_000_000
+        self.data = {"Big-IQ2-00001-of-00002.gguf": model, "Big-IQ3-00001-of-00002.gguf": model + b"m" * 9, "ngram/Big-ngram-BF16.gguf": table + b"t", "ngram/Big-ngram-Q8_0.gguf": table}
+        rows = self.shop.files("maker/Big-GGUF")["models"]
+        self.assertEqual([(r["files"], r["table"], r["bytes"]) for r in rows], [([n, "ngram/Big-ngram-Q8_0.gguf"], len(table), len(self.data[n]) + len(table)) for n in list(self.data)[:2]])
+        folder = config.MODELS_DIR / "big-gguf"
+        for r in rows:
+            load = self.fetch(*r["files"])
+            self.assertEqual((load["state"], load.get("problem")), ("done", None))
+        self.assertEqual((folder / "Big-IQ2-00002-of-00002.gguf").read_bytes(), table)
+        self.assertTrue((folder / "Big-IQ3-00002-of-00002.gguf").samefile(folder / "Big-IQ2-00002-of-00002.gguf"))
+        self.assertEqual(sum("ngram-Q8_0" in a for a, _ in self.asked), 1)
+        self.assertEqual(len(list(folder.iterdir())), 4)
+
+    def test_a_table_as_the_last_piece_is_no_size_on_the_card(self):
+        gb = 2**30
+        tree = [{"type": "file", "path": f"{q}/Big-{q}-0000{n}-of-00002.gguf", "size": s} for q, big in (("IQ2_S", 8), ("IQ3_S", 10), ("Q8_0", 30)) for n, s in ((1, big * gb), (2, 11 * gb))]
+        with mock.patch.object(self.shop, "_ask", lambda *a, **k: tree), mock.patch.object(shop.monitor, "model_room", lambda: (16000, True)):
+            self.assertEqual([(m["fits"], m["table"], m["bytes"] // gb) for m in self.shop.files("a/b")["models"]], [("good", 11 * gb, 19), ("good", 11 * gb, 21), ("big", 11 * gb, 41)])
+            tree[1]["size"] += 1                                 # the last pieces differ: then they are parts of the model like any other
+            self.assertEqual([(m["fits"], m.get("table")) for m in self.shop.files("a/b")["models"]], [("big", None)] * 3)
 
     def test_download_and_link(self):
         load = self.fetch("Big-Q4_K_M.gguf", "mmproj-F16.gguf")

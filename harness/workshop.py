@@ -16,7 +16,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import config
-from harness import contexts, exams, exercises, expert, gguf, knowledge, languages, monitor, sandbox, speeds
+from harness import contexts, exams, exercises, expert, gguf, knowledge, languages, mending, monitor, sandbox, speeds
 from harness.files import CommandError
 from harness.models import LowMemory, ModelError, Stopped
 from harness.room import Room
@@ -277,14 +277,22 @@ class Workshop(Room):
             model = replace(model, program=Path(better["program"]), flags=tuple(better["flags"]), context=better["context"])
         self.span = (0.8, 0.9)                                   # how much it can remember here. Up to 32k, which is plenty for a chat and does not take long to find out
         found = self._limit(stop, model, 32768, patience=60, slowest=0.6)
-        if found["most"] and found["most"] != model.context:     # a longer one is only taken when it held with room to spare
-            model = replace(model, context=found["most"])
+        size = self._worth(found, model.context)
+        if size != model.context:                                # a longer one is only taken when it held with room to spare
+            model = replace(model, context=size)
             better = self.now["better"] = {"program": str(model.program or config.LLAMA_SERVER), "flags": list(model.flags), "context": model.context}
             self.keep(model.key, better)
         self.now["kept"], self.span = bool(better), (0.9, 1)
         self.models.unload()
         self._quick(visit, stop, model)
         self.now["done"] = True
+
+    @staticmethod
+    def _worth(found, now):
+        """The length to use after the test: the longest in which the model found as many of the hidden facts as in the one it has now, because a long chat that it forgets helps nobody.
+        Shorter than now when that one did not fit."""
+        rows = found["rows"]
+        return max((r["context"] for r in rows if r["ok"] and r["context"] <= found["most"] and (r["found"] or 0) >= (rows[0]["found"] or 0)), default=found["most"] or now)
 
     # ------------------------------------------------------------ how much it can remember on this computer
     def _context(self, visit, stop, model):
@@ -625,7 +633,7 @@ class Workshop(Room):
                 lines.insert(int(len(lines) * (0.05 + 0.3 * n)), f"The secret number of the {word} is {number}.")
             self._say(self.now["doing"], phase="writing")
             begun = time.monotonic()
-            reply = self._ask(stop, "\n".join(lines) + "\n\nHidden above are the secret numbers of four things. List each thing with its number.", 120, temperature=0)
+            reply = self._ask(stop, "\n".join(lines) + "\n\nHidden above are the secret numbers of four things. List each thing with its number.", 1200 if model.always_thinks else 120, temperature=0)      # one that always thinks was cut off before it answered, and looked forgetful
             held = {"tokens": reply.prompt_tokens, "seconds": round(time.monotonic() - begun), "found": sum(number in reply.text for _, number in FACTS), "speed": reply.speed, "free": monitor.free_mb()}
             row.update(state="done", won=False, note=f"Held: read in {held['seconds']} s, {held['found']} of 4 hidden facts found, {held['free'] / 1024:.1f} GB still free")
             self.now["held"] = held
@@ -741,7 +749,7 @@ class Workshop(Room):
         self._keep(model.key, code={"length": self.now["length"], "exam": CODE_EXAM, "rows": self.now["rows"]}, code_part=None)
 
     def _solve(self, stop, model, language, name, folder, project):
-        solve, text, cases = {**exercises.TASKS, **exercises.HARD, **expert.TASKS}[name]
+        solve, text, cases = {**exercises.TASKS, **exercises.HARD, **expert.TASKS, **mending.TASKS}[name]
         answers, begun = [solve(c) for c in cases], time.monotonic()
         messages = [{"role": "system", "content": exercises.instructions(language)}, {"role": "user", "content": text + "".join(f"\n\nExample: the text {c!r} gives {a!r}" for c, a in list(zip(cases, answers))[:2 if name in expert.TASKS else 1])}]
         row = {"language": exercises.NAMES[language][0], "task": name, "passed_on": 0, "problem": "", "speed": 0, "code": "", "tokens": 0}
