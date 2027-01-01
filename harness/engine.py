@@ -57,6 +57,7 @@ INVENTED = re.compile(r"(\S+ is not a function\. There is no \S+ in JavaScript[^
 TEST_PROBLEMS = obj(problems={"type": "array", "maxItems": 6, "items": obj(test=TEXT, wrong=TEXT, corrected_test=TEXT)}, verdict={"enum": ["ok", "fix"]})
 JUDGED = obj(expected=TEXT, wrong={"enum": ["test", "code"]}, reason=TEXT, corrected_test=TEXT, hint=TEXT)
 JUDGED_MANY = obj(tests={"type": "array", "minItems": 1, "maxItems": 3, "items": obj(name=TEXT, expected=TEXT, wrong={"enum": ["test", "code"]}, reason=TEXT, corrected_test=TEXT, hint=TEXT)})
+SAME_SLIP = re.compile(r"[^\n|]*?(?:is not defined|is not a function|has no attribute|Cannot read prop|Cannot set prop|unexpected keyword|positional argument)[^\n|(]*")      # errors that say what is wrong, not only that two numbers differ
 JUDGE_AFTER = 2                                                  # times in a row a test fails before the planner checks whether the test is wrong
 REVIEW_FROM = 25                                                 # lines of code: a review takes minutes, and a few lines cannot hide much
 SLOW_LIMIT = 5                                                   # replies with the same tests failing before somebody checks those tests
@@ -73,6 +74,9 @@ PROOF_AGAIN = obj(reason=SHORT(400), bug={"enum": ["there", "not there"]}, proof
 # events: asked for one by one, because "check every button" in the prompt alone was answered with a quick "all fine" (MEASURED: a click that still scored after the end was missed)
 CODE_REVIEW = obj(traced=TEXTS, events={"type": "array", "maxItems": 10, "items": obj(event=TEXT, before_start=TEXT, after_end=TEXT, wanted={"enum": ["yes", "no"]})}, problems={"type": "array", "maxItems": 4, "items": obj(file=TEXT, wrong=TEXT, fix=TEXT, proof=PROOF)})
 NO_FIX = re.compile(r"\W*(?:none\b|n/?a\b|nothing\b|no (?:fix|change|action|correction)s?\b|not needed|\Z)", re.I)      # a reviewer's problem that is none
+FINE = re.compile(r"\W*(?:the |this |that )?(?:current |existing )?(?:code|logic|function|method|calculation|implementation|it)\b[^.;]{0,20}? (?:calculates?|works?|is|behaves?|does)\b[^.;]{0,20}?\b(?:correct|correctly|right|fine|as expected)\b", re.I)
+ORDERS = re.compile(r"\b(?:add|change|use|replace|remove|set|check|make|call|round|return|reset|clear|stop|move|must|should|needs?)\b", re.I)      # somebody who wants something done
+UNUSED = re.compile(r"\b(?:unused|(?:never|not) (?:used|called|referenced))\b", re.I)
 LOOKS = re.compile(r"\bctx\b|canvas|\.style\b|classList|className|innerHTML|innerText|textContent|appendChild|append\(|createElement|fillStyle|draw")     # code that changes what a page shows
 MAX_WALK = 20_000                                                # files in a folder before it is too big to work in
 COMMON = frozenset("about after again their there these those which while where would could should other every first program project users simple using button page window return value false class function import style title width height".split())
@@ -83,6 +87,25 @@ def forgot_random(step, code):
     """True if the step's own description promises chance and none of its files has any. Tests rarely notice this."""
     promised = re.search(r"\brandom", step["interface"], re.I)
     return bool(promised and code and not any(re.search(r"random", text, re.I) for text in code.values()))
+
+
+def no_bug(problem):
+    """True if a reviewer's own words say that a user meets no bug.
+    MEASURED: "Fix: None. The logic is correct" cost seven minutes and a new mistake. "The code calculates correctly (28.75), but ..." cost a whole attempt.
+    One review demanded a property for the window of the next step, and the next one wanted it gone because nothing used it yet."""
+    fix, wrong = problem["fix"], problem["wrong"]
+    return bool(NO_FIX.match(fix) or (FINE.match(fix) and not ORDERS.search(fix)) or (UNUSED.search(wrong) and re.match(r"\W*(?:remove|delete)\b", fix, re.I)))
+
+
+OUR_WORDS = re.compile(r"\b(?:raw prompt|prompt (?:data|text|instructions?)|metadata\W{1,3}prompt|metadata text|(?:instructional|technical) (?:and|or) (?:instructional|technical) text|(?:project|task|step) (?:description|specification)s? text)\b", re.I)
+OUR_HEADINGS = ("Must be true", "Interface:", "Goal:", "Files:", "CORRECTIONS", "ABOUT THE PAGE", "COMPLAINTS", "MEASURED IN THE REAL PAGE", "LATER STEPS", "WHAT YOU FOUND WRONG BEFORE")
+
+
+def echoed(claim, visible):
+    """True if somebody who looked at a page speaks of the question and not of the page.
+    FOUND by a real job: "a massive block of text that looks like raw prompt data", on a page with one short sentence. The check agreed and named our own headings. It cost seven minutes."""
+    there = visible.lower()
+    return sum(h.lower() in claim.lower() and h.lower() not in there for h in OUR_HEADINGS) > 1 or bool(OUR_WORDS.search(claim)) and len(visible) < 600 and "prompt" not in there
 
 
 def sort_out(problems, look, again):
@@ -1406,14 +1429,16 @@ class Engine:
         later = [s for s in scheduler.leaves(self.store.steps(job["id"])) if s["state"] not in ("passed", "failed", "skipped") and s["id"] != step["id"]]
         if later:
             text += "\n\nLATER STEPS, NOT MADE YET (what they do is not missing here)\n" + "\n".join(f"- {s['title']}: {s['goal']}\n  Interface: {cut_middle(s['interface'], 1500)}" for s in later[:3])
+        if step.get("wished"):
+            text += "\n\nAN EARLIER REVIEW ASKED FOR THIS, AND IT WAS WORKED ON (do not ask for the opposite now)\n" + "\n".join(f"- {w}" for w in step["wished"])
         found = self.ask_json("review_code", self.cast.planner, text, CODE_REVIEW, job, step, thinking=True)
-        found["problems"] = [p for p in found["problems"] if not NO_FIX.match(p["fix"])]      # MEASURED: "Fix: None. The logic is correct" cost seven minutes and a new mistake
+        found["problems"] = [p for p in found["problems"] if not no_bug(p)]
         self._try_proofs(job, step, found, text)
         self.store.event(job["id"], "reviewed", found, step["id"])
         step = self.store.update_step(step["id"], reviews=step.get("reviews", 0) + 1)
         if found["problems"]:
             problems = [f"{p['file']}: {p['wrong']} Fix: {p['fix']}" + (f" (Tried out in the real program, {p['shown']})" if p.get("shown") else "") for p in found["problems"]]
-            self._next(step, "code", to_fix=problems, attempts=step["attempts"] - 1)      # finding more to improve is not a failed try
+            self._next(step, "code", to_fix=problems, wished=((step.get("wished") or []) + [cut_middle(p, 300) for p in problems])[-6:], attempts=step["attempts"] - 1)      # finding more to improve is not a failed try
         else:
             self._after_review(job, step, step["summary"])
 
@@ -1594,12 +1619,19 @@ class Engine:
         still = [earlier[n - 1] for n in dict.fromkeys(found.pop("still", None) or []) if 0 < n <= len(earlier)]
         if still:
             found = {**found, "verdict": "fix", "problems": [*still, *(found["problems"] if found["verdict"] == "fix" else [])][:5]}
+        if heard := [p for p in found["problems"] if echoed(p, result.text)]:
+            self.store.event(job["id"], "note", {"text": "A complaint about the look was about the question and not about the page: " + "; ".join(heard)}, step["id"])
+            left = [p for p in found["problems"] if p not in heard]
+            found = {**found, "problems": left, "verdict": found["verdict"] if left else "ok"}
+        where = {}                                               # what the check measured about a true complaint. FOUND: "a stray number 9" was the clock without a word; the check knew its place, the coder was never told and found nothing
         small = found["verdict"] == "ok" and not step.get("looks") and not job.get("existing")      # FOUND: it named a real fault of a form, called the page ok, and the fault was lost
         if (found["verdict"] == "fix" or small) and found["problems"] and result.boxes:      # MEASURED: it said a list was empty that was plainly there
             checked = self.ask_json("look_check", self.cast.planner, f"{step_text(step)}{note}\n\nCOMPLAINTS\n" + "\n".join(f"{n}. {p}" for n, p in enumerate(found["problems"][:5], 1))
                                     + f"\n\nMEASURED IN THE REAL PAGE\n{result.summary()}\n{result.boxes}",
-                                    obj(checked={"type": "array", "items": obj(fact=TEXT, true={"type": "boolean"}), "maxItems": 5}), job, step, thinking=True, pictures=pictures)["checked"]      # FOUND: with one picture less than the look had, it said that there is no second one, and threw a true complaint away
+                                    obj(checked={"type": "array", "items": obj(fact=TEXT, true={"type": "boolean"}), "maxItems": 5}), job, step, thinking=True, pictures=pictures)["checked"]
+            checked = [{**c, "true": c["true"] and not echoed(c["fact"], result.text)} for c in checked]      # FOUND: with one picture less than the look had, it said that there is no second one, and threw a true complaint away
             real = [p for n, p in enumerate(found["problems"][:5]) if n >= len(checked) or checked[n]["true"]]
+            where = {p: c["fact"].strip() for p, c in zip(found["problems"][:5], checked) if c["true"] and c["fact"].strip()}
             if len(real) < len(found["problems"]):
                 self.store.event(job["id"], "note", {"text": "A complaint about the look was checked and is not true: " + "; ".join(c["fact"] for c in checked if not c["true"])}, step["id"])
             found = {**found, "problems": real, "verdict": "fix" if real else "ok"}
@@ -1612,8 +1644,8 @@ class Engine:
         self.store.update_step(step["id"], looks=looks)
         if found["verdict"] == "fix" and found["problems"]:
             if looks < 2 or looks < 3 and (result.played or any(p in found["problems"] for p in still)):      # once more for something that it was told and did not mend
-                self.store.update_step(step["id"], phase="code", look_problem="; ".join(found["problems"]), complaints=found["problems"][:5])
-                raise AttemptFailed("The tests pass, but the page does not look right: " + "; ".join(found["problems"]))
+                self.store.update_step(step["id"], phase="code", look_problem="; ".join(f"{p} (Measured in the page: {where[p][:300]})" if p in where else p for p in found["problems"]), complaints=found["problems"][:5])
+                raise AttemptFailed("The tests pass, but the page does not look right: " + self.store.step(step["id"])["look_problem"])
             self.store.event(job["id"], "warning", {"text": "The check still sees problems with the look: " + "; ".join(found["problems"])}, step["id"])
         self._passed(job, step, step["summary"])
 
@@ -2013,7 +2045,7 @@ class Engine:
         judged = self.store.step(step["id"]).get("judged") or {}
         self.store.update_step(step["id"], judged={**judged, **{n: judged.get(n, 0) + 1 for n in names}})
         step.setdefault("_judged_now", []).extend(names)
-        tests = self.keeper.read(file)
+        tests, slips = self.keeper.read(file), {n: m[0].strip() for n in names if (m := SAME_SLIP.search(step.get("_failing", {}).get(n, "")))}
         seen = {n: self._watch(step, n, 3500 if len(names) == 1 else 2200) for n in names}
         shown = lambda n: f"{tests[slice(*blocks[n])].strip()}\n\nWHAT HAPPENED\n{step.get('_failing', {}).get(n, 'It fails.')}{seen[n]}"
         said = f"\n\nTHE PROGRAMMER SAYS\n{claim}" if claim else ""
@@ -2061,6 +2093,11 @@ class Engine:
             if still:
                 step.setdefault("_failing", {}).update({n: rows[n][:1200] for n in still})
                 results.append(self._judge_tests(job, step, still, "This test was corrected a moment ago, and it still fails. Look at the lines after the first mistake too. If the test is right now, the code is wrong.", again=True))
+            words = {slips[n] for n in corrected if n in slips and n not in still}
+            same = [n for n, e in rows.items() if n not in names and (m := SAME_SLIP.search(e)) and m[0].strip() in words][:3]
+            if same:                                             # MEASURED: "page is not defined" stood in four tests, and each was corrected on its own, in 8 minutes altogether
+                step.setdefault("_failing", {}).update({n: rows[n][:1200] for n in same})
+                results.append(self._judge_tests(job, step, same, f"Another test of this file failed with the same words, and there the test was wrong: {results[0][:600]}", again=True))
         return "\n".join(results)
 
     def _watch(self, step, name, limit):

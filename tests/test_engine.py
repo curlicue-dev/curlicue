@@ -348,6 +348,9 @@ class Repeats(EngineTest):
         looked = [e["data"] for e in self.engine.store.events(job["id"], kinds=("looked",))]
         self.assertEqual([(e["verdict"], e["problems"]) for e in looked], [("fix", [fault]), ("ok", [fault, taste])], "it is worked on once, and not for ever")
         self.assertIn(fault, asked[1])
+        self.assertNotIn("Measured in the page", asked[1], "the look judges with its own eyes")
+        errors = [str(e["data"]) for e in self.engine.store.events(job["id"]) if "does not look right" in str(e["data"])]
+        self.assertTrue(any(f"{fault} (Measured in the page: It is 300 pixels below.)" in e for e in errors), "the coder hears where it is")
         self.assertEqual(checks[0].count("image_url"), asked[0].count("image_url"), "the check sees what the look saw")
 
     def test_looking_again_and_again_is_stopped(self):
@@ -454,6 +457,31 @@ class Repeats(EngineTest):
         self.assertIn("TEST 2", judged[0])
         self.assertIn("judge every test on its own", judged[0].lower())
 
+    def test_the_same_slip_in_other_tests_is_corrected_at_once(self):
+        """FOUND by a real job: four tests used a name that did not exist, and the judge was asked about one after the other, with the coder in between."""
+        words = ("one", "two", "three", "four", "five")
+        extra = "".join(f"\n    def test_{w}(self):\n        self.assertEqual(add(page, 2), 4)\n" for w in words) + "\n    def test_sum(self):\n        self.assertEqual(add(1, 1), 2)\n"
+        tests = lambda m, t: test_script(m, t).replace("\n</write>", extra + "</write>")
+        judged, asked = [], []
+
+        def judge(messages, title):
+            said = messages[-1]["content"]
+            judged.append(said)
+            names = [w for w in words if f"def test_{w}(self)" in said.split("\nTEST 1\n")[-1]]
+            return {"tests": [{"name": f"test_{w}", "expected": "4", "wrong": "test", "reason": "There is no page.", "corrected_test": f"def test_{w}(self):\n    self.assertEqual(add(2, 2), 4)", "hint": ""} for w in names]}
+
+        def code(messages, title):
+            asked.append(messages[-1]["content"])
+            return "<done>\nok\n</done>" if "Use done now" in asked[-1] else write("calc.py", f"def add(a, b):\n    return a + b\n# {len(asked)}")
+        self.begin({"plan": {"steps": [PY_STEP]}, "write_tests": tests, "code": code, "judge_test": judge})
+        self.submit()
+        self.wait("approval")
+        self.engine.approve()
+        job = self.wait("finished")
+        self.assertEqual((len(judged), job["report"]["tests"]["passed"]), (2, 7))
+        self.assertIn("failed with the same words", judged[1])
+        self.assertLess(len(asked), 5)
+
     def test_no_test_is_judged_while_the_program_does_not_start(self):
         self.begin({"judge_test": lambda m, t: self.fail("It was judged.")})
         step = {"id": "none", "title": "a", "files": ["app.js"], "test": "page", "_failing": {"adds": "add is not defined (test_x.js line 4) | Page errors: SyntaxError: Unexpected end of input (app.js line 90). In app.js, the comment that starts in line 4 is never closed with */"}}
@@ -484,6 +512,8 @@ class Repeats(EngineTest):
         job = self.wait("finished")
         self.assertEqual(len(reviews), 2)
         self.assertIn("float(a)", reviews[1])
+        self.assertNotIn("AN EARLIER REVIEW ASKED", reviews[0])
+        self.assertRegex(reviews[1], "AN EARLIER REVIEW ASKED[^\\n]*\\n- calc.py: Adding text fails. Fix: Turn both into numbers.")
         self.assertIn("float(a)", (Path(job["folder"]) / "calc.py").read_text())
 
     def test_a_decision_against_the_reviewer_is_remembered(self):

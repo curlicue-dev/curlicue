@@ -252,6 +252,27 @@ class Existing(EngineTest):
         for text in ("Not all rows are counted: use >=", "Nobody clears the timer: call clearTimeout", "Use None instead of 0", "Normalise the name"):
             self.assertFalse(NO_FIX.match(text), text)
 
+    def test_a_look_that_reads_the_question_is_not_believed(self):
+        from harness.engine import echoed
+        page = "3D Maze Use WASD or Arrow Keys to move and look around."
+        cluttered = "The page is cluttered with a massive block of instructional and technical text that looks like raw prompt data rather than a finished user interface."
+        fact = "The screenshot shows a large, dense block of technical text including headings like 'Step: Raycasting Engine and Gameplay', 'Goal:', 'Files:', 'Interface:', 'CORRECTIONS', and 'Must be true:'."
+        for claim, visible, no in ((cluttered, page, True), (fact, page, True), (cluttered, page + " Goal: Files: Interface: Must be true: CORRECTIONS your prompt", False), ("The instruction text overlaps the button", page, False),
+                                   ("The page shows raw JSON data", page, False), ("The Goal: label has no number", page, False), ("The prompt field is too narrow", page, False)):
+            self.assertEqual(echoed(claim, visible), no, claim)
+
+    def test_a_point_that_is_no_bug_by_its_own_words(self):
+        """All of these come from one real job, or are their neighbours that must stay."""
+        from harness.engine import no_bug
+        for wrong, fix, none in (("share() returns '$25.00' but should return '$28.75'", "The code calculates correctly (115/4=28.75), but the test expectations in the project state it returns '$25.00' which contradicts the actual calculation", True),
+                                 ("total_bill is defined but never used in any calculation or display", "Remove the unused total_bill property to avoid confusion", True),
+                                 ("The total is not shown", "Add a total_bill property that returns bill + tip", False),
+                                 ("Half cents are lost", "The code works correctly for whole numbers, but it must round to cents", False),
+                                 ("stop() is never called, so the old timer runs on", "Call stop() in start()", False),
+                                 ("The listener is not removed", "Remove the listener when the game ends", False),
+                                 ("It says the wrong day", "It is right only in winter: use the local time", False)):
+            self.assertEqual(no_bug({"file": "a.py", "wrong": wrong, "fix": fix}), none, fix)
+
     def test_a_small_clear_change_is_checked_less(self):
         folder = self.project()
         new = NEW_TESTS.replace("test_no_discount", "test_total_still_adds_tax")

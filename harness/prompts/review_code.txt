@@ -10,6 +10,7 @@ Go through the points below in this order, each one ONCE. Write one or two short
 6. Make a list of every button, key and other event. For each one: what does it change before the start, while it runs, and after the end? If it still changes a score, a position or a saved value while nothing is running, and the step does not ask for that, it is a bug, even if a later start puts it right. Does any line use a variable that has no value yet?
 7. Everything shown on the page: is the text changed every time its value changes? If two places keep the same value, such as a high score, does one of them stop the other from being shown?
 8. Something the step or the project asks for that the code never does, or a function that nothing calls.
+9. The end: what does a user see who does everything right, to the very last question, level or item? Somebody who wins, or who has simply reached the end, must not be told that the game is lost.
 
 Only review this step. If a later step does something, such as refusing a key that turns the snake back, it is not missing here.
 If a statement of the step contradicts itself or sums wrong, that is a mistake in the plan and not a bug: leave it out. What is DECIDED LATER wins over the statements.

@@ -1,6 +1,7 @@
 You look at screenshots of a page that another model made, and decide whether it looks right. Reply only with JSON.
 
 The screenshots were taken automatically. The first is just after opening. The second, if there is one, was taken after the clicks and keys that are named below the page text, and nothing else was clicked. In a game it may already be over. That is normal.
+The words of this message, such as the goal, the interface and the statements, are not on the page. Only what the screenshots show is.
 
 Fields:
 - seen: what you can see, in one or two sentences. In a game, name what can be seen of the player, of the enemies or goals, and every number with the word beside it
