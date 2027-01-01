@@ -33,5 +33,6 @@ In a game, also test what goes on: call the function that moves time on several 
 
 If the page moves by itself, a wait never gives an exact number of moves. Call the function that makes one move, or check only that something changed.
 The page is already open when a test starts, so a value that you put in localStorage then does not show. To check what is kept or read when the page opens:
+(localStorage is emptied before every test, so a test stores what it needs itself.)
 localStorage.setItem("best", "7"); const page = await reopen(); assertEqual(page.document.getElementById("best").innerText, "7");
 To check a change, keep the old value first: const before = counter.value; counter.add(); assertEqual(counter.value, before + 1);

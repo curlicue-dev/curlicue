@@ -3,6 +3,7 @@
 (() => {
   const browser = new Set(Object.getOwnPropertyNames(window)), tests = [];
   let opened = null;                                  // the page after reopen()
+  try { localStorage.clear(); } catch { /* not allowed here */ }      // what another test file stored
   const show = (v) => { try { return typeof v === "string" ? JSON.stringify(v) : (JSON.stringify(v) ?? String(v)); } catch { return String(v); } };
   const same = (a, b) => {
     if (Object.is(a, b)) return true;
@@ -89,6 +90,7 @@
       for (const [turn, { name, run }] of tests.entries()) {
         let timer;
         const before = turn ? document.body?.innerText || "" : "";      // all tests of a file share one page
+        try { localStorage.clear(); } catch { /* not allowed here */ }      // FOUND twice: what one test had stored was counted by the next, and minutes went into code that was right
         wrong = []; right = 0; opened = null; stopped = new Set();
         try {
           await Promise.race([Promise.resolve().then(run), new Promise((_, no) => { timer = setTimeout(() => no(new Error("took longer than 5 seconds")), 5000); })]);

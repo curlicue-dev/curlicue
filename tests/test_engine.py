@@ -298,12 +298,15 @@ class Repeats(EngineTest):
 
     def test_a_fault_that_the_look_names_is_mended_even_if_it_says_ok(self):
         """FOUND by a real job: it named a message far away from its field, called the page ok, and nobody heard of it again."""
-        asked, fault, taste = [], "The word Required is far away from its field.", "It could be warmer."
+        asked, checks, fault, taste = [], [], "The word Required is far away from its field.", "It could be warmer."
 
         def look(messages, title):
             asked.append(str(messages[-1]["content"]))
             return {"seen": "a page", "verdict": "ok", "still": [], "problems": [fault, taste]}
-        self.begin({"look": look, "look_check": lambda *_: {"checked": [{"fact": "It is 300 pixels below.", "true": True}, {"fact": "A matter of taste.", "true": False}]}})
+        def check(messages, title):
+            checks.append(str(messages[-1]["content"]))
+            return {"checked": [{"fact": "It is 300 pixels below.", "true": True}, {"fact": "A matter of taste.", "true": False}]}
+        self.begin({"look": look, "look_check": check})
         self.submit()
         self.wait("approval")
         self.engine.approve()
@@ -311,6 +314,7 @@ class Repeats(EngineTest):
         looked = [e["data"] for e in self.engine.store.events(job["id"], kinds=("looked",))]
         self.assertEqual([(e["verdict"], e["problems"]) for e in looked], [("fix", [fault]), ("ok", [fault, taste])], "it is worked on once, and not for ever")
         self.assertIn(fault, asked[1])
+        self.assertEqual(checks[0].count("image_url"), asked[0].count("image_url"), "the check sees what the look saw")
 
     def test_looking_again_and_again_is_stopped(self):
         """A model that only looks gets told to act, and the attempt ends long before the command limit."""

@@ -76,7 +76,7 @@ def step_context(job, step, steps, space, keeper=None, show_files=True, show_tes
         parts.append("THE PROJECT (line numbers and names come from the real files)\n" + survey.map_text(found, 3800, first))
     else:
         parts.append("FILES IN THE PROJECT\n" + space.listing(limit=80))
-    guide = library.guide(step_text(step))                       # everybody who judges the code needs it. MEASURED: a checker made up what a call does, and the coder took the call out
+    guide = library.guide(step_text(step) + ("" if job.get("existing") else library.look(step["files"], step_text(step))))                       # everybody who judges the code needs it. MEASURED: a checker made up what a call does, and the coder took the call out
     if guide:
         parts.append(guide)
     left = budget_chars - sum(map(len, parts))

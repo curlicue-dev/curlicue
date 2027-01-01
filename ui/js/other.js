@@ -17,7 +17,7 @@ const SIDES = {
 const IDEAS = ["Calm piano and soft rain, slow, for reading", "Happy ukulele pop with hand claps, a woman sings", "Dark synthwave, driving bass, no singing", "Acoustic folk, warm male voice, campfire"];
 const LEVELS = { quick: ["Quick", "Good for small things and for trying out"], fine: ["Fine", "More detail, and several times the wait"] };
 const wait = waiting(); wait.node.dataset.id = "wait";
-let side = "music", view = null, words = "", song = "", sung = false, seconds = 0, level = "", picture = "", shown = "", arrived = "", draw = null, asked = 0, load = { doing: null, problem: "" }, opened = null;
+let side = "music", view = null, words = "", song = "", sung = false, seconds = 0, level = "", picture = "", shown = "", arrived = "", draw = null, asked = 0, load = { doing: null, problem: "" }, opened = null, asking = false;
 
 const long = (s) => (s >= 60 ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")} min` : `${Math.round(s)} s`);
 const address = (t, what = "") => `/api/other-${what || "file"}?name=${encodeURIComponent(t.name)}`;
@@ -28,7 +28,8 @@ async function fetchAll() {
   const turn = ++asked, busy = view?.working, newest = view?.things[0]?.name; let next;
   try { next = await get("other"); } catch { return; }
   if (turn !== asked) return;
-  view = next; if (busy && view.things[0] && view.things[0].name !== newest) { shown = arrived = view.things[0].name; side = view.things[0].kind; }
+  // asking: a quick one can be ready before this page ever saw it at work
+  view = next; if ((busy || asking) && view.things[0] && view.things[0].name !== newest) { asking = false; shown = arrived = view.things[0].name; side = view.things[0].kind; }
   draw?.();
 }
 const redraw = onFrame(() => draw?.());
@@ -55,8 +56,9 @@ export function otherRoom() {
   const maker = () => view?.makers.find((m) => m.key === side);
   const make = async () => {
     if (side === "music" && words.trim().length < 3) { text.focus(); return toast("Say what the music is like first."); } if (side === "solid" && !picture) return toast("Choose a picture first.");
+    const before = shown; asking = true; if (!view.working) shown = "";
     const done = await post("other-make", side === "music" ? { kind: side, prompt: words, lyrics: sung ? song : "", seconds: seconds || maker().lengths[0], wait: true } : { kind: side, picture, level: level || maker().levels[0], wait: true });
-    if (!done) return undefined; if (done.queued) toast("It waits for its turn."); else { shown = ""; scroll.scrollTop = 0; } return fetchAll();
+    if (!done) { asking = false; shown ||= before; draw(); return undefined; } if (done.queued) { asking = false; toast("It waits for its turn."); } else scroll.scrollTop = 0; return fetchAll();
   };
   text.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); make(); } });
   async function drop(t) { if (!await post("other-delete", { names: [t.name] })) return; if (shown === t.name) shown = ""; fetchAll(); toast("Deleted.", async () => { if (await post("other-restore", { names: [t.name] })) fetchAll(); }); }

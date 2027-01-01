@@ -29,6 +29,7 @@ from harness.sandbox import Job, Unseen, away
 
 TOOLS = Path(__file__).parent / "page_tools"
 PLAYER = TOOLS / "player.js"
+FILLER = PLAYER.with_name("filler.js")
 POLICY = ("default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; frame-ancestors 'self'; "
           "form-action 'self'; webrtc 'block'")
 KEYS = {
@@ -398,6 +399,7 @@ class _Tab:
     def screenshot(self, file, whole=False):
         options = {}
         if whole:                                                # what a click changed may be further down
+            self.evaluate("window.scrollTo({ top: 0, behavior: 'instant' })")      # a bar that stays at the top would stand in the middle of the picture
             size = self.call("Page.getLayoutMetrics")["cssContentSize"]
             options = {"captureBeyondViewport": True, "clip": {"x": 0, "y": 0, "width": size["width"], "height": min(size["height"], 1600), "scale": 1}}
         data = self.call("Page.captureScreenshot", 25, format="png", **options)["data"]
@@ -443,6 +445,14 @@ UNCLEAR = r"""(() => { const out = [], words = /\p{L}{2,}/u, text = document.bod
   return out; })()"""
 
 
+# What makes a page wider than a phone. Only a page that people read, never a game on a canvas
+ON_A_PHONE = r"""(() => { const wide = innerWidth + 4; if (document.documentElement.scrollWidth <= wide || getComputedStyle(document.documentElement).overflowX === 'hidden') return '';
+  const inside = (e) => { for (let n = e.parentElement; n && n !== document.body; n = n.parentElement) if (getComputedStyle(n).overflowX !== 'visible') return true; return false; };
+  const over = [...document.body.querySelectorAll('*')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.right + scrollX > wide && !inside(e); });
+  const last = over.filter((e) => !over.some((o) => o !== e && e.contains(o)));
+  return last.slice(0, 4).map((e) => e.id ? '#' + e.id : e.tagName.toLowerCase() + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/)[0] : '')).filter((n, i, a) => a.indexOf(n) === i).join(', '); })()"""
+
+
 def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screenshots=None, explore=False, play=False):
     """Loads a page, optionally presses keys, and takes a screenshot before and after."""
     file = workspace.resolve(path)
@@ -466,14 +476,18 @@ def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screen
                     tab.press(name)
                 tab.pump(0.1)
                 result.errors = [e if e in early else f"{e} (after pressing an arrow key before the game was started)" for e in result.errors]
-            clicked = tab.click_start(any_button=explore and not game)
+            filled = []
+            while explore and not game and len(filled) < 3 and (did := tab.evaluate(f"({FILLER.read_text('utf-8')})({len(filled)})")):      # an empty list or chart shows nothing of what was made
+                filled.append(did)
+                tab.pump(0.4)
+            clicked = "" if filled else tab.click_start(any_button=explore and not game)
             tab.pump(0.3 if game or not explore else 0.8)        # menus often slide open
             pressed = [] if explore and not game else list(keys)[:40]      # the usual keys mean something in a game, but on a page they would press the button again
             for name in pressed:
                 tab.press(name)
                 tab.pump(0.15)
             tab.pump(0.4)
-            result.did = " and ".join(([f"clicking “{clicked}”"] if clicked else []) + ([f"pressing {', '.join(pressed)}"] if pressed else []))
+            result.did = " and ".join([", then ".join(filled)] * bool(filled) + ([f"clicking “{clicked}”"] if clicked else []) + ([f"pressing {', '.join(pressed)}"] if pressed else []))
             if screenshots and result.did:
                 tab.screenshot(Path(screenshots) / "page-2.png", whole=not game)
         result.info = tab.evaluate(DESCRIBE) or {}
@@ -481,6 +495,13 @@ def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screen
         result.unclear = [str(line)[:500] for line in tab.evaluate(UNCLEAR) or []][:4] + [c for c in result.console if c.startswith("Bounce: ")][:1]      # the kit itself noticed it
         result.text = " ".join((tab.evaluate("document.body ? document.body.innerText : ''") or "").split())
         tab.pump()
+        if explore and not game and not result.errors:
+            tab.call("Emulation.setDeviceMetricsOverride", width=390, height=780, deviceScaleFactor=1, mobile=False)
+            tab.pump(0.3)
+            if over := tab.evaluate(ON_A_PHONE):
+                result.unclear.append(f"On a phone (390 pixels wide) the page is wider than the screen, so people have to push it sideways. These stick out on the right: {over}. Let them wrap or shrink, for example with flex-wrap: wrap, "
+                                      "max-width: 100% or grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)), and put a wide table into a box with overflow-x: auto.")
+            tab.call("Emulation.clearDeviceMetricsOverride")
         if play and not result.errors and tab.evaluate("Boolean(window.Play?.last)"):
             names = [n for n in tab.call("Runtime.globalLexicalScopeNames").get("names", []) if re.fullmatch(r"[A-Za-z_$][\w$]*", n)]
             said = len(result.errors)

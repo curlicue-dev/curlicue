@@ -65,7 +65,19 @@ LIBRARIES = {
     "chart.min.js": (r"chart\.?js|\bcharts?\b|\bgraphs?\b|dashboard", "Chart.js, for charts. Global Chart", """Chart (version 4) is a global. const chart = new Chart(document.getElementById('chart'), { type: 'bar', data: { labels: ['A', 'B'], datasets: [{ label: 'Sales', data: [3, 5] }] }, options: { responsive: true, maintainAspectRatio: false, animation: false } });
 - Put the canvas in a div with position: relative and a fixed height.
 - To change data: chart.data.datasets[0].data = [...]; chart.update(); Never make a second chart on the same canvas without chart.destroy() first."""),
+    "look.css": (r"look\.css", "Look, a stylesheet that makes plain HTML look good: websites, tools, lists, dashboards. Every new web page links it before its own style.css", """Look is a finished stylesheet. Write <link rel="stylesheet" href="lib/look.css"> in the head, before style.css. It already styles everything: text, buttons, links, forms, tables, lists. So write good HTML, and put into style.css only what is special here, often just a few lines. Never set fonts, colours, buttons or inputs again.
+- Theme: <html lang="en" data-look="warm">. Others: fresh (green, clear), bold (violet, lively), paper (white, quiet), night (dark, good for games and timers). The colours of a theme go well together. Only if the user names a colour, set it in style.css with :root { --accent: ...; }.
+- A website: <header><strong>Name</strong><nav><a href="#menu">Menu</a></nav></header>, then <section class="hero"><div class="pic">🥐</div><h1>...</h1><p>...</p><a class="button" href="#contact">...</a></section>, then <main> with <section id="menu"><h2>...</h2><div class="cards"><article><div class="pic">🍞</div><h3>...</h3><p>...</p><p class="price">...</p></article>...</div></section>, then <footer>.
+- class="pic" with one fitting emoji stands for a picture. Use it in the hero and in cards, so that the page is never only text.
+- <div class="two"> puts two parts side by side, class="card" is a box. Opening hours and the like go into a <table>, numbers in it into <td class="number">.
+- A tool, list or small game, never a website: everything in <main class="app"> (class="app wide" for more room), <div class="stage"> centres the main thing, class="big" is a huge number, <div class="numbers"><div><b>5</b>rounds</div></div> shows figures, <div class="row"> puts things in a line, <ul class="list"> for entries (class="grow" on the text, class="done" when done), <p class="empty"> when there is nothing yet.
+- Buttons: <button>, class="second" for the less important one, class="danger" to delete. Forms: <label>Name<input id="name"></label>, a message in <span class="error"> right after the input, and class="wrong" on the input."""),
 }
+
+
+def look(files, text=""):
+    """What to add to the text of a step that makes a new page, so that it gets the stylesheet even if the plan forgot it. MEASURED: without it, three pages out of three were called plain or bare."""
+    return f"{FOLDER}/look.css" if any(f.endswith(".html") for f in files) and f"{FOLDER}/look.css" not in text else ""
 
 
 def source(name):
@@ -84,8 +96,8 @@ def is_one(path):
 
 def for_planner():
     rows = [f"  - {FOLDER}/{name}: {LIBRARIES[name][1]}" for name in ready()]
-    return "- Libraries for web pages, ready to use offline. A page loads one with <script src=\"" + FOLDER + "/...\"></script> before its own scripts, and the file is then there by itself. " \
-           "Name it in goal and interface, never in files. Use one only if the request needs it: simple games are better without.\n" + "\n".join(rows) if rows else ""
+    return "- Libraries for web pages, ready to use offline. A page loads one with <script src=\"" + FOLDER + "/...\"></script> before its own scripts (look.css with <link rel=\"stylesheet\">), and the file is then there by itself. " \
+           "Name it in goal and interface, never in files. Use a script only if the request needs it: simple games are better without. Look is for every page.\n" + "\n".join(rows) if rows else ""
 
 
 def used(text):
@@ -95,7 +107,7 @@ def used(text):
 
 def fitting(text):
     """The libraries that a request seems to want."""
-    return [name for name in ready() if re.search(LIBRARIES[name][0], text, re.I)]
+    return [name for name in ready() if name != "look.css" and re.search(LIBRARIES[name][0], text, re.I)]
 
 
 def guide(text):

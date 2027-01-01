@@ -1,10 +1,11 @@
 - Web pages: use normal <script src="..."> tags, not modules. Top-level functions and classes must be reachable by name from other scripts.
 - Files that only hold rules must not touch the page (no document, no window) when they load.
-- Make it look good: a clear layout, pleasant colours, readable text, and centred content that fits a 1100 by 760 window without scrolling.
+- Make it look good: a clear layout, pleasant colours and readable text. A tool or a game fits a 1100 by 760 window without scrolling. A website may be longer.
 - Every number on the page has a word beside it, such as "Score" and "Best". If tests read the number, keep the word in an element of its own.
 - Games: show the score and the controls, a clear start and a clear game-over state with a way to play again. Draw something on the screen before the game starts, and stop arrow keys and space from scrolling the page.
 - Games: the key that starts a game also counts as its first move. A key takes effect on the very next move, so read the new direction before moving, not after. When the game is over, ignore keys for half a second, so that the player sees it.
 - A clock or countdown must not count the calls of setInterval: browsers slow it down when another tab is in front. At each call, work out with Date.now() how many whole seconds have really passed and do that many steps.
 - Page tests run in a real browser on the real page. pressKey("ArrowUp") sends a normal keydown event that reaches document, so the page needs document.addEventListener("keydown", ...), with event.key as the name. click("#start") is a normal click. Add listeners once, when the script loads.
-- Forms: say what is wrong right beside the field that it is about, and name it, such as "Please write your name". Put novalidate on a form that checks its fields itself, or the browser stops it before your code runs.
+- Charts: a reader must see what each part means and how much it is, without the mouse: a legend or names beside the parts, with the amounts, and the total. An empty chart says so in words.
+- Forms: Enter in a field does the same as the button, so use a <form> with a submit button and its submit event. Say what is wrong right beside the field that it is about, and name it, such as "Please write your name". Put novalidate on a form that checks its fields itself, or the browser stops it before your code runs.
 - Scripts may also be loaded in a test without the page, so check that an element exists before using it.

@@ -1146,8 +1146,9 @@ class Engine:
         else:
             check = "Use run to check that it works."
         system = prompt("code", existing=existing, commands=commands_help(allowed, limits.seconds), check=check, extra=prompt("code_page", existing=existing) if is_page else "- " + environments.describe(job.get("environment")))
-        if is_page and library.used(step_text(step)):
-            library.supply(self.space, step_text(step))
+        asked = step_text(step) + ("" if existing else library.look(step["files"], step_text(step)))
+        if is_page and library.used(asked):
+            library.supply(self.space, asked)
         text = step_context(job, step, self.store.steps(job["id"]), self.space, self.keeper, show_tests=True)
         live = dict(step)                                        # scratch values shared with the commands
         if tested and self._files_ready(step):                   # a new try starts by knowing what is wrong
@@ -1581,7 +1582,7 @@ class Engine:
         if (found["verdict"] == "fix" or small) and found["problems"] and result.boxes:      # MEASURED: it said a list was empty that was plainly there
             checked = self.ask_json("look_check", self.cast.planner, f"{step_text(step)}{note}\n\nCOMPLAINTS\n" + "\n".join(f"{n}. {p}" for n, p in enumerate(found["problems"][:5], 1))
                                     + f"\n\nMEASURED IN THE REAL PAGE\n{result.summary()}\n{result.boxes}",
-                                    obj(checked={"type": "array", "items": obj(fact=TEXT, true={"type": "boolean"}), "maxItems": 5}), job, step, thinking=True, pictures=result.screenshots[-1:])["checked"]
+                                    obj(checked={"type": "array", "items": obj(fact=TEXT, true={"type": "boolean"}), "maxItems": 5}), job, step, thinking=True, pictures=pictures)["checked"]      # FOUND: with one picture less than the look had, it said that there is no second one, and threw a true complaint away
             real = [p for n, p in enumerate(found["problems"][:5]) if n >= len(checked) or checked[n]["true"]]
             if len(real) < len(found["problems"]):
                 self.store.event(job["id"], "note", {"text": "A complaint about the look was checked and is not true: " + "; ".join(c["fact"] for c in checked if not c["true"])}, step["id"])

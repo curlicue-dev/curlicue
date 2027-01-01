@@ -216,6 +216,18 @@ class ClearPage(SandboxTest):
                             ('<nav><button>Menu</button></nav><p>Hello there</p>', "nav { transform: translateY(-200px); }")):
             self.assertEqual(unclear(body, style), [], style)
 
+    def test_a_website_has_to_fit_a_phone(self):
+        def on_a_phone(body, style=""):
+            self.space.write("index.html", f"<!DOCTYPE html><html><head><style>body {{ margin: 0; }} {style}</style></head><body>{body}</body></html>")
+            return [u for u in open_page(self.space, keys=("x",), wait=0.2, explore=True).unclear if u.startswith("On a phone")]
+        wide = '<h1>Bakery</h1><div id="shop" class="row"><p>Bread</p><p>Cake</p></div>'
+        found = on_a_phone(wide, "#shop { display: flex; width: 900px; }")
+        self.assertEqual(len(found), 1)
+        self.assertIn("#shop", found[0])
+        for body, style in ((wide, "#shop { display: flex; max-width: 900px; }"), (f"<main>{wide}</main>", "main { overflow-x: auto; } #shop { width: 900px; }"),
+                            (wide, "#shop { width: 900px; } @media (max-width: 600px) { #shop { width: auto; } }"), ('<canvas width="900" height="500"></canvas>', "")):
+            self.assertEqual(on_a_phone(body, style), [], style)
+
     def test_what_an_earlier_test_left_behind_is_noticed(self):
         self.space.write("index.html", "<!DOCTYPE html><script>let left = 6; function start() {} function lose() { left -= 1; }</script>")
         one, two = "test('one', () => { start(); lose(); assertEqual(left, 5); });\n", "test('two', () => { start(); assertEqual(left, 6); });\n"
@@ -256,6 +268,28 @@ class ClearPage(SandboxTest):
         self.assertEqual([t["ok"] for t in run_page_tests(self.space, {"t.js": test}).tests], [True, True, False])
         alone = run_page_tests(self.space, {"t.js": "// load: page.js\ntest('no page', async () => { await reopen(); });"}).tests
         self.assertIn("only works", alone[0]["error"])
+
+    def test_nothing_stored_is_left_for_the_next_test(self):
+        self.space.write("index.html", '<!DOCTYPE html><b id="n"></b><script>const list = JSON.parse(localStorage.getItem("list") || "[]"); document.getElementById("n").innerText = list.length;</script>')
+        test = ("// page: index.html\ntest('stores', async () => { assertEqual(document.getElementById('n').innerText, '0'); localStorage.setItem('list', '[1,2]'); const page = await reopen(); assertEqual(page.document.getElementById('n').innerText, '2'); });\n"
+                "test('begins empty', async () => { const page = await reopen(); assertEqual(page.document.getElementById('n').innerText, '0'); localStorage.setItem('list', '[1,2,3]'); });\n")
+        self.assertEqual([t["ok"] for t in run_page_tests(self.space, {"a.js": test, "b.js": test}).tests], [True] * 4)
+
+    def test_the_look_sees_a_page_in_use(self):
+        """A budget page was judged while it was empty, so nobody saw that its chart had no names."""
+        self.space.write("index.html", """<!DOCTYPE html><html><body><input type="search" placeholder="Search"><button id="menu">Menu</button><form id="f"><label>What<input id="what"></label><label>Amount<input id="sum" type="number" min="1" max="20"></label>
+<select id="kind"><option value="">Choose</option><option value="food">Food</option><option value="rent">Rent</option></select><button type="button" id="clear">Clear</button><button>Add</button></form><ul id="list"></ul>
+<script>const f = document.getElementById("f"); f.onsubmit = (e) => { e.preventDefault(); const li = document.createElement("li"); li.textContent = what.value + " " + sum.value + " " + kind.value; list.append(li); what.value = sum.value = ""; };</script></body></html>""")
+        result = open_page(self.space, keys=("x",), wait=0.2, explore=True)
+        self.assertIn("Coffee 12 food Train ticket 20 rent Books 7 food", result.text)
+        self.assertEqual(result.did.count("clicking “Add”"), 3)
+        self.assertNotIn("x", result.text.split())
+        self.space.write("index.html", '<!DOCTYPE html><html><body><form onsubmit="return false"><label>Email<input id="e" type="email" required></label><textarea aria-label="Message"></textarea><button onclick="this.after(e.value); alert(1)">Send</button></form></body></html>')
+        result = open_page(self.space, keys=("x",), wait=0.2, explore=True)
+        self.assertEqual(result.errors, [])
+        self.assertEqual((result.did.count("Send"), "anna@example.com" in result.text), (1, True))      # the fields stay filled, so once is enough
+        self.space.write("index.html", '<!DOCTYPE html><html><body><p id="p"></p><button onclick="p.innerText = 9">Roll</button></body></html>')
+        self.assertEqual(open_page(self.space, keys=("x",), wait=0.2, explore=True).did, "clicking “Roll”")
 
     def test_bare_names_mean_the_page_that_was_opened_again(self):
         """A right program failed for 25 minutes: its tests filled in the new page, and then called a function of the old one."""

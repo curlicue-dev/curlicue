@@ -26,7 +26,7 @@ def taken(path):
 Use it as it is (it needs re and Path). Only when it gives None, take the date of the file, and say so beside that photo. Photos from iPhones end in .heic.'''
 RECIPES = [
     (re.compile(r"(photo|picture|image|foto|bild)s?.*(taken|date|day|month|year|when|datum|aufgenommen)|(taken|date|aufgenommen).*(photo|picture|foto)", re.I | re.S), TAKEN),
-    (re.compile(r"\b(folder|folders|directory|files|photos|documents|ordner|dateien)\b", re.I), "If a Python program asks for a folder or a file, take off quotes around it: \"Copy as path\" in Windows puts them there. Name files that were left out and say why. Say that it worked only if it did."),
+    (re.compile(r"\b(folder|folders|directory|files|photos|documents|ordner|dateien)\b", re.I), "A Python program that prints names of files begins with sys.stdout.reconfigure(encoding='utf-8', errors='replace'): on many PCs a name with special letters otherwise stops it in the middle of the list. If a Python program asks for a folder or a file, take off quotes around it: \"Copy as path\" in Windows puts them there. Name files that were left out and say why. Say that it worked only if it did."),
 ]
 
 

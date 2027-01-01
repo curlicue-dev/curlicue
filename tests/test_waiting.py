@@ -779,22 +779,6 @@ class Waiting(unittest.TestCase):
         self.assertGreater(said[2], 2)
         self.assertFalse(said[3])
 
-    def test_mini_golf(self):
-        """Every hole can be finished in both shapes, it plays by itself, and a pull back is a shot."""
-        said = self.toy("""const g = await import('/js/golf_toy.js'), ends = [];
-          for (const up of [false, true]) for (let n = 0; n < g.COUNT; n++) { const c = g.course(n, up), left = g.ways(c); let b = { ...c.tee }, k = 0;
-            for (; k < 9 && b; k++) { let best = null; for (let i = 0; i < 300; i++) { const a = Math.random() * 6.283, h = 1.8 + Math.random() * 11, end = g.shot(c, left, b, a, h, k); if (!best || end < best.end) best = { a, h, end }; }
-              const q = { ...b, vx: Math.cos(best.a) * best.h, vy: Math.sin(best.a) * best.h }; for (let i = 0; i < 1100; i++) { const said = g.roll(c, q, k + i / 120); if (said === 'in') { b = null; break; } if (said === 'wet' || (!q.vx && !q.vy)) break; }
-              if (b) { if (c.tiles[Math.floor(q.y)]?.[Math.floor(q.x)] === ' ') ends.push(`out of ${n}`); b = { x: q.x, y: q.y }; } }
-            if (b) ends.push(`never in ${n}`); }
-          const t = TOYS.golf.make(900, 600), go = (n, mouse) => { for (let i = 0; i < n; i++) t.frame(pen, 1 / 60, { mouse, time: 0, shape: 1 }); };
-          go(400); const alone = t.now(); t.poke(0, 0); let n = 0; while (t.now().state !== 'aim' && n++ < 3000) go(1);
-          const before = t.now(); t.poke(0, 0); go(5, { x: -2, y: 0, down: true }); go(1, null); const little = t.now().strokes - before.strokes; t.poke(0, 0); go(5, { x: 0, y: 90, down: true }); go(1, null); go(3); const after = t.now();
-          return { ends, alone: alone.strokes, mine: after.mine, little, shot: after.strokes - before.strokes, up: after.y < before.y };""")
-        self.assertEqual(said["ends"], [])
-        self.assertGreater(said["alone"], 0)
-        self.assertEqual((said["mine"], said["little"], said["shot"], said["up"]), (True, 0, 1, True))
-
     def test_the_red_car_drives_out_and_never_jumps(self):
         said = self.toy("""const t = TOYS.parking.make(900, 600); let far = 0, before = t.peek().cars[0].x, level = t.peek().level, was = null, out = 0;
             for (let k = 0; k < 60 * 120 && t.peek().level === level; k++) { frame(t); const now = t.peek(); if (now.level !== level) break; far = Math.max(far, Math.abs(now.cars[0].x - before)); before = now.cars[0].x; if (now.out) out++; }

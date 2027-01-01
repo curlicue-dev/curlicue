@@ -45,13 +45,35 @@ class Shelf(unittest.TestCase):
         step = {"id": 1, "title": "Page", "goal": "Rings", "files": ["index.html"], "depends": [], "interface": "index.html loads lib/bounce.js. world is a global.", "must": ["x"], "test": "page"}
         text = step_context({"request": request}, step, [step], self.space)
         self.assertEqual(text.count("world.addRing({"), 1)
-        self.assertNotIn("LIBRARIES", step_context({"request": request}, {**step, "interface": "main.js"}, [step], self.space))
+        self.assertNotIn("LIBRARIES", step_context({"request": request}, {**step, "files": ["main.js"], "interface": "main.js"}, [step], self.space))
         blocks = {"own": "const w = new Bounce.World({});", "page": "world.paused = true; world.step(0.1);"}
         self.assertEqual(library.tests_only_itself(blocks, step["interface"]), ["own"])
         self.assertEqual(library.tests_only_itself(blocks, "main.js"), [])
 
+    def test_every_new_page_gets_the_stylesheet(self):
+        request = "A website for a bakery"
+        step = {"id": 1, "title": "Page", "goal": "The bakery's page", "files": ["index.html", "style.css"], "depends": [], "interface": "index.html", "must": ["x"], "test": "page"}
+        self.assertIn('class="hero"', step_context({"request": request}, step, [step], self.space))
+        self.assertNotIn('class="hero"', step_context({"request": request, "existing": True}, step, [step], self.space))      # somebody's own page keeps its own look
+        self.assertEqual(library.look(["rules.js"]), "")
+        self.assertEqual(library.fitting("it should look.css good"), [])
+
+    def test_the_stylesheet_makes_plain_html_look_good(self):
+        (self.folder / "index.html").write_text("""<!doctype html><html lang="en"><head><title>Bakery</title><link rel="stylesheet" href="lib/look.css"></head><body>
+<header><strong>Bakery</strong><nav><a href="#a">Bread</a></nav></header><section class="hero"><h1>Fresh bread</h1><a class="button" href="#a">Order</a></section>
+<main><div class="cards"><article>One</article><article>Two</article><article>Three</article></div><form><label>Name<input id="name"></label><button id="send">Send</button></form></main></body></html>""")
+        self.assertEqual(library.supply(self.space), ["look.css"])
+        test = """// page: index.html
+test('looks good by itself', () => { const box = (s) => document.querySelector(s).getBoundingClientRect(), cards = [...document.querySelectorAll('.cards > *')].map((c) => c.getBoundingClientRect());
+  assert(cards[0].top === cards[2].top && cards[2].left > cards[0].left, 'cards side by side'); assert(box('#send').height >= 44, 'a button to hit'); assert(box('.hero').width >= innerWidth - 20, 'a wide top');
+  assert(document.documentElement.scrollWidth <= innerWidth, 'fits'); assertEqual(getComputedStyle(document.querySelector('#send')).backgroundColor, 'rgb(180, 86, 47)'); });
+"""
+        result = pages.run_page_tests(self.space, {"t.js": test})
+        self.assertTrue(result.tests and result.tests[0]["ok"], f"{result.tests} {result.errors}")
+
     def test_every_library_works_in_the_browser(self):
-        for name in library.LIBRARIES:
+        self.assertEqual(set(SCRIPTS) | {"look.css"}, set(library.LIBRARIES))
+        for name in SCRIPTS:
             with self.subTest(name):
                 self.assertIn(name, library.ready())
                 (self.folder / "index.html").write_text(f'<!doctype html><html><body><button id="b">Start</button><script src="lib/{name}"></script><script src="main.js"></script></body></html>')
@@ -157,7 +179,7 @@ test('every sound and picture works', async () => { game.begin(); for (const s o
         again = ideas.pick(done=[first[0]["request"]], skip=[i["title"] for i in first])
         self.assertFalse({i["title"] for i in first} & {i["title"] for i in again})
         for kind, title, request, needs in ideas.IDEAS:          # an idea that names a library says that it needs it, and the other way round
-            named = [n for n in library.LIBRARIES if {"three.min.js": "Three.js", "cannon.min.js": "cannon-es", "phaser.min.js": "Phaser", "matter.min.js": "Matter.js", "tone.min.js": "Tone.js", "chart.min.js": "Chart.js", "bounce.js": "Bounce", "play.js": "Play"}[n] in request]
+            named = [n for n in library.LIBRARIES if {"three.min.js": "Three.js", "cannon.min.js": "cannon-es", "phaser.min.js": "Phaser", "matter.min.js": "Matter.js", "tone.min.js": "Tone.js", "chart.min.js": "Chart.js", "bounce.js": "Bounce", "play.js": "Play", "look.css": "lib/look.css"}[n] in request]
             self.assertEqual(sorted(named), sorted(n for n in needs if not n.startswith("python:")), title)
         shelf, library.SHELF = library.SHELF, Path("not here")
         self.addCleanup(setattr, library, "SHELF", shelf)
