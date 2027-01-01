@@ -34,7 +34,9 @@
   const check = (good, message) => { if (good) right += 1; else if (wrong.length < 6) wrong.push(new Error(message())); };
   const CODES = { " ": "Space", Enter: "Enter", Escape: "Escape", ArrowUp: "ArrowUp", ArrowDown: "ArrowDown", ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight" };
   const NUMBERS = { " ": 32, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
-  const own = new Set(["test", "assert", "assertContains", "assertEqual", "assertNotEqual", "assertClose", "assertNot", "assertTrue", "assertFalse", "assertThrows", "wait", "pressKey", "click", "reopen", "document", "location", "localStorage"]);
+  // FOUND twice: a test gave click() the element itself and not its name, and the judge was asked three times
+  const element = (which) => { if (which && which.nodeType === 1) return which; const found = (opened || window).document.querySelector(which); if (!found) fail(`nothing on the page matches ${which}`); return found; };
+  const own = new Set(["test", "assert", "assertContains", "assertEqual", "assertNotEqual", "assertClose", "assertNot", "assertTrue", "assertFalse", "assertThrows", "wait", "pressKey", "click", "dragTo", "reopen", "document", "location", "localStorage"]);
   Object.assign(window, {
     test: (name, run) => tests.push({ name: String(name), run }),
     assert: (value, message) => { if (!value) fail(message || "expected something true, got " + show(value)); },
@@ -55,7 +57,23 @@
       target.dispatchEvent(new KeyboardEvent("keydown", options));
       target.dispatchEvent(new KeyboardEvent("keyup", options));
     },
-    click: (selector) => { const found = (opened || window).document.querySelector(selector); if (!found) fail(`nothing on the page matches ${selector}`); found.click(); return found; },
+    click: (selector) => { const found = element(selector); found.click(); return found; },
+    // What a browser does when somebody drags one thing onto another. FOUND: a test called the page's own function for it, and passed, while real dragging did nothing
+    dragTo: (from, to) => {
+      const view = opened || window, start = element(from), end = element(to);
+      const spot = (e) => { const r = e.getBoundingClientRect(); return { bubbles: true, cancelable: true, composed: true, view, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }; };
+      const held = start.closest('[draggable="true"]');
+      if (held) {
+        const dataTransfer = new view.DataTransfer(), send = (e, kind, at) => e.dispatchEvent(new view.DragEvent(kind, { ...spot(at), dataTransfer }));
+        if (!send(held, "dragstart", start)) return;
+        send(end, "dragenter", end);
+        if (send(end, "dragover", end)) { send(held, "dragend", end); fail(`nothing can be dropped on ${typeof to === "string" ? to : end.id ? "#" + end.id : end.tagName.toLowerCase()}: its dragover event has to call preventDefault()`); }
+        send(end, "drop", end); send(held, "dragend", end);
+      } else {
+        const both = (e, kind, at, buttons) => { e.dispatchEvent(new view.PointerEvent("pointer" + kind, { ...spot(at), buttons, pointerId: 1, isPrimary: true })); e.dispatchEvent(new view.MouseEvent("mouse" + kind, { ...spot(at), buttons })); };
+        both(start, "down", start, 1); both(start, "move", start, 1); both(end, "move", end, 1); both(end, "up", end, 0);
+      }
+    },
     // The page as somebody sees it who closes it and opens it again: a second copy that shares only what was stored. Without this, tests put a value in localStorage
     // of a page that was open already and wanted it to appear, and one coder rewired localStorage to please such a test.
     reopen: async () => {

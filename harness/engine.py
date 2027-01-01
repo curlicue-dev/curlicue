@@ -89,6 +89,17 @@ def forgot_random(step, code):
     return bool(promised and code and not any(re.search(r"random", text, re.I) for text in code.values()))
 
 
+def replaced_function(code):
+    """The name of a function that a plain script replaces by accident, or "". FOUND by a real job: "window.handleDrop = handleDropLogic", written for the tests, took the place of
+    function handleDrop(e), which the page itself needed. The tests passed because of the line that broke the page."""
+    if re.search(r"^(?:import|export)\b", code, re.M):
+        return ""                                                # a module has names of its own
+    for m in re.finditer(r"^[ \t]*(?:window|globalThis)\.(\w+)[ \t]*=[ \t]*(\w+)[ \t]*;?[ \t]*(?://.*)?$", code, re.M):
+        if m[1] != m[2] and re.search(rf"^(?:async )?function {m[1]}\b", code, re.M) and re.search(rf"^(?:async )?function {m[2]}\b", code, re.M):
+            return m[1]
+    return ""
+
+
 def no_bug(problem):
     """True if a reviewer's own words say that a user meets no bug.
     MEASURED: "Fix: None. The logic is correct" cost seven minutes and a new mistake. "The code calculates correctly (28.75), but ..." cost a whole attempt.
@@ -1501,6 +1512,9 @@ class Engine:
             if forgot_random(step, {f: self.space.read_text(f) for s in self.store.steps(job["id"]) for f in s["files"]
                                     if f.endswith((".js", ".py", ".html")) and (self.space.root / f).exists()}):
                 return "The plan says that something is random, but the code has no random values, so it is the same every time. Fix this: when free squares or items are chosen, collect all allowed ones in a list and pick one with Math.random() (or the random module in Python)."
+            for path in [c["path"] for c in self._changes(step) if c["action"] != "deleted" and c["path"].endswith(".js")]:
+                if name := replaced_function(self._peek(path)):
+                    return f"{path} has a function {name} and replaces it with another one in the line that begins with window.{name} =. In a plain script this is the same name, so the page loses its own function. Delete that line, and give the other function a name of its own: tests reach it by that name."
             for path in [c["path"] for c in self._changes(step) if c["action"] != "deleted" and c["path"].endswith((".py", ".json"))]:
                 problem = syntax_problem(path, self._peek(path))
                 if problem and not syntax_problem(path, self.snaps.file_at(step["start"], path) or ""):

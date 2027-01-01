@@ -280,6 +280,13 @@ class Existing(EngineTest):
                               (["At level 1.5 speed is 15."], "At level 1.5 speed is 5, it should be 6, not 5"), (["The start is 5."], "The name is missing")):
             self.assertEqual(corrected(must, [problem]), must)
 
+    def test_a_function_that_is_replaced_by_accident(self):
+        from harness.engine import replaced_function
+        two = "function handleDrop(e) { go(e); }\nfunction handleDropLogic(a, b) {}\n"
+        for code, name in ((two + "// for tests\nwindow.handleDrop = handleDropLogic;\n", "handleDrop"), (two + "window.handleDrop = handleDrop;\n", ""), (two + "window.drop = handleDropLogic;\n", ""),
+                           ("export " + two + "window.handleDrop = handleDropLogic;\n", ""), ("function a() {}\nconst b = 1;\nwindow.a = b;\n", ""), (two + "if (window.handleDrop == handleDropLogic) go();\n", "")):
+            self.assertEqual(replaced_function(code), name, code)
+
     def test_a_point_that_is_no_bug_by_its_own_words(self):
         """All of these come from one real job, or are their neighbours that must stay."""
         from harness.engine import no_bug

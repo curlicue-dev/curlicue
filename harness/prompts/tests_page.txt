@@ -11,6 +11,7 @@ Use only these functions, which already exist (there is no describe, it, expect,
 - assertThrows(() => ...)
 - pressKey("ArrowUp")                presses and releases a key on the page
 - click("#start")                    clicks an element
+- dragTo("#card", "#column")         drags one element onto another with real events
 - await wait(100)                    waits, in milliseconds. Use it as little as possible.
 - const page = await reopen()        only with // page: opens the page again, as after closing it. Then look at page.document
 
@@ -31,6 +32,8 @@ Use // load: for files that only have rules. Use // page: for steps about drawin
 Compare single values, such as player.x and player.y, and never a whole object, unless the step gives all its fields: a later step may add one.
 Test movement with the real speeds of the game. Never set a speed of your own so that something arrives: let time pass instead, 10 seconds in small steps, and check how far it got.
 In a game, also test what goes on: call the function that moves time on several times with the same things, and check that one hit counts once.
+
+If something can be dragged, at least one test uses dragTo and looks at the page afterwards. Calling the page's own function for it does not show whether dragging works.
 
 If the page moves by itself, a wait never gives an exact number of moves. Call the function that makes one move, or check only that something changed.
 The page is already open when a test starts, so a value that you put in localStorage then does not show. To check what is kept or read when the page opens:

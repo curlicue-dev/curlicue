@@ -356,6 +356,35 @@ class ClearPage(SandboxTest):
         self.assertRegex(result.did, r"clicking “Add column” and clicking “\+ Task”, then writing “[^”]+” and clicking “Save”")
         self.assertRegex(result.text, "Coffee|Train ticket|Books")
 
+    def test_dragging_with_real_events(self):
+        """FOUND on the desktop: the test called a function, and passed, while nobody could drag a card."""
+        page = """<!DOCTYPE html><div id="card" draggable="true"><b id="word">Milk</b></div><div id="done"></div><div id="wall"></div><div id="ball">o</div><div id="hole"></div><button id="b" onclick="this.textContent = 'Yes'">No</button><script>
+          card.ondragstart = (e) => e.dataTransfer.setData("text/plain", "card"); done.ondragover = (e) => e.preventDefault(); done.ondrop = (e) => done.append(document.getElementById(e.dataTransfer.getData("text/plain")));
+          let held = null; ball.onpointerdown = () => { held = ball; }; hole.onpointerup = () => { if (held) hole.append(held); };</script>"""
+        self.space.write("index.html", page)
+        code = """// page: index.html
+test('drop', () => { dragTo('#card', '#done'); assertEqual(document.getElementById('card').parentElement.id, 'done'); });
+test('inside', async () => { const page = await reopen(); dragTo('#word', page.document.getElementById('done')); assertEqual(page.document.getElementById('card').parentElement.id, 'done'); });
+test('pointer', () => { dragTo('#ball', '#hole'); assertEqual(document.getElementById('ball').parentElement.id, 'hole'); });
+test('element', () => { click(document.getElementById('b')); assertEqual(document.getElementById('b').textContent, 'Yes'); });
+test('refused', () => { dragTo('#card', '#wall'); });
+test('nothing', () => { click('#nobody'); });
+"""
+        rows = run_page_tests(self.space, {"t.js": code}).tests
+        self.assertEqual([t["ok"] for t in rows], [True, True, True, True, False, False], rows)
+        self.assertIn("nothing can be dropped on #wall", rows[4]["error"])
+        self.assertIn("nothing on the page matches #nobody", rows[5]["error"])
+
+    def test_the_visitor_does_not_delete_what_was_made(self):
+        self.space.write("index.html", """<!DOCTYPE html><button id="col">Add column</button><div id="board"></div><script>
+          col.onclick = () => { const d = document.createElement('div'); d.innerHTML = '<h2>Column</h2><button class="gone">×</button><form><input aria-label="Task"></form><ul></ul>'; board.append(d); d.querySelector('.gone').onclick = () => d.remove();
+            d.querySelector('form').onsubmit = (e) => { e.preventDefault(); const li = document.createElement('li'); li.textContent = e.target[0].value; d.querySelector('ul').append(li); e.target.reset(); }; };</script>""")
+        result = open_page(self.space, keys=("x",), wait=0.2, explore=True)
+        self.assertEqual(result.errors, [])
+        self.assertNotIn("×", result.did)
+        self.assertIn("and pressing Enter", result.did)
+        self.assertRegex(result.text, "Column × .*(Coffee|Train ticket|Books)")
+
     def test_page_means_the_page_that_is_open(self):
         self.space.write("index.html", "<!DOCTYPE html><p id='a'>7</p><script>function start() {}</script>")
         code = "// page: index.html\ntest('one', () => { assertEqual(page.document.getElementById('a').textContent, '7'); });\ntest('two', async () => { const page = await reopen(); assertEqual(page.document.getElementById('a').textContent, '7'); });\n"
