@@ -10,7 +10,6 @@ waits until somebody at the PC lets it in, and then gets a key of its own. So a 
 (phone_pin.py). The file with the keys is locked with the Windows account. Chats of private mode, and those that are marked "only on this PC", are not shown there."""
 import base64
 import binascii
-import ctypes
 import json
 import os
 import re
@@ -41,9 +40,7 @@ MOST_FILES = 900_000                    # bytes of all files of one message, for
 MOST_PICTURE = 900_000                  # letters of all pictures of one message: the server passes on a million bytes at most. The phone makes them smaller first
 
 
-def _stay_awake(on):
-    """Tells Windows whether this PC may go to sleep by itself. It counts for the thread that says it, and ends with that. The screen may go dark all the same."""
-    ctypes.windll.kernel32.SetThreadExecutionState(ctypes.c_uint32(0x80000001 if on else 0x80000000))
+_stay_awake = monitor.stay_awake
 
 
 def _sent(data, side):

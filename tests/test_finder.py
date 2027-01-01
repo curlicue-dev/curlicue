@@ -1,6 +1,7 @@
 """Finding the best model for this computer: the order of the steps, giving way, going on after a restart, and the choice."""
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -130,6 +131,26 @@ class FinderTests(Ready):
         self.assertEqual(self.shop.asked, [])
         self.assertEqual(self.bench.ran, [("b", "quick"), ("b", "setup"), ("a", "quiz"), ("b", "quiz"), ("a", "code"), ("b", "code")])
         self.assertEqual((self.finder.view()["state"], self.finder.view()["found"]["a"]["programs"]), ("done", 8))
+
+    def test_the_computer_stays_awake_as_long_as_it_works(self):
+        """And not one rest longer. Not on its battery, and not while it waits for a connection."""
+        self.models.update(a=("A", Path("a/a.gguf")))
+        said, seen = [], []
+        self.bench.start = lambda *a, real=self.bench.start: (seen.append(list(said)), real(*a))
+        self.finder.start("all", get=False)
+        with mock.patch.object(monitor, "stay_awake", said.append):
+            self.finder.watch()
+            self.addCleanup(self.finder.close)
+            end = time.monotonic() + 10
+            while (self.finder.saved["state"] != "done" or said != [True, False]) and time.monotonic() < end:
+                time.sleep(0.02)
+        self.assertEqual((self.finder.saved["state"], said, seen[0]), ("done", [True, False], [True]))
+        self.finder.saved["state"] = "on"
+        self.assertTrue(self.finder._wants_awake())
+        self.finder.waits = "online"
+        self.assertFalse(self.finder._wants_awake())
+        self.finder.waits, self.power = "", False
+        self.assertFalse(self.finder._wants_awake())
 
     def test_the_answers_go_along_when_the_user_wants_it(self):
         self.models.update(a=("A", Path("a/a.gguf")), b=("B", Path("b/b.gguf")))

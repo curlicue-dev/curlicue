@@ -2,6 +2,12 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.37.0
+
+### Changed
+
+- **Find my best model** keeps the computer awake while it works, unless it runs on its battery.
+
 ## 1.36.0
 
 Big models with a lookup table are fetched whole, and judged by what your graphics card really has to hold.

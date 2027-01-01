@@ -58,6 +58,11 @@ pdh.PdhCollectQueryData.argtypes = [W.HANDLE]
 pdh.PdhGetFormattedCounterArrayW.argtypes = [W.HANDLE, W.DWORD, C.POINTER(W.DWORD), C.POINTER(W.DWORD), C.c_void_p]
 
 
+def stay_awake(on):
+    """Tells Windows whether this PC may go to sleep by itself. It counts for the thread that says it, and ends with that. The screen may go dark all the same."""
+    C.windll.kernel32.SetThreadExecutionState(C.c_uint32(0x80000001 if on else 0x80000000))
+
+
 def free_mb():
     memory = _Memory(C.sizeof(_Memory))
     k32.GlobalMemoryStatusEx(C.byref(memory))

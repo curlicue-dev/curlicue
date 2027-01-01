@@ -185,17 +185,30 @@ class Finder:
     def watch(self):
         """Called once, when the app starts."""
         def run():
+            awake = False
+
+            def rouse():
+                nonlocal awake
+                if (want := self._wants_awake()) != awake:
+                    awake = want
+                    monitor.stay_awake(want)                     # it holds for this thread, and ends with it
             while not self.closing:
                 try:
+                    rouse()
                     again = self.turn()
                 except Exception as error:                       # noqa: BLE001  (whatever it is: the window says it, and the button tries again)
                     self.saved.update(state="stopped", problem=str(error)[:300])
                     self._changed()
                     again = False
                 if not again:
+                    rouse()                                      # before a long rest
                     self.wake.wait(5 if self.saved["state"] == "on" else 3600)
                     self.wake.clear()
         threading.Thread(target=run, daemon=True).start()
+
+    def _wants_awake(self):
+        """A computer that falls asleep in the middle finds out nothing. Not on its battery, and not for a connection that may never come back."""
+        return self.saved["state"] == "on" and self.waits != "online" and bool(monitor.reading()["plugged_in"])
 
     def _steps(self, item):
         if item.get("engine"):                                   # Strata tunes itself. It is asked the same questions, because fast and wrong is worth nothing
