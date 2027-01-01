@@ -7,6 +7,7 @@ import { showSheet } from "./sheets.js";
 import { swap } from "./motion.js";
 import { waiting } from "./waiting.js";
 import { trouble } from "./trouble.js";
+import { calling, endCall, startCall, yesOrNo } from "./call.js";
 
 const GOOD = 60;                                                 // from this score on a model gets most of the work right
 const IDEAS = [["file", "Tidy my Downloads", "Look in my Downloads folder and suggest how to sort it into folders by kind. Show me the plan, then do it when I say yes."],
@@ -14,8 +15,8 @@ const IDEAS = [["file", "Tidy my Downloads", "Look in my Downloads folder and su
   ["pencil", "Sum up a document", "Read the newest document in my Documents folder and write a summary of half a page next to it."],
   ["globe", "Look something up", "Find out on the web which films came out this week, and save the list as films.md in your folder."],
   ["box", "Check this computer", "Check how this computer is doing: free space, memory, battery and what uses the most. Tell me what I could do about it."],
-  ["code", "Rename photos", "Look in my Pictures folder and suggest better names for the files there, with the date first."]];
-const SIGN = { look_in: "file", find_files: "file", find_text: "file", read_file: "file", write_file: "pencil", change_file: "pencil", make_folder: "plus", move: "next", copy: "copy", to_bin: "bin", run_command: "code", read: "file", glob: "file", grep: "file", write: "pencil", edit: "pencil", shell: "code", open_for_user: "play", about_computer: "box", look_at_screen: "image" };
+  ["screen", "Show me how", "Open Settings on my screen and show me where I can change the size of text. Go slowly and say what you do."]];
+const SIGN = { look_in: "file", find_files: "file", find_text: "file", read_file: "file", write_file: "pencil", change_file: "pencil", make_folder: "plus", move: "next", copy: "copy", to_bin: "bin", run_command: "code", read: "file", glob: "file", grep: "file", write: "pencil", edit: "pencil", shell: "code", open_for_user: "play", about_computer: "box", look_at_screen: "image", see_window: "screen", click: "aim", type_text: "pencil", press_keys: "pencil", scroll: "down", drag: "aim", wait: "clock" };
 const CODE_IDEAS = [["file", "Explain this project", "Look through this project and tell me what it does, how it is built, and where to begin reading."],
   ["aim", "Find a mistake", "Something is wrong: … Find the cause, mend it there, and tell me what it was."],
   ["plus", "Add something", "Add … in the same style as the code that is there."],
@@ -41,7 +42,7 @@ function build(kind) {
   const my = kept[kind], about = SIDES[kind], code = kind === "coder", recall = (name) => localStorage.getItem(`${kind}-${name}`) || "", keep = (name, value) => localStorage.setItem(`${kind}-${name}`, value);
   let place = recall("place");
   const room = h("div", { class: "talk-main computer" }), list = h("div", { class: "chat", role: "log" }), inner = h("div", { class: "talk-inner" }), side = h("div", { class: "slot-list" }), under = h("div", { class: "launch" }), problem = h("div", { class: "talk-inner" });
-  let view = null, chosen = recall("model"), think = recall("think") === "1", asked = "", bottom = true, wait = null;
+  let view = null, chosen = recall("model"), think = recall("think") === "1", asked = "", bottom = true, call = null, live = !code && recall("live") === "1", told = { entry: -1, steps: 0, done: false, ask: "" };
   list.append(inner);
   list.addEventListener("scroll", () => { bottom = list.scrollHeight - list.scrollTop - list.clientHeight < 60; });
   const input = h("textarea", { rows: 1, placeholder: about.hint, "aria-label": "What it should do", value: my.draft }), grow = () => { input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight, 220)}px`; };
@@ -49,32 +50,80 @@ function build(kind) {
   input.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); } });
   const left = h("div", { class: "row wrap" }), right = h("div", { class: "row" });
   const box = h("div", { class: "talk-box" }, h("div", { class: "composer" }, input, h("div", { class: "row controls" }, left, right)));
-  const note = h("p", { class: "faint small computer-note" }, about.note);
-  room.append(h("div", { class: "air" }), list, problem, box, h("div", { class: "under" }, under, note));
+  const note = h("p", { class: "faint small computer-note" }, about.note), line_ = h("div", { class: "talk-inner" });
+  room.append(h("div", { class: "air" }), list, problem, line_, box, h("div", { class: "under" }, under, note));
 
   async function look() {
     try { view = await get(kind, my.current ? { id: my.current } : {}); } catch (error) { return problem.replaceChildren(h("div", { class: "line warn" }, icon("alert"), error.message)); }
     if (my.current && !view.chat) { my.current = ""; }
     draw();
+    if (call) tellNew();
   }
   const soon = onFrame(look);
   const open = (id) => { my.current = id; bottom = true; look(); if (!id) input.focus(); };
 
   async function send(text = input.value.trim()) {
     if (!text) return input.focus();
+    if (!code && view?.working && view.now === my.current && !view.testing) {      // a word in between
+      if (await post("computer-hear", { text }) && text === input.value.trim()) { input.value = my.draft = ""; grow(); }
+      return;
+    }
     if (view?.working) return toast("It is still busy. Press Stop first.");
     if (!chosen) return models();
     if (code && !view.installed) return toast("Install the coding engine first.");
     if (code && !my.current && !place) return folders();
-    const made = await post(`${kind}-send`, { text, model: chosen, think, id: my.current, place });
+    const made = await post(`${kind}-send`, { text, model: chosen, think, id: my.current, place, live, spoken: Boolean(call) });
     if (!made) return;
     if (text === input.value.trim()) { input.value = my.draft = ""; grow(); }
     my.current = made.id; bottom = true;
     look();
   }
 
+  // -------------------------------------------------------------- the screen, and the call
+  const liveWords = [h("p", {}, "It sees what stands in your windows, moves the mouse and types, and you can watch every step."),
+    h("ul", { class: "small muted" }, ["Move the mouse yourself, and it waits until you are done.", "A line at the top of the screen says what it does, with a button to stop it.", "It asks before it sends, buys, deletes or installs something, and before it types a command.", "Passwords stay yours: it cannot type in password fields, or look into password managers.",
+      "Everything runs on this computer. Nobody else sees your screen."].map((t) => h("li", {}, t))), h("p", { class: "small muted" }, "Models make mistakes. Stay near, and save your work first.")];
+  const setLive = (on) => { live = on; keep("live", on ? "1" : ""); draw(); };
+  function askLive(then) {
+    if (live || recall("live-known")) { setLive(true); return then?.(); }
+    const sheet_ = showSheet("Let it use your screen", [...liveWords, h("div", { class: "row" }, h("span", { class: "grow" }), h("button", { onclick: () => sheet_.close() }, "Not now"), h("button", { class: "main", onclick: () => { keep("live-known", "1"); sheet_.close(); setLive(true); then?.(); } }, "Let it"))]);
+  }
+  async function phone() {
+    if (calling()) return endCall();
+    if (!chosen) return models();
+    const last = view.chat?.entries.length - 1;
+    told = { entry: last, steps: Infinity, done: true, ask: "" };   // what stands there already is not read out
+    call = await startCall(view, heard, () => { call = null; if (room.isConnected) draw(); });
+    if (!call) return;
+    line_.replaceChildren(call.node);
+    call.speak("Hi. What should I do?");
+    draw();
+  }
+  async function heard(text) {
+    const ask = view.now === my.current && view.asking;
+    if (ask) {
+      const yes = yesOrNo(text);
+      if (yes && ask.kind === "command") return call.speak("That is a command. Read it in Curlicue, and press Allow there.");
+      await post("computer-answer", { question: ask.id, yes: yes === true, always: false, note: yes === true || /^\W*\w+\W*$/.test(text) ? "" : text });
+    } else if (view.working && /^\W*(stop|wait|cancel|hold on|pause|stop it|stop that)\W*$/i.test(text)) { await post("computer-stop"); call?.speak("Stopped."); }
+    else await send(text);
+    look();
+  }
+  /** Reads out what is new: what it says on the way, what it asks, and its answer. */
+  function tellNew() {
+    const at = (view.chat?.entries.length || 0) - 1, e = view.chat?.entries[at];
+    if (!e || e.who !== "model") return;
+    if (at !== told.entry) told = { entry: at, steps: 0, done: false, ask: "" };
+    const steps = e.steps || [], busy = view.working && view.now === view.chat.id;
+    steps.slice(told.steps).forEach((s) => s.say && call.speak(s.say)); told.steps = Math.max(steps.length, told.steps === Infinity ? 0 : told.steps);
+    call.status(busy ? view.status || "Working" : "");
+    if (busy && view.asking && view.asking.id !== told.ask) { told.ask = view.asking.id; call.speak(view.asking.kind === "command" ? "I want to run a command. Please look at it in Curlicue." : `${view.asking.title}? Yes or no?`); }
+    if (!busy && !told.done) { told.done = true; call.speak(e.text || (e.note === "Stopped." ? "" : e.note) || ""); }
+  }
+
   // -------------------------------------------------------------- the conversation
   const stepNode = (s, id, key) => {
+    if (s.heard) return h("div", { class: "mine" }, h("div", { class: "bubble you break" }, s.heard));
     if (s.say) return h("div", { class: "prose did-say" }, markdown(s.say));
     const mark = { ok: "check", bad: "cross", no: "cross", stopped: "stop" }[s.state];
     const head = [mark ? icon(mark) : h("i", { class: "live-dot live" }), icon(SIGN[s.tool] || "globe"), h("span", { class: "grow break" }, s.what, { no: " · you said no", bad: " · did not work", asks: " · asks you" }[s.state] && h("span", { class: "faint" }, { no: " · you said no", bad: " · did not work", asks: " · asks you" }[s.state])),
@@ -114,13 +163,15 @@ function build(kind) {
       if (bottom) list.scrollTop = list.scrollHeight;
     }
     under.hidden = !fresh;
-    if (fresh && !under.childElementCount) under.replaceChildren(...about.ideas.map(([sign, name, text]) => h("button", { onclick: () => { input.value = my.draft = text; grow(); input.focus(); } }, icon(sign), h("b", { class: "clip" }, name), h("span", { class: "clip" }, text))));
+    if (fresh && !under.childElementCount) under.replaceChildren(...about.ideas.map(([sign, name, text]) => h("button", { onclick: () => { input.value = my.draft = text; grow(); input.focus(); if (sign === "screen" && !live) askLive(); } }, icon(sign), h("b", { class: "clip" }, name), h("span", { class: "clip" }, text))));
     problem.replaceChildren(...[code && engine(), view.testing && testLine(), !view.testing && view.problem && h("div", { class: "line warn" }, icon("alert"), h("span", { class: "break" }, view.problem)),
       !able.length && h("div", { class: "line warn" }, icon("alert"), h("span", { class: "grow" }, "None of your models can use tools. Get one under Models: the ones that are suggested there can.")),
       mine?.test && mine.test.score < GOOD && fresh && h("div", { class: "faint small center" }, `${mine.name} got ${mine.test.score} of 100 in the test, so give it small jobs and check what it did.`)].filter(Boolean));
     left.replaceChildren(...[code && h("button", { class: "small", title: chat ? chat.place : place || "Choose the folder with your code", disabled: Boolean(chat), onclick: folders }, icon("file"), h("span", { class: "clip" }, nameOf(chat ? chat.place : place) || "Choose a folder")), h("button", { class: "small", title: "Choose the model, and test which is best at this", onclick: models }, icon("box"), mine ? mine.name : "Choose a model", mine?.test && h("span", { class: "faint num" }, ` ${mine.test.score}`)),
-      h("button", { class: `small think ${think ? "on" : ""}`, "aria-pressed": String(think), title: "Slower, better at hard jobs", onclick: () => { think = !think; keep("think", think ? "1" : ""); draw(); } }, icon("brain"), "Think")].filter(Boolean));
-    right.replaceChildren(...[(!code || chat) && h("button", { class: "icon small quiet", title: about.folder, "aria-label": about.folder, onclick: () => post(`${kind}-files`, { id: my.current }) }, icon("file")),
+      h("button", { class: `small think ${think ? "on" : ""}`, "aria-pressed": String(think), title: "Slower, better at hard jobs", onclick: () => { think = !think; keep("think", think ? "1" : ""); draw(); } }, icon("brain"), "Think"),
+      !code && h("button", { class: `small think ${live ? "on" : ""}`, "aria-pressed": String(live), title: "It sees your windows, and uses the mouse and the keyboard", onclick: () => live ? setLive(false) : askLive() }, icon("screen"), "Use my screen")].filter(Boolean));
+    input.placeholder = here && !code ? "Say something in between" : about.hint;
+    right.replaceChildren(...[!code && able.length > 0 && view.hears !== undefined && h("button", { class: `small ${call ? "on" : ""}`, title: "Talk with it while it works on your screen", onclick: () => call ? phone() : askLive(phone) }, icon("phone"), call ? "End call" : "Call it"), (!code || chat) && h("button", { class: "icon small quiet", title: about.folder, "aria-label": about.folder, onclick: () => post(`${kind}-files`, { id: my.current }) }, icon("file")),
       here ? h("button", { class: "icon main", title: "Stop", "aria-label": "Stop", onclick: () => post(`${kind}-stop`) }, icon("stop")) : h("button", { class: "icon main", title: "Send", "aria-label": "Send", onclick: () => send() }, icon("send"))].filter(Boolean));
     swap(side, [h("button", { class: "main", "data-id": "new", onclick: () => open("") }, icon("plus"), "New"), ...view.chats.map((c) => h("div", { class: `talk ${c.id === my.current ? "on" : ""}`, "data-id": c.id },
       h("button", { class: "name", title: c.title, onclick: () => open(c.id) }, h("span", { class: "clip" }, c.title), h("span", { class: "faint small clip" }, [code && nameOf(c.place), c.working ? "Working" : ago(c.changed)].filter(Boolean).join(" · "))),
@@ -170,10 +221,11 @@ function build(kind) {
   }
 
   my.refresh = (message) => {
-    if (!room.isConnected && view) { my.refresh = null; return; }
+    if (!room.isConnected && view) { my.refresh = null; if (call) endCall(); return; }
     if (message.installing && view?.installing && loading?.isConnected && message.installing.doing === view.installing.doing) { loading.style.setProperty("--part", message.installing.part); return; }
     if (message.testing && line?.isConnected) { line.textContent = `${message.testing.name}: ${message.testing.doing}`; bar.style.setProperty("--part", message.testing.part); return; }
     if (message.part) return;                                    // single words: the answer is drawn when a step is over
+    if (call) { clearTimeout(soon.timer); soon.timer = setTimeout(look, 60); return; }      // also while another window lies over this one
     soon();
   };
   look();

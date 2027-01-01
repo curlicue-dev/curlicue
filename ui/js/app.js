@@ -14,6 +14,7 @@ import { activity, files, gallery, timeline } from "./tabs.js";
 import { enter } from "./private.js";
 import { bring, greet, talkRoom } from "./talk.js";
 import { describe, easelRoom } from "./easel.js";
+import { otherRoom, shape } from "./other.js";
 import { toyRoom } from "./playground.js";
 import { modelRoom } from "./models.js";
 import { fullButton } from "./full.js";
@@ -27,7 +28,7 @@ import { waiting } from "./waiting.js";
 import { addStepSheet, environmentSheet, settingsSheet, viewPicker } from "./sheets.js";
 
 const TABS = { chat: ["Chat", (view) => { view.replaceChildren(chat()); }], details: ["Details", (view) => { view.replaceChildren(side()); }], map: ["Map", map], activity: ["Activity", activity], files: ["Files", files], gallery: ["Gallery", gallery], timeline: ["Timeline", timeline] };
-const SECTIONS = { chat: ["Chat", "chat"], image: ["Image", "image"], agent: ["Agent", "hammer"], toys: ["Toys", "ball"], models: ["Models", "box"] };
+const SECTIONS = { chat: ["Chat", "chat"], image: ["Image", "image"], other: ["Other", "other"], agent: ["Agent", "hammer"], toys: ["Toys", "ball"], models: ["Models", "box"] };
 const sections = () => Object.entries(SECTIONS).filter(([key]) => key !== "agent" || !simple());
 const root = document.documentElement, nav = document.getElementById("nav"), top = document.getElementById("top"), main = document.getElementById("main");
 let pausing = false, section = "chat", renewing = false;
@@ -39,14 +40,15 @@ async function renew() {
   renewing = false; refreshTop(); refreshAbout();
 }
 
-function go(there, text = "") {
+function go(there, text = "", picture = "") {
+  if (there === "other" && picture) shape(picture);
   if (there === "image") describe(text);
   if (there === "agent" && text) home.text = text;
   if (there === "agent" && simple()) { state.settings.simple = false; viewed = false; post("settings", { simple: false }); toast("Agent belongs to Advanced, so that is on now."); }
   section = there;
   drawAll();
 }
-on("go", ({ to, text }) => go(to, text));
+on("go", ({ to, text, picture }) => go(to, text, picture));
 /** Copied twice in another program: a new chat with it. It can be fetched once, so a window that opens later asks as well. */
 async function came() { const got = await post("anywhere", {}, true); if (got?.text) { bring(got.text); go("chat"); } }
 on("anywhere", came);
@@ -192,7 +194,7 @@ function drawMain() {
   root.classList.toggle("private", state.private && ["chat", "image"].includes(section));
   bannerSpot = current = toySpot = null;
   if (section !== "agent") {
-    const room = ({ chat: talkRoom, image: easelRoom, toys: toyRoom, models: modelRoom })[section]();
+    const room = ({ chat: talkRoom, image: easelRoom, other: otherRoom, toys: toyRoom, models: modelRoom })[section]();
     slot.replaceChildren(room.side);
     return main.replaceChildren(room);
   }
@@ -216,6 +218,7 @@ const drawAll = () => { drawNav(); drawTop(); drawMain(); };
 /** The other view: the page is drawn again, and somebody in Agent goes to Chat when it is no longer there. */
 let offered = 0;
 /** Something of ours broke. Once in ten minutes it offers a report, and never sends one itself. */
+on("said", (message) => toast(message.text));
 on("slip", () => { if (state.private || Date.now() - offered < 600000) return; offered = Date.now(); toast("Something in Curlicue broke.", async () => (await import("./sheets.js")).reportSheet(), "Report it"); });
 on("settings reload", () => { const now = simple(); if (viewed === undefined || viewed === now) { viewed = now; return; } viewed = now; if (now && section === "agent") section = "chat"; drawAll(); });
 const refreshToy = onFrame(() => drawToy()), refreshTop = onFrame(() => { drawNav(); drawTop(); }), refreshTab = onFrame(() => current?.()), refreshAbout = onFrame(() => { if (!about.querySelector(":active")) drawAbout(); });      // not between pressing a bar and letting go: the press would be lost
@@ -251,7 +254,7 @@ document.addEventListener("keydown", (event) => {
   const key = event.key.toLowerCase();
   if (key === "b" && !event.shiftKey) { event.preventDefault(); fold(); }
   if (key === "p" && event.shiftKey && !state.private && ["chat", "image"].includes(section)) { event.preventDefault(); enter(); }
-  if ("12345".includes(event.key) && !event.shiftKey) { event.preventDefault(); const [there] = sections()[Number(event.key) - 1] || []; if (there) go(there); }
+  if ("123456".includes(event.key) && !event.shiftKey) { event.preventDefault(); const [there] = sections()[Number(event.key) - 1] || []; if (there) go(there); }
 });
 
 load().then(connect).then(greetNew).then(tellNews).catch(() => { document.body.textContent = "The app's engine is not answering. Start Curlicue again."; });

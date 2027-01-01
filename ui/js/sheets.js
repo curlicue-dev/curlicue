@@ -77,6 +77,7 @@ export function settingsSheet() {
     row("Sync", syncState, h("button", { onclick: () => syncSheet() }, state.sync?.address ? "Change" : "Set up")),
     state.phone?.possible && row("Phone", state.phone.on ? "On. Chat from your phone" : "Chat with the models of this PC from your phone", h("button", { onclick: async () => (await import("./phone.js")).phoneSheet() }, state.phone.on ? "Open" : "Set up")),
     all && row("Connectors", "Tools of other services and programs, for Chat (MCP)", h("button", { onclick: async () => (await import("./connectors.js")).connectorSheet() }, "Open")),
+    all && row("For other programs", "Let programs on this PC use your models, such as an editor or a notes app", h("button", { onclick: () => lendSheet() }, "Open")),
     all && known,
     toggle("anywhere", "Ask from any program", "Mark text anywhere, hold Ctrl and press C twice, quickly. It opens here, and you say what to do with it. Nothing is read on a single copy."),
     copilot,
@@ -91,6 +92,24 @@ export function settingsSheet() {
     all && h("div", { class: "setting", vars: { display: "grid" } }, h("div", {}, h("b", {}, "Other folders"), h("div", { class: "muted small" }, "The project folder is always allowed. Add others here. Everything else on your computer is off limits. Changes apply to the next job.")), folders,
       h("div", { class: "row" }, path, mode, h("button", { onclick: async () => { if (path.value.trim() && (await save([...state.settings.projects, { path: path.value.trim(), mode: mode.value }]))) path.value = ""; } }, "Add"))),
   ].filter(Boolean));
+}
+
+/** The address and the key with which other programs on this computer reach the models. */
+async function lendSheet() {
+  const body = h("div", { class: "leaving" }); showSheet("Your models in other programs", [body]);
+  let view; try { view = await get("lend"); } catch (error) { body.replaceChildren(h("p", {}, error.message)); return; }
+  const act = async (what) => { const made = await post("lend", { do: what }); view = made || await get("lend"); draw(); };
+  const line = (name, text) => h("div", { class: "setting" }, h("div", { class: "grow" }, h("b", {}, name), h("div", { class: "mono small break" }, text)), h("button", { onclick: () => copy(text) }, icon("copy"), "Copy"));
+  function draw() {
+    body.replaceChildren(...[h("p", {}, "Many programs can talk to a model through an address, in the way that OpenAI made common. Switch this on, and give them this address and this key."),
+      h("div", { class: "setting" }, h("div", {}, h("b", {}, "Let other programs in"), h("div", { class: "muted small" }, view.on ? "On, as long as Curlicue is open" : "Off")), h("input", { type: "checkbox", role: "switch", class: "switch", checked: view.on, "aria-label": "Let other programs in", onchange: (e) => act(e.target.checked ? "on" : "off") })),
+      view.problem && !view.on && h("div", { class: "line warn small" }, icon("alert"), view.problem),
+      view.on && line("Address", view.address), view.on && line("Key", view.key),
+      view.on && view.models.length > 0 && h("details", {}, h("summary", { class: "small" }, "Names of the models"), h("ul", { class: "small" }, view.models.map((m) => h("li", {}, h("span", { class: "mono" }, m.key), `, ${m.name}`))), h("p", { class: "small muted" }, "A program that asks for another name gets the model that is loaded, or the first one.")),
+      h("ul", { class: "small muted" }, ["Only programs on this PC can reach it, and only with the key. Web pages are turned away.", "Requests wait for their turn with your chats: one model at a time fits in memory.", "Curlicue shows that it writes for another program, and keeps nothing of what is said. What the other program keeps is up to that program."].map((t) => h("li", {}, t))),
+      view.on && h("div", { class: "row" }, h("span", { class: "grow small faint" }, view.served ? `${view.served === 1 ? "One answer" : `${view.served} answers`} since Curlicue was opened` : ""), h("button", { class: "quiet", title: "Programs with the old key are turned away", onclick: () => act("key") }, "Make a new key"))].filter(Boolean));
+  }
+  draw();
 }
 
 /** Chats from other services, out of the file that they send to whoever asks for it. */
@@ -110,7 +129,7 @@ function bringSheet() {
 
 /** Curlicue goes, and with it what is ticked. First the choice, then the question. Nothing is deleted before the second button. */
 async function uninstallSheet() {
-  const NAMES = { models: ["All models", "You can download them again"], projects: ["All projects", "What the Agent made and changed, with its undo steps"], pictures: ["All images and videos", "Everything made under Image"],
+  const NAMES = { models: ["All models", "You can download them again"], projects: ["All projects", "What the Agent made and changed, with its undo steps"], pictures: ["All images, videos, music and 3D models", "Everything made under Image and Other"],
     chats: ["All chats", "With what Curlicue remembers about you, your settings and the test results"], engines: ["The engines", "Programs that Curlicue downloaded to run the models. They are of no use without it"] };
   const body = h("div", { class: "leaving" }, h("p", { class: "muted" }, "Looking what is there…")), sheet = showSheet("Uninstall Curlicue", [body]);
   let view; try { view = await get("uninstall"); } catch (error) { body.replaceChildren(h("p", {}, error.message)); return; }

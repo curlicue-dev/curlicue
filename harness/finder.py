@@ -12,7 +12,7 @@ from pathlib import Path
 import config
 from harness import gguf, monitor, speeds, strata
 from harness.files import CommandError
-from harness.shop import shares_well, verdict
+from harness.shop import SPARE, shares_well, verdict
 from harness.workshop import CODE_EXAM, EXAM
 
 FILE = config.DATA_DIR / "finder.json"
@@ -104,8 +104,8 @@ class Finder:
         if same:
             usable = next((r["name"] for r in here if r["key"] in same and not r["over"]), None)
             return (True, usable) if usable else ("big", linked[same[0]][0])
-        loose = next((f["name"] for f in self.shop.loose([{"file": path} for _, path in linked.values()]) if family(f["name"]) == wanted), None)
-        return ("loose", loose) if loose else None
+        loose = next((f for f in self.shop.loose([{"file": path} for _, path in linked.values()]) if family(f["name"]) == wanted), None)
+        return ("loose", loose["name"], loose["path"]) if loose else None
 
     def offer(self, goal="all"):
         """The model that suits, with everything the window says about it, and the ones that are here already."""
@@ -113,6 +113,8 @@ class Finder:
             raise CommandError("Choose what it is for.")
         seen = self.shop.starters()
         pick = next((p for p in seen["picks"] if p["kind"] == goal), None) or seen["picks"][0]
+        better = next((p for p in self.shop.starters(roomy=True)["picks"] if p["kind"] == pick["kind"]), None)      # a full disk must not quietly mean a weaker model
+        better = better if better and better["files"][0] != pick["files"][0] and better["bytes"] > pick["bytes"] else None
         here = self.here()
         twin = None if pick["have"] else self._twin(pick, here)
         well = [r for r in here if not r["over"]]
@@ -120,7 +122,8 @@ class Finder:
         big = [r["key"] for r in here if self._big(r["mb"]) and self._runs(r["key"])]
         missing = bool(self.engines and self.engines.missing())
         return {"engine": self.engines.offer() if self.engines else None, "fetch_program": missing, "strata": {**self.strata.view(seen["chip"]), "for": big, "pick": strata.may_run(pick["files"][0]) and self._big(pick.get("mb") or pick["bytes"] / 2**20)} if self.strata else None,
-                "goal": goal, "pick": None if pick["have"] or twin and twin[0] is True else pick, "twin": {"how": twin[0], "name": twin[1]} if twin and twin[0] is not True else None,
+                "better": {"name": better["name"], "bytes": better["bytes"], "wants": better["bytes"] + SPARE - seen["free"]} if better else None,
+                "goal": goal, "pick": None if pick["have"] or twin and twin[0] is True else pick, "twin": {"how": twin[0], "name": twin[1], "path": twin[2] if len(twin) > 2 else ""} if twin and twin[0] is not True else None,
                 "here": [{**r, "chosen": r["key"] in few} for r in here], "chip": seen["chip"], "free": seen["free"], "program": seen["program"] or missing, "minutes": round(self._guess(pick["bytes"] if pick and not (twin and twin[0] is True) else 0, missing) / 60)}
 
     # ------------------------------------------------------------ the user's buttons

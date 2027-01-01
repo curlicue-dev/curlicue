@@ -263,8 +263,8 @@ class OnAScreen(unittest.TestCase):
         # the questions of the simple page answer
         self.choose(js, wait, 1)
         js("document.querySelectorAll('#asks button')[2].click()")
-        wait("document.querySelector('#aska').textContent.endsWith('before you pay anything.')", 15)
-        self.assertEqual(js("document.querySelector('#askq').textContent"), "What does this letter want from me?")
+        wait("document.querySelector('#aska').textContent.endsWith('the cleverer the AI that fits.')", 15)
+        self.assertEqual(js("document.querySelector('#askq').textContent"), "Is it as clever as the ones online?")
         self.assertEqual([str(e) for e in self.result.errors], [])
 
     def test_the_slider_on_a_phone(self):

@@ -26,7 +26,7 @@ box, ready = Path(sys.argv[1]), sys.argv[2] == "ready"
 harness = Harness(box / "h.db", port=0)
 harness.start()
 centre = harness.centre
-centre.shop.starters = lambda gb=0: {"picks": [{"kind": "all", "name": "Good One", "maker": "a maker", "about": "Good at most things", "repo": "a/b", "files": ["b.gguf"], "bytes": 5 * 2**30, "sees": True, "quicker": True, "have": False, "fits_here": "good"}], "chip": "Chip", "free": 10**12, "program": True, "cards": [8, 16], "gb": 0, "room": 8000, "own": True, "checked": ""}
+centre.shop.starters = lambda gb=0, roomy=False: {"picks": [{"kind": "all", "name": "Good One", "maker": "a maker", "about": "Good at most things", "repo": "a/b", "files": ["b.gguf"], "bytes": 5 * 2**30, "sees": True, "quicker": True, "have": False, "fits_here": "good"}], "chip": "Chip", "free": 10**12, "program": True, "cards": [8, 16], "gb": 0, "room": 8000, "own": True, "checked": ""}
 harness.store.set_settings({"toured": True, "simple": True})
 if ready:
     key = next(iter(config.MODELS))

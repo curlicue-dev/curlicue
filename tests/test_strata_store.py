@@ -180,7 +180,7 @@ harness.start()
 centre = harness.centre
 centre.shop.size_of = centre.shop.card_size = lambda path: 30000
 pick = {"kind": "all", "name": "Good One", "maker": "a maker", "about": "Good at most things", "repo": "a/b", "files": ["b.gguf"], "bytes": 5 * 2**30, "sees": True, "quicker": True, "have": True, "fits_here": "good"}
-centre.shop.starters = lambda gb=0: {"picks": [pick], "chip": "AMD Radeon RX 1", "free": 10**12, "program": True, "room": 20000, "cards": [8, 16], "gb": 0, "own": True, "checked": ""}
+centre.shop.starters = lambda gb=0, roomy=False: {"picks": [pick], "chip": "AMD Radeon RX 1", "free": 10**12, "program": True, "room": 20000, "cards": [8, 16], "gb": 0, "own": True, "checked": ""}
 asked = []
 centre.strata.install = lambda: asked.append("install")
 centre.finder.start = lambda *a: asked.append(list(a[-2:]))

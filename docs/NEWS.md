@@ -2,6 +2,23 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.50.0
+
+Music, 3D models, and an AI that can use your screen while you talk with it.
+
+### New
+
+- **Other**, a new section. **Music:** describe a song, write the words if you want it sung, and a model on your PC plays it. **3D model:** give it a picture of a thing, turn the result round in the window, and save it as a GLB file for games and 3D programs. Each needs a program and a model of its own, 5 to 6 GB, fetched when you press Get it. Both need a good PC and take minutes.
+- **Use my screen**, a switch under Agent > Computer. The model sees your windows, and clicks, types and scrolls for you. Move the mouse yourself and it waits. A line at the top of the screen says what it does, with a Stop button. It asks each time before it sends, buys, deletes or installs, and it cannot type in password fields. Models make mistakes, so stay near.
+- **Call it.** Talk with it while it works on your screen, and change your mind in the middle. It listens and answers on your PC. English only for now.
+- **Your models in other programs.** Editors, notes apps and your own scripts can use the models of Curlicue through an address and a key. Only on this PC, and off until you switch it on: Settings, in Advanced.
+
+### Better
+
+- **A full disk no longer means a weaker model without a word.** The setup says which better one your computer could run, and how much to free for it.
+- **If the suggested model is on your disk already**, one button uses it, and nothing is downloaded twice.
+- **A model that suddenly crawls:** when other programs fill the graphics card, the small helper that makes a model fast can make it slow. Curlicue notices, and goes on without the helper.
+
 ## 1.49.0
 
 Two portals to play with, a fractal without an end, and opponents at the pool table who can play.

@@ -67,14 +67,14 @@ const atLevel = (run) => { levelled.push(run); run(level()); };
   const away = () => bar.classList.toggle("away", scrollY > innerHeight * 0.35); addEventListener("scroll", away, { passive: true }); away(); label(level()); if (!still) ready();
 }
 
-// ---------------------------------------------------------------- what somebody could ask, for people who never did
+// ---------------------------------------------------------------- what people who use AI already want to know about one of their own
 {
   const SAID = [
-    ["What can I cook with eggs and an onion?", "An omelette with soft onions. Slice the onion and let it go golden in butter, slowly, for ten minutes. Whisk three eggs with a pinch of salt, pour them over, and fold it when the middle is just set. Old bread? Toast it and put the omelette on top."],
-    ["Write a thank-you note to my neighbour", "Dear Anna,\n\nThank you for looking after the plants while we were away. We came home to flowers, which has never happened before.\n\nThere is cake on Saturday, and one piece has your name on it.\n\nShall I make it shorter, or a little more formal?"],
-    ["What does this letter want from me?", "Take a photo of it, or drop the file in here. I will tell you in plain words what it says, what you have to do, and by when.\n\nI can misread things, so check the date and the amount yourself before you pay anything."],
-    ["Explain fractions to my daughter", "Cut a pizza into four equal pieces. Eat one. You ate one of four, and that is written 1/4.\n\nNow cut another pizza into eight. Which piece is bigger, one of the four or one of the eight? The more pieces you cut, the smaller each one gets.\n\nWould you like a small quiz about it?"],
-    ["Plan a rainy Sunday with the kids", "Morning: build a den from blankets, and have breakfast inside.\nMidday: everybody picks one topping, and you make one strange pizza.\nAfternoon: a treasure hunt with six clues. I can write them, if you tell me where the hiding places are.\nEvening: the film that the youngest one chooses."],
+    ["Who can read what I write?", "You. It is thought out on your computer and kept there, in a folder that you choose.\n\nThere is no account, so there is nothing to sign in to and nobody who could look. In private mode not even your own computer keeps it."],
+    ["What does it cost?", "Nothing. No subscription, no trial that runs out, and no limit of messages a day: it is your own computer that does the work.\n\nYou pay for the electricity, like for a game."],
+    ["Is it as clever as the ones online?", "Not as the very biggest ones. They run on machines that cost more than a house.\n\nFor writing, explaining, translating, summing up, and small programs, a good home PC does well. The more memory yours has, the cleverer the AI that fits."],
+    ["How hard is it to set up?", "One button. Curlicue looks at your computer, picks an AI that fits, and fetches it. That is a big download, so make a coffee.\n\nYou can close it in the middle, and it goes on later where it stopped."],
+    ["What can it do besides talk?", "Look at photos and read long documents. Listen, and answer out loud. Look things up on the web, if you let it. Draw pictures, and make short videos on a strong PC.\n\nYou can also take it with you: your phone asks, and your PC at home answers."],
   ];
   const q = $("#askq"), a = $("#aska"), row = $("#asks"); let turn = 0;
   async function show(n) {

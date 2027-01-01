@@ -8,7 +8,12 @@ export async function wav(blob, longest = Infinity) {
   if (sound.duration > longest) throw new Error("long");
   const maker = new OfflineAudioContext(1, Math.max(1, Math.ceil(sound.duration * 16000)), 16000), source = maker.createBufferSource();
   source.buffer = sound; source.connect(maker.destination); source.start();
-  const samples = (await maker.startRendering()).getChannelData(0), bytes = new DataView(new ArrayBuffer(44 + samples.length * 2));
+  return pack((await maker.startRendering()).getChannelData(0));
+}
+
+/** The same from what is already 16,000 samples a second. */
+export function pack(samples) {
+  const bytes = new DataView(new ArrayBuffer(44 + samples.length * 2));
   const word = (at, text) => [...text].forEach((c, i) => bytes.setUint8(at + i, c.charCodeAt(0)));
   word(0, "RIFF"); bytes.setUint32(4, 36 + samples.length * 2, true); word(8, "WAVEfmt "); bytes.setUint32(16, 16, true); bytes.setUint16(20, 1, true); bytes.setUint16(22, 1, true);
   bytes.setUint32(24, 16000, true); bytes.setUint32(28, 32000, true); bytes.setUint16(32, 2, true); bytes.setUint16(34, 16, true); word(36, "data"); bytes.setUint32(40, samples.length * 2, true);

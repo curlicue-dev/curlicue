@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent          # this folder
-VERSION = "1.49.0"
+VERSION = "1.50.0"
 
 # ---------------------------------------------------------------- this computer
 MACHINE_FILE = Path(os.environ.get("CURLICUE_MACHINE") or PROJECT_DIR / "machine.toml")
@@ -92,6 +92,7 @@ DATA_DIR = Path(os.environ.get("CURLICUE_DATA") or AI_DIR / "harness-data")     
 PROJECTS_DIR = AI_DIR / "projects"                      # default home for new projects
 JOBS_DIR = DATA_DIR / "jobs"                            # locked tests, screenshots, logs, per job
 PICTURES_DIR = AI_DIR / "pictures"                      # made with the picture maker
+MUSIC_DIR, SOLIDS_DIR = AI_DIR / "music", AI_DIR / "3d-models"      # made under Other
 SNAPSHOTS_DIR = DATA_DIR / "snapshots"                  # git data, never inside a project
 CHATS_DIR = DATA_DIR / "open-chats"                     # what a model has read, while another role interrupts it. Emptied by itself
 SANDBOX_DIR = DATA_DIR / "sandbox"                      # temp folders for sandboxed runs

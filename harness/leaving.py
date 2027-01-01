@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 import config
+from harness.makers import MAKERS
 
 MODEL_FILES = {".gguf", ".safetensors", ".sft", ".ckpt", ".part"}
 ENGINES = ("llama.cpp", "stable-diffusion.cpp", "whisper.cpp", "speech", "strata", "opencode", "openclaw", "python-packages", "python313", "web-libraries", "rust")
@@ -56,11 +57,11 @@ def things(kind):
     if kind == "projects":
         return _inside(config.PROJECTS_DIR) + [p for name in WORK if (p := config.DATA_DIR / name).exists()]
     if kind == "pictures":
-        return _inside(config.PICTURES_DIR)
+        return _inside(config.PICTURES_DIR) + _inside(config.MUSIC_DIR) + _inside(config.SOLIDS_DIR)
     if kind == "chats":                                      # with the memory, the settings and the tests: all that tells something about the user
         return [p for p in _inside(config.DATA_DIR) if p.name not in WORK]
     if kind == "engines":
-        return [p for p in _inside(config.APPS_DIR) if any(p.name == n or p.name.startswith(n + "-") for n in ENGINES)] if _own(config.APPS_DIR) else []
+        return [p for p in _inside(config.APPS_DIR) if any(p.name == n or p.name.startswith(n + "-") for n in (*ENGINES, *(m.engine["folder"] for m in MAKERS.values())))] if _own(config.APPS_DIR) else []
     if kind.startswith("folder:"):
         return next((_models(f) for f in other_folders() if str(f) == kind[7:]), [])
     raise ValueError(kind)
@@ -119,7 +120,7 @@ def wipe(kinds, patience=20):
                     continue
                 left.append(str(path))
             break
-    for folder in (config.MODELS_DIR, config.PROJECTS_DIR, config.PICTURES_DIR, config.DATA_DIR, config.APPS_DIR, config.AI_DIR):
+    for folder in (config.MODELS_DIR, config.PROJECTS_DIR, config.PICTURES_DIR, config.MUSIC_DIR, config.SOLIDS_DIR, config.DATA_DIR, config.APPS_DIR, config.AI_DIR):
         for top in reversed([top for top, _ in _walk(folder)]) if folder == config.MODELS_DIR and "models" in kinds and _safe(folder) else [folder]:
             try:
                 top.rmdir()                            # only if nothing is left in it

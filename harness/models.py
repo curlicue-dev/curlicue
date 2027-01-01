@@ -16,6 +16,7 @@ from pathlib import Path
 import config
 from harness import monitor, native, speeds, strata
 from harness.commands import own_format
+from harness.helpers import watch
 from harness.sandbox import NO_WINDOW, Job
 
 
@@ -99,6 +100,7 @@ class ModelManager:
         self.log = None
         self.open_chat, self.open_tokens = None, 0               # the long conversation that the model has in its memory now
         self.letters = 3.0                                       # letters in a token, for an engine that cannot count them
+        self.bare = False                                        # opened without its helper, see helpers.py
         self.kept = {}                                           # conversation: the model that read it, for those saved on disk
 
     # ------------------------------------------------------------ loading
@@ -150,7 +152,7 @@ class ModelManager:
     def _load(self, key, stop=None):
         with self.lock:
             self.began = False
-            if self.key == key and self.process and self.process.poll() is None and self.context == self.catalogue[key].context:
+            if self.key == key and self.process and self.process.poll() is None and self.context == self.catalogue[key].context and self.bare == watch.off(key):
                 return
             self._keep_open_chat()
             self.unload()
@@ -161,7 +163,7 @@ class ModelManager:
                 raise NeedsUser(f"The file of {model.name} is not where it was. Was it moved or deleted?", str(model.path))
             self.make_room()
             self.check_free()
-            self.context = model.context
+            self.context, self.bare = model.context, watch.off(key)
             self.on_event("model", {"state": "loading", "model": key})
             self._wait_for_memory(model.needs_free_mb, model.name, stop)
             started, usual = time.monotonic(), None if key in config.PRIVATE_MODELS else speeds.opening(key)
@@ -169,7 +171,7 @@ class ModelManager:
                 if old.stem not in self.kept:
                     old.unlink(missing_ok=True)
             self.api_key = secrets.token_urlsafe(24)
-            command = self._strata(model) if model.engine == "strata" else [str(model.program or config.LLAMA_SERVER), "-m", str(model.path), "-c", str(model.context), *model.flags,
+            command = self._strata(model) if model.engine == "strata" else [str(model.program or config.LLAMA_SERVER), "-m", str(model.path), "-c", str(model.context), *watch.flags(model),
                        "--host", config.HOST, "--port", str(config.MODEL_PORT), "--no-ui",
                        "--cors-origins", "localhost", "--no-slots", *(() if self.quiet else ("--slot-save-path", str(config.CHATS_DIR)))]
             if model.mmproj:
@@ -539,6 +541,8 @@ class ModelManager:
             reply.thought_speed = round((ended[1] - first[1]) / (ended[0] - first[0]), 1)
         self.on_event("speed", {"tokens": reply.tokens, "speed": reply.speed, "done": True,
                                 "context_used": reply.prompt_tokens + reply.tokens, "context": model.context})
+        if said := watch.note(model, reply.tokens, reply.speed):
+            watch.say(said)
         return reply
 
     # ------------------------------------------------------------ pictures
@@ -644,6 +648,72 @@ class ModelManager:
                     (config.LOGS_DIR / "image.log").write_text("\n".join(lines), "utf-8")
                 self.on_event("model", {"state": "empty", "model": None})
             return {"path": str(output), "width": width, "height": height, "seconds": round(time.monotonic() - started, 1)}
+
+    def make_other(self, maker, item, output, folder, stop, hear):
+        """Makes music or a 3D model (harness/makers.py). hear(words, part) is told how far it is. Like a picture: when the graphics card drops out, once more in small portions."""
+        try:
+            return self._make_other(maker, item, output, folder, stop, hear, maker.key in _gentle())
+        except CardLost:
+            self._stop_check(stop)
+            if maker.key in _gentle():
+                raise
+            time.sleep(3)                                        # the driver starts again
+            self._make_other(maker, item, output, folder, stop, hear, True)
+            _gentle(maker.key)
+            return None
+
+    def _make_other(self, maker, item, output, folder, stop, hear, gentle):
+        with self.lock:
+            self._keep_open_chat()
+            self.unload()
+            self.make_room()
+            self.check_free()
+            hear("Loading the model", 0)
+            processor = maker.on_processor()
+            if processor or not monitor.own_card():
+                self._wait_for_memory(maker.needs(processor), f"Making {maker.noun if maker.key == 'music' else 'a ' + maker.noun}", stop)
+            what = "music" if maker.key == "music" else maker.noun
+            started, job, lines = time.monotonic(), Job(), []
+            self.job, self.name = job, what
+            self.process = job.popen(maker.ask(item, output, folder, processor), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=folder, creationflags=NO_WINDOW,
+                                     env={**os.environ, "TEMP": str(folder), "TMP": str(folder), **({"GGML_VK_MAX_NODES_PER_SUBMIT": "1"} if gentle else {})})      # what it unpacks goes with the folder
+            process = self.process
+
+            def read():
+                far = 0.0
+                for raw in iter(process.stdout.readline, b""):
+                    line = raw.decode("utf-8", "replace").strip()
+                    lines.append(line)
+                    if (found := maker.stage(line)) and found[1] >= far:      # never back again: some things are done twice
+                        far = found[1]
+                        hear(*found)
+            try:
+                reader = threading.Thread(target=read, daemon=True)
+                reader.start()
+                while process.poll() is None:
+                    self._stop_check(stop)
+                    if time.monotonic() - started > maker.limit:
+                        raise ModelError(f"The {what} took too long, so it was stopped.")
+                    if monitor.free_mb() < config.MIN_FREE_MB:
+                        raise LowMemory(f"Memory ran out while making the {what}. Close other apps, then try again.", what, maker.needs(processor))
+                    time.sleep(0.25)
+                reader.join(3)
+                if process.returncode or not output.exists():
+                    problems = [line for line in lines if re.search(r"error|fail", line, re.I)]
+                    if CARD_LOST.search("\n".join(lines)):
+                        raise CardLost(f"The graphics card stopped while it made the {what}, also in small portions. Close other programs, then try again.")
+                    if NO_ROOM.search("\n".join(problems)):
+                        raise LowMemory(f"There was too little memory for the {what}. Close other apps, then try again.", what, *((0, "VRAM") if monitor.own_card() and not processor else (maker.needs(processor),)))
+                    raise ModelError(f"The {what} could not be made. Try it once more, or a little differently.", " ".join(problems[-3:] or lines[-3:]))
+            finally:
+                job.kill()
+                process.wait()
+                reader.join(3)
+                process.stdout.close()
+                job.close()
+                self.process = self.job = None
+                (config.LOGS_DIR / f"{maker.key}.log").write_text("\n".join(lines), "utf-8")
+                self.on_event("model", {"state": "empty", "model": None})
 
 
 class CardLost(ModelError):

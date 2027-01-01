@@ -23,7 +23,7 @@ class Shop:
         self.load, self.unfinished, self.waiting, self.asked = {"state": "idle"}, [], [], []
         self.pick = dict(PICK)
 
-    def starters(self):
+    def starters(self, roomy=False):
         return {"picks": [self.pick], "chip": "Chip", "free": 10**12, "program": True}
 
     def download(self, repo, files, setup="", beside=""):
@@ -51,7 +51,7 @@ class Shop:
         return {"repo": "maker/" + key, "files": ["mtp-" + key]} if key in self.offers else {"why": "None"}
 
     def loose(self, rows):
-        return [{"name": n} for n in self.lying]
+        return [{"path": n, "name": n} for n in self.lying]
 
 
 class Bench:
@@ -247,6 +247,15 @@ class FinderTests(Ready):
         self.assertEqual([m for m in self.bench.ran if m[1] == "setup"], [("b", "setup")], "only what has a new helper is tuned again")
         self.assertEqual(self.finder.view()["state"], "done")
 
+    def test_a_full_disk_does_not_quietly_mean_a_weaker_model(self):
+        good = {**PICK, "name": "The better one", "files": ["better.gguf"], "bytes": PICK["bytes"] * 3}
+        self.shop.starters = lambda roomy=False: {"picks": [good if roomy else PICK], "chip": "", "free": 10**9, "program": True}
+        better = self.finder.offer()["better"]
+        self.assertEqual((better["name"], better["bytes"]), ("The better one", good["bytes"]))
+        self.assertGreater(better["wants"], good["bytes"] - 10**9)
+        self.shop.starters = lambda roomy=False: {"picks": [PICK], "chip": "", "free": 10**12, "program": True}
+        self.assertIsNone(self.finder.offer()["better"])
+
     def test_the_build_for_the_card_comes_before_the_tuning(self):
         self.finder.engines = store = Engines()
         self.models.update(a=("A", Path("a/a.gguf")))
@@ -282,7 +291,7 @@ class FinderTests(Ready):
 
     def test_a_missing_program_comes_along(self):
         self.finder.engines = store = Engines(gone=True)
-        self.shop.starters = lambda: {"picks": [PICK], "chip": "", "free": 10**12, "program": False}
+        self.shop.starters = lambda roomy=False: {"picks": [PICK], "chip": "", "free": 10**12, "program": False}
         self.assertTrue(self.finder.offer()["program"] and self.finder.offer()["fetch_program"])
         self.finder.start("all")
         self.assertEqual((store.asked, len(self.shop.asked)), (["vulkan"], 1))      # both at once
@@ -449,7 +458,7 @@ class FinderTests(Ready):
             self.assertEqual((offer["pick"], offer["twin"], [m["name"] for m in offer["here"]]), (None, None, ["My Alpha"]))
             with mock.patch.object(monitor, "model_room", return_value=(2000, True)):      # it is here, but far too big
                 offer = self.finder.offer()
-                self.assertEqual((offer["pick"]["name"], offer["twin"], [(m["over"], m["chosen"]) for m in offer["here"]]), ("Big One", {"how": "big", "name": "My Alpha"}, [(True, False)]))
+                self.assertEqual((offer["pick"]["name"], offer["twin"], [(m["over"], m["chosen"]) for m in offer["here"]]), ("Big One", {"how": "big", "name": "My Alpha", "path": ""}, [(True, False)]))
                 self.bench.results["mine"] = {"quick": {"right": 8, "of": 8, "writing": 80}}      # bigger than the card, and quick all the same
                 self.assertEqual([(m["over"], m["chosen"]) for m in self.finder.offer()["here"]], [(False, True)])
                 self.bench.results.clear()

@@ -19,6 +19,7 @@ import zipfile
 from pathlib import Path
 
 import config
+from harness.helpers import watch
 from harness import gguf, monitor, strata, trust
 from harness.files import CommandError, inside, real
 
@@ -283,17 +284,19 @@ class Shop:
         return model.get("card") or model["bytes"] / 2**20
 
     @staticmethod
-    def starters(gb=0):
+    def starters(gb=0, roomy=False):
         """Good first models for a graphics card with so many GB, or for this computer: one for everything, one for code, one that is small, and one that is bigger than the card if the computer can hold it.
         The list has the best first, as they did in our tests. A chip that shares the computer's memory is slower at reading it: there, models that use only a part of themselves for each word go first.
+        roomy: what it would be with enough free space on the disk.
         also: other jobs that a model is good for. The quick one is not simply the smallest: one that answers better goes first where there is room, if the card itself is large enough for it."""
         here, own = monitor.model_room()
         free = shutil.disk_usage(config.AI_DIR if config.AI_DIR.exists() else config.AI_DIR.anchor).free
+        space = float("inf") if roomy else free
         room = monitor.card_room(gb * 1024) if gb in CARDS else here
         saved, picks = json.loads(STARTERS.read_text("utf-8")), []
         card, ram = (gb * 1024, 16384) if gb in CARDS else (monitor.own_card() if own else 0, 0)
         for kind in ("all", "code", "small"):
-            own_kind = [(m, verdict(Shop.needs(m), room)) for m in saved["models"] if (m["kind"] == kind or kind in m.get("also", ())) and (gb in CARDS or m["bytes"] + SPARE < free or Shop._there(m))]
+            own_kind = [(m, verdict(Shop.needs(m), room)) for m in saved["models"] if (m["kind"] == kind or kind in m.get("also", ())) and (gb in CARDS or m["bytes"] + SPARE < space or Shop._there(m))]
             own_kind = [(m, "good" if kind == "small" and fits == "tight" and card and m.get("experts") else fits) for m, fits in own_kind      # MEASURED: on 12 GB it lost a third of its speed, and stayed quick
                         if (m["kind"] == kind or fits == "good" or kind == "small") and not any(m["files"][0] == p["files"][0] for p in picks)]
             if not own and gb not in CARDS:                      # a big one that uses all of itself for each word would crawl there
@@ -310,7 +313,7 @@ class Shop:
                     best = {**best, "files": [*best["files"], extra["file"]], "bytes": best["bytes"] + extra["bytes"], "card": Shop.needs(best) + extra["bytes"] / 2**20}
                 picks.append({**best, "kind": kind, "quicker": bool(extra and extra["file"] in best["files"] or best.get("predicts"))})
         if picks and not gb in CARDS:
-            big = next((m for m in saved["models"] if m["kind"] == "big" and verdict(Shop.needs(m), room) == "big" and shares_well(Shop.needs(m), True, own) and m["bytes"] + SPARE < free), None)
+            big = next((m for m in saved["models"] if m["kind"] == "big" and verdict(Shop.needs(m), room) == "big" and shares_well(Shop.needs(m), True, own) and m["bytes"] + SPARE < space), None)
             picks += [{**big, "shared": True}] if big else []
         if not picks:                                            # very little memory: the smallest, which may still run slowly
             least = min(saved["models"], key=lambda m: m["bytes"])
@@ -1119,6 +1122,7 @@ class Shop:
 
     def keep(self, key, better):
         """Uses the settings that tuning found, or with None the ones from before."""
+        watch.forget(key)
         table = config.linked().get("models", {}).get(key) if config.NO_MODELS else None      # the first one, before the app has opened again
         model = config._build(config.Model, key, table) if table else config.MODELS.get(key) or config.PRIVATE_MODELS[key]
 

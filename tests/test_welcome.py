@@ -45,7 +45,7 @@ def download(repo, files, setup=''):
     shop._show(state="running", repo=repo, done=0, total=1000, speed=0, file="")
 shop.download = download
 real = shop.starters
-shop.starters = lambda gb=0: {**real(gb), 'program': True}             # nothing is installed in this made-up home
+shop.starters = lambda gb=0, roomy=False: {**real(gb, roomy), 'program': True}             # nothing is installed in this made-up home
 harness.centre.open_again = lambda: again.append(1)
 harness.centre.engines.install = lambda kind: asked.append(kind)          # the program is missing here, and a test fetches nothing
 harness.centre.engines.missing = lambda: False
@@ -232,8 +232,8 @@ class FirstStart(unittest.TestCase):
         self.assertEqual(len(said["asked"]), 1)
         self.assertIn(len(said["asked"][0][1]), (2, 3))          # the model, its eyes, and its predictor if there is room
         self.assertEqual(said["page"], "Just ask")
-        self.assertEqual(said["simple"], [["Chat", "Image", "Toys", "Models"], 0, False, True])
-        self.assertEqual((said["full"][0], said["full"][2:]), (["Chat", "Image", "Agent", "Toys", "Models"], [True, False]))
+        self.assertEqual(said["simple"], [["Chat", "Image", "Other", "Toys", "Models"], 0, False, True])
+        self.assertEqual((said["full"][0], said["full"][2:]), (["Chat", "Image", "Other", "Agent", "Toys", "Models"], [True, False]))
         self.assertGreater(said["full"][1], 0)                   # how full the memory is
         self.assertEqual(said["left"], "Chat")                   # Agent is gone, so it cannot stay open
         self.assertIn("A: 27 tokens a second, 2.6x as fast as when it arrived, 8 of 8 right", said["copied"])

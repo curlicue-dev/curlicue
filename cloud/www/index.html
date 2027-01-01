@@ -39,7 +39,7 @@
 <section class="hero" data-line="squirrel" data-at="0.47 0.0 1.42 1" data-narrow="0 0.53 0.56 1">
   <div class="words">
     <h1>Your own AI, on&nbsp;your own&nbsp;PC. <span>100%&nbsp;private.</span></h1>
-    <p class="lead" data-for="1"><strong>What you tell it stays on your computer, and nobody else can read it, not even us.</strong> Ask it anything, the way you would ask a clever friend. There is nothing to learn first.</p>
+    <p class="lead" data-for="1"><strong>What you tell it stays on your computer, and nobody else can read it, not even us.</strong> The AI you know from the web, but in your own home: no account, no subscription, no limit of messages.</p>
     <p class="lead" data-for="2"><strong>The AI runs on your PC and not in a cloud, so nobody else can read your chats, not even us.</strong> Press one button: Curlicue finds the best model for your computer, makes it fast, and you start talking.</p>
     <p class="lead" data-for="3"><strong>Inference, chats and files stay on your machine, with no cloud, no account and no telemetry in the app.</strong> It runs llama.cpp, picks a model that fits, and measures its way to fast settings.</p>
     <p class="act"><span class="get"><a class="button big" href="/download">Download for Windows</a><b>Free forever</b></span><a class="quiet play" id="watch" href="/film.mp4"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg>Watch it, 30 seconds</a></p>
@@ -48,10 +48,12 @@
 </section>
 
 <section class="ask" id="ask" data-for="1" data-line="curl" data-at="0.6 0.56 0.56 0.6" data-narrow="0 -0.62 0.5 0">
-  <div class="wrap"><h2>What would you ask?</h2>
-    <p class="lead">You type in your own words, and it writes back. Press one of these to see.</p>
-    <div class="asks"><div class="askrow" id="asks" role="group" aria-label="Questions to try"></div>
-      <div class="chat"><div class="bubble" id="askq">What can I cook with eggs and an onion?</div><div class="answer" id="aska" role="status">An omelette with soft onions. Slice the onion and let it go golden in butter, slowly, for ten minutes. Whisk three eggs with a pinch of salt, pour them over, and fold it when the middle is just set. Old bread? Toast it and put the omelette on top.</div><p class="small">Examples, written for this page.</p></div></div></div>
+  <div class="wrap"><h2>You know AI. This one is yours.</h2>
+    <p class="lead">Here is what changes when it lives on your own PC.</p>
+    <div class="asks"><div class="askrow" id="asks" role="group" aria-label="Questions about your own AI"></div>
+      <div class="chat"><div class="bubble" id="askq">Who can read what I write?</div><div class="answer" id="aska" role="status">You. It is thought out on your computer and kept there, in a folder that you choose.
+
+There is no account, so there is nothing to sign in to and nobody who could look. In private mode not even your own computer keeps it.</div></div></div></div>
 </section>
 
 <section class="jargon" id="easy" data-for="2 3" data-line="galaxy" data-at="0 0 1.5 0.42" data-narrow="0 0 1.2 0.4">
@@ -150,11 +152,11 @@
 </section>
 
 <section class="inside" id="inside" data-line="galaxy" data-at="0.75 0 1.7 0.16" data-narrow="0 0 1.2 0.2">
-  <div class="wrap"><h2 data-for="1">What people use it for.</h2><h2 data-for="2 3">One app for the lot.</h2></div>
+  <div class="wrap"><h2>One app for the lot.</h2></div>
   <div class="wrap show">
     <div class="frame" aria-hidden="true"><div class="tilt"><img src="/art/chat.png" alt="" data-shot="0" class="now" width="1920" height="1200"><img src="/art/cooking.png" alt="" data-shot="1" width="1920" height="1200" loading="lazy"><img src="/art/agent.png" alt="" data-shot="2" width="1920" height="1200" loading="lazy"><img src="/art/toys.png" alt="" data-shot="3" width="1920" height="1200" loading="lazy"></div></div>
     <div class="steps">
-      <article data-step="0"><img src="/art/chat.png" alt="A chat about tides, with a chart that the model drew" loading="lazy" width="1920" height="1200"><h3>Talk about anything</h3><p data-for="1">Show it a photo, or a letter you don't understand. Talk to it out loud if you don't like typing. It can make a quiz for the kids, a packing list, or a map for the holidays.</p>
+      <article data-step="0"><img src="/art/chat.png" alt="A chat about tides, with a chart that the model drew" loading="lazy" width="1920" height="1200"><h3>Talk about anything</h3><p data-for="1">Give it photos and long documents, or speak to it and be answered out loud. Recipes, quizzes, charts and maps open beside the chat.</p>
         <p data-for="2">Give it pictures, PDFs, Office files, code or sound. Ask about a hundred pages, also with a small model. Speak to it and be answered aloud. It can draw charts, maps, quizzes and small apps beside the chat.</p>
         <p data-for="3">Vision through mmproj, PDFs and Office files, speech in both directions, all local. A document longer than the context is searched for passages, or read part by part. Tools are switches: what is off takes no room in the context. Services of others join over MCP, and you are asked before one is used.</p></article>
       <article data-step="1"><img src="/art/cooking.png" alt="The cooking view of a recipe, with a timer" loading="lazy" width="1920" height="1200"><h3>Cook from it</h3><p>A recipe becomes a cooking view: one step at a time, in letters you can read from the stove, with timers that Windows tells you about.</p></article>
@@ -227,8 +229,7 @@ py -3.13 install.py</pre></div>
 
 <section class="faq" data-line="squirrel" data-at="0.6 0 1.05 0.9" data-narrow="0 0.5 0.62 0.9">
   <div class="wrap"><div class="words"><h2>Fair questions</h2>
-    <details data-for="1"><summary>What is this, really?</summary><div><p>A program that you can write to, and that writes back. It has read an enormous amount of text, and uses that to answer you. It is not a person, and it does not know you, unless you tell it something.</p></div></details>
-    <details data-for="1"><summary>Can I break anything?</summary><div><p>No. You type, it answers. If you don't like it, close it. You can remove it like any other program.</p></div></details>
+    <details data-for="1"><summary>Can I go on using the one online?</summary><div><p>Of course. Many people keep both: this one for what is private, and for when the internet is gone. If you don't like it, remove it like any other program.</p></div></details>
     <details><summary>Does it make things up?</summary><div><p>Yes, sometimes, like every AI of this kind. Check what matters.</p></div></details>
     <details data-for="1"><summary>Will it slow my computer down?</summary><div><p>A little, while it is answering. In between it rests.</p></div></details>
     <details data-for="2 3"><summary>Will it slow my computer down?</summary><div><p>While it answers, it uses your graphics card and memory. The corner of the app shows how much, and which other programs take the rest.</p></div></details>

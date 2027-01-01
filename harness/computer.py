@@ -3,6 +3,7 @@
 What it can do stands in hands.py, and so does who is asked first. Here is the conversation around that: the model picks a tool, the user allows
 what needs it, the model reads what came of it, and so on until it answers. Chats are kept on this computer only, and are not synced.
 """
+import contextlib
 import functools
 import json
 import re
@@ -15,7 +16,8 @@ from pathlib import Path
 import config
 from harness import claw_test, effort, gguf
 from harness.files import CommandError
-from harness.hands import LOCAL, NAMES, SCREEN, TOOLS, Hands, take_back, tidy
+from harness.desk import Desk
+from harness.hands import DESK, LOCAL, NAMES, SCREEN, TOOLS, Hands, desk_tools, take_back, tidy
 from harness.models import ModelError, Stopped
 from harness.room import Room
 
@@ -33,6 +35,18 @@ It is {now}. Your own folder is {own}: files there you may write without asking.
 - When the wish is unclear in a way that matters, ask one short question instead of guessing.
 
 At the end answer shortly, in the user's language: what you did, where it is, and what did not work."""
+LIVE = """
+
+The user lets you use the screen, the mouse and the keyboard, and watches what you do.
+- see_window shows what is open, and the window in front with a number for each thing. After every click or key you get the new list. Only the newest numbers count.
+- For one goal go step by step: look, do one thing, look at what came of it. Never say that something worked before the window shows it.
+- open_for_user starts a program or a web page on the screen. Use that instead of looking for a symbol. open_page is a hidden browser: on the screen the user sees nothing of it.
+- Keys are often surer than the mouse: ctrl+l goes to the address of a browser, ctrl+f finds, alt+left goes back.
+- Never type passwords, card numbers or codes. Ask the user to do that, and wait.
+- When the user says something in between, that counts more than what they said before."""
+SPOKEN = """
+- You talk with the user by voice. Say one short sentence before a longer piece of work, and one or two short sentences at the end. No lists, no signs, no addresses."""
+STEPS_LIVE = 120                                                 # clicks are small steps
 
 
 @functools.lru_cache(100)
@@ -64,6 +78,7 @@ class Computer(Room):
         self.now, self.allowed = "", {}                          # the chat that works. What the user allowed for a whole chat, until Curlicue closes
         self.asking, self.answered, self.reply = None, threading.Event(), {}      # what the user has to allow now
         self.testing, self.problem = None, ""
+        self.heard, self.hands = [], None                        # what the user said while it worked. hands: of the work that goes on
 
     def _show(self, **data):
         super()._show(id=self.now, **data)
@@ -137,7 +152,18 @@ class Computer(Room):
         self._show(changed=True)
 
     # ------------------------------------------------------------ asking for something
-    def send(self, text, model, think=False, key="", more=None):
+    def hear(self, text):
+        """The user says something while it works. It gets to know before its next step."""
+        text = str(text).strip()[:4000]
+        with self.lock:
+            if not text or not self.working or self.testing or not self.now:
+                raise CommandError("It is not working on anything now.")
+            self.heard.append(text)
+            self.entries[-1]["steps"].append({"heard": text})
+        self._show(changed=True)
+
+    def send(self, text, model, think=False, key="", more=None, live="", spoken=False):
+        """live: it may use the screen, the mouse and the keyboard in this chat, without the question for that. spoken: the user talks with it."""
         text = str(text).strip()[:20_000]
         if not text:
             raise CommandError("Write what it should do.")
@@ -146,7 +172,10 @@ class Computer(Room):
         with self.lock:
             chat = self._read(key) if key else {"id": secrets.token_hex(6), "title": " ".join(text.split())[:60], "made": time.time(), "entries": [], **(more or {})}
             self.check_free()
-            self.chat, self.now, self.problem = {k: v for k, v in chat.items() if k != "entries"} | {"model": model, "think": bool(think)}, chat["id"], ""
+            self.chat, self.now, self.problem = {k: v for k, v in chat.items() if k != "entries"} | {"model": model, "think": bool(think), "live": bool(live), "spoken": bool(spoken)}, chat["id"], ""
+            self.heard = []
+            self.allowed.setdefault(self.now, set())
+            self.allowed[self.now] = self.allowed[self.now] | {"hands", "screen"} if live else self.allowed[self.now] - {"hands", "screen"}
             self.entries = [*chat["entries"], {"who": "you", "text": text}, {"who": "model", "text": "", "steps": [], "by": config.MODELS[model].name}]
             self._save()
             self._begin(self._work, model, bool(think))
@@ -227,26 +256,35 @@ class Computer(Room):
         own = self.files
         own.mkdir(parents=True, exist_ok=True)
         tidy(self.folder / "before")
-        hands = Hands(own, self.folder / "before", stop, letters)
+        live, rounds = bool(self.chat.get("live")), STEPS_LIVE if self.chat.get("live") else ROUNDS
+        hands = self.hands = Hands(own, self.folder / "before", stop, letters, Desk(stop, self.halt, self._pressed, self._waits))
         hands.private = any(s["tool"] in LOCAL for e in self.entries for s in e.get("steps", ()) if s.get("tool"))
         for e in self.entries:
             if e["who"] == "you":
                 hands.learn(e["text"])
-        listed = [*TOOLS, *([SCREEN] if options.mmproj else [])]
-        self.system = BRIEF.format(now=time.strftime("%A %d %B %Y, %H:%M"), own=hands.own, places=", ".join(f"{n} is {p}" for n, p in hands.places.items()))
+        listed = [*TOOLS, *(desk_tools(bool(options.mmproj)) if live else []), *([SCREEN] if options.mmproj else [])]
+        self.system = BRIEF.format(now=time.strftime("%A %d %B %Y, %H:%M"), own=hands.own, places=", ".join(f"{n} is {p}" for n, p in hands.places.items())) + (LIVE if live else "") + (SPOKEN if self.chat.get("spoken") else "")
         messages = self._messages(self._told(), model, options.context)
         level, spare = effort.asked(think, options), min(config.REPLY_ROOM.get(model, 4096), options.context // 4)
         thoughts = (level.get("budget") or options.thinks) if think else 0
-        before = {}
+        before, looks = {}, []                                   # looks: the answers that show a window. Only the newest two stay whole
         try:
-            for turn in range(ROUNDS + 1):
+            if live:                                             # the line with Stop is there from the first moment
+                with contextlib.suppress(CommandError):
+                    hands.desk.ask("mine")
+            for turn in range(rounds + 1):
+                self._listen(messages)
                 self._say("Thinking" if think else "Working")
                 used = self._fit(messages, options.context - spare - min(thoughts, options.context // 4), think, listed)
                 now = {**level, "budget": max(256, min(thoughts, options.context - used - spare))} if thoughts else level
-                last = turn == ROUNDS
+                last = turn == rounds
                 reply = self.models.chat(messages, thinking=think, stop=stop, max_tokens=spare, **now, extra={"tools": listed, "tool_choice": "none" if last else "auto"})
                 if stop.is_set():
                     raise Stopped()
+                if not reply.calls and self.heard and not last:  # the user said something while it wrote its answer
+                    messages.append({"role": "assistant", "content": reply.text or "…"})
+                    self._next(reply.text)
+                    continue
                 if not reply.calls or last:
                     with self.lock:
                         self.entries[-1]["text"] = reply.text.strip()
@@ -257,15 +295,40 @@ class Computer(Room):
                 calls = [{"id": c["id"] or secrets.token_hex(6), "type": "function", "function": {"name": c["name"], "arguments": c["arguments"] or "{}"}} for c in reply.calls[:AT_ONCE]]
                 messages.append({"role": "assistant", "content": reply.text, "tool_calls": calls})
                 pictures = []
-                for call in calls:
+                for n, call in enumerate(calls):
+                    hands.more = call["function"]["name"] in DESK and any(c["function"]["name"] in DESK for c in calls[n + 1:])      # the numbers stay the same until the last one
                     said, picture = self._use(call["function"]["name"], call["function"]["arguments"], hands, stop, before)
                     messages.append({"role": "tool", "tool_call_id": call["id"], "content": said})
+                    if "\nIn front: " in said or said.startswith("In front: "):
+                        looks.append(messages[-1])
+                        for old in looks[:-2]:
+                            old["content"] = "(What the window showed then. Only the newest list counts.)"
                     pictures += [picture] if picture else []
                 if pictures:                                     # only the newest one stays, they are big
                     messages = [m for m in messages if not isinstance(m["content"], list)]
                     messages.append({"role": "user", "content": [{"type": "image_url", "image_url": {"url": pictures[-1]}}, {"type": "text", "text": "This is the screen now. Go on with the work."}]})
         finally:
+            self.hands = None
             hands.close()
+
+    def _listen(self, messages):
+        with self.lock:
+            heard, self.heard = self.heard, []
+        if heard:
+            messages.append({"role": "user", "content": "\n".join(heard)})
+
+    def _pressed(self, yes):
+        """Allow or No on the line at the top of the screen."""
+        with self.lock:
+            asking = self.asking
+        if asking and asking["kind"] != "command":               # a command is read in Curlicue before it is allowed
+            self.answer(asking["id"], yes)
+
+    def _waits(self, waits):
+        words = "You have the mouse. It goes on when you let go of it" if waits else "Working"
+        self._say(words)
+        if self.hands:
+            self.hands.desk.tell(words)
 
     def _next(self, text):
         """The model goes on with tools: what it said until now becomes one of the steps."""
@@ -289,7 +352,7 @@ class Computer(Room):
             return "There is no tool with that name.", ""
         same = f"{name} {json.dumps(d, sort_keys=True)}"
         before[same] = before.get(same, 0) + 1
-        if before[same] > 3:
+        if before[same] > (12 if name in ("scroll", "wait", "see_window", "press_keys") else 3):
             return "You did exactly this three times already, and it will not come out different. Do something else, or tell the user what is in the way.", ""
         step, picture = {"tool": name, "what": name.replace("_", " "), "state": "now"}, ""
         said = ""
@@ -299,6 +362,7 @@ class Computer(Room):
                 self.entries[-1]["steps"].append(step)
             self._say(step["what"])
             self._show(changed=True)
+            hands.desk.tell(step["what"])
             if (ask := hands.need(name, d)) and ask["rule"] not in self.allowed.get(self.now, ()):
                 reply = self._ask(ask, step, stop)
                 if not reply["yes"]:
@@ -328,11 +392,17 @@ class Computer(Room):
             self.answered.clear()
             self.asking, step["state"] = {"id": secrets.token_hex(4), **ask}, "asks"
         self._say("Waits for your answer", "asks")
+        if self.hands:
+            self.hands.desk.tell("Look at Curlicue: it asks about a command" if ask["kind"] == "command" else f"{ask['title']}?", ask["kind"] != "command")
         self._show(changed=True)
         self.answered.wait()
         if stop.is_set():
             raise Stopped()
         step["state"] = "now"
+        if self.hands and ask["kind"] != "command":              # the click on Allow moved the mouse, and that is not the user taking over
+            stop.wait(0.6)
+            with contextlib.suppress(CommandError):
+                self.hands.desk.ask("mine")
         return self.reply
 
     # ------------------------------------------------------------ which model suits it

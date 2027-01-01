@@ -1332,5 +1332,179 @@
   "files": "qwen.?4.?35b|qwen.?3\\.8.?flash|qwen.?3\\.6.?35b|ornith.?1\\.5.?35b|nemochonk|hy.?4\\.1|deepseek.?v4\\.1|muse.?glimmer|ling.?3\\.2|inkling.?2"
  },
  "paints": "wan|pig|flux\\d?|sd[13x].*|ltxv?|hunyuan.?(video|image).*|hyvid|qwen.?image.*|z.?image.*|lumina\\d?|chroma|cosmos.*|krea.*|mochi",
- "beside": "qwen.?(?:2\\.?5|3).?(?:vl|\\d+b)|mistral|gemma"
+ "beside": "qwen.?(?:2\\.?5|3).?(?:vl|\\d+b)|mistral|gemma",
+ "makers": [
+  {
+   "key": "music",
+   "licence": "MIT (model), Apache 2.0 (program)",
+   "engine": {
+    "folder": "audio.cpp",
+    "program": "audiocpp_cli.exe",
+    "name": "audio-v0.9.9-bin-windows-x64-vulkan-portable.zip",
+    "size": 59411087,
+    "sha256": "99e8a05111441e504b9c3df7a4f8c4a3d79abc3fd2c4ea14e50d09e11718295f",
+    "address": "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.9/audio-v0.9.9-bin-windows-x64-vulkan-portable.zip"
+   },
+   "files": [
+    {
+     "name": "ace-step-1.5-turbo-q8_0.gguf",
+     "size": 6185468096,
+     "sha256": "1f0015f81c10a1182531e6207c7aeaa060b8cad3470a2f88daa3cb74ed636e63",
+     "address": "https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/main/ACE-Step1.5-GGUF/turbo/ace-step-1.5-turbo-q8_0.gguf"
+    }
+   ],
+   "command": [
+    "--task",
+    "gen",
+    "--family",
+    "ace_step",
+    "--model",
+    "{model}",
+    "--task-route",
+    "text2music",
+    "--text",
+    "{words}",
+    "--duration-seconds",
+    "{seconds}",
+    "--seed",
+    "{seed}",
+    "--out",
+    "{out}",
+    "--session-option",
+    "ace_step.mem_saver=true",
+    "--log"
+   ],
+   "chip": [
+    "--backend",
+    "vulkan"
+   ],
+   "slow": {
+    "command": [
+     "--backend",
+     "cpu",
+     "--threads",
+     "{threads}"
+    ],
+    "needs_mb": 7600
+   },
+   "needs_mb": 9600,
+   "card_mb": 8192,
+   "limit": 5400,
+   "lengths": [
+    30,
+    60,
+    120,
+    180
+   ],
+   "stages": [
+    [
+     "planner\\.cot\\.prompt_prepare",
+     "Composing",
+     0.05
+    ],
+    [
+     "diffusion\\.schedule_steps",
+     "Playing it",
+     0.25
+    ],
+    [
+     "vae\\.decode\\.graph\\.ensure_ms",
+     "Recording it",
+     0.5
+    ],
+    [
+     "session\\.vae_decode_ms",
+     "Finishing",
+     0.98
+    ]
+   ]
+  },
+  {
+   "key": "solid",
+   "licence": "MIT (model and program), DINOv3 License (one part that looks at the picture)",
+   "engine": {
+    "folder": "trellis.cpp",
+    "program": "trellis-cli.exe",
+    "name": "trellis-vulkan-windows-x64.zip",
+    "size": 14131887,
+    "sha256": "d6c70678635f5367f9aa93261e9310e7c0c327ca8395399cf2ef869ccc2e72ba",
+    "address": "https://github.com/pwilkin/trellis.cpp/releases/download/v0.8.1/trellis-vulkan-windows-x64.zip"
+   },
+   "files": [
+    {
+     "name": "birefnet.gguf",
+     "size": 882749024,
+     "sha256": "10c5dd4dcac904cf81c9a16180eb66f167dd52ab55867f54a44567b0b2babbc1",
+     "address": "https://huggingface.co/ilintar/trellis2-gguf/resolve/main/q4/birefnet.gguf"
+    },
+    {
+     "name": "dinov3.gguf",
+     "size": 172662976,
+     "sha256": "6473cf96fd275bf84f5cc0556975a2abaa10b641e4a07101dcad561df1917ef2",
+     "address": "https://huggingface.co/ilintar/trellis2-gguf/resolve/main/q4/dinov3.gguf"
+    },
+    {
+     "name": "shape_dec.gguf",
+     "size": 845423552,
+     "sha256": "79a52ddfed3454f724683940c11cfbfcf76c427ab3b7fdeb4c3cfc6d26647de4",
+     "address": "https://huggingface.co/ilintar/trellis2-gguf/resolve/main/q4/shape_dec.gguf"
+    },
+    {
+     "name": "shape_flow_512.gguf",
+     "size": 730520576,
+     "sha256": "de7b87a92280035258c94314258e3b8314de39e5f001eac1ada0b4087785fb63",
+     "address": "https://huggingface.co/ilintar/trellis2-gguf/resolve/main/q4/shape_flow_512.gguf"
+    },
+    {
+     "name": "ss_dec.gguf",
+     "size": 147379392,
+     "sha256": "2790b5eecb261cc877d9bf175ce2bd6dd48cd65be8c042c5f5bc023dfca01cf7",
+     "address": "https://huggingface.co/ilintar/trellis2-gguf/resolve/main/q4/ss_dec.gguf"
+    },
+    {
+     "name": "ss_flow.gguf",
+     "size": 730496672,
+     "sha256": "a43c6393ee4a763a03e382de750d4f62752bacf969940442fd856230e62b88c2",
+     "address": "https://huggingface.co/ilintar/trellis2-gguf/resolve/main/q4/ss_flow.gguf"
+    },
+    {
+     "name": "tex_dec.gguf",
+     "size": 845414272,
+     "sha256": "20b208e402db907c6800dd4ad486a0d6e927e4511a6ff87fb51049794988927b",
+     "address": "https://huggingface.co/ilintar/trellis2-gguf/resolve/main/q4/tex_dec.gguf"
+    },
+    {
+     "name": "tex_flow_512.gguf",
+     "size": 730548224,
+     "sha256": "fff7bca6418ad607b8b9ff24034ff63f591d0a9b72f308960bffd6f5cd17390b",
+     "address": "https://huggingface.co/ilintar/trellis2-gguf/resolve/main/q4/tex_flow_512.gguf"
+    }
+   ],
+   "command": [
+    "{start}",
+    "{out}",
+    "--models",
+    "{folder}",
+    "--seed",
+    "{seed}",
+    "--require-gpu",
+    "--verbose",
+    "--webp",
+    "off"
+   ],
+   "needs_mb": 6000,
+   "card_mb": 6144,
+   "limit": 5400,
+   "levels": [
+    "quick"
+   ],
+   "stages": [
+    [
+     "\\[1/6\\]",
+     "Looking at the picture",
+     0.02
+    ]
+   ]
+  }
+ ]
 }

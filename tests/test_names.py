@@ -34,7 +34,7 @@ class Names(unittest.TestCase):
                 found += [f"{name}:{n}: {m[0]}" for n, line in enumerate((HOME / name).read_text("utf-8", "replace").splitlines(), 1) for m in look.finditer(line)]
         # The one place that may name models: first ones for somebody who has none. Its own words must not
         starters = json.loads((HOME / "profiles" / "starters.json").read_text("utf-8"))
-        self.assertEqual(set(starters), {"checked", "models", "pictures", "painter", "families", "beside", "paints", "strata"})
+        self.assertEqual(set(starters), {"checked", "models", "pictures", "painter", "families", "beside", "paints", "strata", "makers"})
         self.assertEqual(set(starters["painter"]), {"name", "address", "bytes", "sha256", "licence"})
         for m in starters["models"]:
             self.assertEqual(set(m) - {"helper", "predicts", "card", "experts", "also"}, {"name", "kind", "maker", "repo", "files", "sees", "about", "bytes", "licence"})

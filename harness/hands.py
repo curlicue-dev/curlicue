@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 
 import config
 from harness import documents, monitor, web_search
+from harness.desk import Desk
 from harness.files import RESERVED, SKIP_FOLDERS, CommandError, decode, inside, real
 from harness.models import Stopped
 from harness.sandbox import NO_WINDOW, Job
@@ -32,6 +33,13 @@ TEXT, NUMBER, YES = {"type": "string"}, {"type": "integer"}, {"type": "boolean"}
 KNOWN = {"Desktop": "B4BFCC3A-DB2C-424C-B029-7FE99A87C641", "Documents": "FDD39AD0-238F-46AF-ADB4-6C85480369C7", "Downloads": "374DE290-123F-4565-9164-39C4925E467B",
          "Pictures": "33E28130-4E1E-4676-835A-98395C3BC3BB", "Music": "4BD8D571-6D19-48D3-BE97-422220080E43", "Videos": "18989B1D-99B5-455B-841C-AB7C74E4DDFC"}
 SECRET = re.compile(r"^(\.env(\..*)?|id_(rsa|dsa|ecdsa|ed25519).*|.*\.(pem|key|pfx|p12|kdbx|ppk|ovpn)|\.netrc|_netrc|\.git-credentials|credentials(\.json)?)$", re.I)
+# What cannot be taken back, or speaks for the user, is asked each time. Words of the languages that Windows is used in most
+GRAVE = re.compile(r"\b(send|reply all|pay|buy|purchase|place order|order now|check ?out|subscribe|donate|transfer|delete|remove|erase|format|reset|uninstall|install|publish|post|tweet|share|submit|confirm|sign up|create account|accept|agree|allow|"
+                   r"grant|permanently|discard|don.t save|senden|kaufen|bezahlen|bestellen|löschen|entfernen|veröffentlichen|bestätigen|zustimmen|installieren|envoyer|payer|acheter|commander|supprimer|publier|confirmer|accepter|installer|"
+                   r"enviar|pagar|comprar|eliminar|borrar|publicar|confirmar|aceptar|instalar|invia|paga|acquista|elimina|pubblica|conferma|accetta|installa|verzenden|betalen|kopen|verwijderen|excluir|aceitar)\b", re.I)
+TALKS = re.compile(r"\b(outlook|olk|thunderbird|whatsapp|telegram|signal|discord|slack|teams|ms-teams|messenger|gmail|mail|inbox|instagram|linkedin|facebook|reddit|imessage|phonelink|phoneexperiencehost)\b", re.I)
+SHELLS = {"windowsterminal", "powershell", "powershell_ise", "pwsh", "cmd", "conhost", "openconsole", "wsl", "mintty", "bash", "regedit"}
+VAULTS = re.compile(r"1password|keepass|bitwarden|dashlane|lastpass|nordpass|proton ?pass|credential|sechealthui|windows security|password manager", re.I)
 ADDRESS = re.compile(r"(?:https?://)?(?:[\w-]+\.)+[a-z]{2,}(?:/[^\s<>\"')\]]*)?", re.I)
 
 
@@ -61,8 +69,26 @@ TOOLS = [
     _tool("fill_in", "Writes in the field with this number, or picks a choice. enter: presses Enter afterwards.", ["number", "text"], number=NUMBER, text=TEXT, enter=YES),
 ]
 SCREEN = _tool("look_at_screen", "Takes a picture of the screen of the user and shows it to you.")
-NAMES = {t["function"]["name"] for t in [*TOOLS, SCREEN]}
-LOCAL = {"look_in", "find_files", "find_text", "read_file", "run_command", "about_computer", "look_at_screen"}      # after these it knows something private
+
+
+def desk_tools(sees):
+    """The screen, the mouse and the keyboard. Only a model that sees can name a spot that has no number."""
+    spot = {"x": NUMBER, "y": NUMBER} if sees else {}
+    where = " Or x and y, from 0 to 1000 across and down the screen, for what has no number." if sees else ""
+    return [
+        _tool("see_window", "Shows which windows are open, and what is in the one in front: each button, link and field with a number. window: brings the one with these words in its title to the front first.", window=TEXT),
+        _tool("click", f"Clicks on the thing with this number.{where} double: twice, such as on a file. right: for its menu.", number=NUMBER, **spot, double=YES, right=YES),
+        _tool("type_text", "Types on the keyboard. number: clicks in this field first. replace: instead of what is there. enter: presses Enter at the end.", ["text"], text=TEXT, number=NUMBER, replace=YES, enter=YES),
+        _tool("press_keys", "Presses keys together, such as ctrl+s, alt+left, enter or f5.", ["keys"], keys=TEXT),
+        _tool("scroll", "Turns the mouse wheel in the window. times: about 5 for one page. number: over this thing.", up=YES, times=NUMBER, number=NUMBER),
+        *([_tool("drag", "Holds the mouse button down from one spot to another. All from 0 to 1000 across and down the screen.", ["x", "y", "x2", "y2"], x=NUMBER, y=NUMBER, x2=NUMBER, y2=NUMBER)] if sees else []),
+        _tool("wait", "Waits until something has loaded, and looks at the window again.", ["seconds"], seconds=NUMBER),
+    ]
+
+
+DESK = {t["function"]["name"] for t in desk_tools(True)}
+NAMES = {t["function"]["name"] for t in [*TOOLS, SCREEN]} | DESK
+LOCAL = {"look_in", "find_files", "find_text", "read_file", "run_command", "about_computer", "look_at_screen", *DESK}      # after these it knows something private
 
 
 def folders():
@@ -125,14 +151,16 @@ def _sum(file):
 class Hands:
     """For one chat. own: the folder where the model may write without asking. old: where earlier versions are kept."""
 
-    def __init__(self, own, old, stop, letters=6000):
+    def __init__(self, own, old, stop, letters=6000, desk=None):
         self.own, self.old, self.stop, self.letters = real(own), Path(old), stop, letters
         self.known, self.private = set(), False                  # web addresses that it did not make up, and whether it has seen something of this computer
         self.places, self.surfer = folders(), Surfer(stop)
+        self.desk, self.view, self.more = desk or Desk(stop), {}, False      # view: the window as it was shown last. more: another order for the screen follows at once
         self.undo = self.picture = ""                            # of the last tool: what takes it back, and what it saw
 
     def close(self):
         self.surfer.close()
+        self.desk.close()
 
     # ------------------------------------------------------------ places
     def path(self, text, write=False):
@@ -176,7 +204,8 @@ class Hands:
                 "change_file": f"Changing {at('path')}", "make_folder": f"Making the folder {at('path')}", "move": f"Moving {len(moves)} items" if len(moves) != 1 else f"Moving {_short(self._plain(dict(moves[0]).get('from', '')), 70)}", "copy": f"Copying {at('from')}",
                 "to_bin": f"To the recycle bin: {_short(', '.join(map(self._plain, d.get('paths') or [])), 70)}", "run_command": at("why") or "Running a command", "open_for_user": f"Opening {at('what')}", "about_computer": "Looking at this computer",
                 "look_at_screen": "Looking at the screen", "web_search": f"Searching: {at('words')}", "open_page": f"Reading {at('address')}", "read_more": "Reading on", "open_link": "Following a link", "press": "Pressing a button",
-                "fill_in": f"Writing “{at('text')}”"}[name]
+                "fill_in": f"Writing “{at('text')}”", "see_window": f"Going to {at('window')}" if d.get("window") else "Looking at the window", "click": f"Clicking {self._called(d)}", "type_text": f"Typing “{at('text')}”",
+                "press_keys": f"Pressing {at('keys')}", "scroll": "Scrolling up" if d.get("up") else "Scrolling", "drag": "Dragging", "wait": "Waiting"}[name]
 
     def need(self, name, d):
         """What the user has to allow before this happens, or None. rule: what "for this chat" then covers; without one it is asked each time."""
@@ -207,9 +236,37 @@ class Hands:
             return ask("Look at your screen", "It sees everything that is on the screen now.", "screen")
         if name == "open_page" and self.private and self._address(d["address"]) not in self.known:      # an address can carry away what it has read
             return ask(f"Open {urlsplit(self._address(d['address'])).hostname}", f"{self._address(d['address'])}\n\nThe model wrote this address itself, and it has seen things on this computer.")
+        if name in DESK:
+            return self._grave(name, d, ask) or ask("Use your mouse and keyboard", "It sees what is in your windows, and clicks and types for you. It asks again before it sends, buys, deletes or installs something. Move the mouse to take over.", "hands", "screen")
         if name in ("press", "fill_in"):
             here = self._here()
             return ask(f"{'Press a button' if name == 'press' else 'Write in a field'} on {urlsplit(here['address']).hostname}", f"{here['things'].get(int(d['number']), 'Number ' + str(d['number']))}{chr(10) + chr(10) + str(d['text']) if name == 'fill_in' else ''}\n\n{here['address']}", f"act {urlsplit(here['address']).hostname}")
+        return None
+
+    def _grave(self, name, d, ask):
+        """The question for what is asked each time, or None."""
+        view, thing = self.view, self._thing(d.get("number"))
+        where = f"in {_short(view.get('title') or view.get('program') or 'this window', 60)}"
+        program = str(view.get("program", "")).lower()
+        talks = TALKS.search(f"{program} {view.get('title', '')}")
+        if name in ("click", "drag"):
+            hit = thing or (self.desk.ask("at", x=int(d["x"]), y=int(d["y"])) if "x" in d and "y" in d else {})
+            if GRAVE.search(hit.get("name", "")) and hit.get("type") not in ("text", "field", "text area", "tab", "column"):
+                return ask(f"{'Press' if name == 'click' else 'Drag'} “{_short(hit['name'], 50)}” {where}")
+        if name == "type_text":
+            text = str(d["text"])
+            if program in SHELLS or view.get("class") == "#32770" and view.get("title") == "Run":
+                return ask(f"Type a command {where}", text, kind="command")
+            if d.get("enter") and talks:
+                return ask(f"Type this and press Enter {where}", text)
+            if d.get("enter") and (found := ADDRESS.fullmatch(text.strip())) and re.search(r"[/?]..", text.split("://")[-1]) and self._address(found[0]) not in self.known:
+                return ask(f"Open {urlsplit(self._address(text)).hostname}", f"{text}\n\nThe model wrote this address itself, and it has seen things on this computer.")
+        if name == "press_keys":
+            keys = re.sub(r"\s", "", str(d["keys"]).lower())
+            if keys in ("win+r", "win+x", "delete", "del", "shift+delete", "shift+del", "ctrl+enter", "control+enter", "alt+s") or keys in ("enter", "return", "ctrl+v") and (program in SHELLS or keys != "ctrl+v" and talks):
+                return ask(f"Press {keys} {where}")
+            if keys in ("enter", "return", "space") and (focus := next((t for t in view.get("things", ()) if t.get("focus")), None)) and focus["type"] in ("button", "link") and GRAVE.search(focus["name"]):
+                return ask(f"Press “{_short(focus['name'], 50)}” {where}")
         return None
 
     # ------------------------------------------------------------ doing it
@@ -457,6 +514,9 @@ class Hands:
     def _open_for_user(self, d):
         what, how = self._opened(d["what"])
         os.startfile(how)
+        if self.desk.process:                                    # it works on the screen, so it wants to go on there
+            self.stop.wait(2.5)
+            return f"Opened: {what}\n{self._look()}"
         return f"Opened on the screen of the user: {what}"
 
     def _about_computer(self, _):
@@ -467,8 +527,104 @@ class Hands:
                 "Programs that use the most memory: " + ", ".join(f"{name} {mb / 1024:.1f} GB" for name, mb in monitor.users(12)["ram"]) + "."]
         return "\n".join(rows)
 
+    # ------------------------------------------------------------ the screen, the mouse and the keyboard
+    def _thing(self, number):
+        return next((t for t in self.view.get("things", ()) if t["n"] == number), {}) if number is not None else {}
+
+    def _called(self, d):
+        """The name of what gets the click, for the user."""
+        return f"“{_short(name, 50)}”" if (name := self._thing(d.get("number")).get("name")) else "on the screen"
+
+    def _see_window(self, d):
+        if words := str(d.get("window") or "").lower().strip():
+            rows = [w for w in self.desk.ask("windows")["windows"] if not w["own"]]
+            found = next((w for w in rows if words in w["title"].lower()), None) or next((w for w in rows if words in w["program"].lower()), None)
+            if not found:
+                raise CommandError("There is no such window. These are open: " + "; ".join(f"{_short(w['title'], 60)} ({w['program']})" for w in rows) + ". To start a program use open_for_user.")
+            self._open_to_it(found)
+            self.desk.ask("front", window=found["window"])
+            time.sleep(0.3)
+        return self._look()
+
+    @staticmethod
+    def _open_to_it(window):
+        if VAULTS.search(f"{window.get('program', '')} {window.get('title', '')}"):
+            raise CommandError("That window holds passwords or protects this computer, so it is closed for you. Tell the user if you need it.")
+
+    def _look(self, most=7000):
+        """What the window in front shows, in words."""
+        self.view = {}
+        view = self.desk.ask("see")
+        self._open_to_it(view)
+        self.view, rows, last = view, [], ""
+        others = [f"{_short(w['title'], 60)} ({w['program']})" for w in self.desk.ask("windows")["windows"] if not w["own"] and w["window"] != view["window"]]
+        for t in view["things"]:
+            if t["type"] == "text" and t["name"] and t["name"] in last:      # the words on a button come a second time by themselves
+                continue
+            marks = [m for m, on in (("a password: only the user types here", t.get("secret")), ("chosen", t.get("on")), ("not chosen", t.get("on") is False), ("has the keyboard", t.get("focus")), ("switched off", t.get("off"))) if on]
+            if not t["name"] and not t.get("value") and "w" in t and view.get("w"):      # without a name its place has to do
+                marks.append(f"{('at the top', 'in the middle', 'at the bottom')[min(2, max(0, (t['y'] + t['h'] // 2 - view['y']) * 3 // view['h']))]}, {('left', 'centre', 'right')[min(2, max(0, (t['x'] + t['w'] // 2 - view['x']) * 3 // view['w']))]}")
+            rows.append(f"[{t['n']}] {t['type']} “{t['name']}”" + (f" holds “{t['value']}”" if t.get("value") else "") + (f" ({', '.join(marks)})" if marks else ""))
+            last = t["name"]
+        left = min(most, self.letters)
+        if sum(map(len, rows)) > left:                           # long texts are the first to be made shorter, then what stands far down
+            rows = [_short(r, 160) for r in rows]
+        shown = []
+        for row in rows:
+            left -= len(row) + 1
+            if left < 0:
+                shown.append(f"({len(rows) - len(shown)} more further down. Scroll, or use the keyboard.)")
+                break
+            shown.append(row)
+        return f"In front: {view['title']} ({view['program']})\n" + ("\n".join(shown) or "(It shows nothing that can be read. Use the keyboard" + (", or look_at_screen.)" if shown else ".)")) + ("\n\nAlso open: " + "; ".join(others[:12]) if others else "")
+
+    def _after(self, seconds=0.6):
+        """Every order for the screen answers with what came of it, so the model does not have to ask."""
+        if self.more:
+            return "Done."
+        time.sleep(seconds)
+        return "Done. Now it looks like this, with new numbers:\n" + self._look()
+
+    def _spot(self, d):
+        if d.get("number") is not None:
+            if not self._thing(int(d["number"])):
+                raise CommandError("There is no such number in the newest list. Use see_window.")
+            return {"n": int(d["number"])}
+        if "x" in d and "y" in d:
+            return {"x": min(1000, max(0, int(d["x"]))), "y": min(1000, max(0, int(d["y"])))}
+        raise CommandError("Say the number of the thing.")
+
+    def _click(self, d):
+        self.desk.ask("click", **self._spot(d), double=bool(d.get("double")), right=bool(d.get("right")))
+        return self._after()
+
+    def _type_text(self, d):
+        text = str(d["text"])
+        if len(text) > 8000:
+            raise CommandError("That is too long to type. Write it in a file and open that.")
+        talks = bool(TALKS.search(f"{self.view.get('program', '')} {self.view.get('title', '')}"))      # there Enter sends, so a new line needs Shift
+        self.desk.ask("type", text=text, **(self._spot(d) if d.get("number") is not None else {}), over=bool(d.get("replace")), enter=bool(d.get("enter")), soft=talks)
+        return self._after(1.0 if d.get("enter") else 0.3)
+
+    def _press_keys(self, d):
+        self.desk.ask("keys", keys=str(d["keys"]))
+        return self._after()
+
+    def _scroll(self, d):
+        self.desk.ask("scroll", up=bool(d.get("up")), times=int(d.get("times") or 5), **(self._spot(d) if d.get("number") is not None else {}))
+        return self._after(0.4)
+
+    def _drag(self, d):
+        spots = {k: min(1000, max(0, int(d[k]))) for k in ("x", "y", "x2", "y2")}
+        self.desk.ask("drag", **spots)
+        return self._after()
+
+    def _wait(self, d):
+        self.stop.wait(min(20, max(1, int(d["seconds"]))))
+        return self._after(0)
+
     def _look_at_screen(self, _):
-        self.picture = screen()
+        self.picture = self.desk.ask("shot")["picture"] if self.desk.process else screen()
         return "The picture of the screen follows."
 
     # ------------------------------------------------------------ the web

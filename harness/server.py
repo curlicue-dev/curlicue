@@ -16,8 +16,9 @@ from urllib.parse import unquote, urlsplit
 
 import config
 import uninstall
-from harness import contexts, devices, documents, environments, extras, ideas, leaving, make_room, maps, monitor, newcomers, news, notes, report, scheduler, share, speech, speeds, strata, survey, taskbar, timers, trust, tryout, voice
+from harness import contexts, devices, documents, environments, extras, helpers, ideas, leaving, make_room, maps, monitor, newcomers, news, notes, report, scheduler, share, speech, speeds, strata, survey, taskbar, timers, trust, tryout, voice
 from harness.anywhere import Anywhere
+from harness.lend import Lend
 from harness.tryout import Tryout
 from harness.copilot import CopilotKey
 from harness.coder import Coder
@@ -35,6 +36,8 @@ from harness.talk import TalkRoom
 from harness.finder import Finder
 from harness.ears import EarStore
 from harness.mouth import VoiceStore
+from harness.other import KINDS as OTHER_KINDS
+from harness.other import OtherRoom, OtherStore
 from harness.engines import EngineStore
 from harness.strata_store import StrataStore
 from harness.shop import Shop, verdict
@@ -103,13 +106,16 @@ class ControlCentre(LocalSite):
         self.connectors = self.talk.connectors = Connectors(store.broadcast)
         self.speaker = speech.Speaker()
         self.easel = ImageRoom(store.broadcast, engine)
+        self.other = OtherRoom(store.broadcast, engine)
+        self.lend = Lend(store.broadcast, engine, store.folder / "lend.json")
         self.workshop, self.shop = Workshop(store.broadcast, engine), Shop(store.broadcast)
         contexts.tested = lambda key: self.workshop.results.get(key, {}).get("limit")
         speeds.results = lambda key: self.workshop.results.get(key)
+        helpers.watch.say = lambda text: store.broadcast({"type": "said", "text": text})
         self.workshop.keep, self.shop.ready = self.shop.keep, self._set_up
         self.computer, self.coder = Computer(store.broadcast, engine), Coder(store.broadcast, engine)
         self.tasks = Tasks(store.broadcast, engine, self.connectors, taskbar.notify, store.folder)
-        self.rooms = [self.private, self.talk, self.easel, self.workshop, self.computer, self.coder, self.tasks]
+        self.rooms = [self.private, self.talk, self.easel, self.other, self.workshop, self.computer, self.coder, self.tasks, self.lend]
         for room in self.rooms:
             room.wanted_eye = lambda: store.settings().get("eyes", "")
             room.others = [r for r in self.rooms if r is not room]
@@ -121,6 +127,7 @@ class ControlCentre(LocalSite):
         self.engines = EngineStore(store.broadcast)
         self.ears = EarStore(store.broadcast)
         self.mouth = VoiceStore(store.broadcast)
+        self.makers = OtherStore(store.broadcast)
         self.finder = Finder(self.shop, self.workshop, store.broadcast, self._occupied, strata=self.strata, engines=self.engines)
         self.leave = leave                                   # closes the app for good
         self.open_again = open_again                         # closes the app and starts it once more
@@ -230,8 +237,8 @@ class Handler(LocalHandler):
     server: ControlCentre
     big = {"/api/easel-improve": 40_000_000, "/api/private-improve": 40_000_000,      # the picture, and once more with the painted part
            "/api/talk-voice": 60_000_000,                    # about twenty minutes of speech
-           "/api/talk-send": 12_000_000, "/api/private-send": 12_000_000, "/api/read-file": 45_000_000, "/api/easel-make": 36_000_000, "/api/private-make": 36_000_000, "/api/sheet-show": 6_500_000, "/api/sheet-keep": 6_500_000}      # pictures and documents
-    special = {"/api/live": "_live", "/api/picture": "_picture", "/api/sheet": "_sheet", "/api/map-piece": "_map_piece", "/api/private-picture": "_private_picture", "/api/easel-picture": "_easel_picture"}
+           "/api/talk-send": 12_000_000, "/api/private-send": 12_000_000, "/api/read-file": 45_000_000, "/api/easel-make": 36_000_000, "/api/other-make": 20_000_000, "/api/private-make": 36_000_000, "/api/sheet-show": 6_500_000, "/api/sheet-keep": 6_500_000}      # pictures and documents
+    special = {"/api/live": "_live", "/api/picture": "_picture", "/api/sheet": "_sheet", "/api/map-piece": "_map_piece", "/api/private-picture": "_private_picture", "/api/easel-picture": "_easel_picture", "/api/other-file": "_other_file", "/api/other-picture": "_other_picture"}
 
     def do_GET(self):
         """What the Agent made asks for its own files from a locked frame: without our cookie, but with a secret in the address."""
@@ -347,10 +354,13 @@ class Handler(LocalHandler):
 
     # ------------------------------------------------------------ things on this computer
     def get_computer(self, query):
-        return self.server.computer.view(query.get("id", ""))
+        return {**self.server.computer.view(query.get("id", "")), "hears": voice.ready(), "voices": speech.voices()}
 
     def post_computer_send(self, d):
-        return self.server.computer.send(d["text"], d["model"], d.get("think"), d.get("id") or "")
+        return self.server.computer.send(d["text"], d["model"], d.get("think"), d.get("id") or "", live=d.get("live"), spoken=d.get("spoken"))
+
+    def post_computer_hear(self, d):
+        self.server.computer.hear(d["text"])
 
     def post_computer_answer(self, d):
         self.server.computer.answer(d["question"], d["yes"], d.get("always"), d.get("note") or "")
@@ -452,7 +462,7 @@ class Handler(LocalHandler):
 
     def _media(self, data, name):
         """A picture, or a video: a player asks for parts of that."""
-        kind = KINDS.get(Path(name).suffix, "image/png")
+        kind = (KINDS | OTHER_KINDS).get(Path(name).suffix, "image/png")
         part = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
         if not part or kind == "image/png" or int(part[1]) >= len(data):
             return self._send(200, data, kind)
@@ -604,6 +614,50 @@ class Handler(LocalHandler):
         except (CommandError, OSError):
             self._send(404, b"not found", "text/plain")
 
+    def _other_file(self, query):
+        try:
+            self._media(self.server.other.data(query.get("name", "")), query["name"])
+        except (CommandError, OSError):
+            self._send(404, b"not found", "text/plain")
+
+    def _other_picture(self, query):
+        try:
+            self._send(200, self.server.other.picture(query.get("name", "")), "image/png")
+        except (CommandError, OSError):
+            self._send(404, b"not found", "text/plain")
+
+    def get_lend(self, _):
+        return self.server.lend.view()
+
+    def post_lend(self, d):
+        if d["do"] == "key":
+            self.server.lend.new_key()
+        else:
+            self.server.lend.switch(d["do"] == "on")
+        return self.server.lend.view()
+
+    def get_other(self, _):
+        return self.server.other.view()
+
+    def post_makers(self, d):
+        """What music and 3D models need: a program and a model for each. look: how it stands."""
+        store = self.server.makers
+        if d["do"] in ("stop", "get"):
+            store.stop() if d["do"] == "stop" else store.install(d.get("kind", ""))
+        return store.view()
+
+    def post_other_make(self, d):
+        return self.server.other.make(d["kind"], d.get("prompt", ""), d.get("lyrics", ""), d.get("seconds", 0), d.get("picture", ""), d.get("level", ""), d.get("seed"), wait=bool(d.get("wait")))
+
+    def post_other_stop(self, _):
+        self.server.other.halt()
+
+    def post_other_delete(self, d):
+        self.server.other.delete(_names(d))
+
+    def post_other_restore(self, d):
+        self.server.other.restore(_names(d))
+
     def get_easel(self, _):
         return {**self.server.easel.view(), "hears": voice.ready()}
 
@@ -617,7 +671,9 @@ class Handler(LocalHandler):
         if key in [shop._id(i) for i in shop.waiting]:
             shop.drop(key)
             return {"back": False}
-        for line in (self.server.talk, self.server.easel, self.server.engine):
+        if self.server.lend.unqueue(key):                        # the other program is told at once, so there is nobody to put back
+            return {"back": False}
+        for line in (self.server.talk, self.server.easel, self.server.other, self.server.engine):
             if gone := line.unqueue(key):
                 self.server.dropped = (key, line, gone)
                 return {"back": True}
@@ -1131,6 +1187,10 @@ class Handler(LocalHandler):
             raise CommandError("Something is still running. Stop it first, then remove Curlicue.")
         uninstall.begin(kinds)
         self.server.leave()
+
+    def post_open_storage(self, d):
+        """Where Windows shows what fills the disk."""
+        os.startfile("ms-settings:storagesense")
 
     def post_open_again(self, d):
         """Closes the app and opens it again, with the new version if there is one. update: first looks whether an even newer one has come out since, so that one restart is enough."""

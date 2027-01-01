@@ -24,8 +24,10 @@ export function ripe(text, done, first) {
   return head.length > 420 ? Math.max(head.lastIndexOf(", ", 400) + 2, head.lastIndexOf(" ", 400) + 1, 200) : 0;
 }
 
-let told = false, turn = 0, context = null, ends = 0, chain = Promise.resolve(), open = 0, changed = () => {};
-export const onSpeaking = (run) => { changed = run; };
+let told = false, turn = 0, context = null, ends = 0, chain = Promise.resolve(), open = 0;
+const asks = {}, changed = () => Object.values(asks).forEach((run) => run());
+/** who: the page, or a call that goes on beside it. */
+export const onSpeaking = (run, who = "page") => { asks[who] = run; };
 export const speaking = () => open > 0;
 export function hush() { turn++; open = 0; chain = Promise.resolve(); context?.close(); context = null; ends = 0; changed(); }
 
@@ -54,6 +56,11 @@ function add(text) {
 
 export function readAloud(text) {
   if (speaking()) return hush();
+  readOn(text);
+}
+
+/** Says this after what it is saying already. */
+export function readOn(text) {
   let from = 0;
   while (from < text.length) { const n = ripe(text.slice(from), true, false) || text.length - from; add(text.slice(from, from + n)); from += n; }
 }

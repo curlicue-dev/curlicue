@@ -38,12 +38,16 @@ class Running:
             if talk.working and talk.open:
                 add(f"talk {talk.open['id']}", "chat", _short(talk.open["title"], "Chat"), talk.status, chat=talk.open["id"])
             waiting = [("chat", q["key"], q["text"] or "A picture", {"chat": q["id"]}) for q in talk.queue]
-        waiting += [("image", q["key"], q["prompt"], {}) for q in list(c.easel.queue)] + [("agent", q["key"], q["request"], {}) for q in list(c.engine.waiting)]
+        waiting += [("image", q["key"], q["prompt"], {}) for q in list(c.easel.queue)] + [("other", q["key"], q["prompt"] or "A 3D model", {}) for q in list(c.other.queue)] + [("models", q["key"], q["prompt"], {}) for q in list(c.lend.queue)] + [("agent", q["key"], q["request"], {}) for q in list(c.engine.waiting)]
         if c.easel.working:
             now, many = c.easel.now, c.easel.now.get("count", 1)
             step = _part(c.easel.meter) if c.easel.meter.get("phase") in ("drawing", "finishing") else 0
             add("easel", "image", "Better words for a picture" if now.get("improving") else _short(now.get("prompt"), "A picture"), f"{c.easel.status} ({now.get('number', 1)} of {many})" if many > 1 else c.easel.status,
                 None if now.get("improving") else round((now.get("number", 1) - 1 + (step or 0)) / many, 3))
+        if c.other.working:
+            add("other", "other", _short(c.other.now.get("prompt"), "A 3D model"), c.other.status, c.other.meter.get("part"))
+        if c.lend.working:
+            add("lend", "models", "For another program", c.lend.status)
         if c.private.working:                                    # its words are nobody's business here
             add("private", "image" if c.private.drawing else "chat", "Private picture" if c.private.drawing else "Private chat", c.private.status, private=True)
         if c.workshop.working:
@@ -85,7 +89,7 @@ class Running:
             return {"finished": "ready", "failed": "failed", "waiting": "asks", "asking": "asks", "approval": "asks"}.get(state)
         if kind == "shop" and c.workshop.gives_way:
             return None                                          # only one step of the finder, which tells the end itself
-        room = {"talk": c.talk, "easel": c.easel, "private": c.private, "shop": c.workshop, "computer": c.computer, "coder": c.coder}.get(kind)
+        room = {"talk": c.talk, "easel": c.easel, "other": c.other, "private": c.private, "shop": c.workshop, "computer": c.computer, "coder": c.coder}.get(kind)
         return room.how if room else None                        # planned tasks tell it themselves, in a message of Windows
 
     def view(self):
