@@ -202,7 +202,7 @@ class Workshop(Room):
             model = config._build(config.Model, key, config.linked()["models"][key])
         if not model or not model.path.exists():
             raise CommandError("That model is not on this computer.")
-        if model.engine and mode in ("tune", "setup"):
+        if model.engine and mode == "tune":
             raise CommandError("Strata finds its own settings when it starts a model for the first time. Run the quick test to compare the two.")
         if not (model.program or config.LLAMA_SERVER).exists():
             raise CommandError("The program that runs models is missing. Run the installer again while you are online.")
@@ -212,7 +212,7 @@ class Workshop(Room):
             self.now = {"key": key, "name": model.name, "mode": mode, "length": length if length in (*LENGTHS, "contest") else "medium", "begun": time.time(), "battery": not monitor.reading()["plugged_in"], "rows": [], "trials": [], "problem": "", "advice": "", "better": None}
             self.span = (0, 1)
             self.pushed = False
-            self._begin(self._guarded, {"setup": self._set_up, "tune": self._tune, "code": self._code, "quiz": self._quiz, "context": self._context, exams.CODE: self._exam, exams.MATHS: self._exam}.get(mode, self._quick), model)
+            self._begin(self._guarded, {"setup": self._time_it if model.engine else self._set_up, "tune": self._tune, "code": self._code, "quiz": self._quiz, "context": self._context, exams.CODE: self._exam, exams.MATHS: self._exam}.get(mode, self._quick), model)
 
     def _guarded(self, visit, stop, work, model):
         """Remembers when a model did not fit, so that the lists can say so instead of only leaving it out."""
@@ -293,6 +293,20 @@ class Workshop(Room):
         Shorter than now when that one did not fit."""
         rows = found["rows"]
         return max((r["context"] for r in rows if r["ok"] and r["context"] <= found["most"] and (r["found"] or 0) >= (rows[0]["found"] or 0)), default=found["most"] or now)
+
+    def _time_it(self, visit, stop, model):
+        """Strata looks for its own settings. So it only gets the same work as all the others, twice, and the plain program once in between: that says what it is worth here."""
+        self.now.update(length="short", plan=4)
+        self.span = (0, 0.85)
+        first = self._try(stop, model, "With Strata")
+        if first["seconds"] is None:
+            raise ModelError("It does not run well with Strata here. " + first["note"])
+        self.now["plain"] = self._plain(stop, model, model.context, first)
+        self._keep(model.key, tuned={"trials": self.now["trials"], "advice": "", "better": None, "gain": None, "length": "short", "held": None, "plain": self.now["plain"]})
+        self.now["kept"], self.span = False, (0.85, 1)
+        self.models.unload()
+        self._quick(visit, stop, model)
+        self.now["done"] = True
 
     # ------------------------------------------------------------ how much it can remember on this computer
     def _context(self, visit, stop, model):
@@ -565,7 +579,7 @@ class Workshop(Room):
         context: the length of before. Never a longer one that was only found now, because that alone could slow the plain one down and make the gain look bigger.
         beside: the row of the chosen settings, if it was measured just now. They run again right after it too, and the middle of both counts: MEASURED: the same settings took 74 and then 86 seconds
         on a laptop that got warm, which is more than some settings bring."""
-        was = self._try(stop, replace(model, program=None, flags=(), environment={}, context=min(context, model.context)), PLAINLY)
+        was = self._try(stop, replace(model, program=None, flags=(), environment={}, engine="", context=min(context, model.context)), PLAINLY)
         if was["seconds"] is None:
             return {"note": was["note"]}
         after = self._try(stop, model, "The chosen settings beside it")

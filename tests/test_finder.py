@@ -132,6 +132,25 @@ class FinderTests(Ready):
         self.assertEqual(self.bench.ran, [("b", "quick"), ("b", "setup"), ("a", "quiz"), ("b", "quiz"), ("a", "code"), ("b", "code")])
         self.assertEqual((self.finder.view()["state"], self.finder.view()["found"]["a"]["programs"]), ("done", 8))
 
+    def test_the_time_that_is_left(self):
+        self.models.update({k: (k.upper(), Path(f"{k}/{k}.gguf")) for k in "abc"})
+        self.finder.start("all", get=False, keys=list("abc"))
+        self.assertEqual((self.finder.left(), self.finder.view()["sure"]), (3 * 19 * 60, False))      # nothing is known yet
+        for item in self.finder.saved["models"]:
+            item["done"].append("check")
+        self.finder.saved["models"][0]["done"] += ["tune"]
+        self.finder.saved["took"] = {"check": [60, 60, 60], "tune": [1200]}
+        pace = 1380 / (3 * 60 + 8 * 60)
+        self.assertAlmostEqual(self.finder.left(), 2 * 1200 + 3 * (2 + 8) * 60 * pace, delta=2)
+        before = self.finder.left()
+        self.finder.doing, self.finder.since, self.bench.meter = (self.finder.saved["models"][1]["key"], "tune"), time.monotonic() - 600, {"part": 0.5}
+        self.assertAlmostEqual(self.finder.left(), before - 600, delta=2)
+        self.finder.saved["models"][2]["failed"] = "no"
+        self.assertLess(self.finder.left(), before - 600 - 1200)
+        self.bench.results = {k: {"tuned": {"plain": {}}} for k in "abc"}                  # known from before: that takes no time
+        self.finder.doing = None
+        self.assertLess(self.finder.left(), 2 * 10 * 60 * pace + 5)
+
     def test_the_computer_stays_awake_as_long_as_it_works(self):
         """And not one rest longer. Not on its battery, and not while it waits for a connection."""
         self.models.update(a=("A", Path("a/a.gguf")))
@@ -168,7 +187,7 @@ class FinderTests(Ready):
             self.bench.results[key] = {"quick": {"right": 8, "of": 8, "writing": 30}, "tuned": {"better": None, "plain": {"gain": 1.5}}}
         self.shop.helped, self.shop.offers = {"a"}, {"b": "yes", "c": "lost"}
         self.finder.start("all", get=False, keys=list("abcd"), helpers=True)
-        self.assertEqual([["guess" in [s["id"] for s in m["steps"]]] for m in self.finder.view()["models"]], [[m["key"] != "a"] for m in self.finder.view()["models"]])
+        self.assertEqual([["guess" in [s["id"] for s in m["steps"]]] for m in self.finder.view()["models"]], [[True]] * 4)      # also the one that has a helper: then it is ticked off at once
         self.run_all()
         self.assertEqual((self.shop.asked, self.bench.ran), ([("maker/b", ["mtp-b"], "b")], []))
         self.assertEqual(self.finder.saved["state"], "on")
@@ -355,7 +374,7 @@ class WithStrata(Ready):
         self.run_all()
         view = self.finder.view()
         self.assertEqual((view["state"], [m["key"] for m in view["models"]], self.store.asked), ("done", ["a", "a-strata"], 1))
-        self.assertEqual([m for k, m in self.bench.ran if k == "a-strata"], ["quick", "quiz", "code"])      # never tuned by us
+        self.assertEqual([m for k, m in self.bench.ran if k == "a-strata"], ["quick", "setup", "quiz", "code"])      # setup only measures it: Strata tunes itself
         self.assertIn(("a", "code"), self.bench.ran)             # with two there is something to compare
 
     def test_its_long_first_start_waits_until_nobody_is_there(self):

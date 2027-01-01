@@ -123,6 +123,24 @@ class Tuning(unittest.TestCase):
         self.assertEqual(Workshop().results[self.key]["quick"]["writing"], 40)
         self.assertLessEqual(max(parts), 1)
 
+    def test_strata_is_only_measured(self):
+        """The same work with Strata, without anything, and with Strata again. Nothing is looked for, and nothing is changed."""
+        kept, real = [], self.room.models.load
+        self.room.keep = lambda *a: kept.append(a)
+        self.speed = lambda flags, context: 40 if self.model.engine else 20
+        with mock.patch.dict(config.MODELS, {self.key: workshop.replace(config.MODELS[self.key], engine="strata")}):
+            now = self.run_it("setup")
+            self.assertEqual((now["done"], now["problem"], [t["name"] for t in now["trials"]]), (True, "", ["With Strata", workshop.PLAINLY, "The chosen settings beside it"]))
+            self.assertEqual([m.engine for m in self.loads], ["strata", "", "strata", "strata"])       # the last one is the quick test
+            self.assertEqual((now["plain"]["writing"], now["kept"], now["better"], kept), (2, False, None, []))
+            self.assertEqual(Workshop().results[self.key]["tuned"]["plain"], now["plain"])
+            self.assertEqual(Workshop().results[self.key]["quick"]["writing"], 40)
+            with self.assertRaises(CommandError):
+                self.room.start(self.key, "tune", "short")
+            self.room.models.load = mock.Mock(side_effect=LowMemory("full"))
+            self.assertIn("does not run well with Strata", self.run_it("setup")["problem"])
+        self.room.models.load = real
+
     def test_a_memory_that_was_cut_grows_again(self):
         real = self.room.models.load
 

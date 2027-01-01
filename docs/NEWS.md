@@ -6,7 +6,8 @@ The newest version comes first. Curlicue shows this after an update, and under S
 
 ### Changed
 
-- **Find my best model** keeps the computer awake while it works, unless it runs on its battery.
+- **Find my best model** keeps the computer awake while it works, unless it runs on its battery. It says about how long it still takes, and the steps of all models stand in line.
+- **Strata** gets the same timed work as every other model, next to plain llama.cpp.
 
 ## 1.36.0
 

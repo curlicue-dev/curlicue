@@ -18,6 +18,11 @@ on("finder", (message) => {
 });
 on("shop", (message) => { if (message.load) { load = message.load; redraw(); } });
 
+/** How long it still takes. Nobody knows that to the minute, so it does not look like it. */
+export const lasts = (seconds) => {
+  const min = seconds / 60, near = Math.max(1, min < 10 ? Math.round(min) : min < 60 ? Math.round(min / 5) * 5 : Math.round(min / 10) * 10), hours = Math.floor(near / 60), rest = near % 60;
+  return `about ${[hours && `${hours} h`, (rest || !hours) && `${rest} min`].filter(Boolean).join(" ")}`;
+};
 /** How fast, in words that need no explaining. */
 export const pace = (speed) => speed >= 25 ? "Answers faster than you can read" : speed >= 10 ? "Answers about as fast as you read" : speed >= 5 ? "Answers a little slower than you read" : "Answers slowly";
 const faster = (r) => r?.plain > 1.05 ? `${r.plain.toFixed(1).replace(/\.0$/, "")} times as fast as without any settings` : r?.gain > 1.05 ? `${r.gain.toFixed(1).replace(/\.0$/, "")} times as fast as when it arrived` : "It was already as fast as it gets here";
@@ -80,10 +85,12 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
   function working() {
     const item = now.models.find((m) => m.steps.some((s) => s.state === "now")) || now.models.find((m) => !m.failed && m.steps.some((s) => s.state !== "done")), usable = now.models.find((m) => m.usable), getting = now.step === "get" && ["running", "checking"].includes(load.state);
     const inner = getting && load.total ? load.done / load.total : 0, left = getting && load.speed ? (load.total - load.done) / load.speed : 0, stopped = now.state === "stopped";
+    const kinds = ["get", "check", "guess", "tune", "strata", "know", "code"].filter((id) => now.models.some((m) => m.steps.some((s) => s.id === id)));      // a column for each, so that the steps of all stand in line
     return [
       h("div", { class: "row" }, h("h2", { class: "grow" }, stopped ? "Not finished yet" : usable ? "You can start. The rest happens by itself" : "Getting your model ready"), !stopped && h("button", { class: "quiet", onclick: act("stop") }, icon("stop"), "Stop")),
       h("div", { class: "bar", role: "progressbar", "aria-label": "Everything together", "aria-valuenow": Math.round((now.part + now.weight * inner) * 100), "aria-valuemin": 0, "aria-valuemax": 100, vars: { "--part": now.part + now.weight * inner } }, h("i")),
-      now.models.map((m) => h("div", { class: "find-row" }, h("b", { class: "clip" }, m.name), m.failed ? h("span", { class: "small muted" }, m.big ? "Too big to run here, so it is left out" : "Does not run well here, so it is left out") : h("span", { class: "row wrap small find-steps" }, m.steps.map((s) => h("span", { class: s.state }, s.state === "done" ? icon("check") : h("i"), s.name))))),
+      h("div", { class: "find-rows", vars: { "--steps": kinds.length } }, now.models.map((m) => h("div", { class: "find-row" }, h("b", { class: "break" }, m.name), m.failed ? h("span", { class: "small muted" }, m.big ? "Too big to run here, so it is left out" : "Does not run well here, so it is left out") : h("span", { class: "small find-steps" }, m.steps.map((s) => h("span", { class: s.state, vars: { "--at": kinds.indexOf(s.id) + 1 } }, s.state === "done" ? icon("check") : h("i"), s.name)))))),
+      !stopped && now.left > 0 && h("p", { class: "small muted num" }, `${now.waits ? `Then ${lasts(now.left)} of work` : `${lasts(now.left).replace(/^a/, "A")} left`}${now.sure ? "." : ". A first guess: it gets more exact after the first model."}`),
       now.models.filter((m) => m.missed).map((m) => h("p", { class: "small muted" }, `${m.name} without Strata: ${m.missed}`)),
       getting && h("p", { class: "small faint num" }, load.total ? [`${size(load.done)} of ${size(load.total)}`, left && (left > 90 ? `about ${Math.round(left / 60)} min left` : `about ${Math.max(1, Math.round(left))} s left`)].filter(Boolean).join(" · ") : "Starting the download"),
       stopped ? h("div", { class: `line ${now.problem ? "warn" : ""} small` }, icon(now.problem ? "alert" : "pause"), now.problem || "You stopped it. What is done is kept.") : now.waits ? h("p", { class: "small muted" }, now.waits === "away" && item ? `${WAITS.away} It makes ${item.name} faster then, so nothing slows you down now.` : WAITS[now.waits]) : null,

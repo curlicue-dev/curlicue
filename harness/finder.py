@@ -41,7 +41,7 @@ class Finder:
         self.shop, self.workshop, self.tell, self.busy, self.file, self.strata = shop, workshop, tell, busy, file or FILE, strata
         self.lock, self.wake, self.closing = threading.RLock(), threading.Event(), False
         self.waits = ""                                          # what it waits for: busy, away, power or online
-        self.doing = None                                        # (key, step) that runs now
+        self.doing, self.since = None, 0                         # (key, step) that runs now, and since when
         self.send = None                                         # sends the answers of the tests to the user's own repository
         try:
             self.saved = json.loads(self.file.read_text("utf-8"))
@@ -121,7 +121,7 @@ class Finder:
                 raise CommandError("The program that runs models is missing. Run the installer again while you are online.")
             models = [{"key": m["key"], "name": m["name"], "done": []} for m in offer["here"] if (m["chosen"] if keys is None else m["key"] in keys)]
             for item in models if helpers else ():
-                item["guess"] = not self.shop.predictor(self._models()[item["key"]][1])
+                item["guess"] = True                             # one that has its helper is ticked off at once, and the steps of all stand in line
             for item in models if strata else ():
                 item["second"] = item["key"] in offer["strata"]["for"]
             pick = offer["pick"] if get else None
@@ -211,12 +211,35 @@ class Finder:
         return self.saved["state"] == "on" and self.waits != "online" and bool(monitor.reading()["plugged_in"])
 
     def _steps(self, item):
-        if item.get("engine"):                                   # Strata tunes itself. It is asked the same questions, because fast and wrong is worth nothing
-            return ["check", "know", "code"]
+        if item.get("engine"):                                   # Strata tunes itself, so that step only measures it against the plain program. It is asked the same questions, because fast and wrong is worth nothing
+            return ["check", "tune", "know", "code"]
         steps = (["get"] if "repo" in item else []) + ["check"] + (["guess"] if item.get("guess") else []) + ["tune"] + (["strata"] if item.get("second") else [])
         if len(self.saved["models"]) > 1:                        # with only one there is nothing to compare
             steps += ["know", "code"]
         return steps
+
+    def left(self):
+        """About how many seconds of work are left, without the download. Each kind of step takes as long as it took the other models here; before the first one, its share of the bar in minutes."""
+        took, rest = self.saved.get("took", {}), 0
+        timed = sum(map(sum, took.values()))
+        pace = timed / sum(STEPS[s][1] * 60 * len(t) for s, t in took.items()) if timed else 1
+        usual = lambda step: sum(took[step]) / len(took[step]) if took.get(step) else STEPS[step][1] * 60 * pace
+        for item in self.saved["models"]:
+            if item.get("failed"):
+                continue
+            for step in self._steps(item):
+                if step in item["done"] or step == "get" or item["key"] and step in MODES and self._known(item["key"], step) and not (step == "tune" and item.get("anew")):
+                    continue
+                whole = usual(step)
+                if self.doing == (item["key"], step):
+                    gone, part = time.monotonic() - self.since, (getattr(self.workshop, "meter", None) or {}).get("part") or 0
+                    if part > 0.25:                              # early on, the meter says little
+                        whole = (whole + gone / part) / 2
+                    whole = max(whole - gone, whole * 0.05)
+                rest += whole
+                if step == "strata":                             # the same model once more, with all its tests
+                    rest += sum(usual(s) for s in self._steps({"engine": True}))
+        return round(rest)
 
     def _next(self):
         """The first steps of all models come before the slow ones."""
@@ -345,8 +368,12 @@ class Finder:
                 self._changed()
                 return True
             self._changed()
+            self.since = told = time.monotonic()
             while shop.working:
                 time.sleep(0.2)
+                if time.monotonic() - told > 30:                 # so that the time left goes on
+                    told = time.monotonic()
+                    self._changed()
                 if step != "check" and not self.saved["now"] and not monitor.away(BACK):
                     shop.step_aside()                            # somebody is back
             if self.closing or self.saved["state"] != "on":
@@ -354,6 +381,7 @@ class Finder:
             if self.saved.get("send") and self.send:
                 self.send()
             if shop.how == "ready":
+                self.saved.setdefault("took", {}).setdefault(step, []).append(round(time.monotonic() - self.since))
                 return self._tick_off(item, step)
             if shop.how == "stopped":
                 if not shop.pushed:                              # the Stop button under Models
@@ -415,7 +443,7 @@ class Finder:
         rated = [self._row(i) for i in saved["models"] if not i.get("failed")] if saved["state"] == "done" else []      # chosen anew each time: a newer version may weigh them better
         found = {r["key"]: r for r in (self._row(i) for i in saved["models"] if i["key"] and "check" in i["done"])}
         return {"state": saved["state"], "goal": saved["goal"], "problem": saved.get("problem", ""), "waits": self.waits if saved["state"] == "on" else "", "now": saved["now"], "models": rows, "step": step,
-                "weight": STEPS[step][1] / whole if step else 0, "part": over / whole, "chosen": self._chosen(rated), "found": found, "ready": any(r["usable"] for r in rows)}
+                "weight": STEPS[step][1] / whole if step else 0, "part": over / whole, "left": self.left() if saved["state"] == "on" else 0, "sure": bool(saved.get("took", {}).get("tune")), "chosen": self._chosen(rated), "found": found, "ready": any(r["usable"] for r in rows)}
 
 
 def silent(rows):
