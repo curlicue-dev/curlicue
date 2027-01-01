@@ -426,6 +426,24 @@ class Waiting(unittest.TestCase):
         self.assertEqual(json.loads(self.js(names))[0], "Home 3")
         self.assertEqual(self.js("document.getElementById('sheet').hidden"), True)
 
+    def test_diagrams_are_drawn(self):
+        """Most models know Mermaid. What can be read is drawn, and everything else stays as code."""
+        said = self.toy("""const { flow, talks, slices, arrange, diagram } = await import('/js/diagram.js'), { card } = await import('/js/cards.js'), size = () => ({ w: 80, t: 40 });
+            const a = flow('flowchart TD\\n A([Start]) --> B{"Is it (really) so?"}\\n B -->|Yes| C[One<br/>two] & D\\n B -- No way --> A\\n C -.-> D\\n D ==> E\\n E --- F-1\\n style A fill:#fff\\n subgraph G [My group]\\n F-1 <--> H\\n end');
+            const placed = arrange(a, size); let over = 0; placed.nodes.forEach((x, i) => placed.nodes.forEach((y, k) => { if (i < k && Math.abs(x.x - y.x) < 80 && Math.abs(x.y - y.y) < 40) over++; }));
+            const many = flow('graph LR\\n' + Array.from({ length: 40 }, (_, i) => `N${i} --> N${(i * 7 + 3) % 40}`).join('\\n')), big = arrange(many, size);
+            const t = talks('sequenceDiagram\\n participant A as Ann\\n A->>Bob: Hi: there\\n loop again\\n Bob-->>A: Yes\\n end\\n Note over A,Bob: Fine');
+            const bad = ['mindmap\\n  root((Hi))', 'flowchart TD\\n A[never closed --> B', 'graph TD', 'sequenceDiagram\\n what is this', 'flowchart TD\\n ' + Array.from({ length: 90 }, (_, i) => `A${i}`).join('\\n ')].map((x) => diagram(x) === null);
+            const evil = card('mermaid', 'flowchart TD\\n A["<img src=x onerror=alert(1)>hello"] --> B'); document.body.append(evil); const safe = !evil.querySelector('img') && evil.textContent.includes('hello'); evil.remove();
+            return { nodes: a.nodes.map((n) => [n.id, n.text, n.shape, n.group]), edges: a.edges.map((e) => [e.from, e.to, e.text, e.dashed, e.thick, e.head, e.tail]), groups: a.groups, over, big: [big.nodes.length, big.box.every(Number.isFinite)], t: [t.who.map((w) => w.name), t.rows.length, t.rows[0].text], bad, safe,
+                pie: slices('pie showData title Pets\\n "Dogs, big" : 45\\n "Cats" : 30'), half: card('mermaid', 'flowchart TD\\n A[', true).textContent };""")
+        self.assertEqual(said["nodes"], [["A", "Start", "pill", -1], ["B", "Is it (really) so?", "choice", -1], ["C", "One\ntwo", "box", -1], ["D", "D", "box", -1], ["E", "E", "box", -1], ["F-1", "F-1", "box", 0], ["H", "H", "box", 0]])
+        self.assertEqual(said["edges"], [["A", "B", "", False, False, True, False], ["B", "C", "Yes", False, False, True, False], ["B", "D", "Yes", False, False, True, False], ["B", "A", "No way", False, False, True, False],
+                                         ["C", "D", "", True, False, True, False], ["D", "E", "", False, True, True, False], ["E", "F-1", "", False, False, False, False], ["F-1", "H", "", False, False, True, True]])
+        self.assertEqual((said["groups"], said["over"], said["big"], said["t"]), (["My group"], 0, [40, True], [["Ann", "Bob"], 5, "Hi: there"]))
+        self.assertEqual((said["bad"], said["safe"], said["pie"]), ([True] * 5, True, "title: Pets\ntype: share\nlabels: Dogs  big, Cats\nValue: 45, 30"))
+        self.assertIn("Drawing it", said["half"])
+
     def test_answers_side_by_side(self):
         """Two models on the same question: both can be read next to each other, and the better one goes on in the chat."""
         self.centre.talk._save({"id": "9" * 16, "title": "Two models", "created": 1, "updated": 3e9, "entries": [{"who": "you", "text": "Why is the sky blue?"}, {"who": "model", "model": "A", "text": "Because of the light.", "speed": 20, "others": [{"who": "model", "model": "B", "text": "Short waves scatter **more**."}], "at": 1}]})

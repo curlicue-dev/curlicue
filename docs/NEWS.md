@@ -11,6 +11,7 @@ Record a whole meeting with the microphone.
 - **Talk for as long as you like.** Press the microphone in Chat. Up to four minutes, your words go into the box as before. Keep going, and it becomes a recording that is written down on this PC with the time of each part, for two hours at most. If you go to another section, it ends, and what was said is kept until you come back. You can also save the sound.
 - **Use the models that you have already.** Curlicue finds models that LM Studio, Ollama or the tools of Hugging Face have downloaded, and offers them at the first start and under Models. It uses them where they are: nothing is copied, changed or deleted. Some of Ollama's models only work in Ollama, so those are left out.
 - **Two models on the same question.** Press the two columns under an answer and choose another model. When it is done, both answers stand side by side, and you choose which one goes on in the chat.
+- **Diagrams are drawn.** Ask for a flowchart, or for who sends what to whom, and you see the picture and not only its code. This works with the common kinds of Mermaid, the language that most models use for it, and nothing is fetched from the internet.
 - **Ask about a passage.** Mark some words in an answer and press "Ask about this".
 - **A new toy: Sleeping hedgehogs.** Brush the autumn leaves away and wake nobody. The numbers say how many sleep right beside a square. Three sizes, and no garden needs a guess.
 

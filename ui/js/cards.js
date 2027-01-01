@@ -4,6 +4,7 @@ import { h, icon, svg, toast } from "./util.js";
 import { on, post, state } from "./state.js";
 import { copy, inline } from "./markdown.js";
 import { placeMap } from "./places.js";
+import { diagram, slices } from "./diagram.js";
 import { forgetTimers, timer } from "./timers.js";
 
 // ---------------------------------------------------------------- what somebody did with a card, so that drawing it again does not lose it
@@ -506,7 +507,16 @@ export function runner(code, tell) {
   return h("div", { class: "run" }, h("div", { class: "row" }, button), out);
 }
 
-const KINDS = { recipe, quiz, cards: flash, checklist, sums, chart, map };
+/** A diagram in the Mermaid language, which most models know without being told. */
+function mermaid(source, busy, more) {
+  if (busy) return frame("diagram", "tools", "Diagram", h("div", { class: "faint small typing" }, "Drawing it"));
+  const pie = slices(source); if (pie) return chart(pie, busy, more);
+  const made = diagram(source); if (!made) return null;
+  const code = h("pre", { class: "dia-code", hidden: true }, h("code", {}, source.trim()));
+  return frame("diagram", "tools", made.title, h("div", {}, h("div", { class: "dia", tabindex: "0", role: "group", "aria-label": made.title }, made.drawn), code), [small("code", "Show the code", () => { code.hidden = !code.hidden; }), small("copy", "Copy the code", () => copy(source.trim()))]);
+}
+
+const KINDS = { recipe, quiz, cards: flash, checklist, sums, chart, map, mermaid };
 /** The card for a block, or null when it is another kind of block or cannot be read: then it is shown as it is. busy: it is still being written. */
 export function card(kind, source, busy = false, more = {}) {
   const make = Object.hasOwn(KINDS, kind) && KINDS[kind];

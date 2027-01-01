@@ -100,3 +100,7 @@
 .map-frame .maplibregl-ctrl-attrib.maplibregl-ctrl-attrib { background: #171614d0; color: #b8b4ac; font: 11px/1.5 var(--sans); } .map-frame .maplibregl-ctrl-attrib a { color: #d8d4cc; } .map-frame .maplibregl-ctrl-attrib-button { background-color: #d8d4cc; border-radius: 50%; min-height: 0; }
 .map-box, .map-list, .map-place { min-width: 0; max-width: 100%; } .map-place, .map-place * { white-space: normal; overflow-wrap: anywhere; }
 .map-frame .maplibregl-ctrl-bottom-left .maplibregl-ctrl-group { margin-bottom: 46px; }
+.dia { overflow: auto; max-height: 70vh; padding: 4px 0; } .dia svg { display: block; max-width: 100%; height: auto; margin: 0 auto; } .dia text { font: 14px "Segoe UI", sans-serif; fill: var(--ink); } .dia .dia-said { font-size: 12px; fill: var(--ink-2); } .dia-code { margin: 10px 0 0; }
+.dia-line { fill: none; stroke: var(--ink-3); stroke-width: 1.5; } .dia-line.dashed { stroke-dasharray: 5 4; } .dia-line.thick { stroke-width: 2.6; } .dia-tip { fill: var(--ink-3); } .dia-under { fill: var(--card); opacity: .92; }
+.dia-node { fill: var(--raised); stroke: var(--accent); stroke-width: 1.3; } .dia-node.grouped { stroke: var(--tint); } .dia-note { fill: var(--raised); stroke: var(--line); } .dia-post { stroke: var(--line); stroke-dasharray: 3 4; } .dia-part { stroke: var(--line); }
+.dia ~ .legend i, .dia .legend i { background: var(--tint); } .g1 { --tint: var(--plot1); } .g2 { --tint: var(--plot2); } .g3 { --tint: var(--plot3); } .g4 { --tint: var(--plot4); } .g5 { --tint: var(--plot5); } .g6 { --tint: var(--plot7); }
