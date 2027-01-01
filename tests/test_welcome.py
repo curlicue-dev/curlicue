@@ -63,6 +63,10 @@ try:
     tab.pump(0.4)
     said["setting"] = sheet()
     press("Pause")
+    for _ in range(40):                                          # the page shows it once the PC has answered, and that takes longer while other tests run
+        if "Paused" in sheet():
+            break
+        tab.pump(0.25)
     said["paused"] = sheet()
     press("Go on")
     tab.open(f"{Site.origin}/")                                     # the window is closed and opened again: no question twice, and the setup is there

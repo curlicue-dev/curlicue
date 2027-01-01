@@ -217,7 +217,7 @@ class _Browser:
         self.profile = config.SANDBOX_DIR / f"page-{secrets.token_hex(6)}"
         self.job = Job(memory_mb=3000, processes=40, below_normal=True)
         self.waiting, self.events, self.counter = {}, [], 0
-        self.lock, self.closed = threading.Condition(), False
+        self.lock, self.closed, self.online, self.own = threading.Condition(), False, online, set()
         theirs_in, ours_out = os.pipe()
         ours_in, theirs_out = os.pipe()
         handles = [msvcrt.get_osfhandle(theirs_in), msvcrt.get_osfhandle(theirs_out)]
@@ -261,14 +261,31 @@ class _Browser:
             with self.lock:
                 for raw in messages:
                     message = json.loads(raw)
-                    if "id" in message:
+                    if message.get("id") in self.own:
+                        self.own.discard(message["id"])
+                    elif "id" in message:
                         self.waiting[message["id"]] = message
                     else:
                         self.events.append(message)
+                        if message.get("method") == "Page.javascriptDialogOpening":
+                            self._answer(message)
                 self.lock.notify_all()
         with self.lock:
             self.closed = True
             self.lock.notify_all()
+
+    def _answer(self, message):
+        """A pop-up box is answered at once, in the thread that hears of it. MEASURED: the click that opens one waits for its end, so a page with one alert() counted as frozen,
+        and 20 minutes went into a page that was right. On a page of somebody else nothing is agreed to."""
+        box = message.get("params", {})
+        agree = not self.online or box.get("type") in ("alert", "beforeunload")
+        self.counter += 1
+        self.own.add(self.counter)
+        try:
+            os.write(self.output, json.dumps({"id": self.counter, "method": "Page.handleJavaScriptDialog", "sessionId": message.get("sessionId"),
+                                              "params": {"accept": agree, **({"promptText": box.get("defaultPrompt") or "Example"} if box.get("type") == "prompt" and agree else {})}}).encode() + b"\0")
+        except OSError:                                          # the browser is being closed
+            pass
 
     def call(self, method, session=None, timeout=20, **params):
         with self.lock:
@@ -357,8 +374,7 @@ class _Tab:
         elif method == "Emulation.virtualTimeBudgetExpired":
             self.expired = True
         elif method == "Page.javascriptDialogOpening":
-            self._add(console, f"Pop-up box: {data.get('message', '')[:200]}")
-            threading.Thread(target=lambda: self.call("Page.handleJavaScriptDialog", accept=True), daemon=True).start()
+            self._add(console, f"Pop-up box: {data.get('message', '')[:200]}")      # _Browser._answer has closed it already
 
     @staticmethod
     def _add(rows, text):
@@ -498,6 +514,19 @@ COVERED = r"""(() => { const out = [], name = (e) => { for (let n = e; n && n !=
 BLANK = r"""(() => [...document.querySelectorAll('svg')].filter((s) => { const r = s.getBoundingClientRect(); if (r.width < 60 || r.height < 60 || !s.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
   const drawn = [...s.querySelectorAll('path, circle, rect, line, polyline, polygon, ellipse, image, use, text')].filter((e) => !e.closest('defs, clipPath, mask, symbol')); if (!drawn.length) return false;
   return drawn.every((e) => { const b = e.getBBox(); return b.width < 1 && b.height < 1; }); }).slice(0, 2).map((s) => { for (let n = s; n && n !== document.body; n = n.parentElement) if (n.id) return '#' + n.id; return 'an svg'; }))()"""
+# FOUND: a button kept the white letters of the stylesheet and lost its background, so the sign on it was white on white
+UNSEEN = r"""(() => { const out = [], parts = (c) => { const m = /^rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)$/.exec(c); return m && [m[1], m[2], m[3], m[4] ?? 1].map(Number); };
+  const light = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+  const under = (e) => { for (let n = e; n; n = n.parentElement) { const s = getComputedStyle(n), c = parts(s.backgroundColor); if (s.backgroundImage !== 'none' || s.opacity !== '1' || s.filter !== 'none' || s.mixBlendMode !== 'normal' || n !== e && /absolute|fixed/.test(s.position) && !c?.[3]) return null; if (c?.[3] === 1) return c; if (!c || c[3] > 0) return null; } return [255, 255, 255]; };
+  for (const e of [...document.body.querySelectorAll('button, a, h1, h2, h3, p, label, li, td, th, span, div, strong')].slice(0, 1500)) {
+    if (out.length > 2) break; const words = [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data.trim()).join(''); if (!words || /^[\p{Extended_Pictographic}\uFE0F\s]+$/u.test(words)) continue; const r = e.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4 || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue; const s = getComputedStyle(e), c = parts(s.color), b = under(e); if (!c || c[3] < 1 || !b || s.textShadow !== 'none' || /text/.test(s.webkitBackgroundClip) || parseFloat(s.webkitTextStrokeWidth)) continue;
+    const [x, y] = [light(c), light(b)].sort((p, q) => q - p); if ((x + 0.05) / (y + 0.05) < 1.35) out.push(`“${words.slice(0, 30)}” ${e.id ? `(#${e.id})` : typeof e.className === 'string' && e.className ? `(.${e.className.trim().split(/\s+/)[0]})` : `(${e.tagName.toLowerCase()})`} cannot be read: its letters have almost the same colour as what is behind them (${s.color} on rgb(${b.slice(0, 3).join(', ')})). Give it a color of its own.`); }
+  return out; })()"""
+# The button that makes something new: an empty board or list shows nothing until it was pressed. Each one is pressed once
+ADD_MORE = r"""((had) => { const says = (b) => (b.innerText || b.value || b.getAttribute('aria-label') || b.title || '').replace(/\s+/g, ' ').trim();
+  const b = [...document.querySelectorAll('button, [role=button], input[type=button], input[type=submit]')].find((b) => b.getBoundingClientRect().width && !b.disabled && getComputedStyle(b).visibility !== 'hidden' && /^(\+|add|new|create)(?![a-z])/i.test(says(b)) && !had.includes(says(b).slice(0, 60)));
+  if (!b) return ''; b.scrollIntoView({ block: 'center', behavior: 'instant' }); setTimeout(() => b.click(), 20); return says(b).slice(0, 60); })"""
 MEND_COVERED = "Give what lies on top its own room: no fixed height that its content is bigger than, and no position: absolute or negative margin there."
 ON_A_PHONE = r"""(() => { const wide = innerWidth + 4; if (document.documentElement.scrollWidth <= wide || getComputedStyle(document.documentElement).overflowX === 'hidden') return '';
   const inside = (e) => { for (let n = e.parentElement; n && n !== document.body; n = n.parentElement) if (getComputedStyle(n).overflowX !== 'visible') return true; return false; };
@@ -536,19 +565,30 @@ def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screen
                 blank += [] if blank else [f"After {'the first entry' if len(filled) == 1 else f'{len(filled)} entries'}, the drawing in {where} shows nothing, although it holds shapes: they have no size. A pie with a single part needs a full circle, because an arc that ends where it starts draws nothing" for where in tab.evaluate(BLANK) or []]
             clicked = "" if filled else tab.click_start(any_button=explore and not game)
             tab.pump(0.3 if game or not explore else 0.8)        # menus often slide open
+            had, more = [clicked], []
+            while explore and not game and not filled and len(more) < 7:      # FOUND: a board of cards was looked at while it was still empty
+                did = tab.evaluate(f"({FILLER.read_text('utf-8')})({len(more)})") if sum(m.startswith("writing") for m in more) < 4 else ""
+                if not did:
+                    word = tab.evaluate(f"{ADD_MORE}({json.dumps(had)})")
+                    if not word:
+                        break
+                    had.append(word)
+                    did = f"clicking “{word}”"
+                more.append(did)
+                tab.pump(0.4)
             pressed = [] if explore and not game else list(keys)[:40]      # the usual keys mean something in a game, but on a page they would press the button again
             for name in pressed:
                 tab.press(name)
                 tab.pump(0.15)
             tab.pump(0.4)
-            result.did = " and ".join([", then ".join(filled)] * bool(filled) + ([f"clicking “{clicked}”"] if clicked else []) + ([f"pressing {', '.join(pressed)}"] if pressed else []))
+            result.did = " and ".join([", then ".join(filled)] * bool(filled) + ([f"clicking “{clicked}”"] if clicked else []) + ([", then ".join(more)] if more else []) + ([f"pressing {', '.join(pressed)}"] if pressed else []))
             if screenshots and result.did:
                 tab.screenshot(Path(screenshots) / "page-2.png", whole=not game)
         result.info = tab.evaluate(DESCRIBE) or {}
         result.boxes = (tab.evaluate(BOXES) or "")[:4000]
         result.unclear = [str(line)[:500] for line in tab.evaluate(UNCLEAR) or []][:4] + [c for c in result.console if c.startswith("Bounce: ")][:1]      # the kit itself noticed it
         covered = [] if game else [str(line)[:300] for line in tab.evaluate(COVERED) or []]
-        result.unclear = [f"{line}. {MEND_COVERED}" for line in covered] + (blank if keys else []) + result.unclear
+        result.unclear = [f"{line}. {MEND_COVERED}" for line in covered] + (blank if keys else []) + [str(line)[:300] for line in tab.evaluate(UNSEEN) or []] + result.unclear
         result.text = " ".join((tab.evaluate("document.body ? document.body.innerText : ''") or "").split())
         tab.pump()
         if explore and not game and not result.errors:

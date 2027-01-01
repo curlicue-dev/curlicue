@@ -1,6 +1,7 @@
 """The test runner, locked tests and deliberate breakages."""
 import shutil
 from types import SimpleNamespace
+import time
 import unittest
 
 from harness import survey
@@ -323,6 +324,37 @@ class ClearPage(SandboxTest):
             self.assertEqual(self.space.read_text(name), text)
         self.space.write("b.py", "// @about Rules\nb = 1\n")
         self.assertEqual(self.space.read_text("b.py"), "# @about Rules\nb = 1\n")
+
+    def test_a_pop_up_box_does_not_freeze_the_page(self):
+        """FOUND on the desktop: a board that asked with prompt() was called frozen, and 20 minutes went into it."""
+        for box, answer in (("alert('Hello')", "undefined"), ("confirm('Sure?')", "true"), ("prompt('Name?')", "Example"), ("prompt('Name?', 'Anna')", "Anna")):
+            self.space.write("index.html", f"<!DOCTYPE html><button onclick=\"said.textContent = String({box})\">Ask me</button><p id=said></p>")
+            begun = time.monotonic()
+            result = open_page(self.space, keys=("x",), wait=0.2, explore=True)
+            self.assertEqual((result.froze, result.errors), (False, []), box)
+            self.assertIn(answer, result.text)
+            self.assertTrue(any(c.startswith("Pop-up box") for c in result.console))
+            self.assertLess(time.monotonic() - begun, 18)
+
+    def test_letters_that_cannot_be_seen_are_measured(self):
+        def unseen(body, style=""):
+            self.space.write("index.html", f"<!DOCTYPE html><html><head><style>{style}</style></head><body>{body}</body></html>")
+            return [u for u in open_page(self.space, wait=0.2).unclear if "cannot be read" in u]
+        found = unseen('<div class="card"><p>Buy milk</p><button class="gone">×</button></div>', ".card { background: #fff; } button { color: #fff; background: none; border: 0; }")
+        self.assertEqual(len(found), 1)
+        self.assertIn("“×” (.gone)", found[0])
+        for body, style in (('<div class="card"><button>×</button></div>', ".card { background: #234; } button { color: #fff; background: none; }"), ('<h1>Hello</h1>', "h1 { color: #fff; background: linear-gradient(#123, #456); }"),
+                            ('<h1>Hello</h1>', "h1 { color: transparent; }"), ('<p hidden>Hello</p>', "p { color: #fff; }"), ('<button>🗑</button>', "button { color: #fff; background: #fff; }"), ('<p>Hello</p>', "p { color: #999; }")):
+            self.assertEqual(unseen(body, style), [], style)
+
+    def test_an_empty_board_is_filled_before_it_is_judged(self):
+        self.space.write("index.html", """<!DOCTYPE html><button id="col">Add column</button><div id="board"></div><script>
+          col.onclick = () => { const d = document.createElement('div'); d.innerHTML = '<h2>Column</h2><button class="t">+ Task</button><ul></ul>'; board.append(d);
+            d.querySelector('.t').onclick = () => { const f = document.createElement('form'); f.innerHTML = '<input aria-label="Task"><button>Save</button>'; d.append(f); f.onsubmit = (e) => { e.preventDefault(); const li = document.createElement('li'); li.textContent = f.querySelector('input').value; d.querySelector('ul').append(li); f.remove(); }; }; };</script>""")
+        result = open_page(self.space, keys=("x",), wait=0.2, explore=True)
+        self.assertEqual(result.errors, [])
+        self.assertRegex(result.did, r"clicking “Add column” and clicking “\+ Task”, then writing “[^”]+” and clicking “Save”")
+        self.assertRegex(result.text, "Coffee|Train ticket|Books")
 
     def test_page_means_the_page_that_is_open(self):
         self.space.write("index.html", "<!DOCTYPE html><p id='a'>7</p><script>function start() {}</script>")

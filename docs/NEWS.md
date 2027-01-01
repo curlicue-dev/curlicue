@@ -19,8 +19,9 @@ Record a whole meeting with the microphone.
 
 - **The Agent tries out a finished window program.** It starts a copy where you do not see it, fills in the fields, presses every button and mends the errors. Before, all tests could pass while the first button did nothing. For programs made with tkinter, the windows that come with Python.
 - **The Agent notices an empty game.** When it looks at a picture of the game, a field with nobody to play against is now a fault.
-- **The Agent measures whether something lies over a button.** A chart that covered half a button, so that clicks did nothing, went unnoticed before. It checks at the size of a phone too. And it notices a drawing that stays empty after the first entry.
+- **The Agent measures whether something lies over a button.** A chart that covered half a button, so that clicks did nothing, went unnoticed before. It checks at the size of a phone too. It also notices a drawing that stays empty after the first entry, and letters in the same colour as what is behind them. An empty board or list gets a few entries before it is judged.
 - **Less going in circles with small models.** Small slips at the beginning of a file are mended when it is saved, and page tests understand two more ways of writing that small models like. When a model invents a function, the error names those that exist.
+- **A pop-up box no longer counts as a frozen page.** When the first button of a page opened one, the Agent believed that the page had stopped, and went on repairing a page that was right.
 - **Renamed files keep their ending.** And the Agent no longer asks about an idea that it has just turned down because it went against your words.
 
 ## 1.52.0
