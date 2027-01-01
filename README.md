@@ -64,7 +64,7 @@ Both ways download [llama.cpp](https://github.com/ggml-org/llama.cpp), which run
 2. While it loads, take the short tour.
 3. Press **Start chatting**.
 
-New copies start with **Simple**. Choose **Advanced** in the corner to get Agent, tests, all numbers and all settings. While you are away from the computer, Curlicue then finds the fastest settings for it by itself. **Models** shows what it found. To look around without a model, choose **Agent > Watch a demo**.
+New copies start with **Simple**. Choose **Advanced** in the corner to get Agent, tests, all numbers and all settings. Press **Find my best model**, and Curlicue finds the fastest settings for it. It does this only when you ask. **Models** shows what it found. To look around without a model, choose **Agent > Watch a demo**.
 
 | Memory of the graphics card | What to expect |
 |---|---|
@@ -79,7 +79,7 @@ Pictures, voice, other folders and several graphics cards are covered in the [se
 
 ## It makes your model faster
 
-A model has dozens of settings, and the best ones depend on your computer. Curlicue tries them while you are away, measures each one, and keeps what wins. On our test laptop, with 16 GB of memory and no graphics card of its own:
+A model has dozens of settings, and the best ones depend on your computer. Press one button, and Curlicue tries them, measures each one, and keeps what wins. On our test laptop, with 16 GB of memory and no graphics card of its own:
 
 | The same model, on the same laptop | Before | After | |
 |---|---|---|---|

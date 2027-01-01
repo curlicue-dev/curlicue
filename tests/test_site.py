@@ -303,6 +303,11 @@ class OnAScreen(unittest.TestCase):
         js("document.querySelector('#pull').click()")
         self.assertEqual(js("[document.querySelector('#net').textContent, document.querySelector('#q').textContent]"), ["Internet: off. It keeps answering.", "Will you still answer without the internet?"])
         wait("document.querySelector('#a').textContent.length > 30")
+        self.tab.pump(2)
+        # the plug lies on the floor: nothing bright touches the lower edge, and its pins are the part that is farthest from the cable
+        low, pins = js("(() => { const c = document.querySelector('#plug'), k = c.width / c.clientWidth, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let low = 0, right = 0, tone = 0; for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width * 0.68; x++) { const i = (y * c.width + x) * 4; if (d[i + 3] > 200 && d[i] > 150) { low = Math.max(low, y / k); if (x >= right) { right = x; tone = d[i] - d[i + 2]; } } } return [c.clientHeight - low, tone]; })()")
+        self.assertGreater(low, 3)
+        self.assertLess(pins, 25, "grey metal, and not the cream of the plug")
         js("document.querySelector('#pull').click()")
         self.assertEqual(js("document.querySelector('#net').textContent"), "Internet: on")
         # and with the mouse: take hold of the plug, and pull it away

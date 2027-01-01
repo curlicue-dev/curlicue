@@ -9,7 +9,8 @@ export function plug(canvas, told) {
   const link = () => (socket()[0] + 20) * 1.045 / (N - 1);
   function move(dt) {
     back += ((on || held ? 0 : w * (w < 600 ? 0.24 : 0.2)) - back) * Math.min(1, dt * 5); const end = rope[N - 1], [sx, sy] = socket(), g = 1500 * dt * dt;
-    for (const p of rope) { const vx = (p.x - p.px) * 0.985, vy = (p.y - p.py) * 0.985; p.px = p.x; p.py = p.y; p.x += vx; p.y += vy + g; if (p.y > high - 14) { p.y = high - 14; p.px = p.x - vx * 0.6; } }
+    if (!on && !held) { const d = (rope[0].x + link() * (N - 1) * 0.95 - end.x) * Math.min(1, dt * 4); end.x += d; end.px += d; }      // it comes to lie with its pins away from the cable
+    for (const [i, p] of rope.entries()) { const ground = high - (i > N - 5 ? 32 : 18); /* the plug is thicker than the cable */ const vx = (p.x - p.px) * 0.985, vy = (p.y - p.py) * 0.985; p.px = p.x; p.py = p.y; p.x += vx; p.y += vy + g; if (p.y > ground) { p.y = ground; p.px = p.x - vx * 0.6; } }
     for (let k = 0; k < 18; k++) {
       rope[0].x = -20 - back; rope[0].y = high * 0.72; if (held) { end.x += (held.x - end.x) * 0.5; end.y += (held.y - end.y) * 0.5; } else if (on) { end.x = sx; end.y = sy; }
       for (let i = 1; i < N; i++) { const a = rope[i - 1], b = rope[i], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, off = (d - link()) / d / 2; a.x += dx * off; a.y += dy * off; b.x -= dx * off; b.y -= dy * off; }
