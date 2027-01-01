@@ -1,6 +1,7 @@
 """Whole jobs with the fake model. The engine, sandbox, tests and browser are all real."""
 from types import SimpleNamespace
 from unittest.mock import patch
+import contextlib
 import shutil
 import tempfile
 import time
@@ -40,8 +41,9 @@ def _remove(folder):
 def setUpModule():
     """A run that was cut off leaves its folders behind. Nothing but these tests makes folders with that name."""
     for old in config.PROJECTS_DIR.glob("zz-test-job*"):
-        if time.time() - old.stat().st_mtime > 3 * 3600:
-            _remove(old)
+        with contextlib.suppress(FileNotFoundError):             # another group of these tests, which runs beside this one, was quicker
+            if time.time() - old.stat().st_mtime > 3 * 3600:
+                _remove(old)
 
 
 class EngineTest(unittest.TestCase):
