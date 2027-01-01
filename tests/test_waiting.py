@@ -474,6 +474,41 @@ class Waiting(unittest.TestCase):
         self.assertEqual(text.splitlines(), ["What is said in this recording of 11:00, with the time each part begins at:", "[0:00] Part 1. More.", "[0:40] Later.", "[4:50] Part 2. More.", "[5:30] Later.", "[9:40] Part 3. More.", "[10:20] Later."])
         self.assertEqual((told[1], told[2][:28], stopped, none, len(heard)), ("Listening, 0 of 11 minutes", "Listening, 5 of 11 minutes", 1, {"images": []}, 4))
 
+    def test_a_long_talk_becomes_a_recording_and_is_not_lost(self):
+        """A made tone is the microphone, and the clock is put forward instead of waiting four minutes."""
+        def until(code):
+            end = time.monotonic() + 10
+            while time.monotonic() < end and not self.js(f"Boolean({code})"):
+                self.tab.pump(0.1)
+            self.assertTrue(self.js(f"Boolean({code})"), code)
+
+        def goto(name):
+            self.js("[...document.querySelectorAll('nav button')].find((b) => b.textContent.trim() === '%s').click()" % name.title().replace("Talk", "Chat"))
+            until("document.querySelector('.talk-box')" if name == "talk" else "!document.querySelector('.talk-box')")
+        ears = mock.patch("harness.voice.listen", lambda sound, times=False: [[0, "We begin."]] if times else "a few words")
+        ready = mock.patch("harness.voice.ready", lambda: True)
+        with ears, ready:
+            goto("toys")                                         # Chat asks again whether speech is understood
+            goto("talk")
+            self.tab.pump(0.5)
+            self.js("""(() => { const c = new AudioContext(), o = c.createOscillator(), to = c.createMediaStreamDestination(); o.connect(to); o.start(); window.ahead = 0; const now = performance.now.bind(performance); performance.now = () => now() + window.ahead;
+              navigator.mediaDevices.getUserMedia = async () => to.stream.clone(); })()""")
+            pills = "[...document.querySelectorAll('.added .pill')].map((p) => p.textContent).join('|')"
+            self.js("document.querySelector('.talk-box .mic').click()")
+            until("document.querySelector('.talk-box .mic.on')")
+            self.js("window.ahead += 250000")
+            until(f"{pills}.includes('Press the microphone to end it')")
+            self.assertRegex(self.js(pills), r"^4:1\d\. Press")
+            self.js("document.querySelector('.talk-box .mic').click()")
+            until(f"/^Recording \\d+ \\w+ \\d\\d\\.\\d\\d\\.webm$/.test({pills})")
+            self.js("document.querySelector('.added .pill .icon').click(); document.querySelector('.talk-box .mic').click()")      # the next one, and somebody goes to another section
+            until("document.querySelector('.talk-box .mic.on')")
+            self.js("window.ahead += 90000")
+            goto("toys")
+            self.tab.pump(1.5)
+            goto("talk")
+            until(f"{pills}.includes('Write down the recording')")
+
     def test_what_the_model_reads_of_a_file_can_be_seen_and_saved(self):
         self.centre.talk._save({"id": "c" * 16, "title": "A meeting", "created": 1, "updated": 2e9, "entries": [{"who": "you", "text": "Sum it up", "files": [{"name": "meeting.m4a", "text": "[0:00] We begin."}]}, {"who": "model", "model": "A", "text": "It began."}]})
         self.centre.store.broadcast({"type": "talk", "changed": True})

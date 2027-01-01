@@ -2,6 +2,14 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.0
+
+Record a whole meeting with the microphone.
+
+### New
+
+- **Talk for as long as you like.** Press the microphone in Chat. Up to four minutes, your words go into the box as before. Keep going, and it becomes a recording that is written down on this PC with the time of each part, for two hours at most. If you go to another section, it ends, and what was said is kept until you come back. You can also save the sound.
+
 ## 1.52.0
 
 Long recordings, written down on your own PC.

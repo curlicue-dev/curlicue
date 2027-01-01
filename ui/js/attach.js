@@ -8,7 +8,7 @@ const SOUNDS = /\.(mp3|m4a|wav|ogg|oga|opus|flac|aac|webm|mp4|mov|m4v)$/i;
 const BIGGEST = 30 * 2 ** 20;                        // bytes of a document
 export const PICTURES = 8;
 const LONGEST = 2 * 3600;                            // seconds of a recording
-const clock = (s) => `${s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}` : Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+export const clock = (s) => `${s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}` : Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 /** What is said in a recording, a paragraph for every half minute with its time in front. */
 async function listen(file, name, tell, wanted) {

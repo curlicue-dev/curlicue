@@ -38,8 +38,11 @@ export function pack(samples) {
   return btoa(text);
 }
 
-/** A microphone button: press to talk, press again to put the words in the box. missing() does something else first, and answers true, when nothing here understands speech yet. */
-export function recorder(onWords, onStart = () => {}, missing = () => false) {
+const WORDS = 240, LONGEST = 2 * 3600;              // seconds: up to here the words go into the box, and then it is a recording, for two hours at most
+
+/** A microphone button: press to talk, press again to put the words in the box. missing() does something else first, and answers true, when nothing here understands speech yet.
+ * long: {tick(seconds or 0 at the end), done(file, seconds)} for a place that also takes a whole meeting. Without it, it ends after four minutes. */
+export function recorder(onWords, onStart = () => {}, missing = () => false, long = null) {
   let recording = null, starting = false;
   const node = h("button", { class: "icon quiet mic", title: "Talk instead of typing", "aria-label": "Talk instead of typing", onclick: press }, icon("mic"));
   async function press() {
@@ -52,8 +55,13 @@ export function recorder(onWords, onStart = () => {}, missing = () => false) {
     finally { starting = false; }
     const pieces = [], context = new AudioContext(), meter = context.createAnalyser(), levels = new Uint8Array(meter.fftSize);
     context.createMediaStreamSource(sound).connect(meter);
-    recording = new MediaRecorder(sound);
-    const limit = setTimeout(() => recording?.stop(), 240000);
+    recording = new MediaRecorder(sound, { audioBitsPerSecond: 48000 });
+    const begun = performance.now(), past = () => (performance.now() - begun) / 1000;
+    const clock = setInterval(() => {                            // not with the picture below: that stands still while the window is small
+      if (!recording) return;
+      if (!node.isConnected || past() > (long ? LONGEST : WORDS)) return recording.stop();
+      long?.tick(past());
+    }, 1000);
     const watch = () => {
       if (!recording) return;
       if (!node.isConnected) return recording.stop();            // another section was opened
@@ -63,11 +71,17 @@ export function recorder(onWords, onStart = () => {}, missing = () => false) {
     };
     recording.ondataavailable = (event) => pieces.push(event.data);
     recording.onstop = async () => {
-      clearTimeout(limit);
+      const seconds = past();
+      clearInterval(clock);
       recording = null;
       sound.getTracks().forEach((track) => track.stop());
       context.close();
       node.classList.remove("on");
+      long?.tick(0);
+      if (long && (seconds > WORDS || seconds > 60 && !node.isConnected)) {      // somebody who went to another section keeps what was said
+        const day = new Date(), name = `Recording ${day.toLocaleDateString("en-GB", { day: "numeric", month: "long" })} ${String(day.getHours()).padStart(2, "0")}.${String(day.getMinutes()).padStart(2, "0")}.webm`;
+        return long.done(new File(pieces, name, { type: "audio/webm" }), seconds);
+      }
       if (!node.isConnected) return;
       node.classList.add("busy");
       try {
@@ -76,7 +90,7 @@ export function recorder(onWords, onStart = () => {}, missing = () => false) {
       } catch { toast("That recording was too short."); }
       node.classList.remove("busy");
     };
-    recording.start();
+    recording.start(5000);
     onStart();
     node.classList.add("on");
     watch();

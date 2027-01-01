@@ -9,7 +9,7 @@ import { squirrel } from "./squirrel.js";
 import { BUSY, JOB, OPEN } from "./words.js";
 import { stream, waiting } from "./waiting.js";
 import { recorder } from "./voice.js";
-import { attach, PICTURES } from "./attach.js";
+import { attach, clock, PICTURES } from "./attach.js";
 import { folderOf, folderSheet, folderSources, folderWords, watchFolders } from "./folders.js";
 import { promptSheet, slash } from "./prompts.js";
 import { getEars, getVoice } from "./ears.js";
@@ -114,6 +114,7 @@ on("private-mode", () => {                                       // nothing of o
 });
 /** The next time Chat opens it is a new one. */
 /** Text from another program (harness/anywhere.py): it lies ready in a new chat, with what one mostly wants. */
+let tapes = [], taping = "";                                     // long recordings from the microphone that are not written down yet, and how long the one that runs is
 let goback = "";                                                // the chat whose answer belongs into another program
 export function bring(text) { if (!state.private) current = ""; files = [{ name: "Copied text", text, note: `${text.split(/\s+/).length} words`, brought: true }]; images = []; aimed = null; }
 const HOME_TONGUE = (() => { try { return new Intl.DisplayNames(["en"], { type: "language" }).of(navigator.language.split("-")[0]); } catch { return "English"; } })();
@@ -285,6 +286,7 @@ export function talkRoom() {
       if (turn !== reads) return;
       images.push(...got.images);
       if (got.file) files.push(got.file);
+      if (got.file) tapes = tapes.filter((t) => t !== chosen);
       if (got.images.length && !sees() && !view.eye) toast("None of your models can see pictures. Link one that can in Models.");
     } catch (error) { if (turn === reads) toast(error.message); }
     if (turn === reads) { doing = ""; draw(); }
@@ -324,7 +326,9 @@ export function talkRoom() {
   let typing;
   search.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(async () => { const words = search.value.trim(); try { found = words ? (await get("talk-search", { words })).found : null; } catch { found = null; } draw(); }, 200); });
   const toEnd = h("button", { class: "icon to-end", title: "To the end", "aria-label": "To the end", hidden: true, onclick: () => { list.scrollTop += past(); } }, icon("down2"));
-  const mic = recorder((words) => { input.value = draft = [input.value.trim(), words].filter(Boolean).join(" "); grow(); input.focus(); spoken = true; if (choice.send) send(); }, () => { if (speaking()) hush(); if (choice.when !== "never" && view.voices?.length) warm(); }, () => { if (!view.hears) getEars(); return !view.hears; });
+  const mic = recorder((words) => { input.value = draft = [input.value.trim(), words].filter(Boolean).join(" "); grow(); input.focus(); spoken = true; if (choice.send) send(); }, () => { if (speaking()) hush(); if (choice.when !== "never" && view.voices?.length) warm(); }, () => { if (!view.hears) getEars(); return !view.hears; },
+    { tick: (seconds) => { taping = seconds > 20 ? clock(seconds) : ""; draw(); }, done: (file) => { tapes.push(file); if (room.isConnected) { add(file); draw(); } } });
+  const saveTape = (tape) => { const link = h("a", { href: URL.createObjectURL(tape), download: tape.name }); link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 9000); };
   let goal = "end", shown = "", nodes = [], waits = [];
   vanish = (from, to) => Promise.all(nodes.slice(from, to).map(({ node }) => { const r = node.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && leave(node); }));
   // The chat never scrolls by itself while a model thinks or writes. It moves once when you open a chat (to its end) or send something (your message goes to the top, and the answer has room below it)
@@ -648,7 +652,7 @@ export function talkRoom() {
     }
     const seers = view.models.filter((m) => m.sees && m.ready && !m.only), eye = view.models.find((m) => m.key === view.eye), blind = images.length > 0 && !sees() && eye;
     const link = state.private || online() || !navigator.onLine ? "" : linkIn(input.value);
-    const addedNow = JSON.stringify([files.map((f) => [f.name, f.note]), images.length, images.at(-1)?.length, doing, blind && eye.key, aimed, asksFolder(), folderOf(asksFolder()), topicNow(), hostOf(link), opens === link]);
+    const addedNow = JSON.stringify([files.map((f) => [f.name, f.note]), images.length, images.at(-1)?.length, doing, blind && eye.key, aimed, asksFolder(), folderOf(asksFolder()), topicNow(), hostOf(link), opens === link, taping, !doing && tapes.map((t) => t.name)]);
     if (addedNow !== addedKey) {
       addedKey = addedNow;
       added.replaceChildren(...[...files.map((f, i) => h("span", { class: "pill" }, icon("file"), h("button", { class: "link clip", title: "See what the model reads", onclick: () => fileSheet(f) }, f.name), f.note && h("span", { class: "faint" }, f.note), h("button", { class: "icon quiet", "aria-label": `Remove ${f.name}`, onclick: () => { files.splice(i, 1); draw(); } }, icon("cross")))),
@@ -657,6 +661,8 @@ export function talkRoom() {
         asksFolder() && h("span", { class: "pill", title: folderOf(asksFolder()) ? folderWords(folderOf(asksFolder())) : "" }, icon("files"), h("span", { class: "clip" }, folderOf(asksFolder()) ? `${folderOf(asksFolder()).name}: ${folderWords(folderOf(asksFolder()))}` : "A folder that is not in the list any more"), h("button", { class: "icon quiet", "aria-label": "Do not ask the folder", onclick: () => { folder = ""; draw(); } }, icon("cross"))),
         hostOf(link) && h("button", { class: `pill ${opens === link ? "on" : ""}`, "aria-pressed": String(opens === link), title: "Curlicue opens this one page and shows it to the model. The website sees your internet address. No search service is asked", onclick: () => { opens = opens === link ? "" : link; draw(); input.focus(); } }, icon("globe"), h("span", { class: "clip" }, opens === link ? `Reads the page at ${hostOf(link)}` : `Read the page at ${hostOf(link)}`)),
         aimed && h("span", { class: "pill" }, icon("aim"), h("span", { class: "clip" }, `About: ${aimed.text || aimed.tag}`), h("button", { class: "icon quiet", "aria-label": "Not about this part", onclick: () => { aimed = null; draw(); } }, icon("cross"))),
+        taping && h("span", { class: "pill", title: "Up to four minutes, your words go into the box. After that it becomes a recording with the time of each part, for two hours at most" }, icon("mic"), h("span", {}, `${taping}. Press the microphone to end it`)),
+        ...(doing ? [] : tapes).map((tape) => h("span", { class: "pill" }, icon("mic"), h("button", { class: "link clip", title: tape.name, onclick: () => add(tape) }, "Write down the recording"), h("button", { class: "icon quiet", title: "Save the sound", "aria-label": "Save the sound", onclick: () => saveTape(tape) }, icon("save")), h("button", { class: "icon quiet", "aria-label": "Throw the recording away", onclick: () => { tapes = tapes.filter((t) => t !== tape); draw(); } }, icon("cross")))),
         doing && h("span", { class: "pill" }, h("span", { class: "clip reading" }, doing), h("button", { class: "icon quiet", "aria-label": "Stop reading the file", onclick: () => { reads++; doing = ""; draw(); } }, icon("cross"))),
         blind && h("div", { class: "row small muted blind" }, icon("eyeoff"), h("span", {}, "This model cannot see, so"), seers.length > 1 ? picker({ label: "Describes pictures", value: eye.key, options: seers, pick: async (key) => { if (await post("settings", { eyes: key })) open(); } }) : h("b", {}, eye.name), h("span", {}, "describes the picture first. That takes longer: both are loaded in turn."))].filter(Boolean));
     }
