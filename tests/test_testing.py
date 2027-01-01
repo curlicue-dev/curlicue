@@ -287,6 +287,15 @@ class ClearPage(SandboxTest):
                             ('<nav>Top</nav><button>Under the bar</button>', "nav { position: fixed; top: 0; left: 0; right: 0; height: 60px; background: #eee; }")):
             self.assertEqual(covered(body, style), [], body)
 
+    def test_a_function_that_does_not_exist_names_those_that_do(self):
+        from harness.engine import INVENTED
+        self.space.write("rules.js", "function valid(x) { return !Number.isInfinity(x); }\nfunction own(x) { return x.fly(); }\n")
+        code = "// load: rules.js\ntest('one', () => { assert(valid(3)); });\ntest('two', () => { own({}); });\ntest('three', () => { Math.sum(1, 2); });\n"
+        one, two, three = (t["error"] for t in run_page_tests(self.space, {"test_a.js": code}).tests)
+        self.assertRegex(one, r"^Number\.isInfinity is not a function\. There is no Number\.isInfinity in JavaScript\. There is .*Number\.isFinite.* \(rules\.js line 1\)")
+        self.assertNotIn("There is no", two)
+        self.assertEqual([bool(INVENTED.search(e)) for e in (one, two, three)], [True, False, False], "in the test itself it is the test that is wrong")
+
     def test_page_means_the_page_that_is_open(self):
         self.space.write("index.html", "<!DOCTYPE html><p id='a'>7</p><script>function start() {}</script>")
         code = "// page: index.html\ntest('one', () => { assertEqual(page.document.getElementById('a').textContent, '7'); });\ntest('two', async () => { const page = await reopen(); assertEqual(page.document.getElementById('a').textContent, '7'); });\n"

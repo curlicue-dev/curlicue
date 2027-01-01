@@ -21,6 +21,14 @@
   // MEASURED: an email field without novalidate cost 15 minutes. The browser stopped the form itself, the code never ran, and the text of the test before was still there.
   const watch = (page) => page.addEventListener("invalid", (e) => { const f = e.target; stopped.add(`${f.id ? "#" + f.id : f.name ? `[name=${f.name}]` : f.localName} ("${f.validationMessage}")`); }, true);
   const line = (error) => /([\w.-]+\.js):(\d+)/.exec((error && error.stack || "").replace(/framework\.js:\d+/g, ""));
+  // MEASURED: a small model called Number.isInfinity and wrote the same again three times. So the error says what there is instead.
+  const invented = (text) => {
+    const [, thing, name] = /^(?:window\.)?([A-Z]\w*|console|document|window|localStorage)\.(\w+) is not a function/.exec(text) || []; if (!thing || !browser.has(thing) && thing !== "window" || name in Object(window[thing])) return "";
+    const all = new Set(); for (let o = window[thing]; o && o !== Object.prototype && o !== Function.prototype; o = Object.getPrototypeOf(o)) for (const n of Object.getOwnPropertyNames(o)) try { if (typeof window[thing][n] === "function") all.add(n); } catch { /* cannot be read */ }
+    const pairs = (w) => new Set([...w.toLowerCase()].slice(1).map((c, i) => w[i].toLowerCase() + c)), mine = pairs(name), like = (n) => { const other = pairs(n); return [...mine].filter((p) => other.has(p)).length * 2 / (mine.size + other.size || 1); };
+    const near = [...all].map((n) => [like(n), n]).filter(([v]) => v > 0.3).sort((a, b) => b[0] - a[0]).slice(0, 4).map(([, n]) => `${thing}.${n}`);
+    return `. There is no ${thing}.${name} in JavaScript${near.length ? `. There is ${near.join(", ")}` : ""}`;
+  };
   const check = (good, message) => { if (good) right += 1; else if (wrong.length < 6) wrong.push(new Error(message())); };
   const CODES = { " ": "Space", Enter: "Enter", Escape: "Escape", ArrowUp: "ArrowUp", ArrowDown: "ArrowDown", ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight" };
   const NUMBERS = { " ": 32, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
@@ -97,7 +105,7 @@
         try {
           await Promise.race([Promise.resolve().then(run), new Promise((_, no) => { timer = setTimeout(() => no(new Error("took longer than 5 seconds")), 5000); })]);
         } catch (error) { wrong.push(error); } finally { clearTimeout(timer); }
-        const [first, ...more] = wrong.map((error) => { const at = line(error); return String(error && error.message || error) + (at ? ` (${at[1]} line ${at[2]})` : ""); });
+        const [first, ...more] = wrong.map((error) => { const at = line(error); const text = String(error && error.message || error); return text + invented(text) + (at ? ` (${at[1]} line ${at[2]})` : ""); });
         if (first === undefined) { this.results.push({ name, ok: true }); continue; }
         // MEASURED: "Required" was the message of the test before. Coder and judge looked for 15 minutes for the code that had written it.
         const old = [...new Set(wrong.map((e) => /got "([^"]{3,80})/.exec(String(e && e.message))?.[1]).filter((text) => text && before.includes(text)))];

@@ -60,7 +60,7 @@ Both ways download [llama.cpp](https://github.com/ggml-org/llama.cpp), which run
 
 ## First steps
 
-1. The first time, Curlicue looks at your graphics card and suggests a model that fits. Press **Download**.
+1. The first time, Curlicue looks at your graphics card and suggests a model that fits. Press **Set it up**. Do you have models from LM Studio or Ollama already? Most of them are offered too, and used where they are.
 2. While it loads, take the short tour.
 3. Press **Start chatting**.
 
@@ -93,9 +93,9 @@ These are tokens a second. A token is about three quarters of a word. Your compu
 
 | | |
 |---|---|
-| **Chat** | Keep chats that belong together in a topic, with instructions of its own. Attach pictures, PDFs, Office files or code. Drop in a recording of up to two hours, such as a meeting or a voice memo, and it is written down on your PC with times (English only for now). A document that is too long for your model is searched for what fits your question, or read part by part. Or choose a whole folder and ask about everything in it: each answer names its files. Talk, and be answered aloud. Edit any message, switch models halfway, search everything |
+| **Chat** | Keep chats that belong together in a topic, with instructions of its own. Let two models answer the same question, and read both side by side. Attach pictures, PDFs, Office files or code. Drop in a recording of up to two hours, such as a meeting or a voice memo, and it is written down on your PC with times (English only for now). A document that is too long for your model is searched for what fits your question, or read part by part. Or choose a whole folder and ask about everything in it: each answer names its files. Talk, and be answered aloud. Edit any message, switch models halfway, search everything |
 | **From any program** | Mark text anywhere, hold Ctrl and press C twice. It opens in Curlicue: explain it, fix the writing, make it shorter, write a reply. Off until you switch it on, and a single copy is never read |
-| **Tools in Chat** | Recipes you cook from, with timers. Quizzes, charts, maps, checklists, small apps, and Python that runs in a sandbox. Each one is a switch |
+| **Tools in Chat** | Recipes you cook from, with timers. Quizzes, charts, diagrams, maps, checklists, small apps, and Python that runs in a sandbox. Each one is a switch |
 | **Image** | Make pictures, change a picture or only a part of it, and make short videos |
 | **Other** | Music from a description, with your own words to sing if you like, and 3D models from a picture |
 | **Agent** | Describe a program. It asks what it needs to know, shows a plan, writes tests, and codes until they pass. Everything can be undone, and **Run** tries the result right there |
