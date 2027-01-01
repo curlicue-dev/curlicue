@@ -111,8 +111,9 @@ class ControlCentre(LocalSite):
             room.wanted_eye = lambda: store.settings().get("eyes", "")
             room.others = [r for r in self.rooms if r is not room]
         engine.real_models.make_room = lambda: [room.release() for room in self.rooms]
-        self.running = Running(self)
+        self.running, self.dropped = Running(self), None         # dropped: what was just taken out of a line, to put it back
         self.tryout = Tryout(store.broadcast, engine, lambda: self.address)
+        engine.free = lambda: not (any(room.working and not getattr(room, "gives_way", False) for room in self.rooms) or self.tryout.now["state"] == "on")
         self.strata = StrataStore(store.broadcast, lambda: self._occupied() or bool(engine.real_models.key))
         self.engines = EngineStore(store.broadcast)
         self.ears = EarStore(store.broadcast)
@@ -593,11 +594,29 @@ class Handler(LocalHandler):
             self._send(404, b"not found", "text/plain")
 
     def get_easel(self, _):
-        return self.server.easel.view()
+        return {**self.server.easel.view(), "hears": voice.ready()}
 
     def post_easel_make(self, d):
-        self.server.easel.make(d["prompt"], d.get("model", ""), d.get("shape", "square"), d.get("count", 1), d.get("seed"), d.get("size", "small"),
+        return self.server.easel.make(d["prompt"], d.get("model", ""), d.get("shape", "square"), d.get("count", 1), d.get("seed"), d.get("size", "small"), wait=bool(d.get("wait")),
             start=d.get("start", ""), mask=d.get("mask", ""), strength=d.get("strength"), seconds=d.get("seconds", 0), makes=d.get("makes", ""))
+
+    def post_unqueue(self, d):
+        """Takes something out of the line, whatever it is. The last one can be put back."""
+        key, shop = str(d["key"]).removeprefix("wait "), self.server.shop
+        if key in [shop._id(i) for i in shop.waiting]:
+            shop.drop(key)
+            return {"back": False}
+        for line in (self.server.talk, self.server.easel, self.server.engine):
+            if gone := line.unqueue(key):
+                self.server.dropped = (key, line, gone)
+                return {"back": True}
+        raise CommandError("It has begun already, or it is gone.")
+
+    def post_requeue(self, d):
+        dropped, self.server.dropped = self.server.dropped, None
+        if not dropped or dropped[0] != str(d["key"]).removeprefix("wait "):
+            raise CommandError("It can not be put back any more.")
+        dropped[1].requeue(*dropped[2])
 
     def post_easel_improve(self, d):
         self.server.easel.improve(d["prompt"], d.get("mode", "draw"), d.get("model", ""), d.get("painter", ""), d.get("photo", ""), d.get("marked", ""))
@@ -721,6 +740,8 @@ class Handler(LocalHandler):
     def post_start(self, d):
         if config.NO_MODELS:
             raise CommandError(config.LINK_ONE)
+        if d.get("wait") and self.server.engine.busy():
+            return {"queued": self.server.engine.line_up(d["request"], d.get("folder", ""), d.get("persistence"), d.get("environment", ""), d.get("models"))}
         self.server.tryout.stop()
         return {"job": self.server.engine.submit(d["request"], d.get("folder", ""), d.get("persistence"), d.get("environment", ""), models=d.get("models"))}
 

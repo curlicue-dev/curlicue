@@ -9,6 +9,7 @@ from harness.files import CommandError
 from harness.models import LowMemory, ModelError, ModelManager, Stopped
 
 AGENT_BUSY = ("understanding", "planning", "working", "finishing")
+TURN = threading.RLock()                                         # only one of those that wait may begin at a time. Taken before the lock of a room, never after it
 
 
 class QuietModels(ModelManager):
@@ -59,6 +60,7 @@ class Room:
         self.stop, self.lock, self.thread = threading.Event(), threading.RLock(), None
         self.taken = None                                        # messages that were just deleted, for Undo: (chat, all as they were, how it was left)
         self.how = ""                                            # how the last work ended: ready, stopped or failed
+        self.queue, self.runner, self.closing = [], None, False  # what waits for its turn: {"key", "since", ...}
         self.short = None                                        # the work that ran out of memory, to do it again when there is room: (work, details)
 
     def _show(self, **data):
@@ -74,9 +76,12 @@ class Room:
                 self._show(part=part, text=data["text"])
         elif kind == "speed" and data.get("done") and self.entries and data["speed"]:
             self.entries[-1]["speed"] = data["speed"]
+        elif kind == "model" and data["state"] == "finishing":
+            self.status, self.meter = "Finishing", {"phase": "finishing", "step": data["steps"], "steps": data["steps"], **({"left": data["left"]} if "left" in data else {})}
+            self._show(status=self.status, meter=self.meter)
         elif kind == "model" and data["state"] in ("loading", "drawing"):
             self.status = f"Drawing, step {data['step']} of {data['steps']}" if data["state"] == "drawing" else "Loading the model"
-            self.meter = ({"phase": "drawing", "step": data["step"], "steps": data["steps"]} if data["state"] == "drawing"
+            self.meter = ({"phase": "drawing", "step": data["step"], "steps": data["steps"], **({"after": data["after"]} if "after" in data else {})} if data["state"] == "drawing"
                           else {"phase": "loading", "part": round(data.get("progress") or 0, 2), **({"left": data["left"]} if "left" in data else {})})
             self._show(status=self.status, meter=self.meter)
 
@@ -88,6 +93,48 @@ class Room:
             room.step_aside()
         if self.working or any(room.working for room in self.others):
             raise CommandError("A model is still busy. Press Stop first.")
+
+    # ------------------------------------------------------------ waiting for a turn
+    def _line_up(self, item, at=None):
+        """Call this with the lock held."""
+        item.setdefault("since", time.time())
+        self.queue.insert(len(self.queue) if at is None else at, item)
+        if not self.runner or not self.runner.is_alive():
+            self.runner = threading.Thread(target=self._serve_queue, daemon=True)
+            self.runner.start()
+
+    def _serve_queue(self):
+        """Starts the next one as soon as the model is free: also after the work of another room, or a job of the agent."""
+        while True:
+            with TURN, self.lock:
+                if not self.queue or self.closing:
+                    self.runner = None
+                    return
+                if not any(q["since"] < self.queue[0]["since"] for room in self.others for q in list(room.queue)):
+                    try:
+                        self.check_free()
+                    except CommandError:
+                        pass
+                    else:
+                        self._serve(self.queue.pop(0))
+            time.sleep(0.2)
+
+    def _serve(self, item):
+        """Begins with one that waited. Called with the lock held."""
+        raise NotImplementedError
+
+    def unqueue(self, key):
+        """Takes one out of the line. Answers (where it stood, what it was), or None."""
+        with self.lock:
+            at = next((i for i, q in enumerate(self.queue) if q["key"] == key), None)
+            gone = None if at is None else (at, self.queue.pop(at))
+        self._show(changed=True)
+        return gone
+
+    def requeue(self, at, item):
+        with self.lock:
+            self._line_up(item, min(at, len(self.queue)))
+        self._show(changed=True)
 
     def _begin(self, work, *details):
         """Call this with the lock held, after adding the user's words and an empty answer to entries."""

@@ -140,6 +140,45 @@ class OtherModels(EngineTest):
             self.engine.set_models({"coder": "gone"})
 
 
+class Line(EngineTest):
+    def until(self, true, seconds=20):
+        end = time.monotonic() + seconds
+        while not true():
+            self.assertLess(time.monotonic(), end, "It took too long.")
+            time.sleep(0.05)
+
+    def test_jobs_wait_for_their_turn(self):
+        self.begin({"plan": {"steps": [PY_STEP]}})
+        engine, now = self.engine, lambda: (self.engine.current() or {}).get("request")
+        self.assertFalse(engine.busy())
+        self.submit("zz first job")
+        self.wait("approval")
+        self.assertTrue(engine.busy())
+        second, third, fourth = (engine.line_up(f"zz {n} job") for n in ("second", "third", "fourth"))
+        gone = engine.unqueue(third)
+        self.assertEqual((gone[0], engine.unqueue(third)), (1, None))
+        back = engine.unqueue(second)
+        engine.requeue(*back)
+        self.assertEqual([q["request"] for q in Engine(Store(self.temp / "t.db"), FakeModels()).waiting], ["zz second job", "zz fourth job"])      # closing the app does not lose them
+        time.sleep(1.5)
+        self.assertEqual(now(), "zz first job")                  # it asks something, so it is still open
+        engine.free = lambda: False                              # a picture is being made
+        engine.close_job()
+        time.sleep(1.5)
+        self.assertIsNone(now())
+        engine.free = lambda: True
+        self.until(lambda: now() == "zz second job")
+        self.folders.append(Path(engine.current()["folder"]))
+        self.wait("approval")
+        engine.store.update_job(engine.job_id, state="finished", finished=time.time())
+        engine._poke()
+        self.until(lambda: now() == "zz fourth job")
+        self.folders.append(Path(engine.current()["folder"]))
+        self.assertEqual(engine.waiting, [])
+        with self.assertRaises(CommandError):
+            engine.line_up("  ")
+
+
 class SnakeJob(EngineTest):
     def test_snake_from_request_to_report(self):
         self.begin()

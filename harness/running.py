@@ -18,7 +18,7 @@ def _called(repo):
 
 def _part(meter):
     """How far it is, from 0 to 1. None: nobody knows."""
-    if meter.get("phase") == "drawing" and meter.get("steps"):
+    if meter.get("phase") in ("drawing", "finishing") and meter.get("steps"):
         return round(meter["step"] / meter["steps"], 3)
     return round(meter["part"], 3) if meter.get("part") else None
 
@@ -37,10 +37,11 @@ class Running:
         with talk.lock:
             if talk.working and talk.open:
                 add(f"talk {talk.open['id']}", "chat", _short(talk.open["title"], "Chat"), talk.status, chat=talk.open["id"])
-            waiting = [(q["key"], q["id"], q["text"] or "A picture") for q in talk.queue]
+            waiting = [("chat", q["key"], q["text"] or "A picture", {"chat": q["id"]}) for q in talk.queue]
+        waiting += [("image", q["key"], q["prompt"], {}) for q in list(c.easel.queue)] + [("agent", q["key"], q["request"], {}) for q in list(c.engine.waiting)]
         if c.easel.working:
             now, many = c.easel.now, c.easel.now.get("count", 1)
-            step = _part(c.easel.meter) if c.easel.meter.get("phase") == "drawing" else 0
+            step = _part(c.easel.meter) if c.easel.meter.get("phase") in ("drawing", "finishing") else 0
             add("easel", "image", "Better words for a picture" if now.get("improving") else _short(now.get("prompt"), "A picture"), f"{c.easel.status} ({now.get('number', 1)} of {many})" if many > 1 else c.easel.status,
                 None if now.get("improving") else round((now.get("number", 1) - 1 + (step or 0)) / many, 3))
         if c.private.working:                                    # its words are nobody's business here
@@ -63,10 +64,10 @@ class Running:
         if job and job["state"] in AGENT_BUSY:
             steps = [s for s in c.store.steps(job["id"]) if s.get("state") != "draft"]
             add(f"job {job['id']}", "agent", _short(job["title"], "A project"), "Working", round(sum(s["state"] in ("passed", "failed", "skipped") for s in steps) / len(steps), 3) if steps else None)
-        for key, chat, text in waiting:
-            add(f"wait {key}", "chat", _short(text), "Waits for its turn", state="queued", chat=chat)
+        for key, to, text, more in ((key, to, text, more) for to, key, text, more in waiting):
+            add(f"wait {key}", to, _short(text), "Waits for its turn", state="queued", **more)
         for item in list(c.shop.waiting):
-            add(f"wait {item['repo']} {item['files'][0]}", "models", _short(item.get("title") or _called(item["repo"])), "Waits for its turn", state="queued")
+            add(f"wait {c.shop._id(item)}", "models", _short(item.get("title") or _called(item["repo"])), "Waits for its turn", state="queued")
         return rows
 
     def _ended(self, row):
@@ -80,7 +81,7 @@ class Running:
         if kind == "engine":
             return "failed" if c.coder.problem else "ready"
         if kind == "job":
-            state = (c.engine.current() or {}).get("state", "finished")
+            state = (c.store.job(row["key"].split()[1]) or {}).get("state", "finished")      # by its name: the next one may have begun already
             return {"finished": "ready", "failed": "failed", "waiting": "asks", "asking": "asks", "approval": "asks"}.get(state)
         if kind == "shop" and c.workshop.gives_way:
             return None                                          # only one step of the finder, which tells the end itself

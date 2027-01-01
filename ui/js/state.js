@@ -2,7 +2,7 @@
 import { toast } from "./util.js";
 
 export const state = {
-  token: "", job: null, jobs: [], steps: [], events: [], queue: [], settings: {}, models: {}, latest: {}, gauges: null, speeds: [],
+  token: "", planning: false, job: null, jobs: [], steps: [], events: [], queue: [], settings: {}, models: {}, latest: {}, gauges: null, speeds: [],
   stream: { thinking: "", reply: "" }, tab: "map", picked: null, scrub: null, online: true, environments: [], projectsFolder: "",
   private: false, holds: false,                                  // private mode, and whether something is in it
 };
@@ -100,7 +100,7 @@ function receive(message) {
   } else if (kind === "settings") { state.settings = message.settings; document.documentElement.dataset.theme = state.settings.theme; tell("settings");
   } else if (kind === "current") { load();
   } else if (kind === "pausing") { tell("pausing");
-  } else if (["private", "talk", "easel", "shop", "finder", "engines", "ears", "mouth", "strata", "low-memory", "code", "run", "anywhere"].includes(kind)) { tell(kind, message);
+  } else if (["private", "talk", "easel", "shop", "finder", "engines", "ears", "mouth", "strata", "low-memory", "code", "run", "anywhere", "jobs-waiting"].includes(kind)) { if (kind === "jobs-waiting" && message.problem) toast(message.problem); tell(kind, message);
   } else if (kind === "download") { tell("download", message);
   } else if (kind === "update") { state.update = message; tell("update");
   } else if (kind === "phone") { const { type, ...now } = message; state.phone = now; tell("phone"); } else if (kind === "sync") { state.sync = { ...state.sync, ...message, ...(message.state === "off" ? { address: "" } : {}) }; tell("sync"); if (message.changed) { tell("talk", { changed: true }); tell("easel", { changed: true }); } }

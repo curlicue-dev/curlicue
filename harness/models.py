@@ -584,11 +584,20 @@ class ModelManager:
             started, job = time.monotonic(), Job()
             self.job, self.name, lines = job, kind.name, []
             totals = rounds(kind, start, strength)
+            # After the last step the picture is still to be made of it. MEASURED: seconds for a picture, minutes for a video, and without a word from the program
+            what = f"{kind.key} {width}x{height}x{seconds or 0}{' gentle' if gentle else ''}"
+            after, ended, turns = None if getattr(self, "private", False) else speeds.finishing(what), None, 2 if "--high-noise-steps" in kind.flags else 1
             self.process = job.popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                      creationflags=NO_WINDOW, **({"env": {**os.environ, "GGML_VK_MAX_NODES_PER_SUBMIT": "1"}} if gentle else {}))
             try:
+                def finish(steps):
+                    nonlocal ended
+                    ended = time.monotonic()
+                    self.on_event("model", {"state": "finishing", "model": kind.key, "step": steps, "steps": steps, "seconds": round(ended - started), **({"left": after} if after else {})})
+
                 def read():
-                    buffer = b""
+                    nonlocal turns
+                    buffer, most = b"", kind.steps
                     while data := self.process.stdout.read1(4096):
                         buffer += data
                         *done, buffer = re.split(rb"[\r\n]+", buffer)
@@ -596,9 +605,17 @@ class ModelManager:
                             line = raw.decode("utf-8", "replace").strip()
                             lines.append(line)
                             step = re.search(r"(\d+)/(\d+)\s*-", line)
+                            if ended:                            # its own bars for putting it together are no steps
+                                continue
                             if step and int(step[2]) in totals:
-                                self.on_event("model", {"state": "drawing", "model": kind.key, "step": int(step[1]),
-                                                        "steps": int(step[2]), "seconds": round(time.monotonic() - started)})
+                                at, most = int(step[1]), int(step[2])
+                                self.on_event("model", {"state": "drawing", "model": kind.key, "step": at, "steps": most, "seconds": round(time.monotonic() - started), **({"after": after} if after else {})})
+                                if at == most:
+                                    turns -= 2 if most > kind.steps else 1      # some count both kinds of step in one go
+                                    if turns <= 0:
+                                        finish(most)
+                            elif DECODES.search(line):
+                                finish(most)
                 reader = threading.Thread(target=read, daemon=True)
                 reader.start()
                 while self.process.poll() is None:
@@ -616,6 +633,8 @@ class ModelManager:
                     if NO_ROOM.search("\n".join(problems)):
                         raise LowMemory(f"There was too little memory for the {what}. Close other apps, then try again.", kind.name, *((0, "VRAM") if monitor.own_card() else (kind.needs_free_mb,)))
                     raise ModelError(f"The {what} could not be made. Try a smaller size, or another model.", " ".join(problems[-3:] or lines[-3:]))
+                if ended and not getattr(self, "private", False):
+                    speeds.note_finishing(what, time.monotonic() - ended)
             finally:
                 job.kill()
                 self.process.wait()
@@ -631,6 +650,7 @@ class CardLost(ModelError):
     """Windows or the driver reset the graphics card in the middle of the work."""
 
 
+DECODES = re.compile(r"\bdecoding \d+ (?:video )?latent", re.I)
 CARD_LOST = re.compile(r"device.?lost|waitSemaphores", re.I)
 
 

@@ -47,6 +47,12 @@ class PrivateRoom(Room):
             return {"pictures": [dict(p) for p in self.pictures], "working": self.working and self.drawing, "status": self.status, "meter": self.meter, "now": dict(self.now), "problem": self.problem, "trouble": self.trouble, "better": self.better, "letters": LETTERS, "writers": writers(), "models": painters(), "sizes": SIZES, "video_sizes": VIDEO_SIZES,
                     "holds": bool(self.entries or self.pictures)}
 
+    def check_free(self):
+        """What was begun outside goes on to its end: nothing of it gives way to a private question."""
+        if any(room.working for room in self.others):
+            raise CommandError("Something from outside private mode is still running, and it is not cut off for this. Wait until it is ready, or leave private mode and stop it there.")
+        super().check_free()
+
     # ------------------------------------------------------------ talking
     def _choice(self, model):
         choice = next((c for c in self.choices() if c["key"] == model), None)

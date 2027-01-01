@@ -387,7 +387,7 @@ class Talking(unittest.TestCase):
         self.assertEqual({t["state"] for t in self.room.list()}, {""})
 
     def test_a_message_also_waits_for_the_other_sections(self):
-        busy = mock.Mock(working=True)
+        busy = mock.Mock(working=True, queue=[])
         self.room.others = [busy]
         name = self.room.send("After the picture", "big")["id"]
         time.sleep(0.5)

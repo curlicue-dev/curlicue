@@ -9,6 +9,7 @@
 .slot { flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line-soft); padding-top: 14px; } .slot > * { flex: 1; min-height: 0; }
 /* What runs now, in every section */
 .running { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--line-soft); padding-top: 4px; } .running[hidden] { display: none; } .running-list { display: flex; flex-direction: column; gap: 2px; max-height: 30vh; overflow-y: auto; } .running-list > * { flex: none; } .running-list > p { padding: 0 11px; }
+.running-one { display: flex; align-items: center; } .running-one > .running-row { flex: 1; } .unqueue { flex: none; width: 30px; height: 30px; padding: 6px; color: var(--ink-3); } .unqueue:hover { color: var(--ink); } .in-line { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; } .in-line[hidden] { display: none; } .in-line > .row { padding-left: 11px; }
 .running-row { display: flex; align-items: flex-start; gap: 9px; } .running-row > .live-dot { margin-top: 6px; } .running-row .grow { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; } .running-row .faint { font-size: 12px; } .running-row .bar { height: 3px; margin-top: 3px; background: var(--line); } .running-row .bar[hidden] { display: none; }
 .slot-list { overflow-y: auto; display: flex; flex-direction: column; gap: 2px; } .slot-list > * { flex: none; } .slot-list > p { padding: 0 11px; }
 .slot-title { font: 600 12px/1.4 var(--sans); letter-spacing: 0; color: var(--ink-3); padding: 12px 11px 5px; }

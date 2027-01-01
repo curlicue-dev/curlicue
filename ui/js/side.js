@@ -24,7 +24,7 @@ function stage() {
     const name = m.model && state.models[m.model]?.name;
     const rows = [];
     if (m.state === "loading") rows.push(modelTag(m.model, name, "stage-name"), h("div", { class: "muted small" }, m.progress ? `Loading, ${Math.round(m.progress * 100)}%${m.left ? `, about ${Math.ceil(m.left)} s left` : ""}` : "Waiting for free memory"), h("div", { class: "bar", vars: { "--part": m.progress || 0.02 } }, h("i")));
-    else if (m.state === "drawing") rows.push(modelTag(m.model, name, "stage-name"), h("div", { class: "muted small" }, `Drawing, step ${m.step} of ${m.steps}, ${m.seconds} s`), h("div", { class: "bar", vars: { "--part": m.step / m.steps } }, h("i")));
+    else if (m.state === "finishing") rows.push(modelTag(m.model, name, "stage-name"), h("div", { class: "muted small" }, "All steps done, putting it together")); else if (m.state === "drawing") rows.push(modelTag(m.model, name, "stage-name"), h("div", { class: "muted small" }, `Drawing, step ${m.step} of ${m.steps}, ${m.seconds} s`), h("div", { class: "bar", vars: { "--part": m.step / m.steps } }, h("i")));
     else if (m.state === "ready") {
       rows.push(modelTag(m.model, name, "stage-name"), h("div", { class: "muted small" }, busy && work ? (work.model === m.model ? `Now ${ROLE[work.role] || work.role}` : "Changing model") : "Loaded, doing nothing"));
       if (speed?.context) rows.push(h("div", { class: "gauge" }, h("div", { class: "top" }, h("span", { class: "muted" }, "Context used"), h("span", { class: "num" }, `${speed.context_used.toLocaleString()} of ${speed.context.toLocaleString()}`)), h("div", { class: "bar", vars: { "--part": Math.min(1, speed.context_used / speed.context) } }, h("i"))));

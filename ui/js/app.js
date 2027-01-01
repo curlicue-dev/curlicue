@@ -52,7 +52,7 @@ async function came() { const got = await post("anywhere", {}, true); if (got?.t
 on("anywhere", came);
 
 // ---------------------------------------------------------------- the sidebar
-const studio = () => section === "agent" && Boolean(state.job) && !otherSide();
+const studio = () => section === "agent" && Boolean(state.job) && !state.planning && !otherSide();      // planning: the start page for a job that waits, while another one is open
 const remember = (key, value) => { try { localStorage.setItem(key, value); } catch { /* it is only a habit */ } }, recall = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
 // The studio has columns of its own, so the sidebar starts out narrow there. Both choices are remembered
 const slim = () => (recall(studio() ? "slim-studio" : "slim") ?? (studio() ? "1" : "0")) === "1";
@@ -202,7 +202,7 @@ function drawMain() {
     return main.replaceChildren(page);
   }
   slot.replaceChildren(jobsSide(closeJob));
-  if (!state.job) return main.replaceChildren(home());
+  if (!state.job || state.planning) return main.replaceChildren(home());
   tabBar = h("div", { class: "tabs", role: "tablist" }, shownTabs().map((name) => [name, TABS[name]]).map(([name, [label]]) => h("button", { role: "tab", "data-tab": name, onclick: () => showTab(name) }, label)));
   view = h("div", { class: "view" });
   bannerSpot = h("div");
@@ -221,6 +221,7 @@ on("settings reload", () => { const now = simple(); if (viewed === undefined || 
 const refreshToy = onFrame(() => drawToy()), refreshTop = onFrame(() => { drawNav(); drawTop(); }), refreshTab = onFrame(() => current?.()), refreshAbout = onFrame(() => { if (!about.querySelector(":active")) drawAbout(); });      // not between pressing a bar and letting go: the press would be lost
 /** To a piece of work that the sidebar shows. */
 function visit({ to, chat, private: hidden }) {
+  if (to === "agent") state.planning = false;
   if (to in OTHER || to === "agent") remember("agent-side", to === "agent" ? "" : to);
   if (to === "chat" && chat && !hidden) return section === "chat" ? tell("chat-open", chat) : (go("chat"), tell("chat-open", chat));
   if (to === "computer" && chat) openComputer(chat);
@@ -228,6 +229,7 @@ function visit({ to, chat, private: hidden }) {
   go(to in OTHER ? "agent" : to);
 }
 follow(() => otherSide() || section, visit);
+running.addEventListener("click", (event) => { if (event.target === running && slim()) fold(); });      // the number in the narrow sidebar
 let opened = false;
 // A change of the job must not tear down a chat that is being written, so the other sections stay as they are
 on("reload", () => { if (state.latest.anywhere) came(); pausing = false; drawNav(); drawTop(); if (section === "agent" || !opened) drawMain(); opened = true; });
@@ -238,6 +240,7 @@ window.addEventListener("resize", refreshAbout);
 on("pausing", () => { pausing = true; refreshTop(); });
 on("steps event queue", refreshTab);
 on("steps", refreshToy);
+on("planning", () => { if (section === "agent") drawAll(); });
 on("show-tab", (name) => studio() && showTab(name));
 on("private-mode", () => { if (["chat", "image"].includes(section)) drawMain(); });
 

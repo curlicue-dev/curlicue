@@ -5,6 +5,7 @@ import json
 import os
 import random
 import re
+import secrets
 import tempfile
 import time
 from pathlib import Path
@@ -39,6 +40,7 @@ def painters():
     return [{"key": k, "name": p.name, "about": p.about, "ready": p.ready(), "makes": p.makes, "edit": p.edit, "strength": p.strength, "begins": p.begins, "seconds": list(p.seconds)} for k, p in config.PICTURE_MODELS.items()]
 
 
+WAITING = 30                                                     # a picture to begin with is held in memory meanwhile
 LETTERS, TO_IMPROVE = 2000, 12_000                                # about 500 tokens. A longer text can be made shorter by a text model first
 
 
@@ -236,7 +238,7 @@ class ImageRoom(Room):
         self.trouble, self.now, self.problem, self.better = {}, {}, "", None       # better: the last improved description, {"text", "of"}
 
     def _from_model(self, kind, data):
-        if kind == "model" and data["state"] in ("loading", "drawing"):
+        if kind == "model" and data["state"] in ("loading", "drawing", "finishing"):
             self.now.update(step=data.get("step", 0), steps=data.get("steps", 0))
         super()._from_model(kind, data)
 
@@ -253,18 +255,40 @@ class ImageRoom(Room):
 
     def view(self):
         with self.lock:
-            return {"pictures": self.pictures(), "working": self.working, "status": self.status, "meter": self.meter, "now": dict(self.now), "problem": self.problem, "trouble": self.trouble, "better": self.better, "letters": LETTERS, "writers": writers(), "folder": str(config.PICTURES_DIR), "models": painters(), "sizes": SIZES, "video_sizes": VIDEO_SIZES}
+            return {"pictures": self.pictures(), "queued": [{"key": q["key"], "prompt": q["prompt"], "count": q["count"], "video": q["kind"].makes == "video"} for q in self.queue], "working": self.working, "status": self.status, "meter": self.meter, "now": dict(self.now), "problem": self.problem, "trouble": self.trouble, "better": self.better, "letters": LETTERS, "writers": writers(), "folder": str(config.PICTURES_DIR), "models": painters(), "sizes": SIZES, "video_sizes": VIDEO_SIZES}
 
-    def make(self, prompt, model="", shape="square", count=1, seed=None, size="small", **more):
+    def make(self, prompt, model="", shape="square", count=1, seed=None, size="small", wait=False, **more):
+        """wait: when something else is running, it begins after that. Answers {"queued": key} then."""
         prompt, model, count = check_picture(prompt, model, shape, size, count)
         kind = config.PICTURE_MODELS[model]
-        more = check_more(kind, **more)
-        seed = random.randrange(2**31) if seed is None else int(seed) % 2**31
+        item = {"key": secrets.token_hex(6), "prompt": prompt, "kind": kind, "shape": shape, "size": size, "count": count,
+                "seed": random.randrange(2**31) if seed is None else int(seed) % 2**31, "more": check_more(kind, **more)}
         with self.lock:
-            self.check_free()
-            self.problem, self.now = "", {"prompt": prompt, "shape": shape, "size": size, "count": count, "number": 1, "begun": time.time(), "started": time.time(), "step": 0, "steps": kind.steps}
-            self._begin(self._draw, prompt, kind, shape, size, count, seed, more)
+            try:
+                if self.queue:
+                    raise CommandError("A model is still busy. Press Stop first.")
+                self.check_free()
+            except CommandError:
+                if not wait:
+                    raise
+                if len(self.queue) >= WAITING:
+                    raise CommandError(f"{WAITING} are waiting already. Take one out, or wait for the next.") from None
+                self._line_up(item)
+            else:
+                item["key"], self.problem = "", ""
+                self._serve(item)
         self._show(changed=True)
+        return {"queued": item["key"]}
+
+    def _serve(self, item):
+        """What the one before could not do stays to be read, so the problem is not wiped here."""
+        kind = item["kind"]
+        if not kind.ready():
+            self.problem, self.trouble = f"{kind.name} is not here any more, so this was not made: {item['prompt'][:80]}", {}
+            return self._show(changed=True)
+        self.now = {"prompt": item["prompt"], "shape": item["shape"], "size": item["size"], "count": item["count"], "number": 1, "begun": time.time(), "started": time.time(), "step": 0, "steps": kind.steps}
+        self._begin(self._draw, item["prompt"], kind, item["shape"], item["size"], item["count"], item["seed"], item["more"])
+        return None
 
     def improve(self, prompt, mode="draw", model="", painter="", photo="", marked=""):
         """Lets a model write a better description. To change a picture it looks at that picture, and at a marked one that shows which part may change. The window puts the answer in place of the old words."""
@@ -346,5 +370,6 @@ class ImageRoom(Room):
         return found
 
     def close(self):
+        self.closing = True
         self.stop.set()
         self._join()

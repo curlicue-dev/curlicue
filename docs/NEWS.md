@@ -2,6 +2,22 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.47.0
+
+Nothing has to wait for you any more: what you ask for while something runs, stands in line.
+
+### New
+
+- **A line for pictures, videos and jobs.** While something runs, Enter puts the next one in line, in Image and in Agent. Stop stays where it was. What waits is on the left, with a cross to take it out and Undo to put it back. Jobs of the Agent are still in line after you close Curlicue.
+- **Talk instead of typing in Image.** The microphone is there for pictures and videos too.
+- **Videos on your phone.** With a video model on your PC you can make them from the phone, begin one with a photo, watch them there and save them. Pictures and videos can wait in line from the phone as well.
+
+### Better
+
+- **Private mode lets everything else finish.** What was running when you went in is not cut off. A private question waits until it is done.
+- **The end of a video is no "1 s left" any more.** After the last step the video is still put together, and that can take minutes. Curlicue now says so, measures it, and tells you how long it takes from the second time on.
+- **The phone keeps what you are typing** when the PC starts something else.
+
 ## 1.46.0
 
 Python environments work again, and a job can change its models while it runs.

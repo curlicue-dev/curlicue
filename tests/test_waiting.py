@@ -285,6 +285,16 @@ class Waiting(unittest.TestCase):
         self.assertEqual(list(dict.fromkeys(words for _, words, *_ in seen)), [f"{n} of 4 done" for n in range(4)])
         self.assertFalse(any(hidden for *_, hidden in seen))
 
+    def test_the_end_of_a_video_is_no_second(self):
+        """After the last step nothing counts any more, and that can take minutes."""
+        found = json.loads(self.js("""(async () => { const { waiting } = await import('/js/waiting.js'); const w = waiting({}), pause = (ms) => new Promise((r) => setTimeout(r, ms)), out = []; document.body.append(w.node);
+          const left = () => w.node.querySelector('.wait-side .num').textContent, tell = async (meter, run = 'a run') => { w.update(run, { title: 'x', ...meter }); await pause(700); out.push(left()); };
+          w.update('a run', { phase: 'drawing', step: 1, steps: 2 }); await pause(400); await tell({ phase: 'drawing', step: 2, steps: 3 }); await tell({ phase: 'finishing', step: 3, steps: 3 }); await tell({ phase: 'finishing', step: 3, steps: 3, left: 240 });
+          w.update('another', { phase: 'drawing', step: 1, steps: 3, after: 300, title: 'x' }); await pause(400); await tell({ phase: 'drawing', step: 2, steps: 3, after: 300 }, 'another'); w.node.remove(); return JSON.stringify(out); })()"""))
+        self.assertRegex(found[0], r"^about \d+ s for the steps$")
+        self.assertRegex(found[1], r"^\d s so far$")
+        self.assertEqual(found[2:], ["about 4 min left", "about 5 min left"])
+
     # ------------------------------------------------------------ gradual changes
     def slowly(self):
         """In slow motion: a busy computer leaves out pictures, and could miss a short change as a whole."""

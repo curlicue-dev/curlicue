@@ -20,7 +20,8 @@ import time
 import config
 from collections import deque
 
-from harness import connectors, documents, extras, lock, maps, monitor, phone_pin, push, shrink, wire
+from harness import connectors, documents, extras, lock, maps, monitor, phone_pin, push, shrink, webm, wire
+from harness.easel import size_of
 from harness.files import CommandError
 from harness.room import pictures_of
 
@@ -30,7 +31,7 @@ MOST_PHONES = 20                        # each has a line of its own to the serv
 KNOCK = 40                              # a page that waits says hello at least every 15 seconds. This long without one, and it has gone
 DOOR, CODE, MOVE = 150, 600, 120        # seconds: how long the code is good after the window asked for it last, how old one code gets, and how long a phone has to take its own key
 REST = 300                              # seconds that a page may be away before the PIN is asked for again
-OFTEN = {"send": (40, 600), "again": (40, 600), "make": (40, 600), "run": (40, 600), "find": (40, 600)}      # how many of these one phone may ask for in how many seconds
+OFTEN = {"send": (40, 600), "again": (40, 600), "make": (40, 600), "film": (400, 600), "run": (40, 600), "find": (40, 600)}      # how many of these one phone may ask for in how many seconds
 LONGEST = 700_000                       # letters of one message. Longer chats go without their beginning
 WAITS = (2, 4, 8, 15, 30, 60)
 MOST_TEXT = 40_000
@@ -38,6 +39,7 @@ MOST_PIECE = 700_000                    # bytes of a piece of a map: written as 
 MOST_AT_ONCE, MOST_WAITING = 8, 120     # what takes longer, such as pieces of a map: how many at the same time, and how many may stand in line
 MOST_TIMERS, LONGEST_TIMER = 20, 24 * 3600
 MOST_FILES = 900_000                    # bytes of all files of one message, for the same reason
+MOST_FILM = 80_000_000                  # bytes of a video that goes to a phone
 MOST_PICTURE = 900_000                  # letters of all pictures of one message: the server passes on a million bytes at most. The phone makes them smaller first
 
 
@@ -177,7 +179,7 @@ class Line:
 
 
 class Phone:
-    ACTIONS = ("hello", "open", "send", "again", "stop", "look", "pictures", "make", "halt", "see", "away", "back", "notify",
+    ACTIONS = ("hello", "open", "send", "again", "stop", "look", "pictures", "make", "halt", "unqueue", "see", "film", "away", "back", "notify",
                "run", "type", "find", "piece", "timer", "pin", "change", "face", "proof")
 
     def __init__(self, talk, tell=lambda message: None, server=None, file=None, easel=None, work=lambda: []):
@@ -748,12 +750,15 @@ class Phone:
     def _painters(self):
         return [{"key": k, "name": p.name} for k, p in config.PICTURE_MODELS.items() if p.makes != "video" and p.ready()] if self.easel else []
 
+    def _movers(self):
+        return [{"key": k, "name": p.name, "seconds": list(p.seconds), "begins": p.begins} for k, p in config.PICTURE_MODELS.items() if p.makes == "video" and p.ready()] if self.easel else []
+
     def _painting(self):
         now = self.easel.now
-        return {"working": self.easel.working, "status": self.easel.status or "", "problem": self.easel.problem, "step": now.get("step", 0), "steps": now.get("steps", 0), "prompt": now.get("prompt", "")[:300]}
+        return {"queued": [{"key": q["key"], "prompt": q["prompt"][:300]} for q in list(self.easel.queue)], "working": self.easel.working, "status": self.easel.status or "", "problem": self.easel.problem, "step": now.get("step", 0), "steps": now.get("steps", 0), "prompt": now.get("prompt", "")[:300]}
 
     def _send_pictures(self):
-        rows = [p for p in self.easel.pictures() if not p["name"].endswith(".webm")]
+        rows = self.easel.pictures()
         self.say("pictures", lambda line: line.gallery, list=[{"name": p["name"], "prompt": str(p.get("prompt", ""))[:600]} for p in rows[:80]], **self._painting())
 
     def _easel(self):
@@ -767,11 +772,26 @@ class Phone:
 
     def _do_make(self, line, phone, d):
         self._easel()
-        if d.get("model") not in [p["key"] for p in self._painters()]:
+        film, more = d.get("makes") == "video", {}
+        if d.get("model") not in [p["key"] for p in (self._movers() if film else self._painters())]:
             raise CommandError("That model is not there any more.")
+        shape = str(d.get("shape", "square"))
+        if film:
+            more = {"makes": "video", "seconds": float(d.get("seconds") or 0)}
+            if d.get("start"):
+                try:
+                    photo = base64.b64decode(str(d["start"]).split(",", 1)[-1], validate=True)
+                    more["start"] = "data:image/png;base64," + base64.b64encode(shrink.png(photo, *size_of(shape, "small", True))).decode()
+                except (ValueError, OSError):
+                    raise CommandError("That photo cannot be used.") from None
         line.gallery.add(phone)
-        self.easel.make(str(d.get("prompt", "")), d["model"], str(d.get("shape", "square")), 1)
+        self.easel.make(str(d.get("prompt", "")), d["model"], shape, 1, wait=True, **more)
         line.waits[phone] = "pictures"
+
+    def _do_unqueue(self, line, phone, d):
+        """Only what waits in Image."""
+        self._easel()
+        self.easel.unqueue(str(d.get("key", "")))
 
     def _do_halt(self, line, phone, d):
         self._easel()
@@ -782,8 +802,20 @@ class Phone:
         self._easel()
         name = str(d["name"])
         if name.endswith(".webm"):
-            raise CommandError("Videos can only be seen on your PC.")
+            still = webm.poster(self.easel.data(name))
+            return line.say("seen", phone=phone, name=name, big=bool(d.get("big")), data="data:image/webp;base64," + base64.b64encode(still).decode() if 0 < len(still) < MOST_PIECE else "")
         line.say("seen", phone=phone, name=name, big=bool(d.get("big")), data=_sent(self.easel.data(name), 1600 if d.get("big") else 420))
+
+    def _do_film(self, line, phone, d):
+        """A video, piece by piece: the phone asks for the next one when it has the last."""
+        self._easel()
+        name, at = str(d["name"]), max(0, int(d.get("at", 0)))
+        if not name.endswith(".webm"):
+            raise CommandError("That is no video.")
+        data = self.easel.data(name)
+        if len(data) > MOST_FILM:
+            raise CommandError("That video is too big for the phone. See it on your PC.")
+        line.say("film", phone=phone, name=name, at=at, size=len(data), data=base64.b64encode(data[at:at + MOST_PIECE]).decode())
 
     def _do_again(self, line, phone, d):
         name = self._mine(d["id"])
@@ -802,7 +834,7 @@ class Phone:
 
     def _state(self):
         return {"talks": [{k: t[k] for k in ("id", "title", "updated", "pinned", "state")} for t in self._talks()[:200]],
-                "models": [{**{k: m[k] for k in ("key", "name", "about", "thinks")}, "sees": bool(m["sees"] or self.talk.eye())} for m in self.talk.choices() if m["ready"]], "files": True, "tools": extras.choices(), "painters": self._painters(), "work": self._work(), "sender": push.public(self.saved["sender"])}
+                "models": [{**{k: m[k] for k in ("key", "name", "about", "thinks")}, "sees": bool(m["sees"] or self.talk.eye())} for m in self.talk.choices() if m["ready"]], "files": True, "tools": extras.choices(), "painters": self._painters(), "movers": self._movers(), "work": self._work(), "sender": push.public(self.saved["sender"])}
 
     def _work(self):
         """What runs and waits, without what is nobody's business: private mode, and chats that stay on this PC."""

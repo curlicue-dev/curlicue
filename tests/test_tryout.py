@@ -61,7 +61,7 @@ class InTheCorner(unittest.TestCase):
         for name, text in (("index.html", PAGE), ("style.css", "body { color: rgb(1, 2, 3) }"), ("part.js", "export const two = 2;"), ("data.json", '{"n": 5}'), ("second.html", "<script>alert('second page')</script>"),
                            ("ask.py", "name = input('Name? ')\nprint('Hello ' + name)\nif __name__ == '__main__':\n    import time\n    while name == 'stay': time.sleep(0.1)\n")):
             (self.root / name).write_text(text, "utf-8")
-        for change in (mock.patch.object(config, "TALKS_DIR", Path(box.name) / "talks"), mock.patch.object(tryout.Tryout, "visible", False)):
+        for change in (mock.patch.object(config, "TALKS_DIR", Path(box.name) / "talks"), mock.patch.object(config, "PICTURES_DIR", Path(box.name) / "pictures"), mock.patch.object(tryout.Tryout, "visible", False), mock.patch.object(config.PictureModel, "ready", lambda _: True)):
             change.start()
             self.addCleanup(change.stop)
         harness = main.Harness(Path(box.name) / "w.db", port=0)
@@ -93,6 +93,51 @@ class InTheCorner(unittest.TestCase):
     def shot(self, name):
         if os.environ.get("SHOT"):
             self.tab.screenshot(Path(os.environ["SHOT"]) / name)
+
+    def test_enter_queues_and_the_left_side_takes_out(self):
+        """In Image and in Agent: Stop stays where it is, and what waits can be taken out and put back."""
+        press = lambda text, room: self.js(f"(() => {{ const b = [...document.querySelectorAll('{room} button')].find((x) => x.textContent.trim() === {text!r}); b?.click(); return Boolean(b); }})()")
+        write = lambda box, text: self.js(f"(() => {{ const t = document.querySelector({box!r}); t.value = {text!r}; t.dispatchEvent(new Event('input')); t.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Enter', bubbles: true, cancelable: true }})); }})()")
+        easel, engine, left = self.centre.easel, self.centre.engine, "[...document.querySelectorAll('.running-one')].map((r) => r.querySelector('.clip').textContent).join('|')"
+        easel.working, easel.now, easel.meter = True, {"prompt": "A lighthouse", "count": 1, "number": 1, "begun": time.time(), "started": time.time()}, {"phase": "drawing", "step": 2, "steps": 8}
+        # the image page
+        self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Image').click()")
+        self.until("[...document.querySelectorAll('.easel-room .composer button')].some((b) => b.textContent === 'Queue it')")
+        self.assertTrue(self.js("[...document.querySelectorAll('.easel-room .composer button')].some((b) => b.textContent === 'Stop') && Boolean(document.querySelector('.easel-room .mic'))"))
+        write(".easel-room .composer > textarea", "A red door")
+        self.until(f"{left} === 'A lighthouse|A red door'")
+        self.assertEqual([q["prompt"] for q in easel.queue], ["A red door"])
+        self.assertEqual(self.js("document.querySelectorAll('.running-one .unqueue').length + document.querySelectorAll('.easel-room .in-line .unqueue').length"), 2)
+        self.shot("queue-image.png")
+        self.js("document.querySelector('.running-one .unqueue').click()")
+        self.until(f"{left} === 'A lighthouse'")
+        self.assertEqual(easel.queue, [])
+        self.assertTrue(press("Undo", "#toasts"))
+        self.until(f"{left} === 'A lighthouse|A red door'")
+        # the agent, with a job that is open
+        self.centre.store.update_job(self.job, state="paused")
+        self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Agent').click()")
+        self.tab.pump(0.6)
+        self.js("location.reload()")
+        self.tab.pump(1.5)
+        self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Agent').click()")
+        self.until("Boolean(document.querySelector('.slot .new, #nav .new'))")
+        self.js("document.querySelector('.slot .new, #nav .new').click()")
+        self.until("[...document.querySelectorAll('.home button')].some((b) => b.textContent === 'Queue it')")
+        self.js("document.querySelector('.home .line .small').click()")
+        self.until("!document.querySelector('.home') && Boolean(document.querySelector('.studio'))")
+        self.js("document.querySelector('.slot .new, #nav .new').click()")
+        with mock.patch.object(config, "NO_MODELS", False):
+            write(".home textarea", "Make a clock")
+            self.until("!document.querySelector('.home') && Boolean(document.querySelector('.studio'))")
+        self.assertEqual([q["request"] for q in engine.waiting], ["Make a clock"])
+        self.js("document.querySelector('.slot .new, #nav .new').click()")
+        self.until("document.querySelector('.home .in-line')?.textContent.includes('Make a clock')")
+        self.shot("queue-agent.png")
+        self.js("document.querySelector('.home .in-line .unqueue').click()")
+        self.until("document.querySelector('.home .in-line').hidden")
+        self.assertEqual(engine.waiting, [])
+        easel.queue, easel.working = [], False
 
     def get(self, path, host=None):
         connection = http.client.HTTPConnection("127.0.0.1", self.centre.server_address[1], timeout=5)

@@ -186,6 +186,21 @@ class Private(unittest.TestCase):
                 ask()
         self.assertEqual((self.room.entries, self.room.working, self.room.easel()["problem"]), ([], False, ""))
 
+    def test_what_runs_outside_is_never_cut_off(self):
+        """Planned tasks and tests give way to a question in Chat, and not to one in private mode."""
+        outside = mock.Mock(working=True, queue=[], gives_way=True)
+        self.room.others = [outside]
+        for ask in (lambda: self.room.send("Hello", self.model), lambda: self.room.make("a red door", self.painter)):
+            with self.assertRaisesRegex(CommandError, "not cut off"):
+                ask()
+        self.room.fire()
+        for what in (outside.step_aside, outside.halt, outside.release, outside.stop.set, outside.models.unload):
+            what.assert_not_called()
+        outside.working = False
+        self.room.send("Hello", self.model)
+        self.finish()
+        self.assertEqual(self.room.entries[-1]["text"], "Fine.")
+
     def test_quiet_models_have_no_log(self):
         self.assertTrue(QuietModels.quiet)
         self.assertEqual(QuietModels(print, {})._log_tail("x"), "")

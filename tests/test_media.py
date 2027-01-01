@@ -2,6 +2,8 @@
 import base64
 import json
 import tempfile
+import threading
+import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -11,7 +13,7 @@ import config
 from harness import easel
 from harness.easel import ImageRoom, check_more
 from harness.files import CommandError
-from harness.models import drawing, rounds
+from harness.models import ModelError, drawing, rounds
 from harness.private import PrivateRoom
 
 PNG = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\nrest").decode()
@@ -95,6 +97,35 @@ class Rooms(unittest.TestCase):
             with self.assertRaisesRegex(Exception, f"Choose a model for {makes}s"):
                 check_more(kind, PNG, makes=makes)
         self.assertIn("seconds", check_more(MOVER, PNG, makes="video"))
+
+    def test_pictures_wait_for_their_turn(self):
+        room, go, made = ImageRoom(), threading.Semaphore(0), []
+
+        def slowly(prompt, output, *_, **more):
+            if not go.acquire(timeout=10):
+                raise AssertionError("never let go")
+            made.append(prompt)
+            if prompt == "the second one":
+                raise ModelError("The program stopped.")
+            output.write_bytes(b"0123456789")
+            return {"seconds": 1}
+        room.models.make_image = slowly
+        self.assertEqual(room.make("the first one", "painter", wait=True)["queued"], "")
+        with self.assertRaisesRegex(CommandError, "busy"):
+            room.make("without a place in the line", "painter")
+        keys = [room.make(f"the {n} one", "painter", wait=True)["queued"] for n in ("second", "third", "fourth", "fifth")]
+        self.assertEqual([(q["prompt"], q["video"]) for q in room.view()["queued"]], [(f"the {n} one", False) for n in ("second", "third", "fourth", "fifth")])
+        gone, back = room.unqueue(keys[1]), room.unqueue(keys[3])
+        self.assertIsNone(room.unqueue(keys[1]))
+        room.requeue(*back)
+        self.assertEqual((gone[0], [q["prompt"] for q in room.queue]), (1, ["the second one", "the fourth one", "the fifth one"]))
+        for _ in range(4):
+            go.release()
+        end = time.time() + 15
+        while (room.queue or room.working) and time.time() < end:
+            time.sleep(0.05)
+        self.assertEqual(made, ["the first one", "the second one", "the fourth one", "the fifth one"])      # a failure and a removal do not hold up the rest
+        self.assertIn("stopped", room.problem)                   # and it can still be read
 
     def test_edit_and_video(self):
         room = ImageRoom()

@@ -10,6 +10,7 @@ import { lucky, pick, TOYS } from "./toys.js";
 const WORDS = {
   loading: ["Digging that one up", "Waking it up with a gentle poke", "Carrying seven gigabytes upstairs", "Looking for its glasses", "Making it a tiny cup of coffee", "Untangling some neurons", "Reminding it what words are", "Warming up the fan"],
   drawing: ["Shaking the noise until it looks like something", "Mixing the colours", "Arguing about the light", "Counting fingers, to be safe", "Stepping back to squint at it", "Painting the happy little details", "Blowing on it so it dries"],
+  finishing: ["Letting the paint dry", "Gluing the pieces together", "Looking for the right frame", "Blowing the dust off", "Signing it in the corner"],
   search: ["Asking the outside world", "Flipping through the encyclopedia", "Following a trail of links", "Sending out a pigeon"],
   reading: ["Putting on its reading glasses", "Following the lines with one finger", "Folding down the corner of a page", "Going back a page, to be sure"],
   compact: ["Folding it up neatly", "Sitting on the suitcase to close it", "Keeping the good bits"],
@@ -115,7 +116,9 @@ export function waiting({ small = false } = {}) {
   function tellTime(time, goal) {
     if (time - spoken > 4200) { spoken = time; words.textContent = pick(WORDS[now.phase] || WORDS.writing, words.textContent); }
     bar.style.setProperty("--part", goal);
-    const loads = now.left !== undefined, rest = loads ? Math.max(0, Math.round(now.left - (time - leftAt) / 1000)) : now.steps && stepTime ? Math.max(1, Math.round((now.steps - (now.step || 0)) * stepTime / 1000 - (time - stepAt) / 1000)) : 0, text = rest ? `about ${rest} s left` : loads ? "any moment now" : begun ? `${Math.max(0, Math.round((time - begun) / 1000))} s` : "";
+    const loads = now.left !== undefined, ends = now.phase === "finishing" && !loads, span = (n) => (n > 90 ? `${Math.round(n / 60)} min` : `${n} s`);      // ends: after the last step, and nobody knows yet how long that takes here
+    const rest = loads ? Math.max(0, Math.round(now.left - (time - leftAt) / 1000)) : now.steps && stepTime && !ends ? Math.max(1, Math.round((now.steps - (now.step || 0)) * stepTime / 1000 - (time - stepAt) / 1000 + (now.after || 0))) : 0;
+    const text = rest ? `about ${span(rest)} ${now.phase === "drawing" && !now.after ? "for the steps" : "left"}` : loads ? "any moment now" : ends ? `${span(Math.max(0, Math.round((time - stepAt) / 1000)))} so far` : begun ? `${Math.max(0, Math.round((time - begun) / 1000))} s` : "";
     if (left.textContent !== text) left.textContent = text;
     if (now.pieces > 1) tellAll(time, goal);
   }

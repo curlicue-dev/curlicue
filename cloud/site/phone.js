@@ -94,7 +94,7 @@ async function open(data) {
   if (d.t === "code") return tell("code", d.code);
   if (paint.hear(d)) return;
   if (d.t === "work") { state.work = d.work; if (state.list && state.room === "chats") draw(); return; }
-  if (d.t === "state") { const was = pin.locked; pin.open(); if ("pin" in d) pin.has(d.pin, d.face); if (was) { if (state.id) say("open", { id: state.id }); if (state.room === "pictures") say("pictures"); } bell.sender(d.sender); state.work = d.work || []; state.talks = d.talks; state.models = d.models; state.files = Boolean(d.files); kit.known(d.tools); wound(); paint.models(d.painters); if (state.room === "pictures" && !paint.ready) state.room = "chats"; if (!state.models.some((m) => m.key === model)) model = state.models[0]?.key || ""; draw(); }
+  if (d.t === "state") { const was = pin.locked; pin.open(); if ("pin" in d) pin.has(d.pin, d.face); if (was) { if (state.id) say("open", { id: state.id }); if (state.room === "pictures") say("pictures"); } bell.sender(d.sender); state.work = d.work || []; state.talks = d.talks; state.models = d.models; state.files = Boolean(d.files); kit.known(d.tools); wound(); paint.models(d.painters, d.movers); if (state.room === "pictures" && !paint.ready) state.room = "chats"; if (!state.models.some((m) => m.key === model)) model = state.models[0]?.key || ""; draw(); }
   else if (d.t === "sent") { const own = waits?.own; settle(true); if (own) { papers = []; if (pictures.length) { sent = { id: d.id, pictures }; pictures = []; } } if (state.id === "" || state.id === d.id) { state.id = shared.chat = d.id; if (own) { input.value = ""; grow(); } } draw(); }
   else if (d.t === "chat" && d.id === state.id) {
     if (sent?.id === d.id) { const at = d.entries.findLastIndex((e) => e.who === "you"); if (d.entries[at]?.pictures === sent.pictures.length) { sent.pictures.forEach((data, i) => looks.set(`${at + d.cut}/${i}`, photo(data))); sent = null; } }
@@ -256,7 +256,7 @@ const soon = onFrame(draw);
 
 const pin = guard(say, { draw: () => draw(), pc: (what, more) => ask(what, more) });
 const bell = bells(say, () => draw());
-const paint = gallery(say, () => { if (state.list && state.room === "pictures") draw(); });
+const paint = gallery(say, () => { if (state.list && state.room === "pictures") draw(); }, smaller);
 connect_to({ say, ready });
 const dark = matchMedia("(prefers-color-scheme: dark)"), dress = () => { document.documentElement.dataset.theme = dark.matches ? "dark" : "light"; }; dress(); dark.addEventListener("change", dress);
 draw();

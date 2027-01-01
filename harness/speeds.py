@@ -109,3 +109,33 @@ def note_opening(model, seconds):
         fresh = _loads().with_suffix(".new")
         fresh.write_text(json.dumps(known), "utf-8")
         fresh.replace(_loads())
+
+
+# ---------------------------------------------------------------- how long a picture or a video takes after its last step
+def _finishes():
+    return config.DATA_DIR / "finishes.json"
+
+
+def _finished():
+    try:
+        found = json.loads(_finishes().read_text("utf-8"))
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def finishing(what):
+    """About how many seconds it is from the last step to the file. what: the model, the size and the length. None: nobody knows yet."""
+    row = _finished().get(what)
+    times = [t for t in row if isinstance(t, (int, float)) and t > 0] if isinstance(row, list) else []
+    return round(usual(times), 1) if times else None
+
+
+def note_finishing(what, seconds):
+    with _lock, contextlib.suppress(OSError):
+        known = _finished()
+        before = known.pop(what, [])
+        known[what] = [*(before if isinstance(before, list) else []), round(max(0.1, seconds), 1)][-KEPT:]
+        fresh = _finishes().with_suffix(".new")
+        fresh.write_text(json.dumps(dict(list(known.items())[-200:])), "utf-8")
+        fresh.replace(_finishes())

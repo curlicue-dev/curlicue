@@ -15,12 +15,13 @@ import tempfile
 import threading
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
 import tests.helpers                                        # noqa: F401  (sets the import path)
 import config
-from harness import extras, lock, maps, pages, push, wire
+from harness import easel, extras, lock, maps, pages, push, shrink, wire
 from harness.files import CommandError
 from harness.pages import PageResult, _Browser, _Tab
 from harness import phone as phones
@@ -169,6 +170,7 @@ class Easel:
     """A room for pictures without a model."""
     def __init__(self, folder):
         self.folder, self.now, self.working, self.status, self.problem, self.tell, self.asked = folder, {}, False, "", "", lambda m: None, []
+        self.queue, self.wishes = [], []
         self.add("old", "A red door")
 
     def add(self, name, prompt):
@@ -176,16 +178,22 @@ class Easel:
         self.asked.append((name, prompt))
 
     def pictures(self):
-        return [{"name": f"{name}.png", "prompt": prompt, "seconds": 3} for name, prompt in reversed(self.asked)] + [{"name": "film.webm"}]
+        return [{"name": f"{name}.png", "prompt": prompt, "seconds": 3} for name, prompt in reversed(self.asked)] + ([{"name": "film.webm", "prompt": "Waves"}] if (self.folder / "film.webm").exists() else [])
 
     def data(self, name):
         if name not in [p["name"] for p in self.pictures()]:
             raise CommandError("That picture is gone.")
         return (self.folder / name).read_bytes()
 
-    def make(self, prompt, model, shape, count):
+    def unqueue(self, key):
+        self.queue = [q for q in self.queue if q["key"] != key]
+        self.tell({"type": "easel", "changed": True})
+
+    def make(self, prompt, model, shape, count, wait=False, **more):
+        self.wishes.append({"model": model, "shape": shape, **more})
         if self.working:
-            raise CommandError("It is busy.")
+            self.queue.append({"key": f"k{len(self.wishes)}", "prompt": prompt})
+            return self.tell({"type": "easel", "changed": True})
         self.working, self.now = True, {"prompt": prompt, "shape": shape, "step": 0, "steps": 8}
         self.tell({"type": "easel", "changed": True})
         threading.Thread(target=self.draw, args=(prompt,), daemon=True).start()
@@ -248,7 +256,7 @@ class Base(unittest.TestCase):
 
     def talk_to(self, talk):
         self.jobs = []
-        easel = Easel(self.box) if isinstance(talk, Talk) else None
+        easel = self.easel = Easel(self.box) if isinstance(talk, Talk) else None
         phone = Phone(talk, server=self.server, file=self.box / "phone.json", easel=easel, work=lambda: self.jobs)
         talk.tell = phone.hear
         if easel:
@@ -511,19 +519,57 @@ class WhatAPhoneMayDo(Base):
             p = self.pocket(self.ready())
             self.assertEqual(self.first["painters"], [{"key": "p", "name": painter.name}])
             p.say("pictures")
-            self.assertEqual(p.hear("pictures")["list"], [{"name": "old.png", "prompt": "A red door"}])       # no videos
+            self.assertEqual(p.hear("pictures")["list"], [{"name": "old.png", "prompt": "A red door"}])
             p.say("see", name="old.png")
             preview = p.hear("seen")
             self.assertTrue(preview["data"].startswith("data:image/jpeg;base64,/9j/") and len(preview["data"]) < 60_000, len(preview["data"]))
-            for name in ("film.webm", "../phone.json"):
-                p.say("see", name=name)
-                self.assertEqual(p.hear("seen", "problem")["t"], "problem")
+            p.say("see", name="../phone.json")
+            self.assertEqual(p.hear("seen", "problem")["t"], "problem")
             p.say("make", prompt="A blue door", model="nobody")
             self.assertEqual(p.hear("problem", "pictures")["t"], "problem")
             p.say("make", prompt="A blue door", model="p", shape="tall")
             self.assertTrue(p.hear("pictures")["working"])
             self.assertEqual(p.hear("painting")["steps"], 8)
             self.assertEqual([r["prompt"] for r in p.hear("pictures")["list"]], ["A blue door", "A red door"])
+
+    def test_videos_are_made_queued_and_sent_in_pieces(self):
+        painter = config.PICTURE_MODELS[next(iter(config.PICTURE_MODELS))]
+        mover, png = replace(painter, makes="video", seconds=(2, 4), begins="both"), (config.PROJECT_DIR / "docs" / "art" / "toys.png").read_bytes()
+        frame = bytes([0x10, 0, 0]) + b"\x9d\x01\x2a" + bytes(40)        # how a whole picture of this kind begins
+        film = bytes.fromhex("1a45dfa380" "18538067" "01ffffffffffffff" "1f43b675" "01ffffffffffffff" "e78100") + b"\xa3" + bytes([0x80 | len(frame) + 4]) + bytes.fromhex("81000080") + frame
+        with mock.patch.object(type(painter), "ready", lambda m: True), mock.patch.object(config, "PICTURE_MODELS", {"p": painter, "v": mover}):
+            p = self.pocket(self.ready())
+            self.assertEqual((self.first["painters"], self.first["movers"]), ([{"key": "p", "name": painter.name}], [{"key": "v", "name": mover.name, "seconds": [2, 4], "begins": "both"}]))
+            (self.easel.folder / "film.webm").write_bytes(film + bytes(1_000_000))
+            p.say("pictures")
+            self.assertEqual(p.hear("pictures")["list"][-1], {"name": "film.webm", "prompt": "Waves"})
+            p.say("see", name="film.webm")
+            still = base64.b64decode(p.hear("seen")["data"].removeprefix("data:image/webp;base64,"))
+            self.assertEqual((still[:4], still[8:16], still[20:]), (b"RIFF", b"WEBPVP8 ", frame))
+            got = b""
+            while len(got) < len(film) + 1_000_000:
+                p.say("film", name="film.webm", at=len(got))
+                piece = p.hear("film")
+                self.assertEqual((piece["at"], piece["size"]), (len(got), len(film) + 1_000_000))
+                got += base64.b64decode(piece["data"])
+            self.assertEqual(got, film + bytes(1_000_000))
+            for name in ("old.png", "../phone.json"):
+                p.say("film", name=name, at=0)
+                self.assertEqual(p.hear("film", "problem")["t"], "problem")
+            p.say("make", prompt="A picture, please", model="v")         # never a video for somebody who asked for a picture, and the other way round
+            self.assertEqual(p.hear("problem")["t"], "problem")
+            p.say("make", prompt="It waves", model="v", makes="video", seconds=4, shape="tall", start=f"data:image/jpeg;base64,{base64.b64encode(shrink.jpg(png, 300)).decode()}")
+            self.assertTrue(p.hear("pictures")["working"])
+            wish = self.easel.wishes[-1]
+            begins = base64.b64decode(wish["start"].split(",")[1])
+            self.assertEqual((wish["makes"], wish["seconds"], begins[:8], struct.unpack(">II", begins[16:24])), ("video", 4, b"\x89PNG\r\n\x1a\n", easel.size_of("tall", "small", True)))
+            p.say("make", prompt="The next one", model="p")
+            waiting = p.hear("pictures")["queued"]
+            self.assertEqual([q["prompt"] for q in waiting], ["The next one"])
+            p.say("unqueue", key=waiting[0]["key"])
+            self.assertEqual(p.hear("pictures")["queued"], [])
+            p.say("make", prompt="It waves", model="v", makes="video", start="data:image/jpeg;base64,AAAA")
+            self.assertIn("photo", p.hear("problem")["text"])
 
     def test_nothing_else_is_possible(self):
         p = self.pocket(self.ready())
@@ -1090,6 +1136,62 @@ class ThePage(Base):
         finally:
             browser.close()
         self.assertEqual([e for e in result.errors if "favicon" not in e], [])
+
+    def test_a_video_plays_on_the_phone(self):
+        painter = config.PICTURE_MODELS[next(iter(config.PICTURE_MODELS))]
+        mover = replace(painter, name="Mover", makes="video", seconds=(2, 4), begins="picture")
+        for patch in (mock.patch.object(type(painter), "ready", lambda m: True), mock.patch.object(config, "PICTURE_MODELS", {"p": painter, "v": mover}), mock.patch.object(phones, "MOST_PIECE", 20_000)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        link, result = self.ready(), PageResult()
+        browser = _Browser(self.server, (390, 780))
+        self.addCleanup(browser.close)
+        tab = _Tab(browser, result, type("Site", (), {"origin": self.server}))
+        tab.call("Emulation.setDeviceMetricsOverride", width=390, height=780, deviceScaleFactor=2, mobile=True)
+        js = lambda code: tab.evaluate(code, 20)
+
+        def wait(code, seconds=8):
+            end = time.monotonic() + seconds
+            while time.monotonic() < end and not js(code):
+                tab.pump(0.1)
+            self.assertTrue(js(code), f"{code}\n{result.errors}\n{js('document.body.innerText')}\n{self.easel.queue}")
+
+        def shot(name):
+            if os.environ.get("PHONE_SHOT"):
+                tab.pump(0.5)
+                tab.screenshot(Path(os.environ["PHONE_SHOT"]) / name)
+        tab.open(link)
+        wait("document.querySelectorAll('.tabs button').length === 3")
+        js("""(() => { const c = document.createElement('canvas'); c.width = 320; c.height = 180; const x = c.getContext('2d'); let n = 0;
+          const t = setInterval(() => { x.fillStyle = `hsl(${n * 7},60%,45%)`; x.fillRect(0, 0, 320, 180); x.fillStyle = '#fff'; x.fillRect(n * 5 % 320, 70, 40, 40); n++; }, 40);
+          const r = new MediaRecorder(c.captureStream(25), { mimeType: 'video/webm;codecs=vp8', videoBitsPerSecond: 900000 }), parts = []; r.ondataavailable = (e) => parts.push(e.data);
+          r.onstop = async () => { clearInterval(t); const b = new Uint8Array(await new Blob(parts).arrayBuffer()); let s = ''; for (const v of b) s += String.fromCharCode(v); window.film = btoa(s); }; r.start(); setTimeout(() => r.stop(), 1800); })()""")
+        wait("Boolean(window.film)", 15)
+        (self.box / "film.webm").write_bytes(base64.b64decode(js("window.film")))
+        js("document.querySelectorAll('.tabs button')[1].click()")
+        wait("document.querySelector('.tile[data-name=\\'film.webm\\'] img')?.naturalWidth === 320")      # its first picture
+        shot("v1.png")
+        js("document.querySelector('.tile[data-name=\\'film.webm\\']').click()")
+        wait("document.querySelector('.viewer video')?.currentTime > 0.2 && !document.querySelector('.viewer .main').disabled", 15)
+        shot("v2.png")
+        js("document.querySelector('.viewer button').click()")
+        # a new one, which has to begin with a photo
+        js("[...document.querySelectorAll('.both button')].find((b) => b.textContent === 'Video').click()")
+        js("(() => { const i = document.querySelector('footer textarea'); i.value = 'The sea rises'; i.dispatchEvent(new Event('input')); })()")
+        self.assertEqual(js("[document.querySelector('.box .main').disabled, document.querySelector('.box .first').textContent, document.querySelector('[aria-label=Length]').hidden]"), [True, "Choose the photo it begins with", False])
+        js("""(() => { const c = document.createElement('canvas'); c.width = 600; c.height = 400; c.getContext('2d').fillRect(0, 0, 600, 400); c.toBlob((b) => { const d = new DataTransfer(); d.items.add(new File([b], 'a.png', { type: 'image/png' })); const f = document.querySelector('.box input[type=file]'); f.files = d.files; f.dispatchEvent(new Event('change')); }); })()""")
+        wait("!document.querySelector('.box .main').disabled && Boolean(document.querySelector('.box .first img'))")
+        self.easel.working = True                                # the PC is busy: it waits, and Stop is there as well
+        self.easel.tell({"type": "easel", "changed": True})
+        wait("!document.querySelector('.box [aria-label=Stop]').hidden && document.querySelector('.box .main').getAttribute('aria-label') === 'Queue it'")
+        shot("v3.png")
+        js("document.querySelector('.box .main').click()")
+        wait("document.querySelector('.tile.later')?.textContent.includes('The sea rises')")
+        self.assertEqual((self.easel.wishes[-1]["makes"], self.easel.wishes[-1]["seconds"], js("document.querySelector('footer textarea').value")), ("video", 2, ""))
+        shot("v4.png")
+        js("document.querySelector('.tile.later button').click()")
+        wait("!document.querySelector('.tile.later')")
+        self.assertEqual(result.errors, [])
 
     def test_pictures_from_the_phone(self):
         painter = config.PICTURE_MODELS[next(iter(config.PICTURE_MODELS))]

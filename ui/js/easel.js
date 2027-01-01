@@ -8,6 +8,9 @@ import { land, player } from "./player.js";
 import { starter } from "./alter.js";
 import { swap } from "./motion.js";
 import { trouble } from "./trouble.js";
+import { line } from "./running.js";
+import { recorder } from "./voice.js";
+import { getEars } from "./ears.js";
 
 const SAVED = { load: "easel", make: "easel-make", stop: "easel-stop", drop: "easel-delete", improve: "easel-improve", see: "easel-picture" }, SECRET = { load: "private-easel", make: "private-make", stop: "private-stop", drop: "private-delete", improve: "private-improve", see: "private-picture" };
 const from = () => (state.private ? SECRET : SAVED);
@@ -69,7 +72,13 @@ export function easelRoom() {
   /** Starts from a picture that is already here. */
   const begin = (p, to) => { turn(to); start.use(address(p)); scroll.scrollTop = 0; text.value = words = ""; counting(); text.focus(); };
   const more = () => (mode === "draw" ? {} : { ...start.get(dims()), ...(mode === "edit" ? { strength } : { seconds: seconds || usual().seconds?.[0] }) });
-  const make = async (extra = {}) => { if (mode === "edit" && !start.has && !extra.prompt) return toast("Choose a picture first."); if (!model) return toast(MODES[mode].none || "Link a model first."); if (!extra.prompt && long() > most()) { text.focus(); return toast(counted.textContent); } if (!view.working && (await post(from().make, { prompt: text.value, model, makes: mode === "video" ? "video" : "picture", shape, size, count, ...more(), ...extra }))) { shown = ""; scroll.scrollTop = 0; fetchAll(); } };
+  const make = async (extra = {}) => { if (mode === "edit" && !start.has && !extra.prompt) return toast("Choose a picture first."); if (!model) return toast(MODES[mode].none || "Link a model first."); if (!extra.prompt && long() > most()) { text.focus(); return toast(counted.textContent); } if (state.private && view.working) return toast("It is still busy. Press Stop, or wait until it is ready.");
+    const done = await post(from().make, { prompt: text.value, model, makes: mode === "video" ? "video" : "picture", shape, size, count, wait: true, ...more(), ...extra });
+    if (!done) return;
+    if (done.queued) toast(mode === "video" ? "The video waits for its turn." : "It waits for its turn."); else { shown = ""; scroll.scrollTop = 0; }
+    fetchAll();
+  };
+  const queue = line("image"), mic = recorder((said) => { text.value = words = [text.value.trim(), said].filter(Boolean).join(" "); counting(); text.focus(); }, undefined, () => { if (!view.hears) getEars(); return !view.hears; });
   const reuse = (p) => { if (isVideo(p) !== (mode === "video") || p.edited) turn(isVideo(p) ? "video" : "draw"); text.value = words = p.prompt || ""; [shape, size] = form(p); draw(); };
   text.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); make(); } });
   /** Words about a picture that is there already need a model that sees it. */
@@ -148,7 +157,7 @@ export function easelRoom() {
     room.classList.toggle("fresh", none);
     const kind = usual(), film = mode === "video", [dw, dh] = dims();
     start.show(mode === "edit" || (film && kind.begins && kind.begins !== "words"), dw / dh, mode === "edit" && kind.edit === "start");
-    const newControls = JSON.stringify([view.models, model, shape, size, count, view.working, mode, strength, seconds, start.has, simple(), more]);
+    const newControls = JSON.stringify([view.models, model, shape, size, count, view.working, Boolean(view.queued?.length), view.hears, mode, strength, seconds, start.has, simple(), more]);
     if (newControls !== controlsKey) {
       controlsKey = newControls;
       const all = !simple(), fitting = view.models.filter(MODES[mode].fits), full = all || more || size !== "small" || count !== 1;      // what was chosen differently is never hidden
@@ -157,7 +166,9 @@ export function easelRoom() {
         segments("Shape", Object.entries(SHAPES).map(([k, [name]]) => [k, name]), shape, (v) => { shape = v; }),
         full && segments("Size", Object.entries(SIZES).map(([k, [name, hint]]) => [k, name, hint]), size, (v) => { size = v; }),
         film ? segments("Length", (kind.seconds || []).map((n) => [n, `${n} s`]), seconds || kind.seconds?.[0], (v) => { seconds = v; }) : full && segments("How many", [1, 2, 4].map((n) => [n, `${n}×`, `${n} picture${n > 1 ? "s" : ""}`]), count, (v) => { count = v; }), !full && h("button", { class: "quiet", onclick: () => { more = true; draw(); } }, "More"), h("span", { class: "grow" }),
-        view.working ? h("button", { class: "danger", onclick: () => post(from().stop) }, icon("stop"), "Stop") : h("button", { class: "main", disabled: !model, onclick: () => make() }, icon("spark"), MODES[mode].go)].filter(Boolean));
+        h("div", { class: "row make-row" }, view.hears !== undefined && mic.node,      // not in private mode
+        view.working && h("button", { class: "danger", onclick: () => post(from().stop) }, icon("stop"), "Stop"),
+        !(state.private && view.working) && h("button", { class: "main", disabled: !model, title: view.working ? "It begins by itself when the one before is ready" : null, onclick: () => make() }, icon(view.working || view.queued?.length ? "clock" : "spark"), view.working || view.queued?.length ? "Queue it" : MODES[mode].go))].filter(Boolean));
       heading.textContent = MODES[mode].title;
       text.placeholder = mode !== "edit" ? MODES[mode].hint : kind.edit === "reference" ? "Say what to change: make it night, take the car away…" : "Describe the whole picture, as it should become…";
       switcher.replaceChildren(segments("What to do", Object.entries(MODES).filter(([k, m]) => all || k !== "video" || k === mode || view.models.some((x) => x.ready && m.fits(x))).map(([k, m]) => [k, m.name]), mode, (v) => { mode = v; strength = null; choose(); }));
@@ -167,7 +178,7 @@ export function easelRoom() {
         mode === "edit" && start.has && kind.edit === "start" && h("label", { class: "row small" }, h("span", { class: "muted" }, "Keep most of it"), slider, h("span", { class: "muted" }, "Change a lot"))].filter(Boolean));
       below.hidden = !below.children.length;
     }
-    if (view.working) wait.update(`${now.begun || now.started}`, { ...view.meter, piece: now.number || 1, pieces: now.count || 1, title: `${now.count > 1 ? `${film ? "Video" : "Picture"} ${now.number} of ${now.count}: ` : ""}${view.meter?.phase === "drawing" ? `step ${view.meter.step} of ${view.meter.steps}` : now.improving ? "Finding better words" : now.video ? "loading the model" : "getting the paint out"}` });
+    if (view.working) wait.update(`${now.begun || now.started}`, { ...view.meter, piece: now.number || 1, pieces: now.count || 1, title: `${now.count > 1 ? `${film ? "Video" : "Picture"} ${now.number} of ${now.count}: ` : ""}${view.meter?.phase === "drawing" ? `step ${view.meter.step} of ${view.meter.steps}` : view.meter?.phase === "finishing" ? "all steps done, putting it together" : now.improving ? "Finding better words" : now.video ? "loading the model" : "getting the paint out"}` });
     const key2 = JSON.stringify([view.problem, view.working, front?.name, none, mode]);
     if (easel.dataset.key !== key2) easel.dataset.key = key2, swap(easel, [
       view.problem && h("div", { "data-id": "problem" }, trouble({ note: view.problem, help: ["again"], ...view.trouble }, text.value.trim() ? () => make() : null)),
@@ -190,7 +201,7 @@ export function easelRoom() {
       side.replaceChildren(...(state.private ? [privateSide()] : [h("h2", { class: "slot-title" }, "Used before"), ...(said.length ? said.map((p) => h("button", { class: "slot-row", title: p.prompt, onclick: () => { reuse(p); text.focus(); } }, h("span", { class: "clip" }, p.prompt))) : [h("p", { class: "faint small" }, "Descriptions you used will be here, to use again.")])]));
     }
   };
-  const scroll = h("div", { class: "easel-scroll" }, h("div", { class: "easel-inner" }, heading, switcher, h("div", { class: "composer" }, start.node, below, text, counted, better, controls), easel), picking, wall);
+  const scroll = h("div", { class: "easel-scroll" }, h("div", { class: "easel-inner" }, heading, switcher, h("div", { class: "composer" }, start.node, below, text, counted, better, controls), queue, easel), picking, wall);
   const room = h("section", { class: "easel-room" }, bar, scroll);
   room.addEventListener("dragover", (event) => { if ([...event.dataTransfer.types].includes("Files")) event.preventDefault(); });
   room.addEventListener("drop", (event) => { const file = [...event.dataTransfer.files].find((f) => f.type.startsWith("image/")); if (!file) return; event.preventDefault(); if (mode === "draw") turn("edit"); start.take(file); });

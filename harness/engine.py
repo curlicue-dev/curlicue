@@ -16,6 +16,7 @@ from harness.context import commands_help, plan_text, prompt, shorten, step_cont
 from harness.files import Change, CommandError, Refused, Workspace, check_project_folder
 from harness.models import LowMemory, ModelError, NeedsUser, Stopped, picture
 from harness.planner import STEP, TEXT, TEXTS, Planner, clean_step, obj, problems_with, step_list
+from harness.room import TURN
 from harness.snapshots import Snapshots
 from harness.testing import TestKeeper, changed_lines, test_file_name, try_breakages, replace_test, test_blocks, without_doubles, tidy_names, shared_fault, replace_shared, try_proof
 
@@ -144,6 +145,8 @@ class Engine:
         self.planner = Planner(self)
         self.job_id = None
         self.stop = threading.Event()
+        self.free = lambda: True                                 # is nothing else running? Jobs that wait ask this first
+        self.waiting, self.line = self._read_line(), threading.RLock()      # jobs that begin when the open one is done
         self._short = 0                                          # waits for free memory in a row
         self.wake = threading.Condition()
         self.pause_wanted = self.closing = False
@@ -210,6 +213,78 @@ class Engine:
         self.job_id = job_id
         self._poke()
         return job_id
+
+    # ------------------------------------------------------------ jobs that wait for their turn
+    def _line_file(self):
+        return self.store.folder / "waiting-jobs.json"
+
+    def _read_line(self):
+        try:
+            found = json.loads(self._line_file().read_text("utf-8"))
+            return [q for q in found if isinstance(q, dict) and {"key", "request", "folder"} <= q.keys()]
+        except (OSError, ValueError, TypeError):
+            return []
+
+    def _write_line(self):
+        """In a file, so that closing the app does not lose them."""
+        file = self._line_file()
+        saving = file.with_suffix(".saving")
+        saving.write_text(json.dumps(self.waiting, ensure_ascii=False), "utf-8")
+        saving.replace(file)
+        self.store.broadcast({"type": "jobs-waiting"})
+
+    def busy(self):
+        job = self.current()
+        return bool(self.waiting or job and job["state"] in OPEN or not self.free())
+
+    def line_up(self, request, folder="", persistence=None, environment="", models=None):
+        """A job for later. It begins by itself when the open one is finished or closed, and nothing else runs."""
+        if not request.strip():
+            raise CommandError("Type what you want first.")
+        if folder:
+            check_project_folder(folder)
+        with self.line:
+            if len(self.waiting) >= 30:
+                raise CommandError("30 jobs are waiting already. Take one out first.")
+            item = {"key": secrets.token_hex(6), "request": request.strip(), "folder": folder, "persistence": persistence, "environment": environment, "models": models or {}}
+            self.waiting.append(item)
+            self._write_line()
+        self._poke()
+        return item["key"]
+
+    def unqueue(self, key):
+        """Takes one out of the line. Answers (where it stood, what it was), or None."""
+        with self.line:
+            at = next((i for i, q in enumerate(self.waiting) if q["key"] == key), None)
+            if at is None:
+                return None
+            gone = at, self.waiting.pop(at)
+            self._write_line()
+            return gone
+
+    def requeue(self, at, item):
+        with self.line:
+            self.waiting.insert(min(at, len(self.waiting)), item)
+            self._write_line()
+        self._poke()
+
+    def _next_job(self, job):
+        """Begins with the first one that waits. A job that was paused or stopped, or that asks something, is still open and keeps its place."""
+        if not self.waiting or job and job["state"] in OPEN:
+            return False
+        with TURN, self.line:
+            if not self.waiting or not self.free():
+                return False
+            item = self.waiting.pop(0)
+            self._write_line()
+            try:
+                if self.job_id:
+                    self.close_job()
+                self.submit(item["request"], item["folder"], item.get("persistence"), item.get("environment") or "", models=item.get("models"))
+            except (CommandError, Refused, OSError) as error:
+                self.store.broadcast({"type": "jobs-waiting", "problem": f"“{item['request'][:60]}” could not begin. {error}"})
+                return False
+        return True
 
     @staticmethod
     def _new_folder(request):
@@ -442,6 +517,8 @@ class Engine:
             if job is None or job["state"] not in ACTIVE:
                 if job is None or job["state"] in ("finished", "failed", "stopped", "closed", "paused"):
                     self._quiet_unload()
+                if self._next_job(job):
+                    continue
                 with self.wake:
                     self.wake.wait(1.0)
                 continue

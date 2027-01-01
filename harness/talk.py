@@ -44,7 +44,6 @@ class TalkRoom(Room):
         super().__init__(tell, agent, contexts.Catalogue())
         self.hush = False                                        # True while the model writes something that is not an answer
         self.known = {}                                          # the chat list, so that not every file is read again
-        self.queue, self.runner, self.closing = [], None, False  # messages that wait for their turn
         self.looked = ""                                         # what was found on the internet for this answer
         self.connectors = None                                   # connectors.Connectors, if there are any
         self.allowing, self.verdict = threading.Event(), None    # the user is asked whether a tool may run: (id of the call, once / always / no)
@@ -456,10 +455,7 @@ class TalkRoom(Room):
                 if not name:
                     talk["updated"] = time.time()
                     self._save(talk)
-                self.queue.append(item)
-                if not self.runner or not self.runner.is_alive():
-                    self.runner = threading.Thread(target=self._serve_queue, daemon=True)
-                    self.runner.start()
+                self._line_up(item)
                 self._show(changed=True)
             else:
                 self._ask(talk, choice, item)
@@ -469,27 +465,14 @@ class TalkRoom(Room):
         talk["entries"].append({"who": "you", "text": item["text"], **with_pictures(item["images"]), **({"files": item["files"]} if item["files"] else {})})
         self._answer(talk, choice, item["thinking"], item["notes"], item["search"], item["tools"])
 
-    def _serve_queue(self):
-        """Starts the next waiting message as soon as the model is free: also after a picture or a job of the agent."""
-        while True:
-            with self.lock:
-                if not self.queue or self.closing:
-                    self.runner = None
-                    return
-                try:
-                    self.check_free()
-                except CommandError:
-                    pass
-                else:
-                    item = self.queue.pop(0)
-                    try:
-                        talk, choice = self._load(item["id"]), self._choice(item["model"])
-                        self._check_room(talk, choice, item)
-                        self._ask(talk, choice, item)
-                    except CommandError as error:
-                        self._unanswered(item, str(error))
-                        self._show(changed=True)
-            time.sleep(0.2)
+    def _serve(self, item):
+        try:
+            talk, choice = self._load(item["id"]), self._choice(item["model"])
+            self._check_room(talk, choice, item)
+            self._ask(talk, choice, item)
+        except CommandError as error:
+            self._unanswered(item, str(error))
+            self._show(changed=True)
 
     def _unanswered(self, item, note):
         """Keeps a message that got no answer, so that nothing that was typed is lost."""
@@ -500,11 +483,6 @@ class TalkRoom(Room):
         talk["entries"] += [{"who": "you", "text": item["text"], **with_pictures(item["images"]), **({"files": item["files"]} if item["files"] else {})},
                             {"who": "model", "model": config.MODELS[item["model"]].name, "text": "", "note": note}]
         self._save(talk)
-
-    def unqueue(self, key):
-        with self.lock:
-            self.queue = [q for q in self.queue if q["key"] != key]
-        self._show(changed=True)
 
     def again(self, name, model, thinking=False, search=False, tools=()):
         """Answers the last question once more."""
