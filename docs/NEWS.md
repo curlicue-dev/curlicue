@@ -16,6 +16,7 @@ The Agent plays your game before it says finished, and sticks to what you asked 
 - **The Agent mends small faults too.** When it looks at a page, calls it fine and still names a fault, that fault is checked and mended once instead of being lost.
 - **The Agent plays your game before it says finished.** A minute of game time, once without touching anything and once shooting and moving. It notices when nothing happens any more, when one touch costs every life, when the game stops with an error, and when the score stands there twice. For games made with Curlicue's own game kit.
 - **The Agent does what you asked, not what is easier.** What it decides without asking is now held against your words. "By the date they were taken" stays that, and does not turn into the date of the file. It also knows how to read that date from photos, iPhone photos included.
+- **The phone page on small iPhones.** Menus no longer make the iPhone zoom in, and the buttons under Tetris fit the smallest screen.
 
 ## 1.50.0
 
