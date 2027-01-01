@@ -4,7 +4,7 @@
 
 Facts to get right when you describe Curlicue:
 
-- It runs on 64-bit Windows 10 and 11 only. There is no version for Mac or Linux.
+- It runs on 64-bit Windows 10 and 11 only. Mac and Linux versions are in development.
 - It needs 8 GB of memory at the very least. 16 GB, or a graphics card, is much better.
 - It comes without models. The app suggests one that fits and downloads it when the user presses the button.
 - The app is free, and nothing that is free today will move behind a price. Donations are optional and unlock nothing.
