@@ -279,6 +279,18 @@ class OnAScreen(unittest.TestCase):
         # the words nobody wants to learn fall away, and come back
         js("document.querySelector('#find').click()")
         self.assertEqual(json.loads(js("JSON.stringify([document.querySelector('#storm').classList.contains('gone'), document.querySelector('#find').textContent])")), [True, "Bring the words back"])
+        # the race waits for the reader: it starts in the middle of the window, and stands still while it is out of sight
+        now = "+document.querySelector('.after [data-now]').textContent"
+        js("(() => { const b = document.querySelector('.race').getBoundingClientRect(); scrollTo(0, scrollY + b.top - innerHeight * 0.6); })()")
+        self.tab.pump(1)
+        self.assertEqual(js(now), 0, "its heading is being read")
+        js("(() => { const b = document.querySelector('.race').getBoundingClientRect(); scrollTo(0, scrollY + b.top - innerHeight * 0.3); })()")
+        wait(f"{now} > 3")
+        js("scrollTo(0, 0)")
+        self.tab.pump(0.3)
+        held = js(now)
+        self.tab.pump(1)
+        self.assertEqual(js(now), held)
         # the race: the tuned one is ahead, at the speeds that were measured
         js("document.querySelector('.race').scrollIntoView()")
         js("document.querySelector('[data-race=hard]').click()")

@@ -121,7 +121,7 @@ if (matchMedia("(pointer: coarse)").matches && !/Windows/.test(navigator.userAge
     code: { text: code, code: true, before: 10.5, after: 27, says: ["10 to 11", "24 to 30"], times: "2.2 to 3 times", of: "as fast at writing code.", how: "A 12B model" },
     edit: { text: code.replaceAll("streak", "run"), code: true, before: 10.5, after: 42, says: ["10 to 11", "37 to 47"], times: "3.5 to 4 times", of: "as fast at changing code that is already there, because most of it can be guessed ahead.", how: "A 12B model" },
   };
-  const lanes = all(".lane").map((node) => ({ node, pre: $("pre", node), now: $("[data-now]", node), speed: $("[data-speed]", node) })); let race = "hard", begun = 0, running = false, asked = 0;
+  const lanes = all(".lane").map((node) => ({ node, pre: $("pre", node), now: $("[data-now]", node), speed: $("[data-speed]", node) })); let race = "hard", begun = 0, running = false, asked = 0, seen = true;
   const pieces = (text) => text.match(/\s*[A-Za-z]{1,6}|\s*[a-z]+|\s*\d|\s*[^\sA-Za-z\d]|\s+/g) || [];                                                                   // about as long as real tokens
   function set(name) {
     race = name; const r = races[name]; for (const b of all("[data-race]")) b.setAttribute("aria-pressed", String(b.dataset.race === name));
@@ -138,10 +138,11 @@ if (matchMedia("(pointer: coarse)").matches && !/Windows/.test(navigator.userAge
     const show = (l, n) => { const text = parts.slice(0, n).join(""); if (l.shown !== n) { l.shown = n; l.pre.textContent = text; l.pre.scrollTop = l.pre.scrollHeight; l.now.textContent = String((text.match(/\S+/g) || []).length); const over = n >= parts.length; if (over && !l.node.classList.contains("done") && !still) $("header p", l.node).lastChild.textContent = ` words, done in ${((performance.now() - begun) / 1000).toFixed(0)} seconds`; else if (!over) $("header p", l.node).lastChild.textContent = " words so far"; if (over && !l.node.classList.contains("done") && l === lanes[1] && !still) light?.burst(0.22); l.node.classList.toggle("done", over); } };
     if (still) { lanes.forEach((l) => show(l, parts.length)); return; }
     lanes.forEach((l) => show(l, 0));
-    requestAnimationFrame(function step(time) { if (mine !== asked) return; begun ||= time; const at = (time - begun) / 1000; lanes.forEach((l, i) => show(l, Math.min(parts.length, Math.floor(at * rates[i])))); if (lanes.some((l) => l.shown < parts.length)) requestAnimationFrame(step); else running = false; });
+    let last = 0;      // nobody misses a part: it waits while it is out of sight
+    requestAnimationFrame(function step(time) { if (mine !== asked) return; begun ||= time; if (!seen && last) begun += time - last; last = time; const at = (time - begun) / 1000; lanes.forEach((l, i) => show(l, Math.min(parts.length, Math.floor(at * rates[i])))); if (lanes.some((l) => l.shown < parts.length)) requestAnimationFrame(step); else running = false; });
   }
   for (const b of all("[data-race]")) b.addEventListener("click", () => set(b.dataset.race)); $("#again").addEventListener("click", start);
-  set("hard"); if (!still) { asked++; near($(".race"), start, "-20% 0px"); }
+  set("hard"); if (!still) { asked++; near($(".race"), start, "0px 0px -55% 0px"); new IntersectionObserver((e) => { seen = e.at(-1).isIntersecting; }, { rootMargin: "-15% 0px" }).observe($(".race")); }
 }
 for (const bar of all(".bar i")) { bar.style.setProperty("--w", still ? bar.dataset.w : 0); if (!still) near(bar, () => bar.style.setProperty("--w", bar.dataset.w), "-12% 0px"); }
 
