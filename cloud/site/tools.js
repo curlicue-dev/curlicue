@@ -1,6 +1,6 @@
 // The tools of Chat on the phone: the same cards as on the PC, the pages that a model wrote, and the sheet with a switch for each.
 import { h, icon, plural, toast } from "./js/util.js";
-import { copy, markdown } from "./js/markdown.js";
+import { cite, copy, markdown } from "./js/markdown.js";
 import { card, cookAt, placing, readReport, resultCard, runner, typeOut } from "./js/cards.js";
 import { kitchen } from "./js/cook.js";
 import { showable, titleOf } from "./js/stage.js";
@@ -57,7 +57,7 @@ export function toolbox({ say, put, chat, changed }) {
     order: () => (all ? { search: searching, tools: using() } : {}),
     fresh() { searching = false; },
     /** An answer. at: which message it is. now: it is being written. */
-    prose(text, at, now) { placing(`${shared.chat}-${at}`); return h("div", { class: "prose" }, markdown(text, (kind, code, busy) => block(kind, code, busy, now), below)); },
+    prose(text, at, now, sources) { placing(`${shared.chat}-${at}`); return cite(h("div", { class: "prose" }, markdown(text, (kind, code, busy) => block(kind, code, busy, now), below)), sources); },
     result: resultCard,
     /** Changes when a card may look different, although its text is the same. */
     mark: () => `${results().length}${all?.length || 0}`,

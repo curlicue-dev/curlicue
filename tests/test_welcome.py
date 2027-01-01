@@ -146,7 +146,7 @@ class FirstModels(unittest.TestCase):
                 self.assertEqual(len({p["kind"] for p in found}), len(found))
                 self.assertFalse({p["files"][0] for p in found} & {m["files"][0] for m in Shop.starters(gb)["rest"]})
                 for p in found:
-                    self.assertNotEqual(verdict(Shop.needs(p), room), "big", (gb, p["name"]))
+                    self.assertTrue(p.get("shared") and p["experts"] or verdict(Shop.needs(p), room) != "big", (gb, p["name"]))
                     self.assertTrue(Shop.repo_in(p["repo"]) and all(Shop._safe(f) for f in p["files"]))
                     self.assertEqual(p["fits_here"], verdict(Shop.needs(p), 9000))
                 if gb >= 8 or not gb:
@@ -167,6 +167,22 @@ class FirstModels(unittest.TestCase):
                         seen = Shop.starters()
                         self.assertEqual([m["name"] for m in seen["picks"]], names, (room, own, free))
                         self.assertEqual(len(seen["picks"]) + len(seen["rest"]), len(models))
+
+    def test_good_answers_go_before_speed(self):
+        """On a large card the quick one is not the smallest. A good coder may have a part of itself outside the card, but only on a card, and not on a tiny one."""
+        row = lambda name, kind, gb, **more: {"name": name, "kind": kind, "repo": "a/b", "files": [f"{name}.gguf"], "bytes": int(gb * 2**30), **more}
+        models = [row("wise", "all", 20), row("swift", "all", 10, experts=True, also=["small"]), row("fine", "all", 5), row("coder", "code", 16, experts=True), row("coder2", "code", 11.7, experts=True), row("weak", "code", 6),
+                  row("tiny", "small", 3), row("handy", "small", 2.9, also=["all"])]
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "s.json"
+            file.write_text(json.dumps({"checked": "", "models": models}), "utf-8")
+            with mock.patch.object(shop, "STARTERS", file):
+                for gb, names in ((4, ["handy"]), (6, ["handy", "coder2", "tiny"]), (8, ["fine", "coder2", "tiny"]), (12, ["fine", "coder2", "swift"]), (16, ["swift", "coder2", "tiny"]), (32, ["wise", "coder", "swift"])):
+                    picks = Shop.starters(gb)["picks"]
+                    self.assertEqual([m["name"] for m in picks], names, gb)
+                    self.assertEqual([bool(m.get("shared")) for m in picks if m["kind"] == "code"], [gb < 16] * (gb > 4), gb)
+                with mock.patch.object(monitor, "model_room", return_value=(9000, False)), mock.patch.object(shop.shutil, "disk_usage", return_value=mock.Mock(free=10**12)):
+                    self.assertEqual([m["name"] for m in Shop.starters()["picks"]], ["fine", "weak", "tiny"], "memory that is shared already has nothing to share out")
 
     def test_a_very_small_computer_still_gets_the_smallest(self):
         with mock.patch.object(monitor, "model_room", return_value=(1500, False)):

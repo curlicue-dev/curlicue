@@ -5,7 +5,7 @@ import { chatWith } from "./talk.js";
 import { lookAtShare, shareCard } from "./share.js";
 import { copy } from "./markdown.js";
 
-const GOALS = [["all", "chat", "A bit of everything", "Questions, writing, ideas"], ["code", "code", "Writing code", "Programs and web pages"], ["small", "fast", "Quick answers", "Small, and light on this computer"], ["pictures", "image", "Making pictures", "It draws what you describe"]];
+const GOALS = [["all", "chat", "A bit of everything", "Questions, writing, ideas"], ["code", "code", "Writing code", "Programs and web pages"], ["small", "fast", "Quick answers", "Fast, and still good"], ["pictures", "image", "Making pictures", "It draws what you describe"]];
 const WAITS = { busy: "It goes on when nothing else runs.", away: "It goes on by itself when you are away from the computer for two minutes.", power: "It goes on when the computer is plugged in.", online: "No connection just now. It tries again by itself." };
 let now = { state: "off" }, load = {}, looked = false, watching = new Set();
 const redraw = onFrame(() => { watching = new Set([...watching].filter((draw) => draw() !== false)); });
@@ -51,6 +51,8 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
     try { offer = await get("finder-offer", { goal: which }); chosen = new Set(offer.here.filter((m) => m.chosen).map((m) => m.key)); } catch (error) { problem = error.message; }
     draw(true);
   }
+  const again = () => now.last && h("button", { class: "quiet", title: "The last comparison, as it was", onclick: async () => { if (await act("back")()) { goal = ""; asking = false; draw(true); } } }, icon("back"), "Back to the last result");
+  const another = async () => { if (await act("forget")()) toast("The result is put aside, and nothing is lost.", async () => { if (await act("back")()) { goal = ""; draw(true); } }, "Bring it back"); };
   const begin = (fetch) => async () => { if (await act("start", { goal, get: fetch, keys: [...chosen], helpers, send: send && own(), strata: second && Boolean(theirs().length), build: build && Boolean(offer.engine) })()) { goal = ""; offer = null; begun(); draw(true); } };
 
   /** The models that Strata could help with: too big for the graphics card, and made of parts that can be shared out. */
@@ -68,12 +70,12 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
     return simple() ? h("details", { class: "more-engines" }, h("summary", { class: "small" }, "More options"), inside) : h("div", { class: "more-engines" }, inside);
   }
   function question() {
-    if (closed() && !opened) return [h("div", { class: "row wrap" }, h("div", { class: "grow" }, h("h2", {}, "Which model is best here?"), h("p", { class: "muted small" }, "Curlicue can find out by itself, and make it as fast as it gets.")), h("button", { class: "main", onclick: () => { opened = true; draw(true); } }, icon("fast"), "Find my best model"))];
+    if (closed() && !opened) return [h("div", { class: "row wrap" }, h("div", { class: "grow" }, h("h2", {}, "Which model is best here?"), h("p", { class: "muted small" }, "Curlicue can find out by itself, and make it as fast as it gets.")), again(), h("button", { class: "main", onclick: () => { opened = true; draw(true); } }, icon("fast"), "Find my best model"))];
     const more = shareCard(() => draw(true));                    // first of all, because it decides which models fit
     if (more) return more;
     if (simple() && !asking) { if (looked && state.settings.picked) setTimeout(() => { if (!goal && now.state === "off") choose("all"); }); return [h("span", { class: "checking muted", role: "status" }, h("i"), "Looking at your computer")]; }      // one thing less to decide
     return [h("h2", {}, "What do you want it for?"), h("p", { class: "muted" }, "Curlicue looks at your computer and finds the model that suits it. A model is the part that thinks. It stays on your computer."),
-      h("div", { class: "goals" }, GOALS.map(([key, sign, name, about]) => h("button", { class: "goal", onclick: () => choose(key) }, icon(sign), h("b", {}, name), h("span", { class: "small muted" }, about))))];
+      h("div", { class: "goals" }, GOALS.map(([key, sign, name, about]) => h("button", { class: "goal", onclick: () => choose(key) }, icon(sign), h("b", {}, name), h("span", { class: "small muted" }, about)))), again()];
   }
   function suggestion() {
     const back = h("button", { class: "quiet", onclick: () => { goal = ""; asking = true; draw(true); } }, simple() && !asking ? "I want something else" : [icon("back"), "Back"]);
@@ -84,7 +86,7 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
     return [
       h("div", { class: "row" }, h("h2", { class: "grow" }, p ? "This one suits your computer" : all.length > 1 ? "You have good ones already" : "You have the right one already"), back),
       p && h("article", { class: "first-card best" }, h("h3", {}, p.name), h("p", {}, `${p.about}.`),
-        p.fits_here !== "good" && h("div", { class: "line warn small" }, icon("alert"), p.fits_here === "big" ? "This computer has little memory, so it will answer slowly." : "It only just fits, so close big programs while you use it."),
+        p.fits_here !== "good" && h("div", { class: "line warn small" }, icon("alert"), p.shared ? "A part of it runs in the computer's memory, so it is slower than others. It writes the best code." : p.fits_here === "big" ? "This computer has little memory, so it will answer slowly." : "It only just fits, so close big programs while you use it."),
         h("p", { class: "small faint num" }, `${size(p.bytes)} to download, once. ${size(offer.free)} of your disk is free.`, offer.fetch_program && " The program that runs it comes along, about 30 MB."),
         h("p", { class: "small" }, `Everything together takes ${lasts(offer.minutes * 60)}, depending on your connection. You can pause it, and it goes on where it was if anything breaks off.`)),
       p && twin && h("div", { class: "line warn small" }, icon("alert"), twin.how === "loose" ? `You seem to have this one already: ${twin.name}. Curlicue does not use it yet. Add it under Yours in Advanced instead of downloading it again.` : `You have ${twin.name} already, but that size is too big to run well here. This one is smaller.`),
@@ -96,7 +98,7 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
       !offer.program && h("div", { class: "line warn" }, icon("alert"), "The program that runs models is missing. Run the installer again while you are online."),
       h("div", { class: "row wrap" }, h("button", { class: "main", disabled: !offer.program || !(p || have.length), onclick: begin(Boolean(p)) }, icon(p ? "save" : "fast"), p ? simple() ? "Set it up" : "Get this one" : have.length > 1 ? "Compare them" : "Make it fast"),
         p && have.length > 0 && h("button", { disabled: !offer.program, onclick: begin(false) }, have.length > 1 ? "Only compare what I have" : "Only use what I have"),
-        others && (!simple() || asking) && h("button", { class: "quiet", "aria-expanded": String(listed), onclick: () => { listed = !listed; draw(true); } }, listed ? "Hide the others" : "Show others")),
+        others && (!simple() || asking) && h("button", { class: "quiet", "aria-expanded": String(listed), onclick: () => { listed = !listed; draw(true); } }, listed ? "Hide the others" : "Show others"), again()),
       listed && others()];
   }
   /** What to do about the computer meanwhile, in one or two sentences. */
@@ -138,7 +140,7 @@ export function finderPanel({ others, pictures, chat = (key) => state.unlinked ?
       !one && h("p", { class: "small faint" }, simple() ? "Each one had to answer questions and write small programs on this computer. When two were nearly equal, the faster one was chosen." : "Found with 54 questions and up to 16 programs that they had to write on this computer. The programs get harder one by one. A model gets two tries at each, and stops at the first that it cannot solve. Right at once counts twice as much. When two are nearly equal, the faster one is chosen. For speed, only models with good answers count."),
       now.build === "slower" && h("p", { class: "small faint" }, "The version of the program for your graphics card was tried too. It was not faster here, so it is gone again."),
       (now.models.length > 1 || simple()) && everyone(),
-      h("div", { class: "row wrap" }, !one && h("button", { onclick: async () => { if (await act("use")()) { localStorage.setItem("talk-model", talk); localStorage.setItem("coder-model", code); toast("Chat and Code use these now."); } } }, icon("check"), "Use these everywhere"), !simple() && copying(), own() && h("button", { class: "quiet", title: "Everything the models answered in this test, into your own private repository.", onclick: async (e) => { const b = e.currentTarget; b.disabled = true; const done = await post("send-answers"); b.disabled = false; if (done) toast(done.sent ? "The full answers are in your private repository." : "No connection just now. They go along with the next sync."); } }, icon("send"), "Send full answers to my sync"), h("button", { class: "quiet", onclick: act("forget") }, "Look for another"))];
+      h("div", { class: "row wrap" }, !one && h("button", { onclick: async () => { if (await act("use")()) { localStorage.setItem("talk-model", talk); localStorage.setItem("coder-model", code); toast("Chat and Code use these now."); } } }, icon("check"), "Use these everywhere"), !simple() && copying(), own() && h("button", { class: "quiet", title: "Everything the models answered in this test, into your own private repository.", onclick: async (e) => { const b = e.currentTarget; b.disabled = true; const done = await post("send-answers"); b.disabled = false; if (done) toast(done.sent ? "The full answers are in your private repository." : "No connection just now. They go along with the next sync."); } }, icon("send"), "Send full answers to my sync"), h("button", { class: "quiet", onclick: another }, "Look for another"))];
   }
   function draw(forced) {
     if (!box.isConnected && there) return false;                 // the page was left

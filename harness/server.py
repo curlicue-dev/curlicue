@@ -423,7 +423,9 @@ class Handler(LocalHandler):
         self._media(data, query["name"]) if data else self._send(404, b"not found", "text/plain")
 
     def get_talk(self, query):
-        return {**self.server.talk.view(query.get("id", "")), "synced": self.server.sync.synced(), "hears": voice.ready(), "voices": speech.voices(), "picks": self.server.finder.picks()}
+        view = self.server.talk.view(query.get("id", ""))
+        view["models"] = [{**m, "mb": round(self.server.shop.size_of(config.MODELS[m["key"]].path)) if m["key"] in config.MODELS else 0} for m in view["models"]]
+        return {**view, "synced": self.server.sync.synced(), "hears": voice.ready(), "voices": speech.voices(), "picks": self.server.finder.picks()}
 
     def post_read_file(self, d):
         """The text of a document that somebody wants to add to a message. Nothing of it is kept."""
@@ -808,7 +810,8 @@ class Handler(LocalHandler):
             except (OSError, ValueError, KeyError, TypeError):
                 return {}
         view = self.server.shop.view(self.server.workshop.results)
-        view["models"] = [{**m, "speed": speeds.writing(m["key"])} for m in view["models"]]
+        view["models"] = [{**m, "speed": speeds.writing(m["key"]), "parameters": self.server.shop.parameters(m["file"]) if m["ready"] else 0} for m in view["models"]]
+        view["picks"] = self.server.finder.picks()
         if not query.get("private"):                             # those are nobody's business outside private mode
             view["models"] = [m for m in view["models"] if not m["private"]]
             keep_view(last, {**view, "version": config.VERSION})
@@ -847,8 +850,10 @@ class Handler(LocalHandler):
         finder = self.server.finder
         if d["do"] == "start":
             finder.start(d.get("goal", "all"), d.get("get", True), d.get("keys"), bool(d.get("helpers")), bool(d.get("send")), bool(d.get("strata")), bool(d.get("build")))
-        elif d["do"] in ("hurry", "stop", "go_on", "forget"):
+        elif d["do"] in ("hurry", "stop", "go_on", "forget", "back"):
             getattr(finder, d["do"])()
+        elif d["do"] == "job":                                   # the user says which model is for what
+            return {"before": finder.give_job(d["job"], d.get("key", "")), "picks": finder.picks()}
         elif d["do"] == "use":                                   # the agent plans with the one and writes with the other
             for role, job in (("planner", "chat"), ("coder", "code")):
                 if key := finder.view().get("chosen", {}).get(job):

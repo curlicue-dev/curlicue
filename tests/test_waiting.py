@@ -84,6 +84,15 @@ class Waiting(unittest.TestCase):
         apart = one(1) + "\nNow something quite different, with a long explanation of why it matters so much here.\n\nAnd one more paragraph.\n\n" + one(2)
         self.assertEqual(json.loads(self.js(show % json.dumps(apart)))[0], 2)
 
+    def test_a_block_behind_a_sentence_and_the_numbers_of_sources(self):
+        said = json.loads(self.js("""(async () => { const { markdown, cite } = await import('/js/markdown.js'), { pagesOf } = await import('/js/stage.js'); const page = '<!doctype html><title>A</title><p>Hi</p>', kinds = [];
+          const draw = (text) => { const box = document.createElement('div'); box.append(...markdown(text, (kind) => { kinds.push(kind); return document.createElement('hr'); })); return box; };
+          const glued = 'Here it is.```html\\n' + page + '\\n```', named = '```pages\\n' + page + '\\n```'; const plain = draw(glued).textContent + draw(named).textContent;
+          const box = document.createElement('div'); box.append(...markdown('True [1][2], not [7] and `x[1]`.')); cite(box, [{ address: 'https://a.example/', title: 'A' }, { address: 'javascript:1', title: 'B' }]);
+          const ended = draw('Look:```html\\n' + page + '```\\n\\nDone.').textContent + draw('```html\\n' + page + '\\n```Enjoy it a lot!').textContent;
+          return JSON.stringify([kinds, plain, ended, pagesOf([glued, named, 'Look:```html\\n' + page + '```'].map((text) => ({ who: 'model', text }))).length, [...box.querySelectorAll('a')].map((a) => [a.textContent, a.href]), box.textContent]); })()"""))
+        self.assertEqual(said, [["html"] * 4, "Here it is.", "Look:Done.Enjoy it a lot!", 3, [["1", "https://a.example/"]], "True 1[2], not [7] and x[1]."])
+
     def test_a_recipe_for_more_people_is_worked_out_once(self):
         block = lambda *amounts: "title: Pancakes\nserves: 4\nwanted: 10\n" + "\n".join(f"ingredient: {a} | {n}" for a, n in zip(amounts, ("flour", "eggs", "milk")))
         said = json.loads(self.js("""(async () => { const { card, placing } = await import('/js/cards.js'); placing('t' + Math.random());

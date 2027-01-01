@@ -4,7 +4,7 @@ import { shareLink } from "./share.js";
 import { ask, get, on, post, state, tell, simple } from "./state.js";
 import { showSheet } from "./sheets.js";
 import { copy } from "./markdown.js";
-import { chatWith } from "./talk.js";
+import { chatsUse, chatWith } from "./talk.js";
 import { pictureStart, quickStart } from "./welcome.js";
 import { finderPanel, finding } from "./finder.js";
 
@@ -12,6 +12,8 @@ import { swap } from "./motion.js";
 const KINDS = { chat: "Chat", code: "Code", sees: "Sees pictures" }, ORDERS = { trendingScore: "Popular now", downloads: "Most downloaded", createdAt: "Newest" };
 const ROLES = { planner: ["Planner", "Plans, asks, and checks the work"], coder: ["Coder", "Writes tests and code"], second_coder: ["Second coder", "Takes over when a step keeps failing"], helper: ["Helper", "Small, quick questions"] };
 const FITS = { good: ["Fits well", "good"], tight: ["Tight", "warn"], big: ["Too big to be quick", "bad"] };
+const JOBS = [["chat", "Chat", "chat"], ["code", "Code", "code"], ["quick", "Speed", "fast"]], SORTS = { usual: "As added", speed: "Speed", parameters: "Parameters" };
+let sorting = "usual"; try { sorting = SORTS[localStorage.getItem("models-sort")] ? localStorage.getItem("models-sort") : sorting; } catch { /* it is only a habit */ }
 let view = { models: [], pictures: [], loose: [], waiting: [], unfinished: [], load: { state: "idle" }, bench: {}, room: 0, chips: [] }, known = false, draw = null, found = null, looking = false, words = "", kind = "chat", order = "trendingScore", problem = "", comparing = false;
 
 const checking = h("span", { class: "checking small faint", role: "status", hidden: true }, h("i"), "Checking your models");
@@ -278,14 +280,38 @@ const painter = (m) => h("article", { class: "model-card" }, h("div", { class: "
   h("div", { class: "small muted num" }, [m.mb >= 100 && gb(m.mb), m.makes !== "video" && (m.edit === "reference" ? "draws, and changes a picture as you say" : m.edit ? "draws, and paints over a picture" : "draws")].filter(Boolean).join(" · ")),
   h("div", { class: "row wrap card-foot" }, h("button", { class: "main", onclick: () => tell("go", { to: "image", text: "" }) }, icon("image"), m.makes === "video" ? "Make a video" : "Draw"), m.mine && h("button", { class: "quiet", onclick: () => remove(m, "shop-picture-delete") }, icon("cross"), "Delete")));
 
+const billions = (n) => `${n >= 1e10 ? Math.round(n / 1e9) : (n / 1e9).toFixed(1).replace(/\.0$/, "")} billion parameters`;
+/** In the order that the user likes. What is not known yet goes last. */
+const ordered = (models) => sorting === "usual" ? models : [...models].sort((a, b) => sorting === "speed" ? (b.speed?.now || 0) - (a.speed?.now || 0) : (b.parameters || 0) - (a.parameters || 0));
+
+/** Makes a model the one for a job, or lets the test decide again. Chats and the agent begin with it from now on. */
+async function giveJob(job, name, m) {
+  const held = view.picks?.find((p) => p.key === m.key), key = held?.mine?.includes(name) ? "" : m.key;
+  const made = await post("finder", { do: "job", job, key });
+  if (!made) return;
+  const began = (to) => { if (job === "chat") return chatsUse(to); if (job === "code") { const was = localStorage.getItem("coder-model") || ""; localStorage.setItem("coder-model", to); return was; } return ""; };
+  const was = key ? began(key) : "";
+  view.picks = made.picks; draw?.();
+  toast(key ? `${m.name} is your model for ${name.toLowerCase()} now.` : `${name} is no longer set by you. The test decides again.`, async () => {
+    const undone = await post("finder", { do: "job", job, key: made.before });
+    if (undone) { if (key) began(was); view.picks = undone.picks; draw?.(); }
+  });
+}
+function jobsOf(m) {
+  const held = view.picks?.find((p) => p.key === m.key);
+  return h("div", { class: "row wrap small job-row", role: "group", "aria-label": `What ${m.name} is for` }, h("span", { class: "muted" }, "Use for"), JOBS.map(([job, name, sign]) => { const on = held?.jobs.includes(name), mine = held?.mine?.includes(name);
+    return h("button", { class: "chip", "aria-pressed": String(Boolean(on)), title: mine ? "Chosen by you. Press to let the test decide again" : on ? "Chosen by the test. Press to keep it, whatever later tests say" : `Make this your model for ${name.toLowerCase()}`, onclick: () => giveJob(job, name, m) }, icon(sign), name, mine && icon("check")); }));
+}
+
 function card(m, busy) {
   const quick = m.results?.quick, better = m.results?.tuned?.better && !m.tuned, gain = m.results?.tuned?.gain;
   return h("article", { class: "model-card", "data-id": m.key },
     h("div", { class: "row" }, h("h3", { class: "grow clip", title: m.file }, m.name), m.private && h("span", { class: "pill" }, "Private mode only"), m.engine && h("span", { class: "pill", title: "Another program than llama.cpp runs this one" }, "Strata"), m.tuned && h("span", { class: "pill good" }, simple() ? "Made fast" : "Tuned"), h("button", { class: "quiet small", onclick: () => details(m) }, "Details")),
-    h("div", { class: "small muted num" }, m.ready ? [gb(m.mb), simple() ? `remembers ${pages(m.context)}` : `remembers ${tokens(m.context)} tokens`, !simple() && m.results?.limit?.most > m.context && `up to ${tokens(m.results.limit.most)} fit here`, m.sees && "sees pictures"].filter(Boolean).join(" · ") : "Its file is missing."),
+    h("div", { class: "small muted num" }, m.ready ? [gb(m.mb), m.parameters > 0 && !simple() && billions(m.parameters), simple() ? `remembers ${pages(m.context)}` : `remembers ${tokens(m.context)} tokens`, !simple() && m.results?.limit?.most > m.context && `up to ${tokens(m.results.limit.most)} fit here`, m.sees && "sees pictures"].filter(Boolean).join(" · ") : "Its file is missing."),
     !simple() && m.roles.length > 0 && h("div", { class: "row wrap" }, m.roles.map((r) => h("span", { class: "pill", title: ROLES[r][1] }, ROLES[r][0]))),
     quick ? h("div", { class: "small" }, h("b", {}, pace(quick)[0]), h("span", { class: "muted" }, ` · ${speedWords(m.speed, simple()) || pace(quick)[1]} · ${quick.right} of ${quick.of} test questions right`)) : h("div", { class: "small muted" }, m.engine ? "New. The first start can take many minutes: Strata prepares the model then." : "New. Set it up once, and it finds out how to run it fastest here."),
     better && h("div", { class: "line good small" }, icon("fast"), h("span", { class: "grow" }, gain && gain > 1.03 ? simple() ? `It can be ${gain} times as fast here.` : `Tuning found settings that are ${gain}× as fast.` : simple() ? "It can keep longer chats in mind here, at about the same speed." : `Tuning found that it can remember ${tokens(m.results.tuned.better.context)} tokens at about the same speed.`), h("button", { class: "small main", disabled: busy, onclick: async () => { if (await post("shop-keep", { key: m.key, better: true })) refresh(); } }, "Use them")),
+    !simple() && m.ready && !m.private && !state.private && view.models.length > 1 && jobsOf(m),
     h("div", { class: "row wrap card-foot" }, !quick && h("button", { class: "main", disabled: busy || !m.ready, onclick: () => (m.engine ? start(m.key, "quick") : setUp(m)) }, icon(m.engine ? "flask" : "fast"), m.engine ? "Test it" : "Set it up"),
       h("button", { class: quick ? "main" : "", disabled: !m.ready || view.restart, title: view.restart ? "Open Curlicue again first" : null, onclick: () => chatWith(m.key) }, icon("chat"), "Chat"),
       quick && !m.engine && !m.tuned && !better && !m.results?.tuned && h("button", { disabled: busy || !m.ready, onclick: () => setUp(m) }, icon("fast"), "Make it faster"), !simple() && h("button", { class: "quiet", disabled: busy || !m.ready, onclick: () => tests(m) }, icon("flask"), "Tests")));
@@ -373,8 +399,9 @@ export function modelRoom() {
   const segments = (label, options, value, set) => h("div", { class: "segments", role: "group", "aria-label": label }, Object.entries(options).map(([key, name]) => h("button", { "aria-pressed": String(key === value), onclick: () => { set(key); search(); } }, name)));
   const chip = h("p", { class: "muted" });
   const finder = finderPanel({ others: () => quickStart(() => { toTop(); refresh(); }, true), pictures: () => pictureStart(() => { toTop(); refresh(); }), begun: () => refresh(), closed: () => view.models.length > 0 || !known });
-  const room = h("section", { class: "shop-room" }, h("div", { class: "shop-inner" }, h("header", {}, h("h1", {}, "Models"), chip), finder, now, yours,
-    h("section", { class: "shop-part" }, h("div", { class: "row" }, h("h2", { class: "grow" }, "Get a model"), !simple() && h("button", { onclick: browse }, icon("file"), "Add a file you have")), sort, choice), simple() ? h("p", { class: "small faint" }, "Other models from Hugging Face, files of your own and tests are there when you choose Advanced in the corner.") : others));
+  const getting = h("section", { class: "shop-part" }, h("div", { class: "row" }, h("h2", { class: "grow" }, "Get a model"), !simple() && h("button", { onclick: browse }, icon("file"), "Add a file you have")), sort, choice);
+  const room = h("section", { class: "shop-room" }, h("div", { class: "shop-inner" }, h("header", {}, h("div", { class: "row" }, h("h1", { class: "grow" }, "Models"), h("button", { onclick: () => getting.scrollIntoView({ block: "start", behavior: "smooth" }) }, icon("down"), "Get a model")), chip), finder, now, yours,
+    getting, simple() ? h("p", { class: "small faint" }, "Other models from Hugging Face, files of your own and tests are there when you choose Advanced in the corner.") : others));
   const title = h("h2");
   others.append(title, h("div", { class: "row shop-search" }, text, h("button", { class: "main", onclick: () => search() }, "Search")), kinds, results);
   const sorted = () => { sort.replaceChildren(h("div", { class: "segments", role: "group", "aria-label": "What for" }, [["words", "To talk to", "chat"], ["pictures", "For pictures", "image"], ["videos", "For videos", "play"]].filter(([k]) => k !== "videos" || !simple()).map(([k, name, sign]) => h("button", { "aria-pressed": String(k === want), onclick: () => { if (want === k) return; want = k; text.value = words = ""; sorted(); } }, icon(sign), name)))); choice.replaceChildren(...(want === "pictures" ? [paints] : want === "words" ? [firsts] : [h("p", { class: "muted" }, "Making videos takes a strong graphics card, and even then a few minutes for some seconds. The sizes that fit this computer are marked.")]));
@@ -392,15 +419,15 @@ export function modelRoom() {
     chip.textContent = known ? simple() ? "The models on this computer. A model is the part that thinks." : `${view.chips[0] || "This computer"}: room for a model of up to about ${gb(Math.max(0, view.room * 0.9 - 1000))}.` : "";
     now.replaceChildren(...[!view.program && known && !(finding().state === "on") && h("div", { class: "banner warn" }, icon("alert"), h("div", { class: "grow" }, "The program that runs models is missing."), h("button", { class: "main", disabled: Boolean(finding().engine), onclick: () => post("engine") }, icon("save"), finding().engine ? `Getting it: ${Math.round(finding().engine.part * 100)}%` : "Get it, 30 MB")),
       view.restart && h("div", { class: "banner" }, h("div", { class: "grow" }, "Almost there: Curlicue has to open again to use what you added."), h("button", { class: "main", onclick: () => post("open-again") }, icon("again"), "Open again")), !(finding().state === "on" && finding().step === "get") && loadCard(), laterCard(), !(view.bench.chain && finding().state !== "off") && benchCard()].filter(Boolean));
-    swap(cards, view.models.map((m) => card(m, busy)));
-    yours.replaceChildren(...[h("div", { class: "row" }, h("h2", {}, "Yours"), checking), view.models.length ? cards : lost && !asking ? h("div", { class: "line warn" }, icon("alert"), h("span", { class: "grow break" }, `Your models could not be read. ${lost}`), h("button", { class: "small", onclick: refresh }, "Try again")) : !known ? h("div", { class: "model-cards", "aria-hidden": "true" }, [1, 2].map(() => h("div", { class: "card-soon" }))) : h("p", { class: "muted" }, ["running", "checking"].includes(view.load.state) ? "None yet. The first one is on its way." : "None yet. Pick one below: the first is a good start."),
+    swap(cards, ordered(view.models).map((m) => card(m, busy)));
+    yours.replaceChildren(...[h("div", { class: "row" }, h("h2", {}, "Yours"), checking, h("span", { class: "grow" }), view.models.length > 1 && h("div", { class: "segments", role: "group", "aria-label": "Order of your models" }, Object.entries(SORTS).map(([key, name]) => h("button", { "aria-pressed": String(key === sorting), onclick: () => { sorting = key; try { localStorage.setItem("models-sort", key); } catch { /* it is only a habit */ } draw(); } }, simple() && key === "parameters" ? "Size" : name)))), view.models.length ? cards : lost && !asking ? h("div", { class: "line warn" }, icon("alert"), h("span", { class: "grow break" }, `Your models could not be read. ${lost}`), h("button", { class: "small", onclick: refresh }, "Try again")) : !known ? h("div", { class: "model-cards", "aria-hidden": "true" }, [1, 2].map(() => h("div", { class: "card-soon" }))) : h("p", { class: "muted" }, ["running", "checking"].includes(view.load.state) ? "None yet. The first one is on its way." : "None yet. Pick one below: the first is a good start."),
       shareLink(), !simple() && compared(view.models), !simple() && sideBySide(), view.pictures.length > 0 && h("div", { class: "model-cards" }, view.pictures.map(painter)), !simple() && view.loose.length > 0 && h("div", { class: "loose" }, h("p", { class: "muted small" }, "Also in your models folder, but not in use:"), view.loose.map((f) => h("div", { class: "size-row" }, h("span", { class: "grow break small" }, f.name), h("span", { class: "num small faint" }, gb(f.mb)), h("button", { class: "small", onclick: () => link(f.path) }, "Add")))), !simple() && strataCard(), !simple() && known && folderCard()].filter(Boolean));
     const have = JSON.stringify([view.models.map((m) => m.file), view.load.state, view.waiting.length, view.pictures.length]);
     if (known && have !== shown) { shown = have; firsts.look(); paints.look(); }
     kinds.replaceChildren(...[want === "words" && segments("Kind", KINDS, kind, (v) => { kind = v; })].filter(Boolean), segments("Order", ORDERS, order, (v) => { order = v; }));
     results.replaceChildren(...(looking ? [h("p", { class: "muted" }, "Asking Hugging Face…")] : !found ? [h("p", { class: "faint small" }, "Hugging Face could not be asked just now. Press Search to try again.")] : !found.length ? [h("p", { class: "muted" }, "Nothing found.")]
       : found.map((r) => { const [maker, name] = r.repo.split("/"); return h("button", { class: `found-row ${r.works === false ? "off" : ""}`, onclick: () => repository(r.repo) }, h("span", { class: "break" }, h("b", {}, name), h("span", { class: "faint small" }, ` by ${maker}`), r.about && r.works && h("span", { class: "muted small block" }, r.about)), h("span", { class: "faint small num" }, [`${many(r.downloads)} downloads`, `${many(r.likes)} likes`, r.context && `${tokens(r.context)} tokens`, r.licence, r.gated && "asks for a sign-in", r.works === false && "not supported yet"].filter(Boolean).join(" · "))); })));
-    side.replaceChildren(...[view.models.length > 0 && h("h2", {}, "Yours")].filter(Boolean), ...view.models.map((m) => h("button", { class: "slot-row", title: m.name, onclick: () => details(m) }, h("span", { class: "clip" }, m.name))));
+    side.replaceChildren(...[view.models.length > 0 && h("h2", {}, "Yours")].filter(Boolean), ...ordered(view.models).map((m) => h("button", { class: "slot-row", title: m.name, onclick: () => details(m) }, h("span", { class: "clip" }, m.name))));
   };
   draw();
   lookAtStrata();

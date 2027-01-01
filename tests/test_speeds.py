@@ -124,7 +124,8 @@ class InTheWindow(unittest.TestCase):
         said = json.loads(done.stdout.split("SAID")[1])
         both = "114 tokens/s optimised, 62 not optimised"
         self.assertEqual(said["errors"], [])
-        self.assertTrue(any(both in line for line in said["menu"]), said["menu"])
+        self.assertTrue(any("114 tokens/s" in line for line in said["menu"]), said["menu"])
+        self.assertFalse(any("not optimised" in line for line in said["menu"]), "the menu in Chat is short")
         self.assertIn(both, said["card"])
         self.assertIn(both, said["old"])
         self.assertTrue(said["checks"], "it says that it is still looking")

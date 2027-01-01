@@ -1,7 +1,7 @@
 // The Chat section, and the first thing you see. Conversations are saved on this computer, except in private mode: then they only live in memory.
 import { h, icon, onFrame, plural, speedWords, toast } from "./util.js";
 import { get, on, post, state, tell, simple } from "./state.js";
-import { copy, markdown } from "./markdown.js";
+import { cite, copy, markdown } from "./markdown.js";
 import { bestFirst, picker } from "./menu.js";
 import { leave, swap } from "./motion.js";
 import { privateSide, roomBar } from "./private.js";
@@ -33,6 +33,8 @@ const nothing = { talks: [], models: [], talk: null, working: false, busy: false
 let view = nothing, current = "", picked = kept("model") || "", thinking = kept("think") === "1", notes = kept("notes") === "1", searching = false, images = [], files = [], reads = 0, doing = "", editing = -1, found = null, draw = null, asked = 0, spoken = false, reading = null, draft = "", before = null;
 /** What goes with a question: false, true for the usual effort, or the name of a level. */
 /** Opens Chat with this model picked. */
+/** The model that new chats begin with. Answers the one before. */
+export function chatsUse(key) { const was = kept("model") || ""; picked = key; keep("model", key); return was; }
 export function chatWith(key) { picked = key; keep("model", key); tell("go", { to: "chat", text: "" }); }
 const think = () => thinking && (efforts[picked] || true);
 /** The tools that are on. The model is only told about these, and they are remembered. */
@@ -188,7 +190,7 @@ function entry(e, last, i) {
   return h("div", { class: "answer" },
     e.thinking && h("details", {}, h("summary", {}, "Thoughts"), h("div", { class: "break thoughts" }, e.thinking)),
     called(e.calls),
-    e.text && h("div", { class: "prose" }, markdown(e.text, block, below)),
+    e.text && cite(h("div", { class: "prose" }, markdown(e.text, block, below)), e.search?.sources),
     busy && view.meter?.phase === "memory" && h("div", { class: "faint small typing" }, "Making a note"),
     searched(e.search), wasRead(e.read),
     remembered(e.memory),
@@ -585,7 +587,7 @@ export function talkRoom() {
       controlsKey = newControls;
       const left = [
         h("button", { class: "icon quiet", title: "Add files: pictures, PDF, Office, text, code or sound", "aria-label": "Add files: pictures, PDF, Office, text, code or sound", onclick: () => file.click() }, icon("clip")),
-        picker({ label: "Model", value: picked, pick: (key) => { picked = key; keep("model", key); draw(); }, options: bestFirst(view.models.map((m) => ({ ...m, about: [m.about, speedWords(m.speed, simple())].filter(Boolean).join(" · "), off: !m.ready && "Not downloaded yet", group: m.only ? "Only in private mode" : "" })), view.picks) }),
+        picker({ label: "Model", value: picked, pick: (key) => { picked = key; keep("model", key); draw(); }, options: bestFirst(view.models.map((m) => ({ ...m, about: [speedWords(m.speed, simple(), true), m.mb > 0 && `${(m.mb / 1024).toFixed(1)} GB`].filter(Boolean).join(" · ") || m.about, off: !m.ready && "Not downloaded yet", group: m.only ? "Only in private mode" : "" })), view.picks) }),
         !simple() && !state.private && model?.contexts?.length > 1 && picker({ label: "How much it remembers", value: model.context, text: kilo(model.context), options: model.contexts.map((c) => ({ key: c.size, name: `${kilo(c.size)} tokens`, about: c.about })), pick: async (size) => { await post("talk-context", { model: model.key, size }); toast(`${model.name} remembers ${kilo(size)} tokens from your next message on.`); open(); } }),
         model?.thinks && h("div", { class: `think thinker ${thinking ? "on" : ""}` }, h("button", { class: "quiet", "aria-pressed": String(thinking), title: thinking ? "Thinks before it answers. Press to turn it off" : "Slower, but better at hard questions", onclick: () => setThinking(!thinking) }, icon("brain"), "Think"), model.effort && effortMenu(model)),
         !state.private && h("button", { class: `think brief ${online() ? "on" : "quiet"}`, disabled: !navigator.onLine, "aria-label": "Search", "aria-pressed": String(online()), title: navigator.onLine ? "Looks things up on the internet first. The search words leave this computer" : "You are offline", onclick: () => { searching = !searching; draw(); if (searching) searchNote(); } }, icon("globe"), "Search"),

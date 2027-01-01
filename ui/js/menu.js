@@ -7,7 +7,7 @@ document.addEventListener("pointerdown", (event) => { if (!event.target.closest?
 /** The models that did best here stand on top, each with its job, and apart from the others. */
 export function bestFirst(options, picks = []) {
   const top = picks.map((p) => [p, options.find((o) => o.key === p.key && !o.off)]).filter(([, o]) => o), keys = new Set(top.map(([p]) => p.key));
-  return top.length ? [...top.map(([p, o]) => ({ ...o, lead: p.jobs.join(" and ").replace(" and ", p.jobs.length > 2 ? ", " : " and "), group: "Best on this computer" })), ...options.filter((o) => !keys.has(o.key)).map((o) => ({ ...o, group: o.group || "Other models" }))] : options;
+  return top.length ? [...top.map(([p, o]) => ({ ...o, lead: p.jobs.join(" and ").replace(" and ", p.jobs.length > 2 ? ", " : " and "), group: picks.some((p) => p.mine?.length) ? "For each job" : "Best on this computer" })), ...options.filter((o) => !keys.has(o.key)).map((o) => ({ ...o, group: o.group || "Other models" }))] : options;
 }
 
 /** options: [{ key, name, lead, about, off, group }]. off is said instead of about, and makes it impossible to pick. */

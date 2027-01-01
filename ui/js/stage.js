@@ -1,7 +1,7 @@
 // The panel beside a chat where a page that the model wrote is shown and tried. The page lives in a locked frame (harness/extras.py): no internet, and no way to the app but a few messages.
 import { h, icon, toast } from "./util.js";
 import { post, state } from "./state.js";
-import { copy } from "./markdown.js";
+import { copy, tidy } from "./markdown.js";
 
 const FENCE = /^[ \t]*(```+|~~~+)[ \t]*(html|svg|xml)?[ \t]*\n([\s\S]*?)(?:^[ \t]*\1[ \t]*$|(?![\s\S]))/gim;
 /** Is this code something that can be shown by itself? */
@@ -10,7 +10,7 @@ export const titleOf = (code) => (/<title>([^<]{1,80})/i.exec(code)?.[1] || /<h1
 /** All finished pages in the answers of a chat, the oldest first. */
 export function pagesOf(entries) {
   const found = [];
-  for (const e of entries) if (e.who === "model" && e.text?.includes("<")) for (const m of e.text.replace(/\r/g, "").matchAll(FENCE)) if (m[0].trimEnd().endsWith(m[1]) && showable(m[2], m[3])) found.push(m[3].trimEnd());
+  for (const e of entries) if (e.who === "model" && e.text?.includes("<")) for (const m of tidy(e.text).matchAll(FENCE)) if (m[0].trimEnd().endsWith(m[1]) && showable(m[2], m[3])) found.push(m[3].trimEnd());
   return found;
 }
 

@@ -49,6 +49,20 @@ class Answer(io.BytesIO):
 
 
 class Base(unittest.TestCase):
+    def test_parameters_are_counted(self):
+        """Without the big tables, and over all pieces. What a file says about itself is not asked."""
+        def file(tensors):
+            head = bytearray(model_file(**{"general.size_label": "256x23B"}))
+            head[8:16] = struct.pack("<Q", len(tensors))
+            return bytes(head) + b"".join(struct.pack("<Q", len(n)) + n + struct.pack("<I", len(s)) + struct.pack(f"<{len(s)}Q", *s) + struct.pack("<IQ", 0, 0) for n, s in tensors)
+        with tempfile.TemporaryDirectory() as folder:
+            one, two = Path(folder) / "a-00001-of-00002.gguf", Path(folder) / "a-00002-of-00002.gguf"
+            one.write_bytes(file([(b"blk.0.weight", (1000, 3000)), (b"norm", (50,))]))
+            two.write_bytes(file([(b"per_layer_token_embd.weight", (100_000, 100_000)), (b"blk.1.weight", (7,))]))
+            self.assertEqual(Shop.parameters(one), 3_000_057)
+            one.write_bytes(b"GGUF")
+            self.assertEqual(Shop.parameters(one), 0)
+
     def setUp(self):
         holder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(holder.cleanup)

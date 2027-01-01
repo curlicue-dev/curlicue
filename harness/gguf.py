@@ -110,6 +110,24 @@ def table_bytes(path):
     return sum(end - at for (at, name), end in zip(found, ends) if _TABLE.search(name) and end - at > _ON_DISK)
 
 
+def parameters(path):
+    """How many numbers this file holds, without the big tables from which only a few rows are read. Counted, because what files say about themselves is often missing or wrong."""
+    with open(path, "rb", buffering=2**20) as file:
+        read = _Reader(file)
+        if file.read(4) != b"GGUF" or read.number("I") < 2:
+            raise NotAModel("This is not a GGUF file. Curlicue uses models in that format.")
+        many, count = read.number("Q"), 0
+        for _ in range(min(read.number("Q"), 4000)):
+            read.text(), read.value(read.number("I"))
+        for _ in range(min(many, 100_000)):
+            name, size = read.text(), 1
+            for _ in range(read.number("I")):
+                size *= read.number("Q")
+            read.take(12)                                        # its kind and its place
+            count += 0 if _TABLE.search(name) and size > _ON_DISK else size
+    return count
+
+
 def facts(path):
     """{name, kind, context, layers, experts, predicts, template...} of a model file."""
     found = {}

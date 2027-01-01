@@ -87,9 +87,44 @@ export function oneQuiz(text) {
     .replace(/(```quiz[^\n]*\n[ \t]*title:)[ \t]*(?:question|q)[ \t]*\d+[^\n]*/gi, "$1 Quiz");
 }
 
+const GLUED = /^(.*[^\s`~>])[ \t]*(```+)(html|svg|xml|css|js|javascript|python|py|json|bash|sh|sql|text|recipe|quiz|cards|chart|sums|checklist|map|pages?)[ \t]*$/i;
+/** Models often begin a block right behind a sentence, end it right behind the code, or call a page "pages". Without this the whole page is shown as text. */
+export function tidy(text) {
+  const out = []; let open = "";
+  for (let line of text.replace(/\r/g, "").split("\n")) {
+    if (open) {
+      const begins = line.trim().startsWith(open), rest = begins ? line.trim().slice(open.length).replace(/^[`~]+/, "").trim() : "";
+      const end = !begins && line.trimEnd().endsWith(open) && line.split(open).length === 2;
+      if (begins) { out.push(...(/\s/.test(rest) ? [open, "", rest] : [line])); open = ""; }
+      else if (end) { out.push(line.trimEnd().slice(0, -open.length), open); open = ""; }
+      else out.push(line);
+      continue;
+    }
+    const glued = GLUED.exec(line);
+    if (glued) { out.push(glued[1], ""); line = glued[2] + glued[3]; }
+    line = line.replace(/^([ \t]*```+)pages?[ \t]*$/i, "$1html");
+    open = FENCE.exec(line)?.[1] || "";
+    if (open && line.trim().slice(open.length).includes(open)) open = "";      // begun and ended in one line
+    out.push(line);
+  }
+  return out.join("\n");
+}
+
+/** Makes the numbers of an answer, such as [1], links to the pages that were found. What stands in code stays as it is. */
+export function cite(node, sources) {
+  if (!sources?.length) return node;
+  const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT), texts = [];
+  while (walk.nextNode()) if (/\[\d{1,2}\]/.test(walk.currentNode.data) && !walk.currentNode.parentElement.closest("pre, code, a, button")) texts.push(walk.currentNode);
+  for (const text of texts) text.replaceWith(...text.data.split(/(\[\d{1,2}\])/).map((part) => {
+    const n = /^\[(\d{1,2})\]$/.exec(part)?.[1], from = n && sources[n - 1];
+    return from && /^https?:\/\//.test(from.address) ? h("a", { class: "cite", href: from.address, title: from.title, "aria-label": `Source ${n}: ${from.title}`, target: "_blank", rel: "noreferrer noopener" }, n) : part;
+  }));
+  return node;
+}
+
 /** blocks(kind, code, busy) may answer something else to show for a fenced block; under(kind, code) something to put below it. busy: its end is not written yet. */
 export function markdown(text, blocks, under) {
-  const lines = oneQuiz(text.replace(/\r/g, "")).split("\n"), out = [];
+  const lines = oneQuiz(tidy(text)).split("\n"), out = [];
   for (let i = 0; i < lines.length;) {
     const line = lines[i], fence = FENCE.exec(line);
     if (fence) {

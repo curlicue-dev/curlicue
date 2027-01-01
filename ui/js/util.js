@@ -87,8 +87,8 @@ export function onFrame(run) {
 }
 
 /** How fast a model is, as it is set now and with nothing set: {now, plain} in tokens a second, over new text, thinking and changed text. Two that are nearly the same are one. easy: in words, for people who do not count tokens (a word is about 1.3 of them). */
-export function speedWords(speed, easy) {
+export function speedWords(speed, easy, brief = false) {
   if (!speed?.now) return "";
   const n = (v) => Math.max(1, Math.round(easy ? v / 1.3 : v)), unit = easy ? "words a second" : "tokens/s";
-  return speed.plain && Math.abs(speed.now / speed.plain - 1) > 0.05 ? `${n(speed.now)} ${unit} optimised, ${n(speed.plain)} not optimised` : `${n(speed.now)} ${unit}`;
+  return !brief && speed.plain && Math.abs(speed.now / speed.plain - 1) > 0.05 ? `${n(speed.now)} ${unit} optimised, ${n(speed.plain)} not optimised` : `${n(speed.now)} ${unit}`;
 }

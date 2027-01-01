@@ -26,7 +26,7 @@
 .thoughts { color: var(--ink-2); font: italic 14px/1.6 var(--serif); border-left: 2px solid var(--line); padding-left: 12px; }
 .prose { display: grid; gap: 12px; font-size: 15.5px; line-height: 1.65; overflow-wrap: anywhere; min-width: 0; } .prose > * { min-width: 0; }
 .prose h2 { font-size: 21px; margin-top: 6px; } .prose h3 { font-size: 17.5px; margin-top: 4px; }
-.prose ul, .prose ol { margin: 0; padding-left: 24px; } .prose li + li { margin-top: 4px; } .prose a { color: var(--accent-strong); }
+.prose ul, .prose ol { margin: 0; padding-left: 24px; } .prose li + li { margin-top: 4px; } .prose a { color: var(--accent-strong); } .prose .cite { display: inline-block; min-width: 1.5em; margin: 0 1px; padding: 0 .35em; border-radius: 99px; background: var(--sunken); font-size: .72em; line-height: 1.6; text-align: center; text-decoration: none; vertical-align: .2em; }
 .prose code { font: .88em var(--mono); background: var(--sunken); border: 1px solid var(--line-soft); border-radius: 5px; padding: 1px 5px; }
 .prose hr { border: 0; border-top: 1px solid var(--line); width: 100%; } .prose blockquote { margin: 0; border-left: 3px solid var(--line); padding-left: 13px; color: var(--ink-2); display: grid; gap: 10px; }
 .prose .table { overflow-x: auto; } .prose table { border-collapse: collapse; font-size: 14px; } .prose th, .prose td { border-bottom: 1px solid var(--line); padding: 6px 14px 6px 0; text-align: left; vertical-align: top; }

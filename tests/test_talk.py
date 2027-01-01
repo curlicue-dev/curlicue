@@ -207,6 +207,17 @@ class Talking(unittest.TestCase):
         self.say("Thanks", name)
         self.assertNotIn("They won", str(self.asked[-1]))
 
+    def test_searches_from_a_model_that_keeps_to_no_schema(self):
+        with mock.patch.object(web_search, "look_up", return_value=([], [])) as look:
+            self.notes('Here you are:\n```json\n{"searches": [{"where": "facts", "words": "moon"}]}\n```')
+            self.say("Tell me about the moon", search=True)
+            look.assert_called_with([("facts", "moon")])
+            for odd in ("No idea", "{}", '{"searches": [3]}'):
+                self.notes(odd)
+                entry = self.room.view(self.say("Tell me about the moon", search=True))["talk"]["entries"][1]
+                look.assert_called_with([("news", "Tell me about the moon"), ("facts", "Tell me about the moon")])
+                self.assertEqual(entry["search"]["words"], ["Tell me about the moon"])      # and it is not named twice
+
     def test_a_failed_search_still_gives_an_answer(self):
         self.notes('{"searches": [{"where": "facts", "words": "moon"}]}')
         with mock.patch.object(web_search, "look_up", return_value=([], ["No connection."])):

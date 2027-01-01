@@ -17,7 +17,7 @@ TOOLS = {
               "It has no internet: no outside files, fonts, libraries or pictures. Draw with CSS, inline SVG or canvas. A site with several pages is one file whose menu shows one <section> at a time. "
               "Make it look finished: a clear layout, good spacing, a few colours that fit together, and it works on a phone too. To change a page, send the whole file again with only that change. Outside the block write at most two sentences."),
     "recipes": ("Recipes", "Cards that scale the amounts and time each step",
-                "RECIPES. When the user wants to cook or bake something, write the recipe as a block like this, one thing on each line, amounts first, and the minutes of a step first (or - when it has none):\n"
+                "RECIPES. When the user wants to cook or bake something, write the recipe as a block like this, one thing on each line, amounts first, and the minutes of the whole step first (or - when it has none):\n"
                 "```recipe\ntitle: Lemon pasta\nserves: 2\ntime: 15 min\ningredient: 200 g | spaghetti\ningredient: 1 | lemon\nstep: 9 | Boil the spaghetti in salted water.\nstep: - | Stir in the lemon juice.\ntip: Keep some of the water.\n```\n"
                 # MEASURED: a small model that had to work out the amounts for 7 instead of 4 got them wrong
                 "For a recipe that they have and want for another number of people, do not calculate: copy their amounts and serves, add the wanted number, and the app does the rest:\n"
@@ -45,7 +45,7 @@ TOOLS = {
              "MAPS. When the user asks where something is, or for places to see, eat, stay or travel to, show them on a map. One line for each place: its real name with town and country, so that it can be found, then | and a few words. "
              "Never write coordinates or links, because the app looks the places up:\n```map\ntitle: A day in Paris\nplace: Louvre Museum, Paris, France | art, go early\nplace: Jardin du Luxembourg, Paris, France | a walk\n```"),
     "code": ("Run Python", "A Run button on Python code, in the locked sandbox",
-             "PYTHON. The user can press Run on a ```python block. It has Python 3.13 with only the standard library, no internet, no files of the user and 20 seconds. input() works, the user types the answer below the program, and then it has 10 minutes. Ask only for what is needed. Write complete programs that print their result. You do not see the output unless the user sends it to you, so never make one up."),
+             "PYTHON. The user can press Run on a ```python block. It has Python 3.13 with only the standard library, no internet, no windows (turtle, tkinter), no files of the user and 20 seconds. input() works, the user types the answer below the program, and then it has 10 minutes. Ask only for what is needed. Write complete programs that print their result. You do not see the output unless the user sends it to you, so never make one up."),
 }
 
 

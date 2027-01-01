@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import tests.helpers                                        # noqa: F401  (sets the import path)
+import config
 from harness import monitor
 from harness.files import CommandError
 from harness import finder as finder_module
@@ -358,6 +359,33 @@ class FinderTests(Ready):
         self.run_all()
         self.assertEqual(self.finder.view()["state"], "done")
 
+    def test_a_result_can_be_had_back(self):
+        """Look for another puts it aside. It is still there while the next search stands, and the choices of the user stay through all of it."""
+        self.finder.saved = {"state": "done", "goal": "code", "models": [{"key": "a", "name": "A", "done": [], "failed": "no"}], "exam": [EXAM, CODE_EXAM], "now": False, "chosen": {"chat": "a"}, "picks": []}
+        with mock.patch.dict(config.MODELS, {k: mock.Mock() for k in ("a", "b")}, clear=True):
+            self.assertEqual(self.finder.give_job("code", "b"), "")
+            self.finder.forget()
+            self.assertEqual((self.finder.view()["last"], self.fresh().view()["last"]), (True, True), "also after a start of the app")
+            self.finder.saved = {"state": "stopped", "goal": "all", "now": False, "models": [{"key": "b", "name": "B", "done": []}], **self.finder._kept()}
+            self.finder.forget()
+            self.finder.back()
+            self.assertEqual((self.finder.saved["state"], self.finder.saved["chosen"], self.finder.saved["mine"]), ("done", {"chat": "a"}, {"code": "b"}))
+            with self.assertRaises(CommandError):
+                self.finder.back()
+
+    def test_the_user_chooses_who_does_what(self):
+        self.finder.saved = {"state": "off", "picks": [{"jobs": ["Chat", "Speed"], "key": "a"}]}
+        with mock.patch.dict(config.MODELS, {k: mock.Mock() for k in ("a", "b")}, clear=True):
+            self.assertEqual(self.finder.picks(), [{"jobs": ["Chat", "Speed"], "key": "a", "mine": []}])
+            self.finder.give_job("quick", "b")
+            self.assertEqual(self.finder.give_job("code", "b"), "")
+            self.assertEqual(self.finder.picks(), [{"jobs": ["Chat"], "key": "a", "mine": []}, {"jobs": ["Code", "Speed"], "key": "b", "mine": ["Code", "Speed"]}])
+            self.assertEqual(self.finder.give_job("quick", ""), "b", "so that it can be undone")
+            self.assertEqual(self.finder.picks()[0]["jobs"], ["Chat", "Speed"], "the test decides again")
+            for job, key in (("paint", "a"), ("chat", "nobody")):
+                with self.assertRaises(CommandError):
+                    self.finder.give_job(job, key)
+
     def test_the_stop_buttons(self):
         self.models["a"] = ("A", Path("a/a.gguf"))
         self.finder.start("all", get=False)
@@ -375,7 +403,7 @@ class FinderTests(Ready):
         with self.assertRaises(CommandError):
             self.finder.go_on()
         self.finder.forget()
-        self.assertEqual(self.finder.view(), {"state": "off"})
+        self.assertEqual(self.finder.view(), {"state": "off", "last": False})
 
     def test_a_download_that_stops(self):
         self.finder.start("all")

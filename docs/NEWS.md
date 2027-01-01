@@ -2,6 +2,24 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.42.0
+
+### New
+
+- **You say which model is for what.** Every model under Models has Chat, Code and Speed buttons. Your choice goes before what the test found, and can be undone.
+- **Your models in the order you like**: by speed, or by parameters.
+- **Look for another no longer loses the result.** It is put aside, and Back to the last result brings it back, even after a restart.
+- **Get a model** at the top of Models takes you straight to the suggestions. Those you do not have yet come first.
+
+### Better
+
+- **The model menu in Chat is shorter**: the speed and the size, and nothing else.
+- **The numbers behind a searched answer, such as 1 or 2, are now links** to the page that it came from.
+- **Pages open even when a model writes the block a little wrong**, such as right behind a sentence.
+- **No pointless searches** when you only want something made up.
+- **Good answers go before speed in the suggestions.** With 12 GB on the graphics card or more, the quick model is now one that also answers well, and no longer the smallest.
+- **Better help with code on smaller cards.** Cards with 6 to 12 GB get a much better model for code. A part of it runs in the computer's memory: slower than others, but still quick to read.
+
 ## 1.41.0
 
 ### New

@@ -55,6 +55,11 @@ def verdict(size_mb, room):
 
 
 @functools.lru_cache(400)
+def _parameters(path, *_):
+    return gguf.parameters(path)
+
+
+@functools.lru_cache(400)
 def _facts(path, *_):
     """What the file says about itself. Size and time are part of the question, so a changed file is read again."""
     return gguf.facts(path)
@@ -87,10 +92,10 @@ def name_of(file, repo):
     return f"{repo.split('/')[-1]} {file}".replace("_", "-")
 
 
-def shares_well(mb, experts, own):
+def shares_well(mb, experts, own, card=0, ram=0):
     """Too big for the graphics card, and still good to use? Only if few of its parts work on each word, and if card and memory hold it together.
     MEASURED: such models lose about half their speed on half the card, and any other falls to a fifth or less."""
-    return bool(experts and own and mb <= monitor.own_card() + monitor.reading()["ram_total"] * 0.5)
+    return bool(experts and own and mb <= (card or monitor.own_card()) + (ram or monitor.reading()["ram_total"]) * 0.5)
 
 
 class Lost(CommandError):
@@ -260,22 +265,30 @@ class Shop:
     @staticmethod
     def starters(gb=0):
         """Good first models for a graphics card with so many GB, or for this computer: one for everything, one for code, one that is small, and one that is bigger than the card if the computer can hold it.
-        The list has the best first, as they did in our tests. A chip that shares the computer's memory is slower at reading it: there, models that use only a part of themselves for each word go first."""
+        The list has the best first, as they did in our tests. A chip that shares the computer's memory is slower at reading it: there, models that use only a part of themselves for each word go first.
+        also: other jobs that a model is good for. The quick one is not simply the smallest: one that answers better goes first where there is room, if the card itself is large enough for it."""
         here, own = monitor.model_room()
         free = shutil.disk_usage(config.AI_DIR if config.AI_DIR.exists() else config.AI_DIR.anchor).free
         room = monitor.card_room(gb * 1024) if gb in CARDS else here
         saved, picks = json.loads(STARTERS.read_text("utf-8")), []
+        card, ram = (gb * 1024, 16384) if gb in CARDS else (monitor.own_card() if own else 0, 0)
         for kind in ("all", "code", "small"):
-            own_kind = [(m, verdict(Shop.needs(m), room)) for m in saved["models"] if m["kind"] == kind and (gb in CARDS or m["bytes"] + SPARE < free or Shop._there(m))]
+            own_kind = [(m, verdict(Shop.needs(m), room)) for m in saved["models"] if (m["kind"] == kind or kind in m.get("also", ())) and (gb in CARDS or m["bytes"] + SPARE < free or Shop._there(m))]
+            own_kind = [(m, "good" if kind == "small" and fits == "tight" and card and m.get("experts") else fits) for m, fits in own_kind      # MEASURED: on 12 GB it lost a third of its speed, and stayed quick
+                        if (m["kind"] == kind or fits == "good" or kind == "small") and not any(m["files"][0] == p["files"][0] for p in picks)]
             if not own and gb not in CARDS:                      # a big one that uses all of itself for each word would crawl there
                 own_kind = [(m, fits) for m, fits in own_kind if m.get("experts") or Shop.needs(m) <= DENSE] or own_kind
             fitting = [m for m, fits in own_kind if fits == "good"] or [m for m, fits in own_kind if fits == "tight"]
-            if fitting:
+            # MEASURED: a good coder with half of itself outside the card writes 36 to 73 words a second, and solves twice as much as the small ones that fit
+            parted = [m for m, _ in own_kind if kind == "code" and card and Shop.needs(m) <= card * 2.1 and shares_well(Shop.needs(m), m.get("experts"), True, card, ram)]
+            if parted and not any(m.get("experts") for m in fitting):
+                picks.append({**min(parted, key=Shop.needs), "kind": kind, "shared": True, "quicker": False})
+            elif fitting:
                 best = fitting[0] if own or gb in CARDS else next((m for m in fitting if m.get("experts")), fitting[0])
                 extra = best.get("helper")                       # its predictor comes along if there is room for both
                 if extra and verdict(Shop.needs(best) + extra["bytes"] / 2**20, room) == "good":
                     best = {**best, "files": [*best["files"], extra["file"]], "bytes": best["bytes"] + extra["bytes"], "card": Shop.needs(best) + extra["bytes"] / 2**20}
-                picks.append({**best, "quicker": bool(extra and extra["file"] in best["files"] or best.get("predicts"))})
+                picks.append({**best, "kind": kind, "quicker": bool(extra and extra["file"] in best["files"] or best.get("predicts"))})
         if picks and not gb in CARDS:
             big = next((m for m in saved["models"] if m["kind"] == "big" and verdict(Shop.needs(m), room) == "big" and shares_well(Shop.needs(m), True, own) and m["bytes"] + SPARE < free), None)
             picks += [{**big, "shared": True}] if big else []
@@ -705,6 +718,16 @@ class Shop:
         piece = PIECE.search(path.name)
         files = path.parent.glob(PIECE.sub("-*-of-" + piece[2], path.name)) if piece else [path]
         return sum(f.stat().st_size for f in files if f.exists()) / 2**20
+
+    @staticmethod
+    def parameters(path):
+        """Of all pieces together, or 0 if the file does not tell."""
+        path = Path(path)
+        piece = PIECE.search(path.name)
+        try:
+            return sum(_parameters(f, *_stamp(f)) for f in (path.parent.glob(PIECE.sub("-*-of-" + piece[2], path.name)) if piece else [path]))
+        except (OSError, ValueError):
+            return 0
 
     @classmethod
     def card_size(cls, path):

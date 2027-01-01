@@ -16,6 +16,7 @@ from harness.shop import shares_well, verdict
 from harness.workshop import CODE_EXAM, EXAM
 
 FILE = config.DATA_DIR / "finder.json"
+JOBS = (("chat", "Chat"), ("code", "Code"), ("quick", "Speed"))
 GOALS = ("all", "code", "small")
 AWAY, BACK = 120, 5                  # seconds without mouse and keys: then nobody is there, and then somebody is back
 USUAL_SPEED = 6 * 10**6              # bytes a second, until a download shows its own
@@ -51,11 +52,13 @@ class Finder:
             self.saved = {"state": "off"}
         if len(self.saved.get("models", ())) > 1 and self.saved.get("exam") != [EXAM, CODE_EXAM]:      # compared with other questions: that choice is not worth much
             if self.saved["state"] == "done":
-                self.saved = {"state": "off", "picks": self.saved.get("picks", [])}
+                self.saved = {"state": "off", "picks": self.saved.get("picks", []), "mine": self.saved.get("mine", {})}
             else:                                                # a newer version came in the middle: only those questions are asked again
                 self.saved["exam"] = [EXAM, CODE_EXAM]
                 for item in self.saved["models"]:
                     item["done"] = [s for s in item["done"] if s not in ("know", "code")]
+        if self.saved.get("last", {}).get("exam", [EXAM, CODE_EXAM]) != [EXAM, CODE_EXAM]:
+            del self.saved["last"]
 
     # ------------------------------------------------------------ what is there, and what would be good
     @staticmethod
@@ -145,7 +148,7 @@ class Finder:
                 models.insert(0, {"key": "", "name": pick["name"], "repo": pick["repo"], "files": pick["files"], "bytes": pick["bytes"], "done": [], "second": bool(strata and offer["strata"]["pick"])})
             if not models:
                 raise CommandError("There is no model here yet.")
-            self.saved = {"state": "on", "picks": self.picks(), "goal": goal, "models": models, "exam": [EXAM, CODE_EXAM], "now": False, "send": bool(send), "begun": time.time(), "build": "wanted" if build and offer["engine"] else ""}
+            self.saved = {"state": "on", **self._kept(), "goal": goal, "models": models, "exam": [EXAM, CODE_EXAM], "now": False, "send": bool(send), "begun": time.time(), "build": "wanted" if build and offer["engine"] else ""}
             self._changed()
         self.wake.set()
 
@@ -184,20 +187,57 @@ class Finder:
         self.wake.set()
 
     def forget(self):
-        """Back to the question. What was measured stays with the models."""
+        """Back to the question. What was measured stays with the models, and the result can be had back."""
         self.stop()
         if self.saved.get("build"):
             self.engines.tidy()
-        self.saved = {"state": "off", "picks": self.picks()}
+        self.saved = {"state": "off", **self._kept()}
         self._changed()
 
+    def back(self):
+        """The result from before "Look for another", if the user thinks better of it."""
+        with self.lock:
+            if self.saved["state"] == "on" or "last" not in self.saved:
+                raise CommandError("There is no earlier result to go back to.")
+            self.saved = {**self.saved["last"], "mine": self.saved.get("mine", {})}
+            self._changed()
+
+    def _kept(self):
+        """What outlives a comparison."""
+        last = {k: v for k, v in self.saved.items() if k not in ("last", "mine")} if self.saved["state"] == "done" else self.saved.get("last")
+        return {"picks": self._found(), "mine": self.saved.get("mine", {}), **({"last": last} if last else {})}
+
+    def give_job(self, job, key):
+        """The user's own choice for a job, before anything that was measured. "": the measured one again. Answers the choice before this one."""
+        if job not in dict(JOBS) or key and key not in config.MODELS:
+            raise CommandError("There is no such model.")
+        with self.lock:
+            mine = dict(self.saved.get("mine", {}))
+            before = mine.pop(job, "")
+            if key:
+                mine[job] = key
+            self.saved["mine"] = mine
+            self._changed()
+        return before
+
     def picks(self):
-        """What the last comparison chose for each job, for the top of the model menus: [{"jobs": ["Chat"], "key"}]. Code only for somebody who asked for that. They outlive the comparison itself."""
+        """Which model is for what, for the top of the model menus: [{"jobs": ["Chat"], "key", "mine": ["Chat"]}]. What the user chose goes before what was measured."""
+        mine = {job: key for job, key in self.saved.get("mine", {}).items() if key in config.MODELS}
+        found, rows = {name: p["key"] for p in self._found() for name in p["jobs"]}, {}
+        for job, name in JOBS:
+            if key := mine.get(job) or found.get(name):
+                row = rows.setdefault(key, {"jobs": [], "key": key, "mine": []})
+                row["jobs"].append(name)
+                row["mine"] += [name] if job in mine else []
+        return list(rows.values())
+
+    def _found(self):
+        """What the last comparison chose. Code only for somebody who asked for that. It outlives the comparison itself."""
         saved = self.saved
         if saved["state"] != "done" or len(saved["models"]) < 2:
             return [p for p in saved.get("picks", []) if p["key"] in config.MODELS]
         best, rows = self.view()["chosen"], {}
-        for job, name in (("chat", "Chat"), ("code", "Code"), ("quick", "Speed")):
+        for job, name in JOBS:
             if best.get(job) in config.MODELS and (job != "code" or saved.get("goal") == "code"):
                 rows.setdefault(best[job], []).append(name)
         return [{"jobs": jobs, "key": key} for key, jobs in rows.items()]
@@ -530,7 +570,7 @@ class Finder:
     def view(self):
         saved = self.saved
         if saved["state"] == "off":
-            return {"state": "off"}
+            return {"state": "off", "last": "last" in saved}
         rows, whole, over = [], 0, 0
         for item in saved["models"]:
             steps = self._steps(item)
@@ -541,7 +581,7 @@ class Finder:
         _, step = self._next()
         rated = [self._row(i) for i in saved["models"] if not i.get("failed")] if saved["state"] == "done" else []      # chosen anew each time: a newer version may weigh them better
         found = {r["key"]: r for r in (self._row(i) for i in saved["models"] if i["key"] and "check" in i["done"])}
-        return {"state": saved["state"], "goal": saved["goal"], "engine": self.engines.doing if self.engines else None, "build": saved.get("build", ""), "build_problem": saved.get("build_problem", ""), "problem": saved.get("problem", ""), "waits": self.waits if saved["state"] == "on" else "", "now": saved["now"], "models": rows, "step": step,
+        return {"state": saved["state"], "last": "last" in saved, "goal": saved["goal"], "engine": self.engines.doing if self.engines else None, "build": saved.get("build", ""), "build_problem": saved.get("build_problem", ""), "problem": saved.get("problem", ""), "waits": self.waits if saved["state"] == "on" else "", "now": saved["now"], "models": rows, "step": step,
                 "weight": STEPS[step][1] / whole if step else 0, "part": over / whole, "left": self.left() if saved["state"] == "on" else 0, "sure": bool(saved.get("took", {}).get("tune")), "chosen": self._chosen(rated), "found": found, "ready": any(r["usable"] for r in rows)}
 
 

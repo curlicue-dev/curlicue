@@ -68,7 +68,10 @@
    "bytes": 11624759488,
    "licence": "apache-2.0",
    "card": 9901,
-   "experts": true
+   "experts": true,
+   "also": [
+    "small"
+   ]
   },
   {
    "name": "Inkling 2 Mini",
@@ -404,9 +407,12 @@
     "mmproj-BF16.gguf"
    ],
    "sees": true,
-   "about": "Small and quick, for short questions and simple jobs",
+   "about": "Small and quick, for questions and simple jobs",
    "bytes": 3416507232,
-   "licence": "apache-2.0"
+   "licence": "apache-2.0",
+   "also": [
+    "all"
+   ]
   },
   {
    "name": "Qwen 3.5 2B",
