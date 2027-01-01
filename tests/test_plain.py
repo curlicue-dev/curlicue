@@ -16,7 +16,8 @@ from harness.room import Room
 
 HARD = re.compile(r"\b(V?RAM|tokens?|GGUF|quant\w*|context|repositor\w+|MCP|llama\S*|tun(ed|ing)|predictor|flags|sandbox|harness|machine\.toml|\d+k)\b", re.I)
 PAGE = r'''
-import json, sys
+import json, os, sys
+assert os.environ.get("CURLICUE_DATA"), "never with the chats of whoever runs this"
 from pathlib import Path
 import config
 from main import Harness

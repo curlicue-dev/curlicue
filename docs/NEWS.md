@@ -8,6 +8,7 @@ The newest version comes first. Curlicue shows this after an update, and under S
 
 - **The model search finds many more models.** Under Chat it left out every model that can also see pictures, and today that is most of them.
 - **Strata is offered only for models that it can run.** Before, it was offered for any model too big for the graphics card.
+- **Short messages appear at the top** and no longer cover the message box.
 
 ## 1.42.0
 

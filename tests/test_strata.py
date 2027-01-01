@@ -69,7 +69,7 @@ class WithStrata(unittest.TestCase):
             self.port = s.getsockname()[1]
         logs, chats = self.box / "logs", self.box / "chats"
         logs.mkdir(), chats.mkdir()
-        for patch in (mock.patch.object(config, "MODEL_PORT", self.port), mock.patch.object(config, "LOGS_DIR", logs), mock.patch.object(config, "CHATS_DIR", chats), mock.patch("harness.monitor.free_mb", return_value=9000),
+        for patch in (mock.patch.object(config, "DATA_DIR", self.box), mock.patch.object(config, "MODEL_PORT", self.port), mock.patch.object(config, "LOGS_DIR", logs), mock.patch.object(config, "CHATS_DIR", chats), mock.patch("harness.monitor.free_mb", return_value=9000),
                       mock.patch("harness.monitor.model_programs", return_value=[]), mock.patch("harness.monitor.gpu_mb", return_value=0), mock.patch.dict(os.environ, {"STRATA_ROUTE_PRIOR": "1.5", "STRATA_ROUTE_TAIL_SKIP": "7"})):
             patch.start()
             self.addCleanup(patch.stop)
