@@ -293,7 +293,7 @@ async function giveJob(job, name, m) {
   const was = key ? began(key) : "";
   view.picks = made.picks; draw?.();
   toast(key ? `${m.name} is your model for ${name.toLowerCase()} now.` : `${name} is no longer set by you. The test decides again.`, async () => {
-    const undone = await post("finder", { do: "job", job, key: made.before });
+    const undone = await post("finder", { do: "job", job, key: made.before, agent: made.agent });
     if (undone) { if (key) began(was); view.picks = undone.picks; draw?.(); }
   });
 }

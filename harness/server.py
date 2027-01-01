@@ -853,7 +853,11 @@ class Handler(LocalHandler):
         elif d["do"] in ("hurry", "stop", "go_on", "forget", "back"):
             getattr(finder, d["do"])()
         elif d["do"] == "job":                                   # the user says which model is for what
-            return {"before": finder.give_job(d["job"], d.get("key", "")), "picks": finder.picks()}
+            before, role = finder.give_job(d["job"], d.get("key", "")), {"chat": "planner", "code": "coder"}.get(d["job"])      # the agent plans with the one and writes with the other
+            had, wanted = getattr(scheduler.cast(), role) if role else "", d.get("key") or d.get("agent")      # agent: undo says who had it before
+            if role and wanted and wanted != had:
+                self.server.shop.give_role(role, str(wanted))
+            return {"before": before, "agent": had, "picks": finder.picks()}
         elif d["do"] == "use":                                   # the agent plans with the one and writes with the other
             for role, job in (("planner", "chat"), ("coder", "code")):
                 if key := finder.view().get("chosen", {}).get(job):

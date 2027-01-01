@@ -112,6 +112,34 @@ class ReadingFiles(Base):
 
 
 class Linking(Base):
+    def test_who_was_never_chosen_follows_at_once(self):
+        """Or an old model is opened in the middle of a job, until the app is started again."""
+        with mock.patch.multiple(config, MODELS=dict.fromkeys("abc"), PLANNER="a", CODER="a", SECOND_CODER="a", HELPER="a", NO_MODELS=False), mock.patch.object(self.shop, "_save"):
+            four = lambda: (config.PLANNER, config.CODER, config.SECOND_CODER, config.HELPER)
+            with mock.patch.object(config, "chosen_roles", return_value=set()):
+                self.shop.give_role("planner", "b")
+                self.assertEqual(four(), ("b",) * 4)
+            with mock.patch.object(config, "chosen_roles", return_value={"planner", "helper"}):
+                self.shop.give_role("coder", "c")
+                self.assertEqual(four(), ("b", "c", "c", "b"))
+                self.shop.give_role("planner", "a")
+                self.assertEqual(four(), ("a", "c", "c", "b"), "the helper was chosen")
+
+    def test_a_model_for_code_writes_for_the_agent_too(self):
+        from types import SimpleNamespace
+
+        from harness.server import Handler
+        gave, finder = [], SimpleNamespace(give_job=lambda job, key: "", picks=list)
+        me = SimpleNamespace(server=SimpleNamespace(finder=finder, shop=SimpleNamespace(give_role=lambda role, key: gave.append((role, key)))))
+        with mock.patch.multiple(config, MODELS=dict.fromkeys("ab"), PLANNER="a", CODER="a", SECOND_CODER="a", HELPER="a"):
+            self.assertEqual(Handler.post_finder(me, {"do": "job", "job": "code", "key": "b"})["agent"], "a")
+            Handler.post_finder(me, {"do": "job", "job": "quick", "key": "b"})
+            Handler.post_finder(me, {"do": "job", "job": "code", "key": ""})
+            self.assertEqual(gave, [("coder", "b")])
+            config.CODER = "b"
+            Handler.post_finder(me, {"do": "job", "job": "code", "key": "", "agent": "a"})
+            self.assertEqual(gave[1:], [("coder", "a")], "undone")
+
     def test_link_role_and_unlink(self):
         file, eyes = self.put("tiny/Tiny-Q4_K_M.gguf"), self.put("tiny/mmproj-F16.gguf", model_file("clip", False))
         key = self.shop.link(file)

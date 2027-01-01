@@ -14,6 +14,8 @@ The newest version comes first. Curlicue shows this after an update, and under S
 ### Better
 
 - **The model menu in Chat is shorter**: the speed and the size, and nothing else.
+- **The agent uses the models you chose, and no others.** A model that you give Code under Models now writes the agent's code too, and one that you give Chat plans for it. Before, an older model could still step in.
+- **Models in Chat make up less.** They are told to say "I don't know" instead of inventing a name or a date. In our test with a small model, confident wrong answers fell from 12 to 3 of 41. They still happen: check what matters.
 - **The numbers behind a searched answer, such as 1 or 2, are now links** to the page that it came from.
 - **Pages open even when a model writes the block a little wrong**, such as right behind a sentence.
 - **No pointless searches** when you only want something made up.

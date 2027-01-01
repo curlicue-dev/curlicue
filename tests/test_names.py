@@ -17,7 +17,7 @@ KINDS = (".py", ".js", ".css", ".html", ".txt", ".toml", ".svg", ".md")
 
 class Names(unittest.TestCase):
     def test_no_model_is_named_in_the_code(self):
-        file = HOME / "machine.toml"
+        file = Path(os.environ.get("CURLICUE_MACHINE") or HOME / "machine.toml")      # a second copy of the code has none of its own
         if not file.exists() or not (HOME / ".git").exists():
             self.skipTest("needs machine.toml and git")
         machine = tomllib.loads(file.read_text("utf-8"))
@@ -37,7 +37,7 @@ class Names(unittest.TestCase):
         self.assertEqual(set(starters), {"checked", "models", "pictures", "painter", "families", "beside"})
         self.assertEqual(set(starters["painter"]), {"name", "address", "bytes", "sha256", "licence"})
         for m in starters["models"]:
-            self.assertEqual(set(m) - {"helper", "predicts", "card", "experts"}, {"name", "kind", "maker", "repo", "files", "sees", "about", "bytes", "licence"})
+            self.assertEqual(set(m) - {"helper", "predicts", "card", "experts", "also"}, {"name", "kind", "maker", "repo", "files", "sees", "about", "bytes", "licence"})
             self.assertLessEqual(set(m.get("helper", {})), {"file", "bytes"})
             self.assertFalse(look.search(m["about"]), m["about"])
         for m in starters["pictures"]:

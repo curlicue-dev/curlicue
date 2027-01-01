@@ -274,6 +274,11 @@ def change(key, **settings):
 
 
 # ---------------------------------------------------------------- who does what
+def chosen_roles():
+    """The jobs that somebody gave to a model. The others follow the planner."""
+    return {*_read(MACHINE_FILE).get("roles", {}), *linked().get("roles", {})}
+
+
 def _role(name, usual, among=MODELS):
     global PROBLEM
     key = _ROLES.get(name) or usual

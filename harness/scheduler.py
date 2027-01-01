@@ -25,7 +25,8 @@ def cast(job=None):
     usual = {"planner": config.PLANNER, "coder": config.CODER, "second_coder": config.SECOND_CODER}
     wanted = {k: v for k, v in ((job or {}).get("models") or {}).items() if k in usual and v in config.MODELS}
     now = {**usual, **wanted}
-    return Cast(**now, helper=now["planner"] if config.HELPER == config.PLANNER else config.HELPER)      # no third model to load when nobody asked for one
+    # no third model when nobody asked for one, and none behind the back of somebody who chose other models for this job: the Agent page does not show the helper
+    return Cast(**now, helper=now["planner"] if config.HELPER == config.PLANNER or now["planner"] != config.PLANNER else config.HELPER)
 
 
 def children(steps, step_id):

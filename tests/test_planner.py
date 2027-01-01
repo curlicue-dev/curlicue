@@ -115,7 +115,8 @@ class WhoDoesWhat(unittest.TestCase):
             step = {"id": "1", "parent": None, "role": "code", "test": "none", "state": "ready", "depends": [], "phase": None, "skipped_over": 0, "title": "x"}
             self.assertEqual([r["model"] for r in scheduler.preview([step], None, scheduler.cast({"models": {"coder": "d"}}))], ["d"])
             with mock.patch.object(config, "HELPER", "d"):
-                self.assertEqual(scheduler.cast({"models": {"planner": "c"}}).helper, "d")
+                self.assertEqual(scheduler.cast({"models": {"planner": "a"}}).helper, "d")
+                self.assertEqual(scheduler.cast({"models": {"planner": "c", "coder": "c", "second_coder": "c"}}), scheduler.Cast("c", "c", "c", "c"), "no model that the user did not choose")
 
 
 if __name__ == "__main__":

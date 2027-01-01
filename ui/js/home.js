@@ -18,8 +18,8 @@ function whoDoesWhat() {
   const draw = () => {
     const options = Object.entries(state.models).filter(([, m]) => m.chat).map(([key, m]) => ({ key, name: m.name, about: m.ready ? m.about : "", off: m.ready ? "" : "Its file is not here" }));
     const other = Object.keys(WHO).some((key) => chosen[key] !== state.roles[key]);
-    box.replaceChildren(...Object.entries(WHO).map(([key, [name, about]]) => h("div", { class: "cast-one", title: about }, h("span", { class: "small faint" }, name), picker({ label: name, value: chosen[key], options, down: true, pick: (which) => { chosen[key] = which; draw(); } }))),
-      other ? h("div", { class: "row cast-keep" }, h("span", { class: "small muted" }, "For this job."), h("button", { type: "button", class: "small", onclick: async () => { const now = await post("agent-models", chosen); if (now) { state.roles = now.roles; toast("The Agent uses these from now on."); draw(); } } }, icon("check"), "Always use these"), h("button", { type: "button", class: "small quiet", onclick: () => { Object.assign(chosen, state.roles); draw(); } }, "Back to the usual")) : "");
+    box.replaceChildren(...Object.entries(WHO).map(([key, [name, about]]) => h("div", { class: "cast-one", title: about }, h("span", { class: "small faint" }, name), picker({ label: name, value: chosen[key], options, down: true, pick: (which) => { chosen[key] = which; if (key === "second_coder") home.second = true; else if (!home.second) chosen.second_coder = chosen.planner; draw(); } }))),
+      other ? h("div", { class: "row cast-keep" }, h("span", { class: "small muted" }, "For this job."), h("button", { type: "button", class: "small", onclick: async () => { const now = await post("agent-models", chosen); if (now) { state.roles = now.roles; toast("The Agent uses these from now on."); draw(); } } }, icon("check"), "Always use these"), h("button", { type: "button", class: "small quiet", onclick: () => { home.second = false; Object.assign(chosen, state.roles); draw(); } }, "Back to the usual")) : "");
   };
   draw();
   return box;
@@ -88,7 +88,7 @@ export function home() {
     all.forEach((b) => { b.disabled = true; });
     const done = await post("start", idea ? { request: idea.request, folder: "", persistence, environment: idea.environment, models: home.models } : { request: text.value, folder: changing ? folder.value : "", persistence, environment: environment.value, models: home.models });
     all.forEach((b) => { b.disabled = false; });
-    if (done) { home.folder = home.text = ""; home.changing = false; home.models = null; await load(); }
+    if (done) { home.folder = home.text = ""; home.changing = false; home.models = null; home.second = false; await load(); }
   };
   const button = h("button", { class: "main", onclick: () => start() }, "Start", icon("send"));
   text.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); start(); } });

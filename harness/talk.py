@@ -30,6 +30,13 @@ ADDRESS = re.compile(r"https?://[^\s<>()\"']+")
 BIN_DAYS = 30                        # so long a deleted chat can be brought back
 
 
+# MEASURED: of 41 questions, easy, hard and about things that do not exist, a small model got 12 wrong without a doubt. With this it was 3, and no right answer was lost.
+# Points for right answers and a penalty for wrong ones, as some papers advise, added nothing
+HONEST = ("Facts. Without search results, your memory for details is often wrong. For each name, number, date, record or quote, ask yourself whether you really know it. If you do, just say it. "
+          "If you only half remember it, give it as a guess, with \"I think\" or \"about\". If you do not know it, or never heard of the thing, say \"I don't know\" and stop there: do not describe it, and do not fill the gap. "
+          "If the question takes something wrong for granted, say so first. This is about facts, not about stories, ideas or code.")
+
+
 class TalkRoom(Room):
     kind = "talk"
 
@@ -46,8 +53,8 @@ class TalkRoom(Room):
     @property
     def system(self):
         own = self.instructions()
-        return ("You are a friendly, helpful assistant in an app on the user's own computer. You only know what is new when search results come with a message; without them, say so when you are not sure of a fact. "
-                f"Answer plainly and to the point. Use Markdown where it helps, and put code in fenced blocks. Today is {time.strftime('%A %d %B %Y')}." + (f"\n\nWhat the user wants you to know and do in every conversation:\n{own}" if own else "")
+        return ("You are a friendly, helpful assistant in an app on the user's own computer. You only know what is new when search results come with a message. "
+                f"Answer plainly and to the point. Use Markdown where it helps, and put code in fenced blocks. Today is {time.strftime('%A %d %B %Y')}.\n\n{HONEST}" + (f"\n\nWhat the user wants you to know and do in every conversation:\n{own}" if own else "")
                 + ("\n\nYour memory of earlier conversations. Use it when it helps, and do not list it unasked:\n" + "\n".join(f"- {m}" for m in self.memory()) if self.memory() else ""))
 
     # ------------------------------------------------------------ the memory: one fact on each line, which the user can change too

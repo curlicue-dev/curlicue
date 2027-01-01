@@ -1074,7 +1074,10 @@ class Shop:
             raise CommandError("That does not go together.")
         self._save(lambda saved: saved.setdefault("roles", {}).update({role: key}))
         if not config.NO_MODELS and key in config.MODELS:        # from now on, and not only after the next start
-            setattr(config, ROLES[role], key)
+            chosen, was = config.chosen_roles(), getattr(config, ROLES[role])
+            for other in (role, *{"planner": ("coder", "second_coder", "helper"), "coder": ("second_coder",)}.get(role, ())):
+                if other == role or other not in chosen and getattr(config, ROLES[other]) == was:      # who only stood in for lack of a choice goes along, or the old model would still be opened in the middle of a job
+                    setattr(config, ROLES[other], key)
         self.tell({"type": "shop", "changed": True})
 
     def rename(self, key, name):
