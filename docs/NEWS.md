@@ -9,6 +9,7 @@ Record a whole meeting with the microphone.
 ### New
 
 - **Talk for as long as you like.** Press the microphone in Chat. Up to four minutes, your words go into the box as before. Keep going, and it becomes a recording that is written down on this PC with the time of each part, for two hours at most. If you go to another section, it ends, and what was said is kept until you come back. You can also save the sound.
+- **A new toy: Sleeping hedgehogs.** Brush the autumn leaves away and wake nobody. The numbers say how many sleep right beside a square. Three sizes, and no garden needs a guess.
 
 ### Better
 

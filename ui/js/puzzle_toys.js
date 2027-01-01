@@ -4,6 +4,7 @@ import { sfx } from "./sound.js";
 import { plate, sheet } from "./table_toys.js";
 import { banner, buttons } from "./card_toys.js";
 import { FIVE } from "./five_words.js";
+import { hedgehogToy } from "./hedgehog_toy.js";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), PI = Math.PI, SERIF = 'Cambria, "Times New Roman", serif', CREAM = "#f3ecdc", GOLD = "#dcc79a", DARK = "#1c1a17";
 const say = (pen, text, x, y, size, colour = CREAM, look = "", side = "center") => { pen.fillStyle = colour; pen.textAlign = side; pen.textBaseline = "middle"; pen.font = `${look} ${size}px ${SERIF}`; pen.fillText(text, x, y); };
@@ -212,6 +213,7 @@ function cupboardToy(w, tall) {
 }
 
 export const PUZZLES = {
+  hedgehogs: { name: "Sleeping hedgehogs", since: "1.53", hint: "Brush the leaves away and wake nobody. A number says how many sleep right beside it. A right click puts a flag. No garden needs a guess.", make: hedgehogToy },
   curldle: { name: "Curldle", since: "1.17", hint: "Guess the word with five letters. A full disc is right, a ring stands somewhere else in the word. Click the word field to type.", make: curldleToy },
   mahjong: { name: "Mahjong", since: "1.17", hint: "Take away equal tiles, two at a time. A tile is free when nothing lies on it and one side is open. Every board can be solved.", make: mahjongToy },
   cupboard: { name: "Tidy cupboard", since: "1.17", hint: "Drag each thing to the shadow that it fits. Two of a kind differ in size. Very calming.", make: cupboardToy },

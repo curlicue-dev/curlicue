@@ -1149,6 +1149,17 @@ class Waiting(unittest.TestCase):
         self.assertEqual((said["blue"]["next"], said["two"], said["won"]["solved"], said["second"]["number"]), (1, 2, 1, 1))
         self.assertEqual((said["orange"], said["last"], said["kept"]), ([False, True], [True, True], "1"))
 
+    def test_the_hedgehogs_sleep_on(self):
+        """Every garden can be cleared without a guess, by hand too. A flag keeps a square shut, and a hedgehog that wakes up ends it."""
+        said = self.toy("""const make = (w = 700, h = 480) => TOYS.hedgehogs.make(w, h), look = (t, s = 0.1) => { for (let k = 0; k < s * 60; k++) t.frame(pen, 1 / 60, { mouse: null }); };
+            const t = make(); look(t); t.poke(0, 0); const a = t.now(), tap = (i, how = 'poke') => t[how](...t.now().middle(i)); look(t); tap(40); look(t);
+            const sleeper = t.now().hogs[0]; tap(sleeper, 'second'); tap(sleeper); const kept = [t.now().woke, t.now().marks]; tap(sleeper, 'second'); let n = 0;
+            while (!t.now().done && n++ < 400) { const next = t.now().sure(); if (!next) break; tap(next[0], next[1] ? 'second' : 'poke'); }
+            const won = t.now(); look(t, 1); const best = localStorage.getItem('toy-hedgehogs'); t.poke(0, 0); look(t); tap(40); const u = t.now(); tap(u.hogs[0]); look(t, 1); const lost = t.now(); localStorage.removeItem('toy-hedgehogs');
+            const alone = make(); look(alone, 40); const phone = make(360, 560); look(phone, 3); const tiny = make(200, 150); look(tiny, 3);
+            return { mine: a.mine, kept, won: [won.done, won.woke, won.fair, won.open === won.cols * won.rows - won.count], best, lost: [lost.woke === u.hogs[0], lost.done], alone: [alone.now().mine, alone.now().open > 5], phone: [phone.now().cols < phone.now().rows, phone.now().open > 1], tiny: tiny.now().open > 0 };""")
+        self.assertEqual(said, {"mine": True, "kept": [-1, 1], "won": [True, -1, True, True], "best": "1", "lost": [True, False], "alone": [False, True], "phone": [True, True], "tiny": True})
+
     def test_new_toys_wear_a_tag_until_the_next_series(self):
         said = self.toy("""const { state } = await import('/js/state.js'), { isNew, groups, inGroup } = await import('/js/toy_shelf.js'), real = state.version, look = (v) => { state.version = v; const had = [Object.keys(TOYS).filter(isNew).sort(), groups().includes('New'), inGroup('New').length]; state.version = real; return had; };
             return { real, first: look('1.16.0'), later: look('1.16.7'), next: look('99.0.0'), ten: look('1.1.0'), since: Object.values(TOYS).map((t) => t.since).filter(Boolean), without: Object.keys(TOYS).filter((n) => !TOYS[n].since).length };""")
