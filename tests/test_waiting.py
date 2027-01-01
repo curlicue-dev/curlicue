@@ -479,9 +479,13 @@ class Waiting(unittest.TestCase):
         self.tab.pump(0.8)
         self.assertEqual(self.js("document.querySelectorAll('details.news[open]').length"), 2)
 
-    def test_the_readme_counts_the_toys(self):
+    def test_the_number_of_toys_is_told_roughly(self):
+        """It changes all the time, so the texts say "over 100", and that has to be true."""
         many = self.toy("return Object.keys(TOYS).length;")
-        self.assertEqual({int(n) for n in re.findall(r"(\d+) (?:toys|little things)", (Path(__file__).parents[1] / "README.md").read_text("utf-8"))}, {many})
+        self.assertGreater(many, 100)
+        home = Path(__file__).parents[1]
+        for file in (home / "README.md", *(home / "cloud" / "www").glob("*.html"), home / "cloud" / "www" / "llms.txt"):
+            self.assertEqual(re.findall(r"(?<!over )\b\d+ (?:toys|little things)", file.read_text("utf-8").lower()), [], file.name)
 
     def test_the_rules_of_chess(self):
         known = [("", 3, 8902), ("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1", 3, 97862), ("8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", 4, 43238), ("rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8", 3, 62379)]
