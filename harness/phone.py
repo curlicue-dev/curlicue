@@ -22,7 +22,7 @@ from collections import deque
 
 from harness import connectors, documents, extras, lock, maps, monitor, phone_pin, push, shrink, webm, wire
 from harness.easel import size_of
-from harness.files import CommandError, keep as keep_file
+from harness.files import CommandError, keep as keep_file, read as read_file
 from harness.room import pictures_of
 
 FILE = config.DATA_DIR / "phone.json"
@@ -196,7 +196,7 @@ class Phone:
     # ------------------------------------------------------------ on, off, and who may come
     def _read(self):
         try:
-            found = json.loads(self.file.read_text("utf-8"))
+            found = read_file(self.file)
             if "locked" in found:                                # up to 1.30 it lay there as it is
                 found = connectors.unlock(found["locked"])
             good = lambda key: len(lock.from_letters(key)) == 32

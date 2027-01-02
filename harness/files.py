@@ -84,11 +84,17 @@ def decode(data):
     return data.decode("latin-1"), "latin-1"
 
 
+def read(file):
+    """One of our own files. MEASURED: while it is being saved, Windows refuses it for a moment, and a good list counted as empty: a folder was gone from the list, and the next save
+    would have kept it so."""
+    return json.loads(patient(lambda: Path(file).read_text("utf-8")))
+
+
 def kept(file, usual, sound=lambda found: True):
     """What keep() saved, read again. usual comes back when there is nothing, or when the file is damaged: cut in half, full of zeros after a power cut, or not what it should be.
     FOUND by breaking each of our files in 13 ways: three of them kept Curlicue from opening."""
     try:
-        found = json.loads(Path(file).read_text("utf-8"))
+        found = read(file)
         return found if type(found) is type(usual) and sound(found) else usual
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return usual
@@ -116,8 +122,8 @@ def swap(fresh, file):
 
 
 def patient(do):
-    """Moves or deletes a file, and waits a moment when somebody reads it just now."""
-    for wait in (0.05, 0.2, 0.5, 0):
+    """Reads, moves or deletes a file, and waits a moment when somebody else has it just now."""
+    for wait in (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 0):
         try:
             return do()
         except PermissionError:

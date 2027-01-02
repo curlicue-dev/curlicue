@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 import config
-from harness.files import keep as keep_file
+from harness.files import keep as keep_file, read as read_file
 from harness import lock
 from harness.easel import ImageRoom
 from harness.sync import BIGGEST, BLOB, EVERY, PICTURE, digest
@@ -35,7 +35,7 @@ class Direct:
         self.lock, self.wire, self.others = threading.Lock(), None, 0
         self.theirs, self.stamps, self.now, self.tired = {}, {}, None, {}     # {computer: {name: (sha, size)}}, {file: (stamp, sha)}, what is being fetched, {name: not before}
         try:
-            self.had = set(json.loads(self.file.read_text("utf-8")))     # every picture of the Image section that was ever here
+            self.had = set(read_file(self.file))     # every picture of the Image section that was ever here
         except (OSError, ValueError, TypeError):
             self.had = set()
 
@@ -73,7 +73,7 @@ class Direct:
         if kind == "picture" and rest in self.mine():
             file = config.PICTURES_DIR / rest
             try:
-                about = json.loads(file.with_suffix(".json").read_text("utf-8"))
+                about = read_file(file.with_suffix(".json"))
             except (OSError, ValueError):
                 about = {}
             return file.read_bytes(), about

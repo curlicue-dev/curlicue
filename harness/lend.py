@@ -15,7 +15,7 @@ import threading
 import time
 
 import config
-from harness.files import CommandError, keep as keep_file
+from harness.files import CommandError, keep as keep_file, read as read_file
 from harness.models import ModelError, Stopped
 from harness.room import Room
 
@@ -144,7 +144,7 @@ class Lend(Room):
     # ------------------------------------------------------------ the switch
     def _kept(self):
         try:
-            found = json.loads(self.file.read_text("utf-8"))
+            found = read_file(self.file)
             return found if isinstance(found, dict) else {}
         except (OSError, ValueError):
             return {}

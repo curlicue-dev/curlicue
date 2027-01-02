@@ -5,6 +5,7 @@ ignores. profiles/example.toml shows every field. Nothing here needs the interne
 """
 import json
 import os
+import time
 import tomllib
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
@@ -35,10 +36,14 @@ LINKED_FILE = MACHINE_FILE.with_name("linked.json")      # what the Models secti
 
 
 def linked():
-    try:
-        return json.loads(LINKED_FILE.read_text("utf-8"))
-    except (OSError, ValueError):
-        return {}
+    for wait in (0.01, 0.05, 0.2, 0.5, 0):                   # while it is being saved, Windows refuses it for a moment. That must never count as "no models"
+        try:
+            return json.loads(LINKED_FILE.read_text("utf-8"))
+        except PermissionError:
+            time.sleep(wait)
+        except (OSError, ValueError):
+            break
+    return {}
 
 
 def _with_linked(machine, added):

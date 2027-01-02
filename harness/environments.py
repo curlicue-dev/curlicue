@@ -10,7 +10,7 @@ from pathlib import Path
 
 import config
 from harness import files
-from harness.files import CommandError
+from harness.files import CommandError, read as read_file
 from harness.sandbox import ALL_APP_PACKAGES, NO_WINDOW, share
 
 PACKS = {
@@ -125,7 +125,7 @@ def create(name, packs):
 def environments():
     if not config.ENVIRONMENTS_DIR.exists():
         return []
-    return [{"name": f.parent.name, **json.loads(f.read_text("utf-8"))} for f in sorted(config.ENVIRONMENTS_DIR.glob("*/packs.json"))]
+    return [{"name": f.parent.name, **read_file(f)} for f in sorted(config.ENVIRONMENTS_DIR.glob("*/packs.json"))]
 
 
 def python_for(name):

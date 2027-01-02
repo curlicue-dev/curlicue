@@ -20,7 +20,7 @@ import config
 from harness import monitor, speeds
 from harness.ears import EarStore
 from harness.easel import BIN_DAYS, WAITING, _png
-from harness.files import CommandError, inside, real, swap
+from harness.files import CommandError, inside, real, swap, read as read_file
 from harness.makers import MAKERS
 from harness.room import Room
 
@@ -101,7 +101,7 @@ class OtherRoom(Room):
         for maker in MAKERS.values():
             for file in maker.made.glob(f"*{maker.ending}") if maker.made.exists() else ():
                 try:
-                    about = json.loads(file.with_suffix(".json").read_text("utf-8"))
+                    about = read_file(file.with_suffix(".json"))
                 except (OSError, ValueError):
                     about = {}
                 made[file.name] = file.stat().st_mtime_ns

@@ -21,7 +21,7 @@ from pathlib import Path
 
 import config
 from harness import documents, reading
-from harness.files import CommandError, keep as keep_file
+from harness.files import CommandError, keep as keep_file, read as read_file
 
 KINDS = {".pdf", ".docx", ".odt", ".rtf", ".pptx", ".odp", ".xlsx", ".ods", ".epub", ".eml", ".txt", ".md", ".csv", ".tsv", ".html", ".htm", ".mht", ".json", ".xml", ".srt", ".vtt", ".tex", ".log", ".ipynb",
          ".py", ".js", ".ts", ".java", ".c", ".cpp", ".h", ".cs", ".go", ".rs", ".php", ".rb", ".sql", ".css", ".yaml", ".yml", ".toml", ".ini"}
@@ -100,7 +100,7 @@ class Folders:
 
     def load(self, which):
         try:
-            row = json.loads(self._file(which).read_text("utf-8"))
+            row = read_file(self._file(which))
             if all(isinstance(row[k], kind) for k, kind in (("id", str), ("name", str), ("path", str), ("files", dict))) and all(f["state"] for f in row["files"].values()):
                 return {**row, "used": row.get("used") or 0}
             raise ValueError

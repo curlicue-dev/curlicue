@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 import config
-from harness.files import CommandError, inside, real, swap
+from harness.files import CommandError, inside, real, swap, read as read_file
 from harness.models import ModelError
 from harness.room import Room
 
@@ -248,7 +248,7 @@ class ImageRoom(Room):
         found = []
         for file in sorted((f for f in config.PICTURES_DIR.iterdir() if f.suffix in KINDS), reverse=True)[:300] if config.PICTURES_DIR.exists() else []:
             try:
-                about = json.loads(file.with_suffix(".json").read_text("utf-8"))
+                about = read_file(file.with_suffix(".json"))
             except (OSError, ValueError):
                 about = {}
             found.append({**about, "name": file.name})

@@ -136,6 +136,27 @@ class ReadJustNow(unittest.TestCase):
             files.keep(file, "new")
             self.assertEqual(file.read_text("utf-8"), "new")
 
+    def test_a_file_that_is_saved_just_now_never_counts_as_empty(self):
+        """MEASURED: of files saved without a break, some reads were refused, and a folder was gone from the list for a moment."""
+        usual, tries = Path.read_text, []
+
+        def refused(path, *more):
+            tries.append(path)
+            if len(tries) < 3:
+                raise PermissionError(13, "Access is denied")
+            return usual(path, *more)
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "linked.json"
+            file.write_text('{"models": {"m": {}}}', "utf-8")
+            for read in (lambda: files.kept(file, {}), lambda: files.read(file), config.linked):
+                tries.clear()
+                with mock.patch.object(Path, "read_text", refused), mock.patch.object(config, "LINKED_FILE", file):
+                    self.assertEqual(read(), {"models": {"m": {}}})
+
+    def test_nobody_reads_our_files_without_patience(self):
+        for file in (config.PROJECT_DIR / "harness").glob("*.py"):
+            self.assertNotRegex(file.read_text("utf-8"), r"json\.loads\(self\.[^\n]*read_text", file.name)
+
     def test_nobody_saves_in_an_own_way(self):
         for file in (config.PROJECT_DIR / "harness").glob("*.py"):
             self.assertNotRegex(file.read_text("utf-8"), r"with_suffix\(\"\.(new|saving)\"\)\n[^\n]*write_text", file.name)

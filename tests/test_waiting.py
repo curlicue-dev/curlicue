@@ -353,7 +353,10 @@ class Waiting(Pen, unittest.TestCase):
             if self.js("!!document.querySelector('.wait-all')?.innerText.trim()"):
                 break
             self.tab.pump(0.1)
-        for _ in range(12):
+        for k in range(12):
+            until = time.monotonic() + 10                        # FOUND beside many other tests: the page was a step behind, and a picture was never seen
+            while time.monotonic() < until and f"{k // 3} of 4 done" not in self.js("document.querySelector('.wait-all')?.innerText || ''"):
+                self.tab.pump(0.1)
             self.tab.pump(0.35)
             seen.append(json.loads(self.js("""(() => { const all = document.querySelector('.wait-all'); return JSON.stringify([+all.firstChild.style.getPropertyValue('--part'), all.innerText.split('\\n')[0], document.querySelector('.wait').dataset.run, all.hidden]); })()""")))
             go.release()
@@ -725,23 +728,23 @@ class Waiting(Pen, unittest.TestCase):
         self.js("location.reload()")                             # nothing was fetched ahead yet
         self.tab.pump(1.5)
         look = "JSON.stringify([Boolean(document.querySelector('.shop-part .checking')?.offsetWidth), document.querySelectorAll('.card-soon').length])"
+
+        def shows(what):
+            until = time.monotonic() + 15                        # a busy computer draws it a little later
+            while json.loads(self.js(look)) != what and time.monotonic() < until:
+                self.tab.pump(0.1)
+            self.assertEqual(json.loads(self.js(look)), what)
         self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Models').click()")
-        self.tab.pump(0.5)
-        self.assertEqual(json.loads(self.js(look)), [True, 2])
+        shows([True, 2])
         go.set()
-        self.tab.pump(0.6)
-        self.assertEqual(json.loads(self.js(look)), [False, 0])  # it did not work: that is said, with a way to try again
+        shows([False, 0])                                        # it did not work: that is said, with a way to try again
         self.assertIn("The folder is gone.", self.js("document.querySelector('.shop-inner').innerText"))
         go.clear()
         broken.clear()
         self.js("[...document.querySelectorAll('.shop-part button')].find((b) => b.textContent === 'Try again').click()")
-        self.tab.pump(0.3)
-        self.assertEqual(json.loads(self.js(look)), [True, 2])
+        shows([True, 2])
         go.set()
-        until = time.monotonic() + 15                            # reading the files of real models takes a moment the first time
-        while json.loads(self.js(look)) != [False, 0] and time.monotonic() < until:
-            self.tab.pump(0.2)
-        self.assertEqual(json.loads(self.js(look)), [False, 0])
+        shows([False, 0])
 
     def test_the_best_model_for_the_computer_stands_first(self):
         test = lambda score, each: {"version": claw_test.VERSION, "score": score, "right": 9, "of": 16, "jobs": [{"name": "Finds a free time", "points": 3, "ok": score > 50}], "speed": 20, "first": 30, "each": each, "sees": None, "think": False, "time": 1}
@@ -976,8 +979,11 @@ class Waiting(Pen, unittest.TestCase):
             self.js("location.hash = '#chat'; 1")
             self.js("location.reload(); 1")
             self.tab.pump(1.5)
-            self.js("document.querySelector('.talk-box [aria-label=Voice]').click()")
-            self.tab.pump(0.3)
+            for what, then in (("document.querySelector('.talk-box [aria-label=Voice]')", ".click()"), ("document.querySelector('.sheet .mouth .main')", " && 1")):
+                until = time.monotonic() + 15                    # a busy computer opens the page a little later
+                while time.monotonic() < until and not self.js(f"!!{what}"):
+                    self.tab.pump(0.1)
+                self.js(what + then)
             self.assertIn("150 MB", self.js("document.querySelector('.sheet .mouth').textContent"))
             self.js("document.querySelector('.mouth .main').click()")
             self.tab.pump(0.5)

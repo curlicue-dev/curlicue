@@ -4,7 +4,7 @@ import json
 import secrets
 import threading
 
-from harness.files import CommandError, keep as keep_file
+from harness.files import CommandError, keep as keep_file, read as read_file
 
 NAME, TEXT, MOST = 60, 8000, 100                                # letters of a name and of the instructions, and how many topics there can be
 
@@ -15,7 +15,7 @@ class Topics:
 
     def view(self):
         try:
-            rows = json.loads(self.file.read_text("utf-8"))
+            rows = read_file(self.file)
             return [r for r in rows if isinstance(r, dict) and all(isinstance(r.get(k), str) for k in ("id", "name", "text", "folder")) and isinstance(r.get("chats"), list)]
         except (OSError, ValueError, TypeError):
             return []

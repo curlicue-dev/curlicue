@@ -26,7 +26,7 @@ from harness.coder import Coder
 from harness.computer import Computer
 from harness.connectors import Connectors
 from harness.easel import KINDS, ImageRoom
-from harness.files import CommandError, Workspace, check_project_folder, inside, real, sweep
+from harness.files import CommandError, Workspace, check_project_folder, inside, real, sweep, read as read_file
 from harness.local_site import LocalHandler, LocalSite
 from harness.phone import Phone
 from harness.private import PrivateRoom
@@ -997,7 +997,7 @@ class Handler(LocalHandler):
         last, bench = self.server.store.folder / "shop-view.json", self.server.workshop.view()
         if query.get("old"):
             try:
-                found = json.loads(last.read_text("utf-8"))
+                found = read_file(last)
                 return {**found, "load": self.server.shop.load, "bench": {"working": bench["working"]}, "waiting": [], "unfinished": [], "restart": False} if found["version"] == config.VERSION else {}
             except (OSError, ValueError, KeyError, TypeError):
                 return {}

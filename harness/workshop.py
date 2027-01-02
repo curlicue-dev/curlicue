@@ -310,7 +310,7 @@ class Workshop(Room):
     def _keep(self, key, **data):
         self.results[key] = {**self.results.get(key, {}), **data, "time": time.time()}
         with contextlib.suppress(OSError, ValueError):           # those of the other models as they are now: another copy of the app may have tested since
-            self.results = {**self.results, **{k: r for k, r in json.loads(RESULTS.read_text("utf-8")).items() if k != key and r.get("time", 0) > self.results.get(k, {}).get("time", 0)}}
+            self.results = {**self.results, **{k: r for k, r in files.read(RESULTS).items() if k != key and r.get("time", 0) > self.results.get(k, {}).get("time", 0)}}
         files.keep(RESULTS, json.dumps({k: r for k, r in self.results.items() if k not in config.PRIVATE_MODELS}, indent=1))
 
     # ------------------------------------------------------------ all in one, for somebody who only wants a good model

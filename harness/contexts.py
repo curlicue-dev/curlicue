@@ -11,7 +11,7 @@ from dataclasses import replace
 import config
 from harness import gguf
 from harness import files
-from harness.files import CommandError
+from harness.files import CommandError, read as read_file
 
 SIZES = (4096, 8192, 16384, 32768, 49152, 65536, 98304, 131072, 196608, 262144)
 tested = lambda key: None                                        # set by the server: {"most", "clear", "failed"} or None
@@ -23,7 +23,7 @@ def _file():
 
 def _read():
     try:
-        saved = json.loads(_file().read_text("utf-8"))
+        saved = read_file(_file())
         return {str(k): int(n) for k, n in saved.items()} if isinstance(saved, dict) else {}
     except (OSError, ValueError, TypeError):
         return {}

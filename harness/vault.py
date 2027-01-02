@@ -15,7 +15,7 @@ from pathlib import Path
 import config
 from harness import lock, trust
 from harness import files
-from harness.files import CommandError
+from harness.files import CommandError, read as read_file
 
 MARK = "curlicue:"                         # what an address of this kind begins with. The key follows
 PATTERNS = ("chats/*.json", "devices/*.json", "memory.txt", "instructions.txt", "deleted.json")
@@ -131,7 +131,7 @@ class Vault:
         self.rev, self.sizes = said["rev"], {"used": said["used"], "full": said["full"], "email": said.get("email")}      # None: the server links none
         there = {name: rev for name, rev, _ in said["things"]}
         try:
-            old = json.loads(self.file.read_text("utf-8"))        # {sign: [rev, name, digest]}
+            old = read_file(self.file)        # {sign: [rev, name, digest]}
         except (OSError, ValueError):
             old = {}
         self.seen, want = {}, []

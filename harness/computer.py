@@ -16,7 +16,7 @@ from pathlib import Path
 import config
 from harness import claw_test, effort, gguf
 from harness import files
-from harness.files import CommandError, keep as keep_file, patient
+from harness.files import CommandError, keep as keep_file, patient, read as read_file
 from harness.desk import Desk
 from harness.hands import DESK, LOCAL, NAMES, NOTHING, SCREEN, TOOLS, Hands, desk_tools, take_back, tidy
 from harness.models import ModelError, Stopped
@@ -113,7 +113,7 @@ class Computer(Room):
         if key in self.unsaved:
             return json.loads(json.dumps(self.unsaved[key]))
         try:
-            return json.loads(self._file(key).read_text("utf-8"))
+            return read_file(self._file(key))
         except (OSError, ValueError):
             raise CommandError("That chat is not there any more.") from None
 
@@ -132,7 +132,7 @@ class Computer(Room):
         found = []
         for file in self.folder.glob("*.json") if self.folder.is_dir() else ():
             try:
-                chat = json.loads(file.read_text("utf-8"))
+                chat = read_file(file)
                 found.append({"id": chat["id"], "title": str(chat["title"]), "place": chat.get("place", ""), "changed": float(chat["changed"]), "working": self.working and chat["id"] == self.now})
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 continue
@@ -470,7 +470,7 @@ class Computer(Room):
     def tests(self):
         """What each model scored, by key."""
         try:
-            found = json.loads(self.results.read_text("utf-8"))
+            found = read_file(self.results)
             return {k: t for k, t in found.items() if t.get("version") == self.VERSION_OF_TEST}      # older tests were easier
         except (OSError, ValueError, AttributeError):
             return {}

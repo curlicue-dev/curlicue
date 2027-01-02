@@ -23,7 +23,7 @@ import config
 from harness.helpers import watch
 from harness import gguf, monitor, neighbours, strata, trust
 from harness import files
-from harness.files import CommandError, inside, real, keep as keep_file
+from harness.files import CommandError, inside, real, keep as keep_file, read as read_file
 
 HUB = "https://huggingface.co"
 KINDS = {"chat": {}, "code": {"search": "coder"}, "sees": {"pipeline_tag": "image-text-to-text"}}
@@ -415,7 +415,7 @@ class Shop:
     def _remembered(self):
         """Downloads that were not done when the app was closed. They go on by themselves at the next start, see resume."""
         try:
-            return [i for i in json.loads(self._list.read_text("utf-8")) if REPO.fullmatch(str(i["repo"])) and i["files"] and all(self._safe(f) for f in i["files"])]
+            return [i for i in read_file(self._list) if REPO.fullmatch(str(i["repo"])) and i["files"] and all(self._safe(f) for f in i["files"])]
         except (OSError, ValueError, KeyError, TypeError):
             return []
 

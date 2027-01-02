@@ -15,7 +15,7 @@ import config
 from harness import environments, library, notes, pages, sandbox, scheduler, survey, thinking as thoughts, tryout, web_search, watching
 from harness.commands import luck, same_ids, HELP as COMMANDS, Command, Tools, cut_middle, finished, impossible_check, parse, split_args, started, syntax_problem
 from harness.context import commands_help, plan_text, prompt, shorten, step_context, step_text
-from harness.files import Change, CommandError, Refused, Workspace, check_project_folder, full, keep as keep_file
+from harness.files import Change, CommandError, Refused, Workspace, check_project_folder, full, keep as keep_file, read as read_file
 from harness.local_site import _plain as plainly
 from harness.models import LowMemory, ModelError, NeedsUser, Stopped, picture
 from harness.planner import STEP, TEXT, TEXTS, Planner, clean_step, obj, problems_with, step_list
@@ -276,7 +276,7 @@ class Engine:
 
     def _read_line(self):
         try:
-            found = json.loads(self._line_file().read_text("utf-8"))
+            found = read_file(self._line_file())
             return [q for q in found if isinstance(q, dict) and {"key", "request", "folder"} <= q.keys()]
         except (OSError, ValueError, TypeError):
             return []

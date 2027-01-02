@@ -23,7 +23,7 @@ SCORES = ("right", "knows", "solved")      # here nothing at all is a result too
 def sign(file=None):
     file = file or FILE
     try:
-        found = json.loads(file.read_text("utf-8"))["id"]
+        found = files.read(file)["id"]
         if SIGN.fullmatch(found):
             return found
     except (OSError, ValueError, KeyError, TypeError):

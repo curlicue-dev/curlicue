@@ -15,6 +15,7 @@ The newest version comes first. Curlicue shows this after an update, and under S
 - **Two sizes of the same Strata model can both be opened.** Before, only the first one worked. And when Strata refuses a model, Curlicue says why, and no longer blames the memory.
 - **The Agent is not sent after a fault that is not there.** When Windows was short of memory, the browser that tries out its pages could close, and the model was told to look for an endless loop in code that was right. Now there is a second try with a new browser first. If there is no memory left at all, the job pauses and can go on later.
 - **A picture, a song or a chat can be deleted while it is being read,** for example by a virus scanner.
+- **Nothing is missing for a moment.** When Curlicue read one of its lists just while it was being saved, the list could count as empty: a folder was gone from the list, for example. Now it waits for that moment.
 - **A model whose file is gone** is no longer shown as ready.
 - **When something in Curlicue itself breaks in the middle of an answer or a picture, it says so.** Before, the work sometimes just ended without a word.
 

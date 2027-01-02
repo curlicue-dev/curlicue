@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import config
 from harness import trust
-from harness.files import CommandError, keep as keep_file
+from harness.files import CommandError, keep as keep_file, read as read_file
 from harness.sandbox import NO_WINDOW, Job
 
 VERSION = "2025-06-18"
@@ -359,7 +359,7 @@ class Connectors:
         self.tell, self.file = tell, (folder or config.DATA_DIR) / "connectors.json"
         self.lock, self.lines, self.signing = threading.RLock(), {}, {}
         try:
-            self.rows = [r for r in json.loads(self.file.read_text("utf-8")) if KEY.match(r["key"]) and r["name"]]
+            self.rows = [r for r in read_file(self.file) if KEY.match(r["key"]) and r["name"]]
         except (OSError, ValueError, KeyError, TypeError):
             self.rows = []
 

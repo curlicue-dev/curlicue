@@ -20,7 +20,7 @@ from pathlib import Path
 
 import config
 import uninstall
-from harness import maps, sandbox, taskbar, trust
+from harness import files, maps, sandbox, taskbar, trust
 from harness.engine import ACTIVE, Engine
 from harness.fake_model import FakeModels
 from harness.files import CommandError
@@ -76,7 +76,7 @@ def open_window(address):
 def already_running():
     """If another copy is open, asks it to show its window. Returns True if that worked."""
     try:
-        saved = json.loads(RUNNING_FILE.read_text("utf-8"))
+        saved = files.read(RUNNING_FILE)
         request = urllib.request.Request(f"http://{saved['address']}/api/window", b"{}", {
             "Cookie": f"harness={saved['cookie']}", "X-Token": saved["token"], "Content-Type": "application/json"})
         return urllib.request.urlopen(request, timeout=3).status == 200

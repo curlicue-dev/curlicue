@@ -17,7 +17,7 @@ LEASE = "LEASE\n\nThe tenant is Anna Berg.\n\n" + "The stairs are cleaned every 
 
 class TheFolder(unittest.TestCase):
     def setUp(self):
-        box = tempfile.TemporaryDirectory()
+        box = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(box.cleanup)
         self.home = Path(box.name).resolve()
         self.place = self.home / "Flat"

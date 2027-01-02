@@ -3,7 +3,7 @@ import json
 import secrets
 import threading
 
-from harness.files import CommandError, keep as keep_file
+from harness.files import CommandError, keep as keep_file, read as read_file
 
 NAME, TEXT, MOST = 60, 8000, 200                                # letters of a name and of a text, and how many there can be
 
@@ -14,7 +14,7 @@ class Prompts:
 
     def view(self):
         try:
-            rows = json.loads(self.file.read_text("utf-8"))
+            rows = read_file(self.file)
             return [r for r in rows if isinstance(r, dict) and all(isinstance(r.get(k), str) for k in ("id", "name", "text"))]
         except (OSError, ValueError, TypeError):
             return []

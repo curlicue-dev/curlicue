@@ -18,7 +18,7 @@ from pathlib import Path
 import config
 from harness import connectors, effort, web_search
 from harness.computer import _uses_tools
-from harness.files import CommandError, inside, real, keep as keep_file
+from harness.files import CommandError, inside, real, keep as keep_file, read as read_file
 from harness.models import ModelError, Stopped
 from harness.room import Room
 from harness.surf import Surfer
@@ -112,7 +112,7 @@ class Tasks(Room):
 
     def _read(self):
         try:
-            tasks = json.loads(self.file.read_text("utf-8"))["tasks"]
+            tasks = read_file(self.file)["tasks"]
             tasks = [t for t in tasks if isinstance(t["id"], str) and all(isinstance(run["state"], str) for run in t["runs"])]
         except FileNotFoundError:
             return []

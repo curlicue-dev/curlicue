@@ -5,7 +5,7 @@ import statistics
 import threading
 
 import config
-from harness.files import keep as keep_file
+from harness.files import keep as keep_file, read as read_file
 
 _lock = threading.Lock()
 PLAINLY = "Plain llama.cpp, nothing set"        # the name of that run in the results of a tuning
@@ -40,7 +40,7 @@ def _file():
 
 def _all():
     try:
-        found = json.loads(_file().read_text("utf-8"))
+        found = read_file(_file())
         return found if isinstance(found, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -72,7 +72,7 @@ def _loads():
 
 def _opened():
     try:
-        found = json.loads(_loads().read_text("utf-8"))
+        found = read_file(_loads())
         return found if isinstance(found, dict) else {}
     except (OSError, ValueError):
         return {}
@@ -115,7 +115,7 @@ def _finishes():
 
 def _finished():
     try:
-        found = json.loads(_finishes().read_text("utf-8"))
+        found = read_file(_finishes())
         return found if isinstance(found, dict) else {}
     except (OSError, ValueError):
         return {}

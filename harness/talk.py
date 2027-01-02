@@ -9,7 +9,7 @@ import time
 
 import config
 from harness import connectors, contexts, effort, extras, reading, speeds, web_search
-from harness.files import CommandError, full, keep as keep_file, patient, swap
+from harness.files import CommandError, full, keep as keep_file, patient, swap, read as read_file
 from harness.folders import Index, _terms
 from harness.models import ModelError, Stopped
 from harness.room import FAILED, Room, pictures_of, with_pictures
@@ -434,7 +434,7 @@ class TalkRoom(Room):
         if name in self.unsaved:
             return json.loads(json.dumps(self.unsaved[name]))
         try:
-            return json.loads(self._file(name).read_text("utf-8"))
+            return read_file(self._file(name))
         except (OSError, ValueError):
             raise CommandError("That conversation does not exist.") from None
 
@@ -460,7 +460,7 @@ class TalkRoom(Room):
             try:
                 stamp = (file.stat().st_mtime_ns, file.stat().st_size)
                 if self.known.get(file.name, (None,))[0] != stamp:   # chats with pictures are big, and this runs at every change
-                    talk = json.loads(file.read_text("utf-8"))
+                    talk = read_file(file)
                     self.known[file.name] = (stamp, {"id": str(talk["id"]), "title": str(talk["title"]), "updated": float(talk["updated"])} | {"pinned": bool(talk.get("pinned")), "here": bool(talk.get("here_only"))})
                 talk = self.known[file.name][1]
                 state = "running" if self.working and self.open and self.open["id"] == talk["id"] else "queued" if any(q["id"] == talk["id"] for q in self.queue) else ""
@@ -778,7 +778,7 @@ class TalkRoom(Room):
                 if time.time() - when > BIN_DAYS * 86400:
                     file.unlink()
                     continue
-                rows.append({"id": file.stem, "title": str(json.loads(file.read_text("utf-8"))["title"]), "when": when})
+                rows.append({"id": file.stem, "title": str(read_file(file)["title"]), "when": when})
             except (OSError, ValueError, KeyError, TypeError):
                 continue
         return sorted(rows, key=lambda r: -r["when"])

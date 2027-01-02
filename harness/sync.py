@@ -27,7 +27,7 @@ from urllib.parse import urlsplit, urlunsplit
 import config
 from harness import devices, files, vault
 from harness.easel import ImageRoom
-from harness.files import CommandError, keep as keep_file
+from harness.files import CommandError, keep as keep_file, read as read_file
 from harness.room import pictures_of, with_pictures
 from harness.sandbox import NO_WINDOW
 
@@ -146,7 +146,7 @@ class Sync:
                     info = file.stat()
                     stamp = (info.st_mtime_ns, info.st_size)
                     if self.known.get(file.name, (None,))[0] != stamp:
-                        self.known[file.name] = (stamp, self.pack(json.loads(file.read_text("utf-8"))))
+                        self.known[file.name] = (stamp, self.pack(read_file(file)))
                     packed = self.known[file.name][1]
                 except (OSError, ValueError, KeyError, TypeError, AttributeError):
                     self.unsure.add(f"chats/{file.name}")        # it is there, so it was not deleted
@@ -172,7 +172,7 @@ class Sync:
                 if self.known.get(file.name, (None,))[0] != stamp:
                     self.known[file.name] = (stamp, digest(file.read_bytes()))
                 about = file.with_suffix(".json")
-                words = json.loads(about.read_text("utf-8")) if about.is_file() else {}
+                words = read_file(about) if about.is_file() else {}
                 found[f"pictures/{file.name}"] = (json.dumps({"sha": self.known[file.name][1], **words}, sort_keys=True, ensure_ascii=False).encode(), {file.name: file})
             except (OSError, ValueError):
                 self.unsure.add(f"pictures/{file.name}")
@@ -544,7 +544,7 @@ class Sync:
     def _meant(self, here):
         """{chat or picture: when} of those that somebody deleted on purpose. Many at once would otherwise look like a lost folder, here and on the other computers."""
         try:
-            found = json.loads((self.mirror / "deleted.json").read_text("utf-8"))
+            found = read_file(self.mirror / "deleted.json")
             found = {str(n): float(t) for n, t in found.items() if (re.fullmatch(r"chats/[0-9a-f]{16}\.json", str(n)) or (str(n).startswith("pictures/") and PICTURE.fullmatch(str(n)[9:]))) and time.time() - float(t) < 90 * 86400}
         except (OSError, ValueError, TypeError, AttributeError):
             found = {}
