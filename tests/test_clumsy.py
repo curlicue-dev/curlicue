@@ -1,4 +1,5 @@
 """What nobody expected still gets an answer, in words for everybody."""
+import os
 import http.client
 import io
 import sqlite3
@@ -38,6 +39,13 @@ class AllOrNothing(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             file = Path(folder) / "list.json"
             files.keep(file, "old")
+            left = [Path(folder) / f"list.json.{ending}" for ending in ("0a1b2c.new", "mine.new")]
+            for other in left:
+                other.write_text("half a ch", "utf-8")
+                os.utime(other, (1, 1))
+            files.sweep(folder)                                  # only what keep() left
+            self.assertEqual([other.exists() for other in left], [False, True])
+            left[1].unlink()
 
             def half(self, text, *_):
                 self.write_bytes(text.encode()[:2])

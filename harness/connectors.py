@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import config
 from harness import trust
-from harness.files import CommandError
+from harness.files import CommandError, keep as keep_file
 from harness.sandbox import NO_WINDOW, Job
 
 VERSION = "2025-06-18"
@@ -365,9 +365,7 @@ class Connectors:
 
     def _save(self):
         self.file.parent.mkdir(parents=True, exist_ok=True)
-        half = self.file.with_suffix(".saving")
-        half.write_text(json.dumps(self.rows, indent=1, ensure_ascii=False), "utf-8")
-        half.replace(self.file)
+        keep_file(self.file, json.dumps(self.rows, indent=1, ensure_ascii=False))
         self.tell({"type": "connectors", "changed": True})
 
     def row(self, key):

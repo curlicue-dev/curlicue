@@ -21,7 +21,7 @@ from pathlib import Path
 
 import config
 from harness import documents, reading
-from harness.files import CommandError
+from harness.files import CommandError, keep as keep_file
 
 KINDS = {".pdf", ".docx", ".odt", ".rtf", ".pptx", ".odp", ".xlsx", ".ods", ".epub", ".eml", ".txt", ".md", ".csv", ".tsv", ".html", ".htm", ".mht", ".json", ".xml", ".srt", ".vtt", ".tex", ".log", ".ipynb",
          ".py", ".js", ".ts", ".java", ".c", ".cpp", ".h", ".cs", ".go", ".rs", ".php", ".rb", ".sql", ".css", ".yaml", ".yml", ".toml", ".ini"}
@@ -100,16 +100,17 @@ class Folders:
 
     def load(self, which):
         try:
-            return json.loads(self._file(which).read_text("utf-8"))
-        except (OSError, ValueError):
+            row = json.loads(self._file(which).read_text("utf-8"))
+            if all(isinstance(row[k], kind) for k, kind in (("id", str), ("name", str), ("path", str), ("files", dict))) and all(f["state"] for f in row["files"].values()):
+                return {**row, "used": row.get("used") or 0}
+            raise ValueError
+        except (OSError, ValueError, KeyError, TypeError):       # one damaged folder must not hide all others
             raise CommandError("That folder is not in the list any more.") from None
 
     def _save(self, row):
         file = self._file(row["id"])
         (file.parent / "texts").mkdir(parents=True, exist_ok=True)
-        fresh = file.with_suffix(".new")
-        fresh.write_text(json.dumps(row, ensure_ascii=False), "utf-8")
-        fresh.replace(file)
+        keep_file(file, json.dumps(row, ensure_ascii=False))
 
     def _text(self, which, name):
         return self._file(which).parent / "texts" / (hashlib.sha256(name.encode()).hexdigest()[:32] + ".txt")

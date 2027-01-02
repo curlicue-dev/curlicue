@@ -3,7 +3,7 @@ import json
 import secrets
 import threading
 
-from harness.files import CommandError
+from harness.files import CommandError, keep as keep_file
 
 NAME, TEXT, MOST = 60, 8000, 200                                # letters of a name and of a text, and how many there can be
 
@@ -21,10 +21,8 @@ class Prompts:
 
     def _keep(self, rows):
         rows.sort(key=lambda r: r["name"].casefold())
-        fresh = self.file.with_suffix(".new")
         self.file.parent.mkdir(parents=True, exist_ok=True)
-        fresh.write_text(json.dumps(rows, indent=1, ensure_ascii=False), "utf-8")
-        fresh.replace(self.file)
+        keep_file(self.file, json.dumps(rows, indent=1, ensure_ascii=False))
         return rows
 
     def save(self, name, text, which=""):

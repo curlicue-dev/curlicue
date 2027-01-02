@@ -9,7 +9,7 @@ import time
 
 import config
 from harness import connectors, contexts, effort, extras, reading, speeds, web_search
-from harness.files import CommandError
+from harness.files import CommandError, full, keep as keep_file, patient, swap
 from harness.folders import Index, _terms
 from harness.models import ModelError, Stopped
 from harness.room import FAILED, Room, pictures_of, with_pictures
@@ -67,13 +67,13 @@ class TalkRoom(Room):
     @staticmethod
     def memory():
         file = config.TALKS_DIR / "memory.txt"
-        return [line.strip() for line in file.read_text("utf-8").splitlines() if line.strip()] if file.is_file() else []
+        return [line.strip() for line in file.read_text("utf-8", "ignore").replace("\0", "").splitlines() if line.strip()] if file.is_file() else []
 
     @staticmethod
     def set_memory(lines):
         config.TALKS_DIR.mkdir(parents=True, exist_ok=True)
         rows = list(dict.fromkeys(" ".join(str(line).split())[:300] for line in lines))
-        (config.TALKS_DIR / "memory.txt").write_text("\n".join(r for r in rows if r)[:MEMORY_LETTERS], "utf-8")
+        keep_file(config.TALKS_DIR / "memory.txt", "\n".join(r for r in rows if r)[:MEMORY_LETTERS])
 
     def _memorise(self, visit, stop, asked):
         """Lets the model change the memory. asked: the user said remember or forget. Otherwise it looks for something worth keeping by itself."""
@@ -402,12 +402,12 @@ class TalkRoom(Room):
     @staticmethod
     def instructions():
         file = config.TALKS_DIR / "instructions.txt"
-        return file.read_text("utf-8") if file.is_file() else ""
+        return file.read_text("utf-8", "ignore").replace("\0", "") if file.is_file() else ""
 
     @staticmethod
     def set_instructions(text):
         config.TALKS_DIR.mkdir(parents=True, exist_ok=True)
-        (config.TALKS_DIR / "instructions.txt").write_text(str(text).strip()[:4000], "utf-8")
+        keep_file(config.TALKS_DIR / "instructions.txt", str(text).strip()[:4000])
 
     @staticmethod
     def choices():
@@ -431,6 +431,8 @@ class TalkRoom(Room):
     def _load(self, name):
         if self.open and self.open["id"] == name:
             return self.open
+        if name in self.unsaved:
+            return json.loads(json.dumps(self.unsaved[name]))
         try:
             return json.loads(self._file(name).read_text("utf-8"))
         except (OSError, ValueError):
@@ -439,9 +441,18 @@ class TalkRoom(Room):
     def _save(self, talk):
         config.TALKS_DIR.mkdir(parents=True, exist_ok=True)
         file = self._file(talk["id"])
-        saving = file.with_suffix(".saving")
-        saving.write_text(json.dumps(talk, ensure_ascii=False), "utf-8")
-        saving.replace(file)
+        try:
+            self._store(talk, lambda: keep_file(file, json.dumps(talk, ensure_ascii=False)))
+        except OSError:
+            if talk is self.open and not self.working:
+                self.open, self.entries = None, []               # the window is told that it did not work, so the next look is at the file, without the change
+            raise
+
+    def _write(self, talk):
+        self._store(talk, lambda: keep_file(self._file(talk["id"]), json.dumps(talk, ensure_ascii=False)))
+
+    def _whole(self):
+        return self.open
 
     def list(self):
         rows = []
@@ -450,11 +461,11 @@ class TalkRoom(Room):
                 stamp = (file.stat().st_mtime_ns, file.stat().st_size)
                 if self.known.get(file.name, (None,))[0] != stamp:   # chats with pictures are big, and this runs at every change
                     talk = json.loads(file.read_text("utf-8"))
-                    self.known[file.name] = (stamp, {k: talk[k] for k in ("id", "title", "updated")} | {"pinned": bool(talk.get("pinned")), "here": bool(talk.get("here_only"))})
+                    self.known[file.name] = (stamp, {"id": str(talk["id"]), "title": str(talk["title"]), "updated": float(talk["updated"])} | {"pinned": bool(talk.get("pinned")), "here": bool(talk.get("here_only"))})
                 talk = self.known[file.name][1]
                 state = "running" if self.working and self.open and self.open["id"] == talk["id"] else "queued" if any(q["id"] == talk["id"] for q in self.queue) else ""
                 rows.append({**talk, "state": state})
-            except (OSError, ValueError, KeyError):
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):      # one damaged chat must not hide all others
                 continue
         return sorted(rows, key=lambda r: (not r["pinned"], -r["updated"]))
 
@@ -554,8 +565,8 @@ class TalkRoom(Room):
             talk, choice = self._load(item["id"]), self._choice(item["model"])
             self._check_room(talk, choice, item)
             self._ask(talk, choice, item)
-        except CommandError as error:
-            self._unanswered(item, str(error))
+        except (CommandError, OSError) as error:
+            self._unanswered(item, "The drive is full." if isinstance(error, OSError) and full(error) else str(error))
             self._show(changed=True)
 
     def _unanswered(self, item, note):
@@ -566,7 +577,10 @@ class TalkRoom(Room):
             return                                               # the chat was deleted
         talk["entries"] += [{"who": "you", "text": item["text"], **with_pictures(item["images"]), **({"files": item["files"]} if item["files"] else {})},
                             {"who": "model", "model": config.MODELS[item["model"]].name, "text": "", "note": note}]
-        self._save(talk)
+        try:
+            self._write(talk)
+        except OSError as error:
+            self._hold(talk, error)
 
     def again(self, name, model, thinking=False, search=False, tools=(), folder=None):
         """Answers the last question once more."""
@@ -638,7 +652,7 @@ class TalkRoom(Room):
 
     def _finished(self):
         if self.open:
-            self._save(self.open)
+            self._write(self.open)
 
     def edit(self, name, index, text, model="", thinking=False, search=False, tools=(), folder=None):
         """Changes a message. After one of the user's own it is answered again, and what came later goes.
@@ -739,6 +753,7 @@ class TalkRoom(Room):
                     raise CommandError("It is still answering. Press Stop first.")
                 self.open, self.entries = None, []
             self.queue = [q for q in self.queue if q["id"] != name]
+            self.unsaved.pop(name, None)
             self.throw(self._file(name))
 
     # ------------------------------------------------------------ deleted chats: kept for a while, in case it was a mistake
@@ -748,7 +763,7 @@ class TalkRoom(Room):
             folder = config.TALKS_DIR / "deleted"
             folder.mkdir(exist_ok=True)
             os.utime(file)                                       # the 30 days start now
-            file.replace(folder / file.name)
+            swap(file, folder / file.name)
 
     def _thrown(self, name):
         return config.TALKS_DIR / "deleted" / self._file(name).name
@@ -774,13 +789,13 @@ class TalkRoom(Room):
             if not file.exists():
                 raise CommandError("That chat is not there any more.")
             if not self._file(name).exists():                    # it may have come back from another computer
-                file.replace(self._file(name))
+                swap(file, self._file(name))
             else:
-                file.unlink()
+                patient(file.unlink)
 
     def forget(self, name):
         with self.lock:
-            self._thrown(name).unlink(missing_ok=True)
+            patient(lambda: self._thrown(name).unlink(missing_ok=True))
 
     def close(self):
         self.closing = True

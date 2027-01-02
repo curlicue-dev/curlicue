@@ -26,7 +26,7 @@ from harness.coder import Coder
 from harness.computer import Computer
 from harness.connectors import Connectors
 from harness.easel import KINDS, ImageRoom
-from harness.files import CommandError, Workspace, check_project_folder, inside, real
+from harness.files import CommandError, Workspace, check_project_folder, inside, real, sweep
 from harness.local_site import LocalHandler, LocalSite
 from harness.phone import Phone
 from harness.private import PrivateRoom
@@ -83,7 +83,7 @@ def keep_view(file, view):
     """For the next start. It is only a convenience, so a full disk is no reason to fail."""
     text = json.dumps(view)
     try:
-        if not file.exists() or file.read_text("utf-8") != text:
+        if not file.exists() or file.read_text("utf-8", "replace") != text:
             fresh = file.with_suffix(f".{threading.get_ident()}")      # two windows may ask at the same time
             fresh.write_text(text, "utf-8")
             fresh.replace(file)
@@ -97,6 +97,7 @@ class ControlCentre(LocalSite):
         self.store, self.engine, self.open_window = store, engine, open_window
         self.latest = {}                                     # last model, speed, queue... for new windows
         self.stream = {"thinking": "", "reply": ""}
+        sweep(store.folder)
         self.speeds = []
         self.stopping = False
         self.users = {"ram": [], "gpu": []}                  # which programs use the most memory

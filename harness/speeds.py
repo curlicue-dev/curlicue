@@ -5,6 +5,7 @@ import statistics
 import threading
 
 import config
+from harness.files import keep as keep_file
 
 _lock = threading.Lock()
 PLAINLY = "Plain llama.cpp, nothing set"        # the name of that run in the results of a tuning
@@ -58,9 +59,7 @@ def note(key, speed, measured=False):
         known = _all()
         old = known.get(key)
         known[key] = round(speed if measured or not isinstance(old, (int, float)) else (old + speed) / 2, 1)
-        fresh = _file().with_suffix(".new")
-        fresh.write_text(json.dumps(known), "utf-8")
-        fresh.replace(_file())
+        keep_file(_file(), json.dumps(known))
 
 
 # ---------------------------------------------------------------- how long a model takes to open
@@ -106,9 +105,7 @@ def note_opening(model, seconds):
         row = known.get(model.key)
         before = row["took"] if isinstance(row, dict) and row.get("sign") == sign and isinstance(row.get("took"), list) else []
         known[model.key] = {"sign": sign, "took": [*before, round(seconds, 1)][-KEPT:]}
-        fresh = _loads().with_suffix(".new")
-        fresh.write_text(json.dumps(known), "utf-8")
-        fresh.replace(_loads())
+        keep_file(_loads(), json.dumps(known))
 
 
 # ---------------------------------------------------------------- how long a picture or a video takes after its last step
@@ -136,6 +133,4 @@ def note_finishing(what, seconds):
         known = _finished()
         before = known.pop(what, [])
         known[what] = [*(before if isinstance(before, list) else []), round(max(0.1, seconds), 1)][-KEPT:]
-        fresh = _finishes().with_suffix(".new")
-        fresh.write_text(json.dumps(dict(list(known.items())[-200:])), "utf-8")
-        fresh.replace(_finishes())
+        keep_file(_finishes(), json.dumps(dict(list(known.items())[-200:])))

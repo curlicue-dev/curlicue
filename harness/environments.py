@@ -9,6 +9,7 @@ import threading
 from pathlib import Path
 
 import config
+from harness import files
 from harness.files import CommandError
 from harness.sandbox import ALL_APP_PACKAGES, NO_WINDOW, share
 
@@ -62,18 +63,18 @@ def packages(packs):
 def measure(packs):
     """Asks PyPI how big these packs are, WITHOUT downloading the packages. Needs internet."""
     report = json.loads(_pip("install", "--dry-run", "--ignore-installed", "--only-binary=:all:", "--quiet", "--report", "-", *packages(packs)))
-    files, total = [], 0
+    wheels, total = [], 0
     import urllib.request
     for item in report["install"]:
         url = item["download_info"]["url"]
         size = int(urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=20).headers.get("Content-Length", 0))
-        files.append({"name": item["metadata"]["name"], "version": item["metadata"]["version"], "bytes": size})
+        wheels.append({"name": item["metadata"]["name"], "version": item["metadata"]["version"], "bytes": size})
         total += size
-    return {"files": files, "bytes": total}
+    return {"files": wheels, "bytes": total}
 
 
 def saved_sizes():
-    return json.loads(SIZES_FILE.read_text("utf-8")) if SIZES_FILE.exists() else {}
+    return files.kept(SIZES_FILE, {}, lambda s: all(isinstance(size, dict) for size in s.values()))
 
 
 def downloaded():

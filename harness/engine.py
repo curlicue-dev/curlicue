@@ -13,7 +13,7 @@ import config
 from harness import environments, library, notes, pages, sandbox, scheduler, survey, thinking as thoughts, tryout, web_search, watching
 from harness.commands import luck, same_ids, HELP as COMMANDS, Command, Tools, cut_middle, finished, impossible_check, parse, split_args, started, syntax_problem
 from harness.context import commands_help, plan_text, prompt, shorten, step_context, step_text
-from harness.files import Change, CommandError, Refused, Workspace, check_project_folder
+from harness.files import Change, CommandError, Refused, Workspace, check_project_folder, keep as keep_file
 from harness.models import LowMemory, ModelError, NeedsUser, Stopped, picture
 from harness.planner import STEP, TEXT, TEXTS, Planner, clean_step, obj, problems_with, step_list
 from harness.room import TURN
@@ -280,9 +280,7 @@ class Engine:
     def _write_line(self):
         """In a file, so that closing the app does not lose them."""
         file = self._line_file()
-        saving = file.with_suffix(".saving")
-        saving.write_text(json.dumps(self.waiting, ensure_ascii=False), "utf-8")
-        saving.replace(file)
+        keep_file(file, json.dumps(self.waiting, ensure_ascii=False))
         self.store.broadcast({"type": "jobs-waiting"})
 
     def busy(self):

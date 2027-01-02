@@ -22,7 +22,7 @@ from collections import deque
 
 from harness import connectors, documents, extras, lock, maps, monitor, phone_pin, push, shrink, webm, wire
 from harness.easel import size_of
-from harness.files import CommandError
+from harness.files import CommandError, keep as keep_file
 from harness.room import pictures_of
 
 FILE = config.DATA_DIR / "phone.json"
@@ -209,9 +209,7 @@ class Phone:
 
     def _keep(self, **new):
         self.saved = {**self.saved, **new}
-        fresh = self.file.with_suffix(".new")
-        fresh.write_text(json.dumps({"locked": connectors.lock(self.saved)}), "utf-8")
-        fresh.replace(self.file)
+        keep_file(self.file, json.dumps({"locked": connectors.lock(self.saved)}))
 
     @property
     def state(self):

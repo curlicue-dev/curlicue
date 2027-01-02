@@ -3,6 +3,9 @@
 Every file command goes through Workspace.resolve(). It follows links to the real location first and only
 then checks the folder, so "..", links and junctions cannot lead outside.
 """
+import contextlib
+import errno
+import json
 import difflib
 import fnmatch
 import os
@@ -81,20 +84,55 @@ def decode(data):
     return data.decode("latin-1"), "latin-1"
 
 
+def kept(file, usual, sound=lambda found: True):
+    """What keep() saved, read again. usual comes back when there is nothing, or when the file is damaged: cut in half, full of zeros after a power cut, or not what it should be.
+    FOUND by breaking each of our files in 13 ways: three of them kept Curlicue from opening."""
+    try:
+        found = json.loads(Path(file).read_text("utf-8"))
+        return found if type(found) is type(usual) and sound(found) else usual
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        return usual
+
+
 def keep(file, text):
     """Saves a file of our own all or not at all. FOUND: an end at the wrong moment left half a list of downloads, and it was forgotten."""
     fresh = file.with_name(f"{file.name}.{secrets.token_hex(3)}.new")
     try:
         fresh.write_text(text, "utf-8")
-        for wait in (0.05, 0.2, 0.5, 0):                         # somebody reads it just now, or a virus scanner does
-            try:
-                return os.replace(fresh, file)
-            except PermissionError:
-                if not wait:
-                    raise
-                time.sleep(wait)
+        swap(fresh, file)
     finally:
-        fresh.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            fresh.unlink(missing_ok=True)
+
+
+def full(error):
+    """Is the drive full? Windows has two numbers of its own for it."""
+    return error.errno == errno.ENOSPC or getattr(error, "winerror", 0) in (39, 112)
+
+
+def swap(fresh, file):
+    """FOUND: a file that somebody reads just now, such as a virus scanner, cannot be replaced, and a chat was not saved. It takes a moment."""
+    return patient(lambda: os.replace(fresh, file))
+
+
+def patient(do):
+    """Moves or deletes a file, and waits a moment when somebody reads it just now."""
+    for wait in (0.05, 0.2, 0.5, 0):
+        try:
+            return do()
+        except PermissionError:
+            if not wait:
+                raise
+            time.sleep(wait)
+
+
+def sweep(folder):
+    """At the start: what keep() left when the computer went off in the middle. It may hold a piece of a chat that was deleted since."""
+    for place in ("*", "talks/*", "computer/*", "coder/*", "folders/*/*", "sync/*"):
+        for file in Path(folder).glob(place + ".new"):
+            with contextlib.suppress(OSError):
+                if re.search(r"\.[0-9a-f]{6}\.new$", file.name) and time.time() - file.stat().st_mtime > 60:
+                    file.unlink()
 
 
 def inside(path, folder):
@@ -452,4 +490,4 @@ class Workspace:
             data = content.encode("utf-8")
         temporary = file.with_name(file.name + ".saving")
         temporary.write_bytes(data)
-        os.replace(temporary, file)
+        swap(temporary, file)

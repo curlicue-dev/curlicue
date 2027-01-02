@@ -1,10 +1,11 @@
 """What Chat, Image and private mode share: one model that answers in the background while the window shows every word."""
+import contextlib
 import json
 import threading
 import time
 
 import config
-from harness import effort, extras, reading, report, speeds
+from harness import effort, extras, files, reading, report, speeds
 from harness.files import CommandError
 from harness.models import LowMemory, ModelError, ModelManager, Stopped
 
@@ -48,6 +49,8 @@ class Room:
     told = True                                                  # a problem may stand in a report (harness/report.py)
     system = ""                                                  # said to the model before the conversation
 
+    AGAIN = 5                                                    # seconds until a chat that could not be saved is tried once more
+
     def __init__(self, tell=lambda message: None, agent=None, catalogue=None):
         self.tell, self.agent, self.others = tell, agent, []     # others: rooms that must give their memory back first
         self.models = QuietModels(self._from_model, catalogue or {})
@@ -56,6 +59,7 @@ class Room:
         self.entries = []
         self.passages = ""                                       # what was read in long files for the question that is being answered
         self.meter = {"phase": "loading", "part": 0}             # how far the work is, for the picture that the window shows meanwhile
+        self.unsaved, self.saver = {}, None                      # {id: chat} that wait for room on the drive
         self.working, self.status, self.visit = False, "", 0     # visit goes up when the conversation is wiped, so that late answers are dropped
         self.stop, self.lock, self.thread = threading.Event(), threading.RLock(), None
         self.taken = None                                        # messages that were just deleted, for Undo: (chat, all as they were, how it was left)
@@ -116,7 +120,10 @@ class Room:
                     except CommandError:
                         pass
                     else:
-                        self._serve(self.queue.pop(0))
+                        try:
+                            self._serve(self.queue.pop(0))
+                        except Exception as error:               # FOUND: one that could not begin stopped the line for good, and the others waited for ever
+                            report.remember(type(self).__name__.removesuffix("Room"), "The next in the line could not begin.", repr(error))
             time.sleep(0.2)
 
     def _serve(self, item):
@@ -158,7 +165,7 @@ class Room:
         except ModelError as error:
             note, why = str(error).replace("then press Resume", "then try again"), {"help": list(error.help), "detail": error.detail}
         except OSError as error:
-            note, why = "Something on this computer got in the way.", {"help": ["again"], "detail": str(error)[:500]}
+            note, why = "The drive is full. Delete something big, then try again." if files.full(error) else "Something on this computer got in the way.", {"help": ["again"], "detail": str(error)[:500]}
         finally:
             with self.lock:
                 if visit == self.visit:
@@ -169,7 +176,11 @@ class Room:
                         self._why({k: v for k, v in why.items() if v})
                         if note != "Stopped." and self.told:
                             report.remember(type(self).__name__.removesuffix("Room"), note, why.get("detail", ""))
-                    self._finished()
+                    try:
+                        self._finished()
+                    except OSError as error:                     # FOUND: the drive was full when an answer was done. The window said "working" for ever, and the answer was lost
+                        self.how = "failed"
+                        self._unsaved(error)
                     self.short = (work, details) if full else None
                 else:
                     full = None
@@ -200,6 +211,54 @@ class Room:
 
     def _finished(self):
         pass
+
+    def _unsaved(self, error):
+        """What could not be saved stays in the memory, and is saved as soon as there is room."""
+        if chat := self._whole():
+            self._hold(chat, error)
+
+    NOT_YET = "This is not saved yet"
+
+    def _hold(self, chat, error):
+        note = f"{self.NOT_YET}, because " + ("the drive is full" if files.full(error) else "its file cannot be written") + ". Leave Curlicue open and make some room: then it is saved by itself."
+        if chat["entries"]:
+            chat["entries"][-1]["note"] = note
+        self.unsaved[chat["id"]] = json.loads(json.dumps(chat))      # its own copy: a later change that does not work either must not get in
+        if not self.saver or not self.saver.is_alive():
+            self.saver = threading.Thread(target=self._save_later, daemon=True)
+            self.saver.start()
+
+    def _whole(self):
+        """The open chat as it goes into its file. None: this section has no such files."""
+
+    def _write(self, chat):
+        """Puts a chat into its file."""
+
+    def _store(self, chat, write):
+        """Saves a chat, and takes back what was said about it when that did not work before."""
+        said = [(e, e.pop("note")) for entry in chat["entries"] for e in (entry, *entry.get("others", ())) if str(e.get("note", "")).startswith(self.NOT_YET)]
+        try:
+            write()
+        except OSError:
+            for entry, note in said:
+                entry["note"] = note
+            raise
+        self.unsaved.pop(chat["id"], None)
+
+    def _save_later(self):
+        while self.unsaved:
+            time.sleep(self.AGAIN)
+            with self.lock:
+                for chat in list(self.unsaved.values()):
+                    with contextlib.suppress(OSError):
+                        self._write(chat)
+                        if (self._whole() or {}).get("id") == chat["id"]:
+                            for entry in self.entries:
+                                if str(entry.get("note", "")).startswith(self.NOT_YET):
+                                    del entry["note"]
+                left = bool(self.unsaved)
+            if not left:
+                self._show(changed=True)
 
     def _note(self, text):
         if self.entries:

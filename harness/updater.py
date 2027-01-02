@@ -93,10 +93,7 @@ class Updater:
 
     # ------------------------------------------------------------ what is remembered between two starts
     def _saved(self):
-        try:
-            return json.loads(self.file.read_text("utf-8"))
-        except (OSError, ValueError):
-            return {}
+        return files.kept(self.file, {})
 
     def _save(self, **data):
         files.keep(self.file, json.dumps({**self._saved(), **data}))

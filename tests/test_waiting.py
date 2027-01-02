@@ -594,11 +594,14 @@ class Waiting(Pen, unittest.TestCase):
         self.centre.talk._save({"id": "c" * 16, "title": "A meeting", "created": 1, "updated": 2e9, "entries": [{"who": "you", "text": "Sum it up", "files": [{"name": "meeting.m4a", "text": "[0:00] We begin."}]}, {"who": "model", "model": "A", "text": "It began."}]})
         self.centre.store.broadcast({"type": "talk", "changed": True})
         self.js("location.hash = '#/talk'")
-        self.tab.pump(0.8)
-        self.js("[...document.querySelectorAll('.talk')].find((e) => e.textContent.includes('A meeting')).querySelector('button, a')?.click()")
-        self.tab.pump(0.6)
-        self.js("document.querySelector('.mine button.file').click()")
-        self.tab.pump(0.3)
+        for there, press in (("[...document.querySelectorAll('.talk')].find((e) => e.textContent.includes('A meeting'))", "?.querySelector('button, a')"),
+                             ("document.querySelector('.mine button.file')", ""), ("document.querySelector('#sheet .file-text')", None)):
+            for _ in range(100):
+                if self.js(f"!!{there}"):
+                    break
+                self.tab.pump(0.2)
+            if press is not None:
+                self.js(f"{there}{press}.click()")
         self.assertEqual(self.js("document.querySelector('#sheet h2').innerText + ' ' + document.querySelector('#sheet .file-text').innerText"), "meeting.m4a [0:00] We begin.")
         self.js("window.saved = null; HTMLAnchorElement.prototype.click = function () { window.saved = this.download; }; [...document.querySelectorAll('#sheet button')].find((b) => b.textContent === 'Save as text').click()")
         self.assertEqual(self.js("window.saved"), "meeting.txt")

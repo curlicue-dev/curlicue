@@ -212,10 +212,8 @@ class Workshop(Room):
         self.lenient = False                                     # the answers of this model are odd with every setting, so that no setting is to blame
         self.gives_way, self.pushed = False, False               # the finder works with it: then everything else goes first
         self.keep = lambda key, better: None                     # Shop.keep, for the settings that "Set up" finds
-        try:
-            self.results = json.loads(RESULTS.read_text("utf-8"))
-        except (OSError, ValueError):
-            self.results = {}
+        self.results = files.kept(RESULTS, {})
+        self.results = {k: r for k, r in self.results.items() if isinstance(r, dict)}
 
     def _show(self, **data):
         self.tell({"type": self.kind, "bench": self.view()})

@@ -7,6 +7,11 @@ The newest version comes first. Curlicue shows this after an update, and under S
 ### Fixed
 
 - **Curlicue counts the memory that Windows can still give correctly.** The page file often grows by itself when it is needed, and that room was left out. So a message could name too little.
+- **A damaged file no longer keeps Curlicue from opening.** After a power cut a file can be empty or full of rubbish. All small files that Curlicue keeps were broken in 13 ways: three of them stopped the start. Now it opens every time.
+- **One damaged chat or folder no longer hides all the others.**
+- **Saving waits for a moment when another program, such as a virus scanner, is reading the same file.** Before, a chat or a planned task could fail to save.
+- **A full drive no longer loses an answer.** When the drive filled up while a model was writing, the window said "working" for ever and the answer was gone. Now Curlicue says that it is not saved yet, keeps it, and saves it by itself as soon as there is room.
+- **Messages that wait in the line always get their turn,** also when the one before them could not begin.
 
 ## 1.53.15
 

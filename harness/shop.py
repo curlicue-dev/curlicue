@@ -23,7 +23,7 @@ import config
 from harness.helpers import watch
 from harness import gguf, monitor, neighbours, strata, trust
 from harness import files
-from harness.files import CommandError, inside, real
+from harness.files import CommandError, inside, real, keep as keep_file
 
 HUB = "https://huggingface.co"
 KINDS = {"chat": {}, "code": {"search": "coder"}, "sees": {"pipeline_tag": "image-text-to-text"}}
@@ -1031,9 +1031,7 @@ class Shop:
     def _save(change):
         saved = config.linked()
         change(saved)
-        fresh = config.LINKED_FILE.with_suffix(".new")
-        fresh.write_text(json.dumps(saved, indent=2), "utf-8")
-        fresh.replace(config.LINKED_FILE)
+        keep_file(config.LINKED_FILE, json.dumps(saved, indent=2))
 
     @staticmethod
     def _first_flags(fits, experts):

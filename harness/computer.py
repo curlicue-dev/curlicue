@@ -16,7 +16,7 @@ from pathlib import Path
 import config
 from harness import claw_test, effort, gguf
 from harness import files
-from harness.files import CommandError
+from harness.files import CommandError, keep as keep_file
 from harness.desk import Desk
 from harness.hands import DESK, LOCAL, NAMES, NOTHING, SCREEN, TOOLS, Hands, desk_tools, take_back, tidy
 from harness.models import ModelError, Stopped
@@ -110,6 +110,8 @@ class Computer(Room):
         return self.folder / f"{key}.json"
 
     def _read(self, key):
+        if key in self.unsaved:
+            return json.loads(json.dumps(self.unsaved[key]))
         try:
             return json.loads(self._file(key).read_text("utf-8"))
         except (OSError, ValueError):
@@ -117,9 +119,10 @@ class Computer(Room):
 
     def _write(self, chat):
         self.folder.mkdir(parents=True, exist_ok=True)
-        half = self._file(chat["id"]).with_suffix(".saving")
-        half.write_text(json.dumps({"changed": time.time(), **chat}, ensure_ascii=False), "utf-8")
-        half.replace(self._file(chat["id"]))
+        self._store(chat, lambda: keep_file(self._file(chat["id"]), json.dumps({"changed": time.time(), **chat}, ensure_ascii=False)))
+
+    def _whole(self):
+        return {**self.chat, "changed": time.time(), "entries": self.entries} if self.now else None
 
     def _save(self):
         with self.lock:
@@ -130,8 +133,8 @@ class Computer(Room):
         for file in self.folder.glob("*.json") if self.folder.is_dir() else ():
             try:
                 chat = json.loads(file.read_text("utf-8"))
-                found.append({"id": chat["id"], "title": chat["title"], "place": chat.get("place", ""), "changed": chat["changed"], "working": self.working and chat["id"] == self.now})
-            except (OSError, ValueError, KeyError, TypeError):
+                found.append({"id": chat["id"], "title": str(chat["title"]), "place": chat.get("place", ""), "changed": float(chat["changed"]), "working": self.working and chat["id"] == self.now})
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 continue
         return sorted(found, key=lambda c: -c["changed"])
 

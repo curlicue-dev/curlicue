@@ -47,10 +47,7 @@ class Finder:
         self.asked = 0                                           # when an engine was asked for last
         self.doing, self.since = None, 0                         # (key, step) that runs now, and since when
         self.send = None                                         # sends the answers of the tests to the user's own repository
-        try:
-            self.saved = json.loads(self.file.read_text("utf-8"))
-        except (OSError, ValueError):
-            self.saved = {"state": "off"}
+        self.saved = files.kept(self.file, {"state": "off"}, lambda s: isinstance(s["state"], str) and all(isinstance(m, dict) and (s["state"] == "done" or "key" in m and isinstance(m["done"], list)) for m in s.get("models", [])) and (s["state"] in ("off", "done") or "models" in s))
         if len(self.saved.get("models", ())) > 1 and self.saved.get("exam") != [EXAM, CODE_EXAM]:      # compared with other questions: that choice is not worth much
             if self.saved["state"] == "done":
                 self.saved = {"state": "off", "picks": self.saved.get("picks", []), "mine": self.saved.get("mine", {})}

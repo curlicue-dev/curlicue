@@ -25,9 +25,9 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 import config
-from harness import devices, vault
+from harness import devices, files, vault
 from harness.easel import ImageRoom
-from harness.files import CommandError
+from harness.files import CommandError, keep as keep_file
 from harness.room import pictures_of, with_pictures
 from harness.sandbox import NO_WINDOW
 
@@ -102,16 +102,11 @@ class Sync:
         return done.stdout.strip()
 
     def _agreed(self):
-        try:
-            return json.loads(self.file.read_text("utf-8"))
-        except (OSError, ValueError):
-            return {"address": "", "items": {}}
+        return files.kept(self.file, {"address": "", "items": {}}, lambda s: isinstance(s["address"], str) and isinstance(s["items"], dict))
 
     def _agree(self, address, items):
         self.folder.mkdir(parents=True, exist_ok=True)
-        fresh = self.file.with_suffix(".new")
-        fresh.write_text(json.dumps({"address": address, "items": items}), "utf-8")
-        fresh.replace(self.file)
+        keep_file(self.file, json.dumps({"address": address, "items": items}))
 
     def _show(self, **data):
         self.state = {**self.state, **data}

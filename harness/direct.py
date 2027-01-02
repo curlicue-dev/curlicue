@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 import config
+from harness.files import keep as keep_file
 from harness import lock
 from harness.easel import ImageRoom
 from harness.sync import BIGGEST, BLOB, EVERY, PICTURE, digest
@@ -61,9 +62,7 @@ class Direct:
 
     def _keep(self):
         self.file.parent.mkdir(parents=True, exist_ok=True)
-        fresh = self.file.with_suffix(".new")
-        fresh.write_text(json.dumps(sorted(self.had)), "utf-8")
-        fresh.replace(self.file)
+        keep_file(self.file, json.dumps(sorted(self.had)))
 
     def _find(self, name):
         """(contents, what is known about it), or None. Only what sync may send at all."""
