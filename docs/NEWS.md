@@ -2,6 +2,13 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.23
+
+- **A full chat goes on by itself.** Your next message moves to a new part with a summary of the old one. The old part stays as it is, and if the summary fails, your message is kept.
+- **Links in answers work even when they stand alone**, such as https://curlicue.dev. Before, only links with a name could be clicked.
+- **Reading web pages:** papers on arXiv are read from their web page when there is one. When a page cannot be read because it is a PDF, is built by scripts or does not let programs in, Curlicue says so and what you can do.
+- **Agent:** very long output of a program is folded where it repeats, and errors in the middle of it are no longer cut away.
+
 ## 1.53.22
 
 ### Fixed

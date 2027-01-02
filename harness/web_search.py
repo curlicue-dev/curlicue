@@ -120,12 +120,53 @@ def page_text(source):
     return re.sub(r"\n{3,}", "\n\n", "\n".join(line for line in lines if not re.fullmatch(r"[-# |»]+", line))).strip()
 
 
+SCANT = 250                                                      # letters. Less than that is no page but a frame for scripts
+
+
+class _About(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.said = {}
+
+    def handle_starttag(self, tag, attrs):
+        row = dict(attrs)
+        name = (row.get("name") or row.get("property") or "").lower()
+        if tag == "meta" and name in ("og:title", "og:description", "description") and row.get("content"):
+            self.said.setdefault(name, " ".join(row["content"].split())[:600])
+
+
+def _about(source):
+    """What a page says about itself for search engines."""
+    parser = _About()
+    parser.feed(source)
+    return "\n".join(dict.fromkeys(parser.said[n] for n in ("og:title", "og:description", "description") if n in parser.said))
+
+
 def read(address):
     question = re.match(r"(?:https?://)?stackoverflow\.com/(?:questions|q)/(\d+)", address)
     if question:
         return _answers(question[1])
-    source, kind = fetch(address)
-    return page_text(source) if "html" in kind else source
+    paper = re.match(r"(?:https?://)?(?:www\.)?arxiv\.org/pdf/([\w.-]+/?\d+(?:v\d+)?)", address)
+    if paper:                                                    # the same paper as a web page. Not every one has it
+        try:
+            return page_text(fetch(f"https://arxiv.org/html/{paper[1]}")[0])
+        except CommandError:
+            address = f"https://arxiv.org/abs/{paper[1]}"
+    try:
+        source, kind = fetch(address)
+    except CommandError as error:
+        if "application/pdf" in str(error):
+            raise CommandError("That address is a PDF, and only web pages can be read from the internet. Download it and attach it to the chat, then it can be read.") from None
+        if re.search(r"error (401|402|403|429|451|503)\b", str(error)):
+            raise CommandError(f"{error} This site does not let programs read it. Open it in your browser, copy the part that matters and paste it here.") from None
+        raise
+    if "html" not in kind:
+        return source
+    text = page_text(source)
+    if len(text) < SCANT:                                        # MEASURED: Reddit gave 6 letters, X 1, a drawing app 21. Their pages are made by scripts
+        said = _about(source)
+        return (f"{said or text}\n" if said or text else "") + "(This page is built by scripts, so hardly anything of it could be read. Say so, and do not guess what it says.)"
+    return text
 
 
 def _json(address):

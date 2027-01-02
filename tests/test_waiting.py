@@ -207,6 +207,18 @@ class Waiting(Pen, unittest.TestCase):
           return JSON.stringify([kinds, plain, ended, pagesOf([glued, named, 'Look:```html\\n' + page + '```'].map((text) => ({ who: 'model', text }))).length, [...box.querySelectorAll('a')].map((a) => [a.textContent, a.href]), box.textContent]); })()"""))
         self.assertEqual(said, [["html"] * 4, "Here it is.", "Look:Done.Enjoy it a lot!", 3, [["1", "https://a.example/"]], "True 1[2], not [7] and x[1]."])
 
+    def test_links_in_an_answer(self):
+        rows = {"See [the site](https://a.example/x).": [["the site", "https://a.example/x"]],
+                "See https://a.example/x, or https://b.example.": [["https://a.example/x", "https://a.example/x"], ["https://b.example", "https://b.example/"]],
+                "<https://a.example/x> and (https://b.example/y)": [["https://a.example/x", "https://a.example/x"], ["https://b.example/y", "https://b.example/y"]],
+                "[Rust](https://a.example/Rust_(language)) or https://a.example/Rust_(language).": [["Rust", "https://a.example/Rust_(language)"], ["https://a.example/Rust_(language)", "https://a.example/Rust_(language)"]],
+                "**https://a.example/a_b_c?q=1&r=2**": [["https://a.example/a_b_c?q=1&r=2", "https://a.example/a_b_c?q=1&r=2"]],
+                "`https://a.example` [x](javascript:alert(1)) [y](file:///C:/) https:// http": []}
+        found = json.loads(self.js("""(async () => { const { markdown } = await import('/js/markdown.js');
+          return JSON.stringify(%s.map((text) => { const box = document.createElement('div'); box.append(...markdown(text)); return [[...box.querySelectorAll('a')].map((a) => [a.textContent, a.href]), box.textContent]; })); })()""" % json.dumps(list(rows))))
+        self.assertEqual([links for links, _ in found], list(rows.values()))
+        self.assertEqual(found[1][1], "See https://a.example/x, or https://b.example.", "the full stop is still there, outside the link")
+
     def test_a_recipe_for_more_people_is_worked_out_once(self):
         block = lambda *amounts: "title: Pancakes\nserves: 4\nwanted: 10\n" + "\n".join(f"ingredient: {a} | {n}" for a, n in zip(amounts, ("flour", "eggs", "milk")))
         said = json.loads(self.js("""(async () => { const { card, placing } = await import('/js/cards.js'); placing('t' + Math.random());

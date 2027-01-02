@@ -20,7 +20,7 @@ function formula(source) {
   return run(null);
 }
 
-const INLINE = /(`+)([\s\S]+?)\1|\$\$([^$]+)\$\$|\\\(([\s\S]+?)\\\)|\$(?![\s\d][^$]*\s\$)([^\s$](?:[^$\n]*[^\s$])?)\$(?!\d)|\*\*\*([^*]+)\*\*\*|\*\*([\s\S]+?)\*\*|__([^_]+?)__|(?<![\w*])\*([^*\s](?:[^*]*[^*\s])?)\*(?![\w*])|~~([^~]+)~~|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/;
+const INLINE = /(`+)([\s\S]+?)\1|\$\$([^$]+)\$\$|\\\(([\s\S]+?)\\\)|\$(?![\s\d][^$]*\s\$)([^\s$](?:[^$\n]*[^\s$])?)\$(?!\d)|\*\*\*([^*]+)\*\*\*|\*\*([\s\S]+?)\*\*|__([^_]+?)__|(?<![\w*])\*([^*\s](?:[^*]*[^*\s])?)\*(?![\w*])|~~([^~]+)~~|\[([^\]]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)(?:\s+"[^"]*")?\)|<(https?:\/\/[^\s<>]+)>|(https?:\/\/(?:[^\s<>()"'`*\]]|\([^\s()]*\))*(?:[^\s<>()"'`*\].,;:!?]|\([^\s()]*\)))/;      // the last one is an address by itself: the full stop after it belongs to the sentence
 export function inline(text) {
   const out = [];
   while (text) {
@@ -34,7 +34,7 @@ export function inline(text) {
     else if (m[7] ?? m[8]) out.push(h("strong", {}, inline(m[7] ?? m[8])));
     else if (m[9]) out.push(h("em", {}, inline(m[9])));
     else if (m[10]) out.push(h("s", {}, inline(m[10])));
-    else out.push(h("a", { href: m[12], title: m[12], target: "_blank", rel: "noreferrer noopener" }, m[11]));
+    else { const to = m[12] ?? m[13] ?? m[14]; out.push(h("a", { href: to, title: to, target: "_blank", rel: "noreferrer noopener" }, m[11] ?? to)); }
     text = text.slice(m.index + m[0].length);
   }
   return out;

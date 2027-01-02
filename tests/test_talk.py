@@ -381,7 +381,57 @@ class Talking(unittest.TestCase):
         self.assertEqual([t["id"] for t in self.room.list()], [name])
         self.assertFalse(self.room.working)
 
+    def full(self):
+        name = self.say("My dog is called Rufus. " + "a" * 1000)
+        for letter in "bcdefgh":
+            with mock.patch.object(self.room, "_fits_after_summing_up", return_value=False):
+                try:
+                    self.say(letter * 30000, name)
+                except CommandError:
+                    return name
+        self.fail("It never got full.")
+
+    def settle(self):
+        end = time.monotonic() + 10
+        while (self.room.queue or self.room.working) and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertFalse(self.room.queue or self.room.working)
+
+    def test_a_message_to_a_full_chat_goes_on_in_a_new_part(self):
+        name = self.full()
+        before = self.room.view(name)["talk"]["entries"]
+        self.room.models.chat = lambda messages, **_: (self.asked.append(messages), mock.Mock(text="The dog is Rufus." if "Sum up" in str(messages) else "Rufus."))[1]
+        new = self.room.send("What is my dog called? " + "z" * 30000, "big", name)["id"]
+        self.assertNotEqual(new, name)
+        self.settle()
+        entries = self.room.view(new)["talk"]["entries"]
+        self.assertTrue(entries[0]["summary"])
+        self.assertEqual(entries[-2]["text"][:22], "What is my dog called?")
+        self.assertIn("The dog is Rufus.", str(self.asked[-1]))
+        self.assertEqual(self.room.view(name)["talk"]["entries"], before, "the old part is untouched")
+
+    def test_a_message_is_not_lost_when_summing_up_fails(self):
+        name = self.full()
+        self.room.models.chat = mock.Mock(side_effect=ModelError("broken"))
+        self.room.send("What is my dog called? " + "z" * 30000, "big", name)
+        self.settle()
+        self.assertEqual([t["id"] for t in self.room.list()], [name])
+        last = self.room.view(name)["talk"]["entries"][-2:]
+        self.assertEqual(last[0]["text"][:22], "What is my dog called?")
+        self.assertIn("could not be summed up", last[1]["note"])
+
+    def test_what_never_fits_is_refused_at_once(self):
+        name = self.full()
+        with self.assertRaises(CommandError):
+            self.room.send("z" * 2_000_000, "big", name)
+        self.assertEqual(len(self.room.list()), 1)
+        self.room.working = True
+        with self.assertRaises(CommandError):                    # the model is busy: nothing is begun behind the user's back
+            self.room.send("z" * 30000, "big", name)
+        self.room.working = False
+
     def test_a_full_chat_takes_no_more_but_can_be_compacted(self):
+        self.room._fits_after_summing_up = lambda *_: False
         name = self.say("a" * 1000)
         for letter in "bcdefgh":
             try:

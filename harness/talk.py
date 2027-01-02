@@ -17,6 +17,7 @@ from harness.room import FAILED, Room, pictures_of, with_pictures
 IMAGE = re.compile(r"data:image/(jpeg|png);base64,[A-Za-z0-9+/=]+\Z")
 PICTURES = 8                                                     # in one message
 MEMORY_LETTERS = 8000
+SUMMED_UP = 5000                                                 # tokens, at most: a summary, the last question and its answer, and the rules of the app
 COMPACT_ROOM = 1500                                              # tokens that stay free, so that a full chat can still be summed up
 BROUGHT = "Copied text"                  # what talk.js calls a text that came from another program
 FILE_LETTERS = 400_000                                           # of attached files in one message
@@ -366,6 +367,9 @@ class TalkRoom(Room):
             if not done:                                         # the old chat is still there, untouched
                 self._show(goto=old["id"], problem="" if stop.is_set() else "The chat could not be summed up.")
                 with self.lock:
+                    for item in [q for q in self.queue if q.get("id") == talk["id"]]:      # what was typed is kept in the old chat
+                        self.queue.remove(item)
+                        self._unanswered({**item, "id": old["id"]}, "This chat is full, and it could not be summed up. Press Compact to try again.")
                     self.open, self.entries = None, []
                     self._file(talk["id"]).unlink(missing_ok=True)
 
@@ -519,6 +523,17 @@ class TalkRoom(Room):
         if used + more > choice["room"]:
             raise CommandError("This chat is full. Compact it to go on in a new one." if used > choice["room"] * 0.9 else "That does not fit in this chat any more. Compact it first, or send less.")
 
+    def _fits_after_summing_up(self, talk, choice, item):
+        """Nobody should have to press a button to go on talking. Not while something else is going on: the summary needs the model now."""
+        try:
+            self.check_free()
+        except CommandError:
+            return False
+        for f in item["files"]:
+            f.pop("long", None)                                  # there is more room for it in the next part
+        more = (len(item["text"]) + sum(len(f["text"]) for f in item["files"]) + 4000 * len(item["images"])) // 4
+        return not self.queue and sum(e["who"] == "you" for e in talk["entries"]) > 1 and more + SUMMED_UP < choice["room"]
+
     @staticmethod
     def _title(text, files):
         """The name of a new chat. With a text from another program it is what that text says: the wish beside it is always one of the same few."""
@@ -541,7 +556,15 @@ class TalkRoom(Room):
             item["id"] = talk["id"]
             if topic and not name and self.topics:
                 self.topics.put([talk["id"]], topic)             # before the answer begins, because its instructions count from the first one on
-            self._check_room(talk, choice, item)
+            try:
+                self._check_room(talk, choice, item)
+            except CommandError:
+                if not name or not self._fits_after_summing_up(talk, choice, item):
+                    raise
+                item["id"] = self.compact(name, model)["id"]     # the message waits in the line until the summary is there
+                self._line_up(item)
+                self._show(changed=True)
+                return {"id": item["id"]}
             try:
                 if self.queue:
                     raise CommandError("Others were first.")

@@ -14,6 +14,7 @@ from pathlib import Path
 import config
 from harness import effort, environments, library, notes, pages, sandbox, scheduler, survey, thinking as thoughts, tryout, web_search, watching
 from harness.commands import luck, same_ids, HELP as COMMANDS, Command, Tools, cut_middle, finished, impossible_check, parse, split_args, started, syntax_problem
+from harness.pack import pack
 from harness.context import commands_help, plan_text, prompt, shorten, step_context, step_text
 from harness.files import Change, CommandError, Refused, Workspace, check_project_folder, full, keep as keep_file, read as read_file
 from harness.local_site import _plain as plainly
@@ -1185,7 +1186,7 @@ class Engine:
             if self.stop.is_set():
                 raise Stopped()
             status = f"Stopped, because {result.stopped}." if result.stopped else f"It ended with code {result.exit_code}."
-            return f"{status} ({result.seconds} s)\nOutput:\n{cut_middle(result.output, 5000) or '(nothing)'}"
+            return f"{status} ({result.seconds} s)\nOutput:\n{pack(result.output, 5000) or '(nothing)'}"
 
         def test(_):
             self.store.update_step(step["id"], state="testing")

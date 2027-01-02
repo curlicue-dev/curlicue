@@ -33,6 +33,30 @@ class WebTests(unittest.TestCase):
                 mock.patch.object(web_search._Pinned, "request"), mock.patch.object(web_search._Pinned, "getresponse", return_value=answer), self.assertRaises(Refused):
             web_search.fetch("https://ok.example/")
 
+    def test_pages_that_cannot_be_read_say_why(self):
+        frame = '<html><head><title>R</title><meta property="og:title" content="A question about cards"><meta name="description" content="Forty people  answered."></head><body><div id="app"></div><script>x()</script></body></html>'
+        with mock.patch.object(web_search, "fetch", return_value=(frame, "text/html")):
+            told = web_search.read("https://a.example/")
+        self.assertTrue(told.startswith("A question about cards\nForty people answered.\n(This page is built by scripts"), told)
+        for problem, hint in (("The page answered with error 403.", "copy the part that matters"), ("That address is not a text page (application/pdf).", "attach it to the chat"), ("The page answered with error 404.", "error 404.")):
+            with mock.patch.object(web_search, "fetch", side_effect=CommandError(problem)), self.assertRaises(CommandError) as caught:
+                web_search.read("https://a.example/")
+            self.assertIn(hint, str(caught.exception))
+        full = "<html><body><p>" + "Plenty to read here. " * 40 + "</p></body></html>"
+        with mock.patch.object(web_search, "fetch", return_value=(full, "text/html")):
+            self.assertNotIn("built by scripts", web_search.read("https://a.example/"))
+
+    def test_a_paper_is_read_as_a_web_page(self):
+        asked = []
+        def fetch(address):
+            asked.append(address)
+            if "/html/" in address:
+                raise CommandError("The page answered with error 404.")
+            return "<p>" + "What the paper is about. " * 30 + "</p>", "text/html"
+        with mock.patch.object(web_search, "fetch", side_effect=fetch):
+            self.assertIn("What the paper is about", web_search.read("https://arxiv.org/pdf/2211.17192v2.pdf"))
+        self.assertEqual(asked, ["https://arxiv.org/html/2211.17192v2", "https://arxiv.org/abs/2211.17192v2"])
+
     def test_page_becomes_text(self):
         text = web_search.page_text("<html><style>x{}</style><h1>Title</h1><script>bad()</script><p>One &amp; two</p><ul><li>three</li><li><p>four</p></li><li></li></ul></html>")
         self.assertEqual([line for line in text.splitlines() if line], ["# Title", "One & two", "- three", "- four"])

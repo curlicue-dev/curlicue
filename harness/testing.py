@@ -12,6 +12,7 @@ from pathlib import Path
 import config
 from harness import pages, sandbox
 from harness.commands import cut_middle, never_closed, syntax_problem
+from harness.pack import pack
 from harness.files import CommandError, Refused, Workspace, decode
 
 RUNNER = Path(__file__).with_name("runner_script.py")
@@ -309,7 +310,7 @@ class TestKeeper:
         reason = f"The tests were stopped because {result.stopped}." if result.stopped else (
             f"The program ended with code {result.exit_code} before the tests finished.")
         report.note = (reason + " Look for an endless loop, waiting for input, or a window that is never closed.\n"
-                       + cut_middle(result.output.strip(), 1500)).strip()
+                       + pack(result.output.strip(), 1500)).strip()
 
 
 def lent(script):

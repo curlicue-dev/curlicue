@@ -516,7 +516,7 @@ export function talkRoom() {
       h("div", { class: "split-bar" }, rows.map(([name, n, i]) => h("i", { class: `kind${i % 8}`, title: name, vars: { "--share": Math.min(1, n / u.room) } }))),
       h("div", { class: "split-list" }, rows.map(([name, n, i]) => [h("i", { class: `kind${i % 8}` }), h("span", {}, name), h("span", { class: "num" }, simple() ? "" : count(n)), h("span", { class: "num faint" }, `${(n / u.room * 100).toFixed(1)}%`)]),
         h("i", { class: "free" }), h("span", {}, "Free"), h("span", { class: "num" }, simple() ? "" : count(Math.max(0, u.room - u.tokens))), h("span", { class: "num faint" }, `${Math.round((1 - u.part) * 100)}%`)),
-      h("p", { class: "faint small" }, `${simple() ? "" : `Another ${count(u.kept)} tokens always stay free for the next answer and for compacting. The split is estimated. `}At 100% the chat takes no new messages. Compact sums it up and goes on in a new one, and this one stays as it is.`),
+      h("p", { class: "faint small" }, `${simple() ? "" : `Another ${count(u.kept)} tokens always stay free for the next answer and for compacting. The split is estimated. `}At 100% your next message goes on in a new chat, with a summary of this one. Compact sums it up and goes on in a new one, and this one stays as it is.`),
       h("div", { class: "row" }, h("span", { class: "grow" }), h("button", { onclick: end }, "Close"), h("button", { class: "main", disabled: !canCompact(), onclick: () => { end(); compact(); } }, icon("shrink"), "Compact into a new chat"))));
     sheet.hidden = false;
   }
@@ -630,7 +630,7 @@ export function talkRoom() {
     ring.classList.toggle("high", u.part >= 0.8);
     const tight = !state.private && u.part >= 0.8 && canCompact();
     full.hidden = !tight;
-    if (tight) full.replaceChildren(h("span", { class: "grow" }, u.full ? "This chat is full. Compact it to go on." : "This chat is nearly full."), h("button", { class: "small", onclick: compact }, icon("shrink"), "Compact into a new chat"));
+    if (tight) full.replaceChildren(h("span", { class: "grow" }, u.full ? "This chat is full. Your next message goes on in a new part, with a summary of this one." : "This chat is nearly full."), h("button", { class: "small", onclick: compact }, icon("shrink"), "Compact into a new chat"));
     const newSide = JSON.stringify([many, [...unfolded], view.topics, topic, state.private, view.talks, view.synced, current, found, chosen && [...chosen]]);
     if (newSide !== sideKey) {
       sideKey = newSide;
