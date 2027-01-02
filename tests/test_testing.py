@@ -311,6 +311,35 @@ class ClearPage(SandboxTest):
                             (wide, "#shop { width: 900px; } @media (max-width: 600px) { #shop { width: auto; } }"), ('<canvas width="900" height="500"></canvas>', "")):
             self.assertEqual(on_a_phone(body, style), [], style)
 
+    def test_a_card_can_be_taken_by_its_words(self):
+        """FOUND on a real board: the words were always editable, so the mouse selected them, and the card stayed where it was."""
+        def stuck(card, script=""):
+            self.space.write("index.html", f"<!DOCTYPE html><html><head><style>.card {{ width: 240px; padding: 14px; background: #eee; }}</style></head><body><h1>Board</h1>{card}<p id='n'>0</p><script>{script}</script></body></html>")
+            found = open_page(self.space, keys=("x",), wait=0.2, explore=True)
+            self.assertEqual(found.errors, [])
+            return [u for u in found.unclear if "cannot be dragged" in u]
+        found = stuck('<div class="card" draggable="true"><span contenteditable="true">Buy milk for tomorrow</span></div>')
+        self.assertEqual(len(found), 1)
+        self.assertIn("“Buy milk for tomorrow” cannot be dragged", found[0])
+        count = "document.querySelector('.card').addEventListener('click', () => { n.textContent = +n.textContent + 1; });"
+        for card, script in (('<div class="card" draggable="true"><span>Buy milk for tomorrow</span></div>', count),
+                             ('<div class="card" draggable="true">Buy milk <button>Delete</button></div>', ""),
+                             ('<div class="card" draggable="true"><input value="Buy milk"><button>Delete</button></div>', ""),      # no words to take it by
+                             ('<div class="card">Buy milk for tomorrow</div>', ""),
+                             ('<ul><li class="card" draggable="true">One</li><li class="card" draggable="true">Two</li></ul>', "")):
+            self.assertEqual(stuck(card, script), [], card)
+
+    def test_a_picture_at_the_width_of_a_phone(self):
+        import struct
+        self.space.write("index.html", "<!DOCTYPE html><html><body><h1 id='top'>Bakery</h1><button>Order</button></body></html>")
+        folder = self.space.root.parent / "shots-phone"
+        width = lambda file: struct.unpack(">I", Path(file).read_bytes()[16:20])[0]
+        found = open_page(self.space, keys=("x",), wait=0.2, explore=True, screenshots=folder, phone=True)
+        self.assertEqual((width(found.phone), len(found.screenshots)), (390, 2))
+        self.assertGreater(width(found.screenshots[0]), 600)
+        self.assertIn("top", found.phone_boxes)
+        self.assertEqual(open_page(self.space, keys=("x",), wait=0.2, explore=True, screenshots=folder).phone, "")
+
     def test_something_that_lies_over_a_button_is_measured(self):
         """FOUND: a pie chart covered the button under it. The look named the wrong neighbour and was not believed."""
         def covered(body, style="", explore=False):
@@ -320,6 +349,12 @@ class ClearPage(SandboxTest):
         found = covered(pie, "#box { height: 120px; } #pie { width: 300px; height: 300px; position: relative; } button { width: 200px; }")
         self.assertEqual(len(found), 1)
         self.assertIn("#pie lies over “Add Expense”", found[0])
+        self.assertIn("no fixed height", found[0])
+        # FOUND on a board: the row with the button was wider than its column, and the next title took the clicks. Heights had nothing to do with it
+        beside = covered('<div class="col"><div class="head"><b>Doing it</b><button>Delete column</button></div></div><div class="col"><h3 class="title">Done</h3></div>',
+                         "body { display: flex; } .col { width: 150px; flex: none; } .head { display: flex; gap: 10px; } button { flex: none; width: 160px; height: 30px; } b { width: 60px; flex: none; } h3 { position: relative; margin: 0; height: 40px; background: #eee; }")
+        self.assertEqual(len(beside), 1)
+        self.assertRegex(beside[0], r"h3\.title lies over “Delete column” .*\((4\d|5\d)% of it is covered, from the side\).*let the row wrap")
         narrow = covered('<div id="a">Prices of the week</div><button id="b">Buy now</button>', "@media (max-width: 600px) { #a { position: absolute; top: 0; left: 0; width: 100%; height: 200px; } }", True)
         self.assertEqual([u.startswith("On a phone") for u in narrow], [True])
         for body, style in ((pie, "#pie { width: 300px; height: 300px; }"),

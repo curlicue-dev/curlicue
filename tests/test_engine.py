@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 import contextlib
 import dataclasses
+import re
 import shutil
 import tempfile
 import time
@@ -11,9 +12,9 @@ from unittest import mock
 from pathlib import Path
 
 from tests.helpers import config
-from harness import scheduler
+from harness import pages, scheduler
 from harness.commands import CommandError
-from harness.engine import Engine, add_tests, forgot_random, sort_out
+from harness.engine import PHONE, Engine, add_tests, forgot_random, sort_out
 from harness.files import Workspace
 from harness.fake_model import STEPS, FakeModels, write
 from harness.models import LowMemory
@@ -622,6 +623,31 @@ class Repeats(EngineTest):
         self.assertEqual([len(part) for part in sort_out([dict(bug)], lambda proof: ("real", "x"), None)], [1, 0])
         self.assertEqual([len(part) for part in sort_out([{**bug, "wrong": "100 gives 1000.50 and not 100.5"}], lambda proof: ("unclear", "x"), None)], [1, 0])
 
+    def test_a_page_for_a_phone_is_looked_at_on_a_phone(self):
+        for wish, phone in (("A tip calculator for my phone", 1), ("A tracker that works well on a phone", 1), ("A mobile page for a bakery", 1), ("A quiz for iPhone", 1),
+                            ("An address book for phone numbers", 0), ("Contacts with name, phone and email", 0), ("A snake game", 0), ("A list of repairs for the phone shop", 0)):
+            self.assertEqual(bool(PHONE.search(wish)), bool(phone), wish)
+        asked, checked = [], []
+        self.begin({"look": lambda messages, title: asked.append(messages[-1]["content"]) or {"seen": "x", "problems": ["Too narrow"], "still": [], "verdict": "ok"},
+                    "look_check": lambda messages, title: checked.append(messages[-1]["content"]) or {"checked": [{"fact": "It fits.", "true": False}]}})
+        real = pages.open_page
+
+        def with_phone(*a, phone=False, **k):                    # the page here is a game on a canvas, and those are not photographed at 390. test_testing has a real one
+            result = real(*a, **k)
+            if phone and result.screenshots:
+                result.phone, result.phone_boxes = result.screenshots[0], "#start 390"
+            return result
+        with mock.patch("harness.engine.PHONE", re.compile("")), mock.patch.object(pages, "open_page", with_phone):
+            self.submit()
+            self.wait("approval")
+            self.engine.approve()
+            job = self.wait("finished")
+        for said in (asked[0], checked[0]):
+            self.assertEqual(str(said).count("image_url"), str(asked[0]).count("image_url"))
+            self.assertIn("390 pixels wide", str(said))
+        self.assertIn("THE SAME ELEMENTS ON THE PHONE", str(checked[0]))
+        self.assertIn("first on a wide screen", str(asked[0]))
+
     def test_models_without_eyes_finish_a_page(self):
         """FOUND by a real job: everything was built and every test passed, and then "The model keeps failing", for ever."""
         asked = []
@@ -633,7 +659,7 @@ class Repeats(EngineTest):
             self.engine.approve()
             job = self.wait("finished")
         self.assertEqual(asked, [])
-        self.assertEqual(sum("None of this job's models can see pictures" in str(e["data"].get("text", "")) for e in self.engine.store.events(job["id"], kinds=("note",))), 1)
+        self.assertEqual(sum("None of this job's models can see pictures" in str(e["data"].get("text", "")) for e in self.engine.store.events(job["id"], kinds=("warning",))), 1)
 
     def test_a_bug_is_only_dropped_after_a_second_look(self):
         bug = lambda: {"file": "a.js", "wrong": "w", "fix": "f", "proof": {"run": "bad", "look_at": "x", "now": "1", "right": "0"}}

@@ -2,6 +2,17 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.8
+
+The Agent tries what people do with a mouse and a phone.
+
+### Better
+
+- **Cards that cannot be dragged by their words are found.** On one board the words swallowed the mouse, and only a thin edge moved the card. Now a real mouse tries it, without asking a model.
+- **A page for a phone is looked at on a phone.** If your wish says so, the model that judges the look gets a picture at that width.
+- **Better advice when things are too wide for their row,** and a more exact measure of how much of a button is covered.
+- **You are told when nobody looked at a page,** because none of the job's models can see pictures.
+
 ## 1.53.7
 
 The Agent looks at two things side by side.

@@ -122,6 +122,11 @@ def echoed(claim, visible):
 # MEASURED on the desktop, 10 answers each: without these sentences it took our question for words on a page that was all grey every time, with them never. A page with missing things was found 10 times of 10 both ways
 ABOVE = "The screenshots above are the page. Everything from here on describes what was ordered. None of these words are on the page.\n\n"
 
+UNSEEN = "None of this job's models can see pictures, so nobody looked at the page. It was only measured and used. Look at it yourself."
+ON_PHONE = "The screenshots above are the page: first on a wide screen, after the clicks that are named below, then the same page on a phone, 390 pixels wide. People will use it on a phone, so the second one counts most. Everything from here on describes what was ordered. None of these words are on the page.\n\n"
+PHONE = re.compile(r"\b(?:smartphones?|iphones?|android)\b|\b(?:mobile|phone)[- ](?:page|site|website|app|first|friendly|size|sized|screen)\b|"
+                   r"\b(?:for|on|at)\s+(?:\w+\s+){0,2}(?:phones?|mobiles?)\b(?! (?:numbers?|books?|calls?|bills?|lists?|contacts?|plans?|shops?))", re.I)      # and not "a list with name, phone and email"
+
 
 ROUNDING = re.compile(r"\d\.\d*(?:0{7,}|9{7,})\d")
 
@@ -1106,8 +1111,8 @@ class Engine:
     def _open_page(self, job, step, path, keys, wait=1.0, play=False):
         library.supply(self.space)
         shots = self._shots(job, step)
-        result = pages.open_page(self.space, path, keys, wait, shots, explore=keys is LOOK_KEYS, play=play)
-        for shot in result.screenshots:
+        result = pages.open_page(self.space, path, keys, wait, shots, explore=keys is LOOK_KEYS, play=play, phone=bool(PHONE.search(job["request"])))
+        for shot in [*result.screenshots, *([result.phone] if result.phone else [])]:
             self.store.event(job["id"], "picture", {"path": shot, "kind": "screenshot", "of": path}, step and step["id"])
         return result
 
@@ -1671,13 +1676,16 @@ class Engine:
         before = [before] if before and Path(before).exists() else []
         note = ("\n\nLATER STEPS, NOT MADE YET (what they do is not missing here)\n" + "\n".join(f"- {s['title']}: {s['goal']}" for s in later[:4])) if later else ""
         pictures = before + result.screenshots[-1:] if before else result.screenshots[:2]      # three small pictures are harder to compare than two
+        above = ABOVE
+        if result.phone and not before:                          # FOUND by three jobs for a phone: they were judged by a picture 900 pixels wide
+            pictures, above = [result.screenshots[:2][-1], result.phone], ON_PHONE
         earlier = step.get("complaints") or []
         if earlier:                                              # without them it forgot what it had found before, and passed a page with the same fault
             note += "\n\nWHAT YOU FOUND WRONG BEFORE. It was worked on since. Look whether each of these is really gone.\n" + "\n".join(f"{n}. {p}" for n, p in enumerate(earlier, 1))
         eyes = self._eyes()
-        if not eyes:
-            self.store.event(job["id"], "note", {"text": "None of this job's models can see pictures, so the page is only measured and used, not looked at."}, step["id"])
-        found = {"seen": "", "problems": [], "verdict": "ok", "blind": True} if not eyes else self.ask_json("look", eyes, f"{ABOVE}PROJECT\n{job.get('brief')}\n\n{step_text(step)}{note}\n\nABOUT THE PAGE\n{result.summary()}\n\n" + ("The first screenshot is from before the change, the second from now. " if before else "") + (f"The second screenshot was taken after {result.did}." if result.did else "Nothing was clicked."),
+        if not eyes and not any(e["data"].get("text") == UNSEEN for e in self.store.events(job["id"], kinds=("warning",))):      # the user reads the warnings at the end
+            self.store.event(job["id"], "warning", {"text": UNSEEN}, step["id"])
+        found = {"seen": "", "problems": [], "verdict": "ok", "blind": True} if not eyes else self.ask_json("look", eyes, f"{above}PROJECT\n{job.get('brief')}\n\n{step_text(step)}{note}\n\nABOUT THE PAGE\n{result.summary()}\n\n" + ("The first screenshot is from before the change, the second from now. " if before else "") + (f"The second screenshot was taken after {result.did}." if result.did else "Nothing was clicked."),
                               obj(seen=TEXT, **({"still": {"type": "array", "items": {"type": "integer"}, "maxItems": 5}} if earlier else {}), problems=TEXTS, verdict={"enum": ["ok", "fix"]}), job, step, pictures=pictures)
         still = [earlier[n - 1] for n in dict.fromkeys(found.pop("still", None) or []) if 0 < n <= len(earlier)]
         if still:
@@ -1689,8 +1697,8 @@ class Engine:
         where = {}                                               # what the check measured about a true complaint. FOUND: "a stray number 9" was the clock without a word; the check knew its place, the coder was never told and found nothing
         small = found["verdict"] == "ok" and not step.get("looks") and not job.get("existing")      # FOUND: it named a real fault of a form, called the page ok, and the fault was lost
         if (found["verdict"] == "fix" or small) and found["problems"] and result.boxes:      # MEASURED: it said a list was empty that was plainly there
-            checked = self.ask_json("look_check", eyes, f"{ABOVE}{step_text(step)}{note}\n\nCOMPLAINTS\n" + "\n".join(f"{n}. {p}" for n, p in enumerate(found["problems"][:5], 1))
-                                    + f"\n\nMEASURED IN THE REAL PAGE\n{result.summary()}\n{result.boxes}",
+            checked = self.ask_json("look_check", eyes, f"{above}{step_text(step)}{note}\n\nCOMPLAINTS\n" + "\n".join(f"{n}. {p}" for n, p in enumerate(found["problems"][:5], 1))
+                                    + f"\n\nMEASURED IN THE REAL PAGE\n{result.summary()}\n{result.boxes}" + (f"\n\nTHE SAME ELEMENTS ON THE PHONE\n{result.phone_boxes}" if above is ON_PHONE else ""),
                                     obj(checked={"type": "array", "items": obj(fact=TEXT, true={"type": "boolean"}), "maxItems": 5}), job, step, thinking=True, pictures=pictures)["checked"]
             checked = [{**c, "true": c["true"] and not echoed(c["fact"], result.text)} for c in checked]      # FOUND: with one picture less than the look had, it said that there is no second one, and threw a true complaint away
             real = [p for n, p in enumerate(found["problems"][:5]) if n >= len(checked) or checked[n]["true"]]
@@ -2329,7 +2337,7 @@ class Engine:
             old_tests = {"passed": before - len(lost), "total": before, "updated": len(updated)} if before else None
         if address:
             result = self._open_page(job, None, address, LOOK_KEYS)
-            shots, page = result.screenshots[:2], f"\n\nOPENING {address}\n{result.summary()}"
+            shots, page = result.screenshots[:2], f"\n\nOPENING {address}\n{result.summary()}" + ("" if self._eyes() else "\nNo model of this job can see pictures. So say nothing about how the page looks.")
         rows = "\n".join(f"- {s['title']}: {s['state']}. {s.get('summary', '')}" for s in steps)
         tests = report.summary() if report else "There were no automatic tests."
         rounds = job.get("finish_rounds", 0)

@@ -51,6 +51,8 @@ class PageResult:
     froze: bool = False
     info: dict = field(default_factory=dict)
     boxes: str = ""                                        # what is where, measured: see BOXES
+    phone: str = ""                     # a picture at the width of a phone, and what was measured there
+    phone_boxes: str = ""
     unclear: list = field(default_factory=list)            # what a visitor cannot understand, measured: see UNCLEAR
     played: list = field(default_factory=list)             # what broke when the app played the game: see page_tools/player.js
     did: str = ""                                          # what was clicked and pressed before the second screenshot
@@ -513,9 +515,11 @@ COVERED = r"""(() => { const out = [], name = (e) => { for (let n = e; n && n !=
   for (const e of [...document.querySelectorAll('button, a[href], input, select, textarea')].slice(0, 80)) {
     if (out.length > 2) break; if (e.type === 'hidden' || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || getComputedStyle(e).pointerEvents === 'none') continue;
     e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); const r = e.getClientRects()[0]; if (!r || r.width < 8 || r.height < 8) continue;
-    const over = new Map(); let all = 0, bad = 0, middle = false;
-    for (const fy of [0.25, 0.5, 0.75]) for (const fx of [0.1, 0.3, 0.5, 0.7, 0.9]) { const x = r.left + r.width * fx, y = r.top + r.height * fy; if (!seen(e, x, y)) continue; all++; const top = document.elementFromPoint(x, y); if (!top || top === e || e.contains(top) || top.contains(e) || [...(e.labels || [])].some((l) => l.contains(top)) || ahead(top)) continue; bad++; middle ||= fx === 0.5 && fy === 0.5; over.set(name(top), (over.get(name(top)) || 0) + 1); }
-    if (all && (middle || bad / all >= 0.3)) { const who = [...over].sort((a, b) => b[1] - a[1])[0][0], what = e.tagName === 'BUTTON' || e.tagName === 'A' ? `“${(e.innerText || e.getAttribute('aria-label') || name(e)).trim().slice(0, 40)}”` : name(e); out.push(`${who} lies over ${what} and takes its clicks (${Math.round(100 * bad / all)}% of it is covered)`); }
+    const over = new Map(), free = new Set(), hit = new Set(); let all = 0, bad = 0, middle = false;
+    for (const fy of [0.25, 0.5, 0.75]) for (const fx of [0.05, 0.14, 0.23, 0.32, 0.41, 0.5, 0.59, 0.68, 0.77, 0.86, 0.95]) { const x = r.left + r.width * fx, y = r.top + r.height * fy; if (!seen(e, x, y)) continue; all++; free.add(fx); const top = document.elementFromPoint(x, y); if (!top || top === e || e.contains(top) || top.contains(e) || [...(e.labels || [])].some((l) => l.contains(top)) || ahead(top)) continue; bad++; hit.add(fx); middle ||= fx === 0.5 && fy === 0.5; over.set(name(top), (over.get(name(top)) || 0) + 1); }
+    // from the side: a part of its width is covered from top to bottom, and the rest is free
+    const side = hit.size < free.size && bad >= hit.size * 2.5;
+    if (all && (middle || bad / all >= 0.3)) { const who = [...over].sort((a, b) => b[1] - a[1])[0][0], what = e.tagName === 'BUTTON' || e.tagName === 'A' ? `“${(e.innerText || e.getAttribute('aria-label') || name(e)).trim().slice(0, 40)}”` : name(e); out.push(`${who} lies over ${what} and takes its clicks (${Math.round(100 * bad / all)}% of it is covered${side ? ', from the side' : ''})`); }
   }
   scrollTo({ left: sx, top: sy, behavior: 'instant' }); return out; })()"""
 # FOUND: "Delete column" ended 64 pixels outside its column and covered the next title. The look said so, and the check, which had only the left edges, threw it out
@@ -573,6 +577,40 @@ TAPPED = r"""(() => { const out = [], done = new Set(), words = (e) => (e.innerT
   return out; })()"""
 MEND_TAPPED = ("The code that ends a touch redraws the page before the browser sends the click, so the click hits whatever stands there then, such as the button of the next item. "
                "Count a touch as dragging only after the finger has moved about 10 pixels. When it ends without that, change nothing, and do not redraw.")
+# FOUND: the words of a card could always be edited, so a mouse on them selected text, and only an edge of 12 pixels moved the card. The test with dragTo passed, as it does not ask the browser
+WORDS_TO_DRAG = r"""(() => { const done = new Set(), out = [];
+  for (const e of document.querySelectorAll('[draggable="true"]')) { const kind = e.localName + '.' + e.className; if (out.length > 2) break; if (done.has(kind) || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) { const t = walk.currentNode; if (!t.data.trim() || t.parentElement.closest('button, a, input, select, textarea, label') && e.contains(t.parentElement.closest('button, a, input, select, textarea, label'))) continue;
+      e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); const range = document.createRange(); range.selectNodeContents(t); const r = range.getClientRects()[0]; if (!r || r.width < 8) continue;
+      const x = r.x + r.width / 2, y = r.y + r.height / 2, hit = document.elementFromPoint(x, y); if (!hit || !e.contains(hit)) continue; done.add(kind); out.push(t.data.trim().slice(0, 40)); break; } }
+  return out; })()"""
+WATCH_DRAG = r"""((words) => { const e = [...document.querySelectorAll('[draggable="true"]')].find((d) => d.innerText.includes(words)); if (!e) return null;
+  const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let t; while ((t = walk.nextNode()) && !t.data.trim().startsWith(words)); if (!t) return null;
+  e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); const range = document.createRange(); range.selectNodeContents(t); const r = range.getClientRects()[0]; if (!r) return null;
+  if (!window.__drag) { window.__drag = { seen: false }; addEventListener('dragstart', (v) => { __drag.seen = true; v.preventDefault(); v.stopImmediatePropagation(); }, true); addEventListener('click', (v) => { if (__drag.on) { v.preventDefault(); v.stopImmediatePropagation(); } }, true); }
+  getSelection().removeAllRanges(); __drag.seen = false; __drag.on = true; return [r.x + r.width / 2, r.y + r.height / 2]; })"""
+
+
+def not_dragged(tab):
+    """The words by which a real mouse cannot take a thing that is meant to be dragged."""
+    out = []
+    for words in tab.evaluate(WORDS_TO_DRAG) or []:
+        spot = tab.evaluate(f"{WATCH_DRAG}({json.dumps(words)})")
+        if not spot:
+            continue
+        mouse = lambda kind, by, held: tab.call("Input.dispatchMouseEvent", type=kind, x=spot[0] + by, y=spot[1] + by / 2, button="left", buttons=held, clickCount=1)
+        mouse("mousePressed", 0, 1)
+        for by in (3, 8, 16, 26):
+            mouse("mouseMoved", by, 1)
+        tab.pump(0.1)
+        mouse("mouseReleased", 26, 0)
+        if tab.evaluate("(() => { const seen = __drag.seen; __drag.on = false; getSelection().removeAllRanges(); document.activeElement?.blur(); return seen; })()") is False:
+            out.append(words)
+    return out
+
+
+MEND_DRAG = "People take a thing by its words. Text that can be edited all the time swallows the mouse: make it editable only after a double click or with a button (set contentEditable then, and take it away on blur), and let user-select be none until then."
 MEND_STICKS_OUT = "Let the row wrap (flex-wrap: wrap), or make the things in it smaller."
 # FOUND: a pie with a single part was an arc that ended where it began, so the first thing that every user of the page saw was an empty place
 BLANK = r"""(() => [...document.querySelectorAll('svg')].filter((s) => { const r = s.getBoundingClientRect(); if (r.width < 60 || r.height < 60 || !s.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
@@ -592,6 +630,7 @@ ADD_MORE = r"""((had) => { const says = (b) => (b.innerText || b.value || b.getA
   const b = [...document.querySelectorAll('button, [role=button], input[type=button], input[type=submit]')].find((b) => b.getBoundingClientRect().width && !b.disabled && getComputedStyle(b).visibility !== 'hidden' && /^(\+|add|new|create)(?![a-z])/i.test(says(b)) && !had.includes(says(b).slice(0, 60)));
   if (!b) return ''; b.scrollIntoView({ block: 'center', behavior: 'instant' }); setTimeout(() => b.click(), 20); return says(b).slice(0, 60); })"""
 MEND_COVERED = "Give what lies on top its own room: no fixed height that its content is bigger than, and no position: absolute or negative margin there."
+MEND_BESIDE = "They stand side by side and are too wide for the room they have: let the row wrap (flex-wrap: wrap), or let what is in it shrink (min-width: 0, no fixed width)."
 ON_A_PHONE = r"""(() => { const wide = innerWidth + 4; if (document.documentElement.scrollWidth <= wide || getComputedStyle(document.documentElement).overflowX === 'hidden') return '';
   const inside = (e) => { for (let n = e.parentElement; n && n !== document.body; n = n.parentElement) if (getComputedStyle(n).overflowX !== 'visible') return true; return false; };
   const over = [...document.body.querySelectorAll('*')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.right + scrollX > wide && !inside(e); });
@@ -599,7 +638,7 @@ ON_A_PHONE = r"""(() => { const wide = innerWidth + 4; if (document.documentElem
   return last.slice(0, 4).map((e) => e.id ? '#' + e.id : e.tagName.toLowerCase() + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/)[0] : '')).filter((n, i, a) => a.indexOf(n) === i).join(', '); })()"""
 
 
-def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screenshots=None, explore=False, play=False):
+def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screenshots=None, explore=False, play=False, phone=False):
     """Loads a page, optionally presses keys, and takes a screenshot before and after."""
     file = workspace.resolve(path)
     if not file.is_file():
@@ -659,12 +698,15 @@ def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screen
         nowhere = without_value(workspace, path)
         lost = [f"These names are used for colours or sizes, and no file gives them a value, so the browser leaves those rules out: {', '.join(nowhere)}. Use names that exist, or define them in :root."] if nowhere else []
         covered = [] if game else [str(line)[:300] for line in tab.evaluate(COVERED) or []]
-        result.unclear = [f"{line}. {MEND_COVERED}" for line in covered] + ([] if game else [f"{line}. {MEND_STICKS_OUT}" for line in (tab.evaluate(STICKS_OUT) or []) + ([] if covered else tab.evaluate(OVER_WORDS) or [])] + lost) + (blank if keys else []) + [str(line)[:300] for line in tab.evaluate(UNSEEN) or []] + result.unclear
+        result.unclear = [f"{line}. {MEND_BESIDE if 'from the side' in line else MEND_COVERED}" for line in covered] + ([] if game else [f"{line}. {MEND_STICKS_OUT}" for line in (tab.evaluate(STICKS_OUT) or []) + ([] if covered else tab.evaluate(OVER_WORDS) or [])] + lost) + (blank if keys else []) + [str(line)[:300] for line in tab.evaluate(UNSEEN) or []] + result.unclear
         result.text = " ".join((tab.evaluate("document.body ? document.body.innerText : ''") or "").split())
         tab.pump()
         if explore and not game and not result.errors:
             tab.call("Emulation.setDeviceMetricsOverride", width=390, height=780, deviceScaleFactor=1, mobile=False)
             tab.pump(0.3)
+            if phone and screenshots:
+                tab.screenshot(Path(screenshots) / "page-phone.png", whole=True)
+                result.phone, result.phone_boxes = result.screenshots.pop(), (tab.evaluate(BOXES) or "")[:3000]
             if over := tab.evaluate(ON_A_PHONE):
                 result.unclear.append(f"On a phone (390 pixels wide) the page is wider than the screen, so people have to push it sideways. These stick out on the right: {over}. Let them wrap or shrink, for example with flex-wrap: wrap, "
                                       "max-width: 100% or grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)), and put a wide table into a box with overflow-x: auto.")
@@ -672,10 +714,13 @@ def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screen
                 if not any("sticks out of its box" in line or "lie on top of each other" in line for line in result.unclear):
                     result.unclear.append(f"On a phone (390 pixels wide): {'; '.join(outside)[:400]}. {MEND_STICKS_OUT}")
             if small := [] if covered else tab.evaluate(COVERED) or []:
-                result.unclear.append(f"On a phone (390 pixels wide): {'; '.join(small)[:500]}. {MEND_COVERED}")
+                result.unclear.append(f"On a phone (390 pixels wide): {'; '.join(small)[:500]}. {MEND_BESIDE if 'from the side' in small[0] else MEND_COVERED}")
             if gone := tab.evaluate(TAPPED) or []:               # last, as it may change the page
                 result.unclear.append(f"A tap with a finger on {' and on '.join(gone)} does not reach it. {MEND_TAPPED}")
             tab.call("Emulation.clearDeviceMetricsOverride")
+            tab.pump(0.2)
+            if stuck := not_dragged(tab):
+                result.unclear.append(f"With a mouse on its words, {' and '.join(f'“{w}”' for w in stuck)} cannot be dragged, although it is marked as draggable: no drag begins. {MEND_DRAG}")
         if play and not result.errors and tab.evaluate("Boolean(window.Play?.last)"):
             names = [n for n in tab.call("Runtime.globalLexicalScopeNames").get("names", []) if re.fullmatch(r"[A-Za-z_$][\w$]*", n)]
             said = len(result.errors)
