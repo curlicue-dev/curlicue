@@ -127,10 +127,14 @@ class OnAScreen(unittest.TestCase):
         js("document.documentElement.style.scrollBehavior = 'auto'")
         up = "document.querySelectorAll('#crowd .up').length"
         self.assertEqual(js(up), 0, "nobody is there to see it yet")
+        # FOUND: a look every 0.1 s missed all of it on a busy computer, so the page writes down what it shows in every frame
+        js(f"window.counts = []; (function note() {{ const n = {up}; if (counts.at(-1) !== n) counts.push(n); if (n < 200) requestAnimationFrame(note); }})()")
         js("document.querySelector('#drink').scrollIntoView({ block: 'center' })")
         where = js("scrollY")
-        wait(f"{up} > 5 && {up} < 190")
-        wait(f"{up} === 200 && document.querySelector('#many').textContent === '200 million people'")
+        wait(f"{up} === 200 && document.querySelector('#many').textContent === '200 million people'", 20)
+        counts = js("window.counts")
+        self.assertEqual(sorted(counts), counts)
+        self.assertTrue([n for n in counts if 5 < n < 190], f"they come one after the other: {counts}")
         self.assertEqual(js("scrollY"), where)
         for name in ("#drink", "#rise"):
             self.assertLess(js(f"document.querySelector('{name}').parentElement.offsetHeight - document.querySelector('{name}').offsetHeight"), 2, name)
