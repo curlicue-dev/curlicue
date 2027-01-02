@@ -2,6 +2,11 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.25
+
+- **Old files in other languages are read right.** Text files and rich text from older Russian, Polish or Japanese programs came out as rubbish, and Curlicue now reads them in the letters that your computer uses.
+- **Files written by PowerShell and Notepad in two bytes a letter open as text.** Agent, Code and Computer took them for pictures. They also stay the same kind of file when they are changed.
+
 ## 1.53.24
 
 - **Long chats get a longer memory by themselves.** When a chat fills up and your computer passed the test for a longer memory under Models, Curlicue gives the model more room and goes on in the same chat. It takes a few seconds. A summary in a new part comes only when there is no more room to give. If you chose a size yourself, it stays as you chose it.

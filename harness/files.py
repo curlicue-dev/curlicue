@@ -4,6 +4,7 @@ Every file command goes through Workspace.resolve(). It follows links to the rea
 then checks the folder, so "..", links and junctions cannot lead outside.
 """
 import contextlib
+import ctypes
 import errno
 import json
 import difflib
@@ -69,13 +70,34 @@ def _key(path):
     return os.path.normcase(str(path)).rstrip("\\")
 
 
+def usual():
+    """The letters that programs without Unicode use on this computer: cp1252 in the west, cp1251 for Russian, cp932 for Japanese."""
+    number = ctypes.windll.kernel32.GetACP()
+    return "cp1252" if number == 65001 else f"cp{number}"
+
+
+def _wide(data):
+    """Text of Notepad and PowerShell in two bytes a letter, or None."""
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        with contextlib.suppress(UnicodeDecodeError):
+            text = data.decode("utf-16")
+            return None if "\0" in text else text
+
+
+def binary(data):
+    """True for a picture, a program and everything else that holds no text."""
+    return b"\0" in data[:4096] and _wide(data) is None
+
+
 def decode(data):
     """(text, encoding). Old files are often not UTF-8, and saving those as UTF-8 would spoil every accent in them."""
     if data.startswith(b"\xef\xbb\xbf"):
         return data.decode("utf-8-sig", "replace"), "utf-8-sig"
+    if (text := _wide(data)) is not None:
+        return text, "utf-16"
     declared = re.search(rb"""^[ \t]*#.*?coding[:=][ \t]*([-\w.]+)|<meta[^>]+charset=["']?([-\w]+)""", b"\n".join(data[:2000].split(b"\n")[:2]) + b"\n" + (data[:2000] if b"<meta" in data[:2000] else b""), re.M | re.I)
     said = (declared[1] or declared[2]).decode() if declared else ""      # without accents in it, a file does not show its encoding
-    for encoding in (said, "utf-8", "cp1252"):
+    for encoding in (said, "utf-8", usual(), "cp1252"):
         try:
             if encoding:
                 return data.decode(encoding), encoding
@@ -327,7 +349,7 @@ class Workspace:
         if file.stat().st_size > MAX_FILE_BYTES:
             raise CommandError(f"{path} is too big to open ({file.stat().st_size:,} bytes). Use search instead.")
         data = file.read_bytes()
-        if b"\0" in data[:4096]:
+        if binary(data):
             raise CommandError(f"{path} is not a text file. For a picture, use view_image.")
         return decode(data)[0].replace("\r\n", "\n")
 
@@ -353,7 +375,7 @@ class Workspace:
             if not fnmatch.fnmatch(file.name.lower(), pattern.lower()) or file.stat().st_size > MAX_FILE_BYTES or re.search(r"[.-]min\.(js|css)$", file.name):
                 continue
             data = file.read_bytes()
-            if b"\0" in data[:4096]:
+            if binary(data):
                 continue
             for number, line in enumerate(decode(data)[0].splitlines(), 1):
                 if text.lower() in line.lower():
@@ -498,7 +520,7 @@ class Workspace:
         if not file.is_file() or file.stat().st_size > MAX_FILE_BYTES:
             return None
         data = file.read_bytes()
-        return None if b"\0" in data[:4096] else decode(data)[0].replace("\r\n", "\n")
+        return None if binary(data) else decode(data)[0].replace("\r\n", "\n")
 
     @staticmethod
     def _refuse_unsaved(file, path):
@@ -516,8 +538,8 @@ class Workspace:
         content, encoding = content.replace("\r\n", "\n"), "utf-8"
         if file.is_file():
             data = file.read_bytes()
-            encoding = decode(data)[1]
-            if data.count(b"\r\n") * 2 > data.count(b"\n"):
+            old, encoding = decode(data)
+            if old.count("\r\n") * 2 > old.count("\n"):
                 content = content.replace("\n", "\r\n")
         try:
             data = content.encode(encoding)

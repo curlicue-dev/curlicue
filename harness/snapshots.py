@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 import config
-from harness.files import MAX_SAVED_BYTES, SKIP_FOLDERS, Workspace, decode
+from harness.files import MAX_SAVED_BYTES, SKIP_FOLDERS, Workspace, binary, decode
 from harness.sandbox import NO_WINDOW
 
 IGNORED = "node_modules/\n.venv/\nvenv/\n__pycache__/\n*.pyc\n.git/\n*.saving\ntarget/\nobj/\n"
@@ -100,7 +100,7 @@ class Snapshots:
             data = self._git("show", f"{snapshot}:{path}", raw=True)
         except SnapshotError:
             return None
-        return None if b"\0" in data[:4096] else decode(data)[0].replace("\r\n", "\n")
+        return None if binary(data) else decode(data)[0].replace("\r\n", "\n")
 
     def bytes_at(self, snapshot, path):
         self._check_id(snapshot)

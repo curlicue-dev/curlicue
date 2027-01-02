@@ -53,6 +53,19 @@ class PathChecks(SandboxTest):
 
 
 class FileCommands(SandboxTest):
+    def test_files_that_powershell_wrote(self):
+        """FOUND: PowerShell and Notepad may use two bytes a letter, and such a file counted as a picture or came out as rubbish."""
+        file = self.folder / "list.txt"
+        file.write_bytes("Gr\u00f6\u00dfe: 4\r\nEnd\r\n".encode("utf-16"))
+        self.assertIn("Gr\u00f6\u00dfe: 4", self.space.read("list.txt"))
+        self.assertIn("list.txt", str(self.space.search("gr\u00f6\u00dfe")))
+        self.space.edit("list.txt", "4", "5")
+        self.assertEqual(file.read_bytes(), "Gr\u00f6\u00dfe: 5\r\nEnd\r\n".encode("utf-16"), "still the kind of file that it was")
+        for data in (b"\xff\xfe\x00\x00\x01\x00", b"\xff\xfea\x00b", b"MZ\0\0"):      # no text, though two of them begin like it
+            file.write_bytes(data)
+            with self.assertRaises(CommandError):
+                self.space.read("list.txt")
+
     def test_comments_that_were_closed_the_html_way(self):
         read = lambda name: (self.folder / name).read_text(encoding="utf-8")
         self.space.write("c1.js", "<!-- @about The logic. -->\nlet a = 1;\n\n/**\n * Reads values. -->\nfunction b() { return '-->'; }\n/* one */ let c = 2;\n")

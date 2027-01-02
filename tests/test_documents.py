@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 import config
-from harness import documents, effort, speeds
+from harness import documents, effort, files, speeds
 from harness.files import CommandError
 
 
@@ -48,6 +48,18 @@ class Documents(unittest.TestCase):
         self.assertIn("print(1)", documents.read("a.ipynb", b'{"cells": [{"cell_type": "code", "source": ["print(1)"]}]}'))
         self.assertEqual(documents.read("a.whatever", "na\u00efve".encode("utf-16")), "na\u00efve")
         self.assertIn("--- b.txt\nhello", documents.read("a.zip", zipped(**{"b.txt": "hello"})))
+
+    def test_letters_of_other_countries(self):
+        """FOUND: old Russian, Polish and Japanese files were read with western letters, and rich text from Word gave every such letter twice."""
+        hello = "\u041f\u0440\u0438\u0432\u0435\u0442"
+        for page, text in (("cp1251", hello), ("cp1250", "Za\u017c\u00f3\u0142\u0107"), ("cp932", "\u3053\u3093\u306b\u3061\u306f")):
+            with mock.patch.object(documents, "usual", lambda: page), mock.patch.object(files, "usual", lambda: page):
+                self.assertEqual(documents.read("a.txt", text.encode(page)), text)
+                self.assertEqual(files.decode(text.encode(page)), (text, page))
+            codes = "".join(f"\\'{b:02x}" for b in text.encode(page))
+            self.assertEqual(documents.read("a.rtf", (r"{\rtf1\ansi\ansicpg%s{\fonttbl{\f0 Arial;}}%s\par Two}" % (page[2:], codes)).encode()), text + "\nTwo")
+        word = "".join(f"\\u{ord(c)}\\'{c.encode('cp1251')[0]:02x}" for c in hello)
+        self.assertEqual(documents.read("a.rtf", (r"{\rtf1\ansi\ansicpg1251\uc1 %s\par Two}" % word).encode()), hello + "\nTwo")
 
     def test_odd_files(self):
         entity = '<!DOCTYPE x [<!ENTITY a "aaaa">]>' + W.format("<w:p/>")

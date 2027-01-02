@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 import config
 from harness import documents, monitor, web_search
 from harness.desk import Desk
-from harness.files import RESERVED, SKIP_FOLDERS, CommandError, decode, inside, real
+from harness.files import RESERVED, SKIP_FOLDERS, CommandError, binary, decode, inside, real
 from harness.models import Stopped
 from harness.sandbox import NO_WINDOW, Job
 from harness.surf import Surfer
@@ -354,7 +354,7 @@ class Hands:
             raise CommandError("Look for at least two letters.")
         for file, folder in self._walk(self.path(d["folder"])):
             try:
-                if folder or file.stat().st_size > WRITES or b"\0" in (data := file.read_bytes())[:2000]:
+                if folder or file.stat().st_size > WRITES or binary(data := file.read_bytes()):
                     continue
             except OSError:
                 continue
@@ -383,7 +383,7 @@ class Hands:
         before = ""
         if file.is_file():
             data = file.read_bytes()
-            if len(data) > WRITES or b"\0" in data[:4000]:
+            if len(data) > WRITES or binary(data):
                 raise CommandError("That is not a text file, so it cannot be written this way.")
             before = decode(data)[0].replace("\r\n", "\n")
         if name == "change_file":
@@ -401,8 +401,8 @@ class Hands:
     def _write_file(self, d, name="write_file"):
         file, (_, after) = self.path(d["path"], True), self._change(name, d)
         data = file.read_bytes() if file.is_file() else None
-        code = decode(data)[1] if data else "utf-8"
-        if data and b"\r\n" in data:
+        old, code = decode(data) if data else ("", "utf-8")
+        if "\r\n" in old:
             after = after.replace("\n", "\r\n")
         try:
             new = after.encode(code)

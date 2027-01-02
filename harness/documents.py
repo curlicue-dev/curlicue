@@ -11,7 +11,7 @@ from pathlib import PurePosixPath
 from xml.etree import ElementTree
 
 from harness import sums
-from harness.files import CommandError
+from harness.files import CommandError, usual
 
 BIGGEST = 40 * 2**20                 # bytes that may come out of a zipped document: a small file can hold an enormous one
 LETTERS = 400_000
@@ -176,9 +176,27 @@ def _zipped(data):
 
 def _rich(text):
     """RTF: groups that are not text go, and the codes for letters become letters."""
-    out, stack, skip = [], [], False
+    out, stack, skip, raw = [], [], False, b""
+    page = re.search(r"\\ansicpg(\d+)", text[:2000])
+    page, twice, left = f"cp{page[1]}" if page else usual(), 1, 0   # twice: how many old letters stand behind each Unicode letter, for old programs
+    try:
+        b"".decode(page)
+    except LookupError:
+        page = "cp1252"
     for m in re.finditer(r"\\u(-?\d+) ?\??|\\'([0-9a-fA-F]{2})|\\([a-z]+)(-?\d+)? ?|\\([^a-z])|([{}])|([^\\{}\r\n]+)", text):
-        number, code, word, _, sign, brace, plain = m.groups()
+        number, code, word, count, sign, brace, plain = m.groups()
+        if code and left:
+            left -= 1
+            continue
+        left = 0
+        if code and not skip:                                    # some letters take two bytes, so they are read together
+            raw += bytes.fromhex(code)
+            continue
+        if raw:
+            out.append(raw.decode(page, "replace"))
+            raw = b""
+        if word == "uc":
+            twice = int(count or 1)
         if brace == "{":
             stack.append(skip)
         elif brace:
@@ -186,8 +204,9 @@ def _rich(text):
         elif sign == "*" or word in ("fonttbl", "colortbl", "stylesheet", "info", "pict", "themedata", "listtable", "generator"):
             skip = True
         elif not skip:
-            out.append(chr(int(number) % 65536) if number else bytes.fromhex(code).decode("cp1252", "replace") if code else "\n" if word in ("par", "line", "row") else "\t" if word in ("tab", "cell") else sign if sign and sign in "\\{}" else plain or "")
-    return "".join(out)
+            left = twice if number and not m[0].endswith("?") else 0
+            out.append(chr(int(number) % 65536) if number else "\n" if word in ("par", "line", "row") else "\t" if word in ("tab", "cell") else sign if sign and sign in "\\{}" else plain or "")
+    return ("".join(out) + raw.decode(page, "replace")).encode("utf-16", "surrogatepass").decode("utf-16", "replace")
 
 
 def _mail(data):
@@ -211,7 +230,7 @@ def _plain(data):
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError:
-        text = data.decode("cp1252", "replace")
+        text = data.decode(usual(), "replace")
         odd = sum(ord(c) < 32 and c not in "\t\r\n\f" or c == "\ufffd" for c in text[:4096])
         return text if odd <= len(text[:4096]) / 100 else None
 
