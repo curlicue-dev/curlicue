@@ -757,6 +757,7 @@ class Engine:
             "asked": cut_middle(last, 40_000), "system": messages[0]["content"] if len(messages) <= 2 else "",
             "tokens": reply.tokens, "prompt_tokens": reply.prompt_tokens, "speed": reply.speed, "seconds": reply.seconds, "settled": getattr(reply, "settled", 0),
             **({"hidden": reply.hidden} if getattr(reply, "hidden", "") else {}),
+            **({"calls": [{"name": c.get("name"), "arguments": cut_middle(str(c.get("arguments")), 2000)} for c in reply.calls[:6]]} if getattr(reply, "calls", None) else {}),      # FOUND: a model used commands of its own kind, and nobody could see why its replies were empty
         }, step and step["id"])
         return reply
 

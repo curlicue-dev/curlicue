@@ -110,7 +110,10 @@ try:
     finder.saved = {"state": "on", "goal": "all", "now": False, "models": [{"key": "a", "name": "A", "done": ["check"]}]}
     finder.waits = "away"
     finder._changed()
-    tab.pump(0.6)
+    for _ in range(50):                                          # a busy computer once needed longer than 0.6 seconds
+        tab.pump(0.2)
+        if card() != "Getting your model ready":
+            break
     said["usable"] = card()
     finder.saved.update(state="done", chosen={"chat": "a", "code": "a", "quick": "a"})
     finder.saved["models"][0]["done"].append("tune")

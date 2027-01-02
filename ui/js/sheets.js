@@ -6,9 +6,9 @@ import { persistencePicker } from "./home.js";
 import { welcome } from "./welcome.js";
 
 const holder = document.getElementById("sheet");
-export function showSheet(title, content, wide = false) {
+export function showSheet(title, content, wide = false, corner = null) {
   const close = () => { holder.hidden = true; holder.replaceChildren(); };
-  const box = h("div", { class: `sheet ${wide ? "wide" : ""}`, role: "dialog", "aria-modal": "true", "aria-label": title }, h("div", { class: "row" }, h("h2", { class: "grow" }, title), h("button", { class: "icon quiet", "aria-label": "Close", onclick: close }, icon("cross"))), ...[content].flat().filter(Boolean));
+  const box = h("div", { class: `sheet ${wide ? "wide" : ""}`, role: "dialog", "aria-modal": "true", "aria-label": title }, h("div", { class: "row" }, h("h2", { class: "grow" }, title), corner, h("button", { class: "icon quiet", "aria-label": "Close", onclick: close }, icon("cross"))), ...[content].flat().filter(Boolean));
   holder.replaceChildren(box);
   holder.hidden = false;
   holder.onclick = (event) => { if (event.target === holder) close(); };      // with braces: an answer of false would cancel every press in the sheet
@@ -69,7 +69,7 @@ export function settingsSheet() {
     row("What is new", "What the last versions brought", h("button", { onclick: async () => (await import("./news.js")).newsSheet() }, "Read")),
     row("Tour", "What is where, in a minute", h("button", { onclick: () => welcome() }, "Show me")),
     row("Something not working?", "Write a report. You read it first, and it is only sent if you press Send", h("button", { onclick: () => reportSheet() }, "Write one")),
-    row("Chats from elsewhere", "Bring your chats from ChatGPT, Open WebUI and others here", h("button", { onclick: () => bringSheet() }, "Bring them in")),
+    row("Chats from elsewhere", "Bring your chats from ChatGPT, Claude, Open WebUI and others here", h("button", { onclick: () => bringSheet() }, "Bring them in")),
     row("Uninstall", "Take Curlicue off this computer. You choose what goes with it", h("button", { class: "danger", onclick: () => uninstallSheet() }, "Uninstall…")),
     toggle("updates", "Look for new versions by itself", "Now and then, online. A new version is tried out first and installed when you open the app.")];
   showSheet("Settings", [
@@ -114,7 +114,7 @@ async function lendSheet() {
 
 /** Chats from other services, out of the file that they send to whoever asks for it. */
 function bringSheet() {
-  const WAYS = [["ChatGPT", "Settings, Data controls, Export data. A link to a zip comes by email"], ["Open WebUI", "Settings, Data controls, Export chats"], ["Others", "Look in their settings under Privacy or Data for an export. If the zip has a list called conversations.json, try it"]];
+  const WAYS = [["ChatGPT", "Settings, Data controls, Export data. A link to a zip comes by email"], ["Claude", "On the website: Settings, Privacy, Export data. The link comes by email and works for 24 hours"], ["Open WebUI", "Settings, Data controls, Export chats"], ["Others", "Look in their settings under Privacy or Data for an export. If the zip has a list called conversations.json, try it"]];
   const end = h("div", { class: "leaving" }), pick = h("button", { class: "main", onclick: async () => {
     pick.disabled = true; end.replaceChildren(h("p", { class: "muted" }, "Choose the file in the window of Windows. A big one takes a minute to read."));
     const done = await post("bring-chats"); pick.disabled = false;
@@ -197,7 +197,10 @@ export function syncSheet(code = "") {
   const s = state.sync || {}, on = Boolean(s.address), words = h("div", { class: "muted small" }), text = (placeholder, name) => h("input", { type: "text", placeholder, "aria-label": name, autocomplete: "off", spellcheck: "false" });
   const act = (path, body, done) => async (event) => { const button = event.currentTarget; button.disabled = true; const answer = await post(path, body?.() ?? {}); button.disabled = false; if (answer) { const now = await get("sync").catch(() => null); if (now) state.sync = now; done?.(answer); if (!answer.code) syncSheet(); } };
   const straight = h("p", { class: "muted small" }), pictures = h("input", { type: "checkbox", role: "switch", class: "switch", checked: state.settings.sync_pictures, "aria-label": "Pictures too", onchange: async (e) => { const on = e.target.checked; if (await post("settings", { sync_pictures: on })) state.settings.sync_pictures = on; else e.target.checked = !on; watching(); } });
-  watching = () => { words.textContent = syncWords(); straight.textContent = straightWords(); };
+  const room = h("span", { class: "pill sync-room", title: "How much of your space on the server is used" }), fill = () => {
+    const { used = 0, full = 0 } = state.sync || {}, mb = used / 1048576; room.hidden = !full; room.classList.toggle("warn", used > full * 0.85);
+    room.textContent = `${used && mb < 0.1 ? "<0.1" : mb.toFixed(mb < 10 ? 1 : 0)} / ${Math.round(full / 1048576)} MB`; };
+  watching = () => { words.textContent = syncWords(); straight.textContent = straightWords(); fill(); };
   watching();
   const sure = (first, second, run) => { let asked = false; const b = h("button", { class: "danger", onclick: (event) => { if (asked) return run(event); asked = true; b.textContent = second; } }, first); return b; };
   const said = s.detail && h("details", {}, h("summary", { class: "small faint" }, "What the program said"), h("p", { class: "mono small break muted" }, s.detail)), stop = h("button", { title: "Nothing is deleted, here or there", onclick: act("sync-off") }, "Stop syncing here");
@@ -207,9 +210,9 @@ export function syncSheet(code = "") {
     h("label", { class: "row sync-pictures" }, pictures, h("span", { class: "grow" }, "Pictures too")), straight,
     s.long?.length ? h("p", { class: "muted small" }, `Too long for sync, so ${s.long.length === 1 ? "it stays" : "they stay"} on this PC: ${s.long.slice(0, 3).join(", ")}${s.long.length > 3 ? ` and ${s.long.length - 3} more` : ""}.`) : null,
     s.crowded || s.used > s.full * 0.85 ? makeRoom() : null,
-    s.full ? h("p", { class: "faint small" }, `${(s.used / 1048576).toFixed(1)} of ${Math.round(s.full / 1048576)} MB used. This computer is called ${s.name}.`) : null,
+    s.full ? h("p", { class: "faint small" }, `This computer is called ${s.name}.`) : null,
     h("div", { class: "row wrap" }, stop, sure("Delete it from the server", "Press again: the server's copy goes, your PCs keep theirs", act("sync-delete", null, () => toast("The server has nothing of yours any more.")))),
-  ]);
+  ], false, room);
   if (on) return showSheet("Sync", [
     h("p", {}, h("b", { class: "break" }, s.address)), words, said, h("p", { class: "muted small" }, `Chats, pictures, memory, your instructions, and what this computer can do with its models. Never private mode, the agent's jobs or these settings. This computer is called ${s.name}. The sign beside each chat shows whether it is synced. Press it to keep that chat on this computer only.`),
     h("div", { class: "row wrap" }, h("button", { class: "main", onclick: act("sync-now") }, icon("again"), "Sync now"), h("button", { title: "Old versions and deleted chats stay in the history of a repository. This removes them there", onclick: act("sync-forget", null, () => toast("The history is clean.")) }, "Clean up the cloud history"), stop),

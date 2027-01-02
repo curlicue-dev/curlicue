@@ -587,7 +587,7 @@ UNSEEN = r"""(() => { const out = [], parts = (c) => { const m = /^rgba?\(([\d.]
     if (r.width < 4 || r.height < 4 || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue; const s = getComputedStyle(e), c = parts(s.color), b = under(e); if (!c || c[3] < 1 || !b || s.textShadow !== 'none' || /text/.test(s.webkitBackgroundClip) || parseFloat(s.webkitTextStrokeWidth)) continue;
     const [x, y] = [light(c), light(b)].sort((p, q) => q - p); if ((x + 0.05) / (y + 0.05) < 1.35) out.push(`“${words.slice(0, 30)}” ${e.id ? `(#${e.id})` : typeof e.className === 'string' && e.className ? `(.${e.className.trim().split(/\s+/)[0]})` : `(${e.tagName.toLowerCase()})`} cannot be read: its letters have almost the same colour as what is behind them (${s.color} on rgb(${b.slice(0, 3).join(', ')})). Give it a color of its own.`); }
   return out; })()"""
-# The button that makes something new: an empty board or list shows nothing until it was pressed. Each one is pressed once
+# The button that makes something new: an empty board or list shows nothing until it was pressed. Each one is pressed once, and at the end the first of them a second time: two things side by side show more than one
 ADD_MORE = r"""((had) => { const says = (b) => (b.innerText || b.value || b.getAttribute('aria-label') || b.title || '').replace(/\s+/g, ' ').trim();
   const b = [...document.querySelectorAll('button, [role=button], input[type=button], input[type=submit]')].find((b) => b.getBoundingClientRect().width && !b.disabled && getComputedStyle(b).visibility !== 'hidden' && /^(\+|add|new|create)(?![a-z])/i.test(says(b)) && !had.includes(says(b).slice(0, 60)));
   if (!b) return ''; b.scrollIntoView({ block: 'center', behavior: 'instant' }); setTimeout(() => b.click(), 20); return says(b).slice(0, 60); })"""
@@ -629,13 +629,18 @@ def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screen
                 blank += [] if blank else [f"After {'the first entry' if len(filled) == 1 else f'{len(filled)} entries'}, the drawing in {where} shows nothing, although it holds shapes: they have no size. A pie with a single part needs a full circle, because an arc that ends where it starts draws nothing" for where in tab.evaluate(BLANK) or []]
             clicked = "" if filled else tab.click_start(any_button=explore and not game)
             tab.pump(0.3 if game or not explore else 0.8)        # menus often slide open
-            had, more = [clicked], []
-            while explore and not game and not filled and len(more) < 7:      # FOUND: a board of cards was looked at while it was still empty
+            had, more, again = [clicked], [], False
+            while explore and not game and not filled and len(more) < 9:      # FOUND: a board of cards was looked at while it was still empty
                 did = tab.evaluate(f"({FILLER.read_text('utf-8')})({len(more)})") if sum(m.startswith("writing") for m in more) < 4 else ""
                 if not did:
                     word = tab.evaluate(f"{ADD_MORE}({json.dumps(had)})")
-                    if not word:
-                        break
+                    if not word:                                 # FOUND on the desktop: with a single column nobody saw that its buttons lay on the title of the next one
+                        first = next((w for w in had if re.match(r"(?:\+|(?:add|new|create)\b)", w or "", re.I)), "")
+                        if again or not first:
+                            break
+                        again = True
+                        had.remove(first)
+                        continue
                     had.append(word)
                     did = f"clicking “{word}”"
                 more.append(did)

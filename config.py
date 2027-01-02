@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent          # this folder
-VERSION = "1.53.6"
+VERSION = "1.53.7"
 
 # ---------------------------------------------------------------- this computer
 MACHINE_FILE = Path(os.environ.get("CURLICUE_MACHINE") or PROJECT_DIR / "machine.toml")
@@ -289,7 +289,7 @@ def _role(name, usual, among=MODELS):
     return key
 
 
-PLANNER = _role("planner", next(iter(MODELS), ""))      # plans, asks, checks the work, looks at pictures. "" when no model is linked
+PLANNER = os.environ.get("AGENT_PLANNER") or _role("planner", next(iter(MODELS), ""))      # plans, asks, checks the work, looks at pictures. "" when no model is linked
 HELPER = _role("helper", PLANNER)                       # small and quick: decides which questions are worth asking
 CODER = os.environ.get("AGENT_CODER") or _role("coder", PLANNER)      # writes plan details, tests and code
 _second = _role("second_coder", CODER)

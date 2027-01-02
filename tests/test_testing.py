@@ -399,6 +399,17 @@ class ClearPage(SandboxTest):
         self.assertRegex(result.did, r"clicking “Add column” and clicking “\+ Task”, then writing “[^”]+” and clicking “Save”")
         self.assertRegex(result.text, "Coffee|Train ticket|Books")
 
+    def test_a_second_column_is_made_beside_the_first(self):
+        """FOUND on the desktop: with a single column nobody saw that its button lay on the title of the next one."""
+        page = """<!DOCTYPE html><style>#board { display: flex; gap: 20px } .col { flex: none; width: 300px } .row { display: flex } .row * { flex: none } h2 { margin: 0; width: 220px }</style><button id="add">Add column</button><div id="board"></div><script>
+          let n = 0; add.onclick = () => { board.insertAdjacentHTML('beforeend', `<div class="col"><div class="row"><h2>Column ${++n}</h2><button style="width: WIDE">Rename</button></div></div>`); };</script>"""
+        for wide, found in (("140px", True), ("70px", False)):
+            self.space.write("index.html", page.replace("WIDE", wide))
+            result = open_page(self.space, keys=("x",), wait=0.2, explore=True)
+            self.assertIn("Column 2", result.text)
+            self.assertNotIn("Column 3", result.text, "twice is enough")
+            self.assertEqual(any("“Rename” and the words “Column 2” lie on top of each other" in line for line in result.unclear), found, result.unclear)
+
     def test_a_finger_moves_and_taps(self):
         """FOUND on the desktop: the end of a tap counted as a drop, the board was drawn anew, and the bin of one card deleted the next one. No test had tapped."""
         page = """<!DOCTYPE html><style>.c { height: 40px } #far { height: 60px; margin-top: 80px }</style><div id="list"></div><div id="far"></div><script>

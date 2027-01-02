@@ -2,6 +2,16 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.7
+
+The Agent looks at two things side by side.
+
+### Better
+
+- **Sync shows how full it is** in the corner of its window, such as 2.4 / 10 MB.
+- **The window that brings in chats from elsewhere** names one more service and says where to find the export.
+- **A board or a list is filled with two entries before the look.** Some faults only show when there is a second column beside the first one.
+
 ## 1.53.6
 
 Pages for fingers, and small web servers.
