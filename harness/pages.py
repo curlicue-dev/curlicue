@@ -529,6 +529,21 @@ STICKS_OUT = r"""(() => { const out = [], name = (e) => e.id ? '#' + e.id : type
       const b = box.getBoundingClientRect(), by = Math.round(Math.max(r.right - b.right, b.left - r.left)); if (by >= 16) out.push(`“${(e.innerText || e.getAttribute('aria-label') || e.placeholder || name(e)).trim().slice(0, 40)}” sticks out of its box (${name(box)}) by ${by} pixels`); break;
     } }
   return out; })()"""
+# FOUND twice in real jobs: every touchend on a card counted as a drop and drew the board anew, so a tap on one card's bin deleted the next card. Tests and reviews never asked.
+# A finger comes down on each kind of button and is lifted again. No click is sent: the only question is whether the button is still there when the click would come
+TAPPED = r"""(() => { const out = [], done = new Set(), words = (e) => (e.innerText || e.getAttribute('aria-label') || e.title || (e.id ? '#' + e.id : e.className ? '.' + String(e.className).trim().split(/\s+/)[0] : e.localName)).trim().slice(0, 40);
+  for (let n = 0; n < 15 && out.length < 2; n++) {
+    const e = [...document.querySelectorAll('button, a[href], input[type=checkbox], input[type=button], [role=button]')].find((b) => !b.disabled && !done.has(words(b) + b.className) && b.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && b.getBoundingClientRect().width > 7); if (!e) break;
+    const said = words(e); done.add(said + e.className); e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2, hit = document.elementFromPoint(x, y), at = hit && e.contains(hit) ? hit : e; let click = true;
+    for (const [touch, pointer] of [['touchstart', 'pointerdown'], ['touchend', 'pointerup']]) { const last = touch === 'touchend', all = { bubbles: true, cancelable: true, composed: true, view: window };
+      at.dispatchEvent(new PointerEvent(pointer, { ...all, clientX: x, clientY: y, pointerId: 2, pointerType: 'touch', isPrimary: true, buttons: last ? 0 : 1 }));
+      const one = new Touch({ identifier: 1, target: at, clientX: x, clientY: y, pageX: x + scrollX, pageY: y + scrollY, screenX: x, screenY: y }), list = last ? [] : [one];
+      if (!at.dispatchEvent(new TouchEvent(touch, { ...all, touches: list, targetTouches: list, changedTouches: [one] }))) click = false; }
+    if (click && !e.isConnected) out.push(`“${said}”`); }
+  return out; })()"""
+MEND_TAPPED = ("The code that ends a touch redraws the page before the browser sends the click, so the click hits whatever stands there then, such as the button of the next item. "
+               "Count a touch as dragging only after the finger has moved about 10 pixels. When it ends without that, change nothing, and do not redraw.")
 MEND_STICKS_OUT = "Let the row wrap (flex-wrap: wrap), or make the things in it smaller."
 # FOUND: a pie with a single part was an arc that ended where it began, so the first thing that every user of the page saw was an empty place
 BLANK = r"""(() => [...document.querySelectorAll('svg')].filter((s) => { const r = s.getBoundingClientRect(); if (r.width < 60 || r.height < 60 || !s.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
@@ -622,6 +637,8 @@ def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screen
                     result.unclear.append(f"On a phone (390 pixels wide): {'; '.join(outside)[:400]}. {MEND_STICKS_OUT}")
             if small := [] if covered else tab.evaluate(COVERED) or []:
                 result.unclear.append(f"On a phone (390 pixels wide): {'; '.join(small)[:500]}. {MEND_COVERED}")
+            if gone := tab.evaluate(TAPPED) or []:               # last, as it may change the page
+                result.unclear.append(f"A tap with a finger on {' and on '.join(gone)} does not reach it. {MEND_TAPPED}")
             tab.call("Emulation.clearDeviceMetricsOverride")
         if play and not result.errors and tab.evaluate("Boolean(window.Play?.last)"):
             names = [n for n in tab.call("Runtime.globalLexicalScopeNames").get("names", []) if re.fullmatch(r"[A-Za-z_$][\w$]*", n)]

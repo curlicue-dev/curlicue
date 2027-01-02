@@ -4,10 +4,11 @@ The newest version comes first. Curlicue shows this after an update, and under S
 
 ## 1.53.6
 
-Small web servers, made better.
+Pages for fingers, and small web servers.
 
 ### Better
 
+- **A tap that never arrives is found.** Twice, a tap on one card's bin deleted the next card, and the Agent called it finished. Now every page is tried with a finger, without asking a model.
 - **Servers that the Agent makes are tested with real requests.** One passed all its tests and answered nobody, until a review noticed.
 - **Their page is a file of its own,** so the Agent can look at it, and what people enter is still there after a restart.
 

@@ -416,6 +416,18 @@ test('far', async () => { await reopen(); touch('#Milk', '#far'); assertEqual(do
             rows = run_page_tests(self.space, {"t.js": code}).tests
             self.assertEqual([r["ok"] for r in rows], right, rows)
 
+    def test_a_tap_that_never_arrives_is_measured(self):
+        """FOUND twice on the desktop: the end of a tap drew the board anew, and the click hit the next card. Here no test and no model is asked."""
+        page = """<!DOCTYPE html><div id="list"></div><script>const list = document.getElementById('list');
+          function draw() { list.innerHTML = '<div class="card">Milk <button class="bin">Delete</button></div>'; const card = list.firstChild, bin = card.lastElementChild; bin.onclick = () => { list.innerHTML = ''; }; LISTEN }
+          draw();</script>"""
+        for listen, fault in (("card.addEventListener('touchend', draw);", True), ("card.onpointerup = draw;", True), ("", False), ("card.addEventListener('touchend', () => {});", False),
+                              ("bin.addEventListener('touchend', (e) => { e.preventDefault(); list.innerHTML = ''; });", False)):
+            self.space.write("index.html", page.replace("LISTEN", listen))
+            said = [line for line in open_page(self.space, wait=0.2, explore=True).unclear if "does not reach it" in line]
+            self.assertEqual(len(said), int(fault), (listen, said))
+            self.assertTrue(not fault or "“Delete”" in said[0], said)
+
     def test_what_sticks_out_of_its_box_is_measured(self):
         page = """<!DOCTYPE html><style>body { margin: 20px } .col { width: 300px; border: 1px solid #888; display: flex; gap: 8px } .col * { flex: none } .wrap { flex-wrap: wrap }</style>
           <div class="col WRAP"><h2 style="width: 150px">Coffee</h2><button>Rename</button><button style="width: 120px">Delete column</button></div><div class="col" style="position: relative"><button style="position: absolute; right: -20px">New</button></div>"""
