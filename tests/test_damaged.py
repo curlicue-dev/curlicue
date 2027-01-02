@@ -115,6 +115,16 @@ class FullDrive(unittest.TestCase):
         self.assertEqual([e["text"] for e in TalkRoom().view(name)["talk"]["entries"] if e["who"] == "you"], ["Hello there", "Question 1", "Question 2"])
 
 
+    def test_a_fault_of_our_own_is_told(self):
+        """FOUND by a made-up model that answers nonsense: the work ended, and nobody was told."""
+        def odd(*_, **__):
+            raise ValueError("odd answer")
+        self.room.models.chat = odd
+        entry = self.room.view(self.say("Hello there"))["talk"]["entries"][-1]
+        self.assertIn("Something in Curlicue broke", entry["note"])
+        self.assertIn("odd answer", entry["detail"])
+
+
 class ReadJustNow(unittest.TestCase):
     def test_a_file_is_saved_while_somebody_reads_it(self):
         """FOUND: Windows does not replace a file that is open, and 14 places gave up at once. Chats were one of them."""

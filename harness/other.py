@@ -2,6 +2,7 @@
 
 Each kind has a program and a model of its own, one version that was tried out, which count only with the right fingerprint. They are fetched when somebody asks for them.
 """
+import contextlib
 import base64
 import json
 import os
@@ -19,7 +20,7 @@ import config
 from harness import monitor, speeds
 from harness.ears import EarStore
 from harness.easel import BIN_DAYS, WAITING, _png
-from harness.files import CommandError, inside, real
+from harness.files import CommandError, inside, real, swap
 from harness.makers import MAKERS
 from harness.room import Room
 
@@ -226,9 +227,9 @@ class OtherRoom(Room):
             bin_ = file.parent / "deleted"
             bin_.mkdir(exist_ok=True)
             for part in (file.with_suffix(".json"), file.with_suffix(".png"), file):
-                if part.exists():
+                with contextlib.suppress(FileNotFoundError):     # another window was quicker
                     os.utime(part)                               # the 30 days start now
-                    part.replace(bin_ / part.name)
+                    swap(part, bin_ / part.name)
         self.tidy()
         self._show(changed=True)
 
@@ -240,7 +241,7 @@ class OtherRoom(Room):
                 raise CommandError("That is not there any more.")
             for part in (file.with_suffix(".json"), file.with_suffix(".png"), file):
                 if part.exists() and not (folder / part.name).exists():
-                    part.replace(folder / part.name)
+                    swap(part, folder / part.name)
         self._show(changed=True)
 
     @staticmethod

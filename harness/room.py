@@ -166,6 +166,10 @@ class Room:
             note, why = str(error).replace("then press Resume", "then try again"), {"help": list(error.help), "detail": error.detail}
         except OSError as error:
             note, why = "The drive is full. Delete something big, then try again." if files.full(error) else "Something on this computer got in the way.", {"help": ["again"], "detail": str(error)[:500]}
+        except CommandError as error:
+            note = str(error)
+        except Exception as error:                               # FOUND by a made-up model that answers nonsense: the work just ended, and nobody was told
+            note, why = "Something in Curlicue broke in the middle of this. Try it again.", {"help": ["again"], "detail": repr(error)[:500]}
         finally:
             with self.lock:
                 if visit == self.visit:

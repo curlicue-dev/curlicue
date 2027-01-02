@@ -16,7 +16,7 @@ from pathlib import Path
 import config
 from harness import claw_test, effort, gguf
 from harness import files
-from harness.files import CommandError, keep as keep_file
+from harness.files import CommandError, keep as keep_file, patient
 from harness.desk import Desk
 from harness.hands import DESK, LOCAL, NAMES, NOTHING, SCREEN, TOOLS, Hands, desk_tools, take_back, tidy
 from harness.models import ModelError, Stopped
@@ -156,7 +156,8 @@ class Computer(Room):
         with self.lock:
             if self.working and self.now == key:
                 raise CommandError("It is working in this chat. Press Stop first.")
-            self._file(key).unlink(missing_ok=True)
+            self.unsaved.pop(key, None)
+            patient(lambda: self._file(key).unlink(missing_ok=True))
             self.allowed.pop(key, None)
             if self.now == key:
                 self.now, self.entries = "", []

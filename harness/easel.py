@@ -1,6 +1,7 @@
 """The Image section: describe a picture or a video and get it, or change a picture. They are saved in PICTURES_DIR, the same folder as the picture maker's."""
 import base64
 import binascii
+import contextlib
 import json
 import os
 import random
@@ -11,7 +12,7 @@ import time
 from pathlib import Path
 
 import config
-from harness.files import CommandError, inside, real
+from harness.files import CommandError, inside, real, swap
 from harness.models import ModelError
 from harness.room import Room
 
@@ -341,9 +342,9 @@ class ImageRoom(Room):
         for file in [self._file(name) for name in names]:        # first all of them are looked at
             folder.mkdir(exist_ok=True)
             for part in (file.with_suffix(".json"), file):
-                if part.exists():
+                with contextlib.suppress(FileNotFoundError):     # another window was quicker
                     os.utime(part)                               # the 30 days start now
-                    part.replace(folder / part.name)
+                    swap(part, folder / part.name)
 
     def restore(self, names):
         for name in names:
@@ -351,8 +352,9 @@ class ImageRoom(Room):
             if file.suffix not in KINDS or not file.is_file():
                 raise CommandError("That picture is not there any more.")
             for part in (file.with_suffix(".json"), file):       # the picture last: only then it is shown
-                if part.exists() and not (config.PICTURES_DIR / part.name).exists():
-                    part.replace(config.PICTURES_DIR / part.name)
+                if not (config.PICTURES_DIR / part.name).exists():
+                    with contextlib.suppress(FileNotFoundError):
+                        swap(part, config.PICTURES_DIR / part.name)
 
     @staticmethod
     def deleted():
