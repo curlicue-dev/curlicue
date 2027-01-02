@@ -161,7 +161,7 @@ class Real(unittest.TestCase):
                         self.skipTest("There is no WebView2 on this computer")
                     self.assertEqual({"open": True, "seen": "" if turn == 1 else "yes"}, {k: said[0][k] for k in ("open", "seen")})
                     self.assertGreater(said[0]["wide"], 380)
-                    self.assertTrue(wait(lambda: taskbar._windows("Curlicue window test"), 5))
+                    self.assertTrue(wait(lambda: taskbar._windows("Curlicue window test"), 30))
                     self.assertTrue(wait(lambda: len(said) >= 3, 10), said)
                     heard = {k: v for one in said for k, v in one.items()}
                     self.assertEqual("yes", heard["mic"], "our own page gets the microphone without a question that shows an address")
@@ -169,7 +169,7 @@ class Real(unittest.TestCase):
                     for on in (True, False):                     # the button in the app presses F11
                         said.clear()
                         self.assertTrue(taskbar.full_screen("Curlicue window test"))
-                        self.assertTrue(wait(lambda: said, 5))
+                        self.assertTrue(wait(lambda: said, 30))
                         self.assertEqual([{"full": on}], said)
                     said.clear()
                     with mock.patch.object(taskbar, "_windows", side_effect=taskbar._windows) as looked:

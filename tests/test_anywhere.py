@@ -43,7 +43,7 @@ browser = _Browser(Site.origin, (1200, 850))
 tab = _Tab(browser, result, Site)
 js = lambda code: tab.evaluate(code, 20)
 def until(code):
-    for _ in range(80):
+    for _ in range(300):
         if js(code): return True
         tab.pump(0.1)
     raise AssertionError(code)

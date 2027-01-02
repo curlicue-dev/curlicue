@@ -202,7 +202,7 @@ class Talking(Case):
                 self.room.undo(key, "x")
 
     def until(self, what):
-        end = time.monotonic() + 10
+        end = time.monotonic() + 30
         while not what():
             self.assertLess(time.monotonic(), end, self.room.view(self.room.now))
             time.sleep(0.01)

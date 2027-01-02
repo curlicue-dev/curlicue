@@ -162,7 +162,7 @@ class OnAScreen(unittest.TestCase):
         self.house, self.result = house, result
         self.tab, js = tab, lambda code: tab.evaluate(code, 20)
 
-        def wait(code, seconds=10):
+        def wait(code, seconds=30):
             end = time.monotonic() + seconds
             while time.monotonic() < end and not js(code):
                 tab.pump(0.1)

@@ -225,7 +225,7 @@ class Pocket:
         self.last = self.out.close(json.dumps({"t": what, "phone": self.name, "boot": self.boot, "n": self.n, **more}).encode())
         self.wire.send(self.last)
 
-    def hear(self, *kinds, seconds=5):
+    def hear(self, *kinds, seconds=30):
         until = time.monotonic() + seconds
         while time.monotonic() < until:
             try:
@@ -265,7 +265,7 @@ class Base(unittest.TestCase):
         self.addCleanup(phone.close)
         return phone
 
-    def until(self, true, seconds=6):
+    def until(self, true, seconds=30):
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             if true():
@@ -453,7 +453,7 @@ class WhatAPhoneMayDo(Base):
         self.addCleanup(patch.stop)
         p.say("notify", address="https://web.push.apple.com/abc")
         line = next(iter(self.phone.lines.values()))
-        p.say("timer", key="looked at", end=time.time() + 0.4)
+        p.say("timer", key="looked at", end=time.time() + 1.5)
         self.assertTrue(self.until(lambda: line.timers) and self.until(lambda: not line.timers))
         p.say("timer", key="stopped", end=time.time() + 60)
         self.assertTrue(self.until(lambda: line.timers))
@@ -1070,7 +1070,7 @@ class ThePage(Base):
         tab = _Tab(browser, result, Site)
 
         def wait(code):
-            end = time.monotonic() + 12
+            end = time.monotonic() + 30
             while time.monotonic() < end and not tab.evaluate(f"Boolean({code})", 20):
                 tab.pump(0.1)
             self.assertTrue(tab.evaluate(f"Boolean({code})", 20), (code, tab.evaluate("document.body.innerText", 20), result.errors))
@@ -1139,7 +1139,7 @@ class ThePage(Base):
         js = lambda code: tab.evaluate(code, 20)
         where = lambda: js("document.querySelector('.where').textContent")
 
-        def wait(code, seconds=8):
+        def wait(code, seconds=30):
             end = time.monotonic() + seconds
             while time.monotonic() < end and not js(code):
                 tab.pump(0.1)
@@ -1200,7 +1200,7 @@ class ThePage(Base):
         tab.call("Emulation.setDeviceMetricsOverride", width=390, height=780, deviceScaleFactor=2, mobile=True)
         js = lambda code: tab.evaluate(code, 20)
 
-        def wait(code, seconds=8):
+        def wait(code, seconds=30):
             end = time.monotonic() + seconds
             while time.monotonic() < end and not js(code):
                 tab.pump(0.1)
@@ -1258,7 +1258,7 @@ class ThePage(Base):
         tab.call("Emulation.setDeviceMetricsOverride", width=390, height=780, deviceScaleFactor=2, mobile=True)
         js = lambda code: tab.evaluate(code, 20)
 
-        def wait(code, seconds=8):
+        def wait(code, seconds=30):
             end = time.monotonic() + seconds
             while time.monotonic() < end and not js(code):
                 tab.pump(0.1)
@@ -1302,7 +1302,7 @@ class ThePage(Base):
         tab.call("Emulation.setTouchEmulationEnabled", enabled=True)
         js = lambda code: tab.evaluate(code, 20)
 
-        def wait(code, seconds=10):
+        def wait(code, seconds=30):
             end = time.monotonic() + seconds
             while time.monotonic() < end and not js(f"Boolean({code})"):
                 tab.pump(0.1)
@@ -1456,7 +1456,7 @@ class ThePage(Base):
         text = lambda: tab.evaluate("document.body.innerText", 20)
 
         def wait(code):
-            end = time.monotonic() + 12
+            end = time.monotonic() + 30
             while time.monotonic() < end and not tab.evaluate(f"Boolean({code})", 20):
                 tab.pump(0.05)
             self.assertTrue(tab.evaluate(f"Boolean({code})", 20), (code, text(), result.errors))

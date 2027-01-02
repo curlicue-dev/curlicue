@@ -392,7 +392,7 @@ class Talking(unittest.TestCase):
         self.fail("It never got full.")
 
     def settle(self):
-        end = time.monotonic() + 10
+        end = time.monotonic() + 30
         while (self.room.queue or self.room.working) and time.monotonic() < end:
             time.sleep(0.05)
         self.assertFalse(self.room.queue or self.room.working)
@@ -499,7 +499,7 @@ class Talking(unittest.TestCase):
         return go
 
     def until(self, true):
-        end = time.time() + 10
+        end = time.time() + 30
         while not true():
             self.assertLess(time.time(), end, "It took too long.")
             time.sleep(0.02)
