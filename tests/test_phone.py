@@ -308,6 +308,10 @@ class Base(unittest.TestCase):
         return p
 
 
+    def its_line(self):
+        """The line of the newest phone. FOUND: the first in the list may still be the one it came in by, which another thread takes away a moment later."""
+        return self.phone.lines[self.phone.saved["phones"][-1]["key"]]
+
     def again(self, key):
         """A phone that is in opens its page."""
         self.assertTrue(self.until(lambda: key in self.phone.lines and self.phone.lines[key].state == "ready"))
@@ -452,7 +456,7 @@ class WhatAPhoneMayDo(Base):
         patch.start()
         self.addCleanup(patch.stop)
         p.say("notify", address="https://web.push.apple.com/abc")
-        line = next(iter(self.phone.lines.values()))
+        line = self.its_line()
         rung, ring = [], self.phone._nudge
         self.phone._nudge = lambda *a: (ring(*a), rung.append(a))
         p.say("timer", key="looked at", end=time.time() + 0.4)
@@ -683,7 +687,7 @@ class WhatAPhoneMayDo(Base):
             self.assertTrue(p.hear("sent"))
         self.talk.pause = 0.001
         ask()                                                    # looked at: no message
-        self.assertTrue(self.until(lambda: not self.talk.working and not next(iter(self.phone.lines.values())).waits))
+        self.assertTrue(self.until(lambda: not self.talk.working and not self.its_line().waits))
         self.assertEqual(sent, [])
         ask()
         p.say("away")
