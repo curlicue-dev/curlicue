@@ -7,6 +7,7 @@ Only one model fits in memory, so a task waits until nothing else has worked for
 begins again later. Tasks run while Curlicue is open, or in the background if the user switched that on (main.py).
 """
 import calendar
+import contextlib
 import json
 import re
 import secrets
@@ -18,7 +19,7 @@ from pathlib import Path
 import config
 from harness import connectors, effort, web_search
 from harness.computer import _uses_tools
-from harness.files import CommandError, inside, real, keep as keep_file, read as read_file
+from harness.files import UNREAD, CommandError, inside, real, keep as keep_file, read as read_file
 from harness.models import ModelError, Stopped
 from harness.room import Room
 from harness.surf import Surfer
@@ -108,6 +109,7 @@ class Tasks(Room):
         super().__init__(tell, agent, config.MODELS)
         self.links, self.notify = links, notify                  # links: the connectors
         self.file, self.files = Path(folder or config.DATA_DIR) / "tasks.json", Path(files or config.AI_DIR / "tasks")
+        self.unread = False                                      # it is there, and another program had it: then nothing may be written over it
         self.tasks, self.now, self.busy_at, self.pushed, self.late, self.closing = self._read(), "", 0, False, False, threading.Event()
 
     def _read(self):
@@ -116,7 +118,10 @@ class Tasks(Room):
             tasks = [t for t in tasks if isinstance(t["id"], str) and all(isinstance(run["state"], str) for run in t["runs"])]
         except FileNotFoundError:
             return []
-        except (OSError, ValueError, KeyError, TypeError):
+        except OSError:
+            self.unread = True
+            return []
+        except (ValueError, KeyError, TypeError):
             try:
                 self.file.replace(self.file.with_suffix(".damaged"))
             except OSError:
@@ -128,7 +133,24 @@ class Tasks(Room):
                     run.update(state="failed", text="Curlicue was closed in the middle of it.", end=run["start"])
         return tasks
 
+    @contextlib.contextmanager
+    def _change(self):
+        """What could not be saved is not changed either. FOUND on a full drive: a task that was refused ran all the same, and was gone the next day."""
+        with self.lock:
+            before = [(t, dict(t)) for t in self.tasks]
+            try:
+                yield
+                self._save()
+            except BaseException:
+                for task, was in before:
+                    task.clear()
+                    task.update(was)
+                self.tasks[:] = [t for t, _ in before]
+                raise
+
     def _save(self):
+        if self.unread:
+            raise CommandError(UNREAD)
         self.file.parent.mkdir(parents=True, exist_ok=True)
         keep_file(self.file, json.dumps({"tasks": self.tasks}, ensure_ascii=False))
 
@@ -174,7 +196,7 @@ class Tasks(Room):
             raise CommandError("That model is not here any more. Choose another.")
         if model and uses and not self.able(model):
             raise CommandError("That model cannot use tools. Choose another one, or switch off what the task may use.")
-        with self.lock:
+        with self._change():
             task = self._find(wanted["id"]) if wanted.get("id") else None
             if task and self.now == task["id"]:
                 raise CommandError("It is running now. Stop it first.")
@@ -185,28 +207,25 @@ class Tasks(Room):
                 self.tasks.append(task)
             task.update(name=name or prompt.split("\n")[0][:60], prompt=prompt, model=model, think=bool(wanted.get("think")), when=when, uses=uses if model else [],
                         tell=wanted["tell"] if wanted.get("tell") in ("always", "news", "never") else "always", on=True, next=next_time(when, now))
-            self._save()
         self._show(changed=True)
         return {"id": task["id"]}
 
     def switch(self, key, on):
-        with self.lock:
+        with self._change():
             task = self._find(key)
             following = next_time(task["when"], time.time())
             if on and not following:
                 raise CommandError("Its time has passed. Change the task and choose a new one.")
             task.update(on=bool(on), next=following if on else None, again=False)
-            self._save()
         self._show(changed=True)
 
     def delete(self, key):
         """Its files stay."""
-        with self.lock:
+        with self._change():
             task = self._find(key)
             if self.now == key:
                 raise CommandError("It is running now. Stop it first.")
             self.tasks.remove(task)
-            self._save()
         self._show(changed=True)
 
     def folder(self, key):

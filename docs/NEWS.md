@@ -2,6 +2,14 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.20
+
+### Fixed
+
+- **Topics, saved prompts, planned tasks, connectors and linked phones are safer.** When another program, such as a virus scanner, had one of these lists for about a second, Curlicue took it for empty, and the next change replaced the whole list. Now it says that the list is in use, and changes nothing.
+- **A damaged list is laid aside** and no longer written over.
+- **On a full drive**, a planned task or a connector that could not be saved is not half there any more, and a deleted task does not come back. Half a song or 3D model is no longer shown as a finished one.
+
 ## 1.53.19
 
 ### Fixed

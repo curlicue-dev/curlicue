@@ -3,7 +3,7 @@ import json
 import secrets
 import threading
 
-from harness.files import CommandError, keep as keep_file, read as read_file
+from harness.files import CommandError, keep as keep_file, own
 
 NAME, TEXT, MOST = 60, 8000, 200                                # letters of a name and of a text, and how many there can be
 
@@ -13,11 +13,14 @@ class Prompts:
         self.file, self.lock = file, threading.Lock()
 
     def view(self):
+        """For reading. Before a change it is _rows."""
         try:
-            rows = read_file(self.file)
-            return [r for r in rows if isinstance(r, dict) and all(isinstance(r.get(k), str) for k in ("id", "name", "text"))]
-        except (OSError, ValueError, TypeError):
+            return self._rows()
+        except CommandError:                                     # another program has it just now
             return []
+
+    def _rows(self):
+        return [r for r in own(self.file, []) if isinstance(r, dict) and all(isinstance(r.get(k), str) for k in ("id", "name", "text"))]
 
     def _keep(self, rows):
         rows.sort(key=lambda r: r["name"].casefold())
@@ -33,7 +36,7 @@ class Prompts:
         if len(name) > NAME or len(text) > TEXT:
             raise CommandError(f"That is too long. A name has up to {NAME} letters, a prompt up to {TEXT:,}.")
         with self.lock:
-            rows = self.view()
+            rows = self._rows()
             if any(r["name"].casefold() == name.casefold() and r["id"] != which for r in rows):
                 raise CommandError(f"There is a prompt called {name} already.")
             old = next((r for r in rows if r["id"] == which), None)
@@ -49,4 +52,4 @@ class Prompts:
 
     def drop(self, which):
         with self.lock:
-            return self._keep([r for r in self.view() if r["id"] != which])
+            return self._keep([r for r in self._rows() if r["id"] != which])

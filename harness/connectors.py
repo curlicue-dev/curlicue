@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import config
 from harness import trust
-from harness.files import CommandError, keep as keep_file, read as read_file
+from harness.files import UNREAD, CommandError, keep as keep_file, own
 from harness.sandbox import NO_WINDOW, Job
 
 VERSION = "2025-06-18"
@@ -358,12 +358,15 @@ class Connectors:
     def __init__(self, tell=lambda message: None, folder=None):
         self.tell, self.file = tell, (folder or config.DATA_DIR) / "connectors.json"
         self.lock, self.lines, self.signing = threading.RLock(), {}, {}
+        self.unread = False                                      # it is there, and another program had it: then nothing may be written over it
         try:
-            self.rows = [r for r in read_file(self.file) if KEY.match(r["key"]) and r["name"]]
-        except (OSError, ValueError, KeyError, TypeError):
-            self.rows = []
+            self.rows = [r for r in own(self.file, [], lambda rows: all(isinstance(r["key"], str) and isinstance(r["name"], str) for r in rows)) if KEY.match(r["key"]) and r["name"]]
+        except CommandError:
+            self.rows, self.unread = [], True
 
     def _save(self):
+        if self.unread:
+            raise CommandError(UNREAD)
         self.file.parent.mkdir(parents=True, exist_ok=True)
         keep_file(self.file, json.dumps(self.rows, indent=1, ensure_ascii=False))
         self.tell({"type": "connectors", "changed": True})
@@ -408,7 +411,11 @@ class Connectors:
         row = {"key": f"mcp-{secrets.token_hex(4)}", "name": name, "address": address, "command": command, "secret": lock(secret) if secret else "", "tools": [], "off": [], "always": [], "state": "new", "problem": ""}
         with self.lock:
             self.rows.append(row)
-            self._save()
+            try:
+                self._save()
+            except (OSError, CommandError):                      # a full drive: what was refused is not there either
+                self.rows.remove(row)
+                raise
         self.check(row["key"])
         return {"key": row["key"]}
 

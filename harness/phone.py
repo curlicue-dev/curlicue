@@ -22,7 +22,7 @@ from collections import deque
 
 from harness import connectors, documents, extras, lock, maps, monitor, phone_pin, push, shrink, webm, wire
 from harness.easel import size_of
-from harness.files import CommandError, keep as keep_file, read as read_file
+from harness.files import UNREAD, CommandError, keep as keep_file, read as read_file
 from harness.room import pictures_of
 
 FILE = config.DATA_DIR / "phone.json"
@@ -191,6 +191,7 @@ class Phone:
         self.boot, self.lines, self.thread, self.shown = secrets.token_hex(8), {}, None, None
         self.sent, self.dirty, self.ended = (None, 0), set(), False
         self.until, self.born, self.knocking, self.moved = 0.0, 0.0, {}, {}      # the door: open until, how old its code is, {page: who stands there}, and {(old key, page): what it became}
+        self.unread = False                                      # it is there, and another program had it: then nothing may be written over it
         self.saved = self._read()
 
     # ------------------------------------------------------------ on, off, and who may come
@@ -204,12 +205,16 @@ class Phone:
                 raise ValueError
             phones = [{"key": p["key"], "name": str(p["name"]), "seen": float(p["seen"]), "push": str(p.get("push", "")), **({"pin": phone_pin.read(p["pin"])} if p.get("pin") else {}), **({"face": {"id": str(p["face"]["id"]), "key": str(p["face"]["key"])}} if p.get("face") else {})} for p in found.get("phones", []) if good(p["key"])]
             return {"on": bool(found["on"]), "key": found["key"], "awake": bool(found.get("awake")), "phones": phones[:MOST_PHONES], "sender": str(found.get("sender", ""))}
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+            self.unread = isinstance(error, OSError) and not isinstance(error, FileNotFoundError)
             return {"on": False, "key": "", "awake": False, "phones": [], "sender": ""}
 
     def _keep(self, **new):
-        self.saved = {**self.saved, **new}
-        keep_file(self.file, json.dumps({"locked": connectors.lock(self.saved)}))
+        if self.unread:
+            raise CommandError(UNREAD)
+        now = {**self.saved, **new}
+        keep_file(self.file, json.dumps({"locked": connectors.lock(now)}))
+        self.saved = now                                         # on a full drive it stays as it was
 
     @property
     def state(self):

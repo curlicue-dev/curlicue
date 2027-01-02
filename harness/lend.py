@@ -15,7 +15,7 @@ import threading
 import time
 
 import config
-from harness.files import CommandError, keep as keep_file, read as read_file
+from harness.files import CommandError, keep as keep_file, own, read as read_file
 from harness.models import ModelError, Stopped
 from harness.room import Room
 
@@ -151,7 +151,7 @@ class Lend(Room):
 
     def _keep(self, **new):
         self.file.parent.mkdir(parents=True, exist_ok=True)
-        keep_file(self.file, json.dumps({**self._kept(), **new}))
+        keep_file(self.file, json.dumps({**own(self.file, {}), **new}))
 
     def wake(self):
         """When Curlicue opens: as it was left."""

@@ -132,6 +132,18 @@ class Making(Home):
         with self.assertRaises(CommandError):
             self.room.make("music", "calm piano")
 
+    def test_half_a_file_is_never_shown_as_a_whole_one(self):
+        """The drive is full just when the finished thing is put in its place."""
+        def half(file, place):
+            Path(place).write_bytes(Path(file).read_bytes()[:10])
+            raise OSError(28, "No space left on device")
+        for kind, more in (("music", {"prompt": "calm piano"}), ("solid", {"picture": PNG})):
+            with self.subTest(kind), mock.patch.object(other.shutil, "move", half):
+                self.room.make(kind, **more)
+                view = self.done()
+                self.assertEqual((view["things"], list(self.makers[kind].made.iterdir())), ([], []))
+                self.assertIn("drive is full", view["problem"])
+
     def test_the_processor_helps_out_when_the_chip_has_too_little_memory(self):
         music = self.makers["music"]
         music.chip, music.slow, music.needs_mb = ["--on", "chip"], {"command": ["--on", "processor", "--threads", "{threads}"], "needs_mb": 50}, 8000

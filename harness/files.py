@@ -100,6 +100,28 @@ def kept(file, usual, sound=lambda found: True):
         return usual
 
 
+HELD = "Another program is using this list just now, so nothing was changed. Try again in a moment."
+UNREAD = "Another program was using this list when Curlicue opened, so it could not be read. Close Curlicue and open it again. Nothing is lost."
+
+
+def own(file, usual, sound=lambda found: True):
+    """A list of ours that is about to be changed and saved again. FOUND: one that another program held for a second counted as empty, and the next save put one topic
+    in the place of all. Now a held file is refused, and a damaged one is laid aside."""
+    try:
+        found = read(file)
+        if type(found) is type(usual) and sound(found):
+            return found
+    except FileNotFoundError:
+        return usual
+    except OSError:
+        raise CommandError(HELD) from None
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        pass
+    with contextlib.suppress(OSError):
+        swap(file, file.with_suffix(".damaged"))
+    return usual
+
+
 def keep(file, text):
     """Saves a file of our own all or not at all. FOUND: an end at the wrong moment left half a list of downloads, and it was forgotten."""
     fresh = file.with_name(f"{file.name}.{secrets.token_hex(3)}.new")

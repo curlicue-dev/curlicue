@@ -180,10 +180,17 @@ class OtherRoom(Room):
             self.models.make_other(maker, item, file, Path(folder), stop, hear)
             took = time.monotonic() - begun
             about = {"prompt": item["prompt"], "seed": item["seed"], "seconds": round(took, 1), **{k: item[k] for k in ("lyrics", "level") if item.get(k)}, **({"seconds_long": item["seconds"]} if "seconds" in item else {})}
-            (maker.made / f"{name}.json").write_text(json.dumps(about), "utf-8")
-            if "start" in item:
-                (maker.made / f"{name}.png").write_bytes(item["start"])
-            shutil.move(file, maker.made / f"{name}{maker.ending}")      # last: only then it is shown
+            try:
+                (maker.made / f"{name}.json").write_text(json.dumps(about), "utf-8")
+                if "start" in item:
+                    (maker.made / f"{name}.png").write_bytes(item["start"])
+                shutil.move(file, maker.made / f"{name}.part")
+                (maker.made / f"{name}.part").replace(maker.made / f"{name}{maker.ending}")      # last: only then it is shown
+            except OSError:                                      # a full drive: half a song is not shown as a whole one
+                for end in (".json", ".png", ".part"):
+                    with contextlib.suppress(OSError):
+                        (maker.made / f"{name}{end}").unlink(missing_ok=True)
+                raise
         speeds.note_finishing(what, took)
         self._show(changed=True)
 

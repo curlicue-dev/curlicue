@@ -4,7 +4,7 @@ import json
 import secrets
 import threading
 
-from harness.files import CommandError, keep as keep_file, read as read_file
+from harness.files import CommandError, keep as keep_file, own
 
 NAME, TEXT, MOST = 60, 8000, 100                                # letters of a name and of the instructions, and how many topics there can be
 
@@ -14,11 +14,14 @@ class Topics:
         self.file, self.lock = file, threading.RLock()
 
     def view(self):
+        """For reading. Before a change it is _rows."""
         try:
-            rows = read_file(self.file)
-            return [r for r in rows if isinstance(r, dict) and all(isinstance(r.get(k), str) for k in ("id", "name", "text", "folder")) and isinstance(r.get("chats"), list)]
-        except (OSError, ValueError, TypeError):
+            return self._rows()
+        except CommandError:                                     # another program has it just now
             return []
+
+    def _rows(self):
+        return [r for r in own(self.file, []) if isinstance(r, dict) and all(isinstance(r.get(k), str) for k in ("id", "name", "text", "folder")) and isinstance(r.get("chats"), list)]
 
     def _keep(self, rows):
         rows.sort(key=lambda r: r["name"].casefold())
@@ -34,7 +37,7 @@ class Topics:
         if len(name) > NAME or len(text) > TEXT:
             raise CommandError(f"That is too long. A name has up to {NAME} letters, the instructions up to {TEXT:,}.")
         with self.lock:
-            rows = self.view()
+            rows = self._rows()
             if any(r["name"].casefold() == name.casefold() and r["id"] != which for r in rows):
                 raise CommandError(f"There is a topic called {name} already.")
             old = next((r for r in rows if r["id"] == which), None)
@@ -52,12 +55,12 @@ class Topics:
     def drop(self, which):
         """The topic goes, its chats stay."""
         with self.lock:
-            self._keep([r for r in self.view() if r["id"] != which])
+            self._keep([r for r in self._rows() if r["id"] != which])
 
     def put(self, chats, which):
         """These chats belong to this topic from now on, or to none with ""."""
         with self.lock:
-            rows = self.view()
+            rows = self._rows()
             if which and not any(r["id"] == which for r in rows):
                 raise CommandError("That topic is gone.")
             for r in rows:
