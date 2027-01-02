@@ -529,6 +529,35 @@ STICKS_OUT = r"""(() => { const out = [], name = (e) => e.id ? '#' + e.id : type
       const b = box.getBoundingClientRect(), by = Math.round(Math.max(r.right - b.right, b.left - r.left)); if (by >= 16) out.push(`“${(e.innerText || e.getAttribute('aria-label') || e.placeholder || name(e)).trim().slice(0, 40)}” sticks out of its box (${name(box)}) by ${by} pixels`); break;
     } }
   return out; })()"""
+# FOUND on the same board: the column had no visible edge, so nothing stuck out of anything, and the button lay on the title of the next column all the same
+OVER_WORDS = r"""(() => { const out = [], words = (e) => (e.innerText || e.getAttribute('aria-label') || e.placeholder || (e.id ? '#' + e.id : e.localName)).trim().slice(0, 40);
+  const lifted = (e) => { for (let n = e; n && n !== document.body; n = n.parentElement) { const s = getComputedStyle(n); if (/absolute|fixed|sticky/.test(s.position) || s.transform !== 'none' || n.localName === 'dialog') return true; } return false; };
+  const sx = scrollX, sy = scrollY, texts = [], walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (texts.length < 400 && walk.nextNode()) { const t = walk.currentNode, p = t.parentElement; if (t.data.trim() && !p.closest('script, style, noscript, svg, label') && p.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !lifted(p)) texts.push(t); }
+  for (const e of [...document.querySelectorAll('button, a[href], input, select, textarea')].slice(0, 80)) {
+    if (out.length > 1) break; if (e.type === 'hidden' || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || lifted(e)) continue;
+    e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); const r = e.getBoundingClientRect();
+    for (const t of texts) { if (e.contains(t) || t.parentElement.contains(e)) continue; const range = document.createRange(); range.selectNodeContents(t);
+      const on = [...range.getClientRects()].find((b) => { const x = Math.min(r.right, b.right) - Math.max(r.left, b.left), y = Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top); if (x < 6 || y < 6) return false;
+        const hit = document.elementFromPoint(Math.max(r.left, b.left) + x / 2, Math.max(r.top, b.top) + y / 2); return hit && (e.contains(hit) || hit === t.parentElement); });
+      if (on) { out.push(`“${words(e)}” and the words “${t.data.trim().slice(0, 40)}” lie on top of each other`); break; } } }
+  scrollTo({ left: sx, top: sy, behavior: 'instant' }); return out; })()"""
+
+
+def without_value(space, page):
+    """Names such as --panel that the styles of this page use and nobody defines. FOUND: a board took its colours from names that were in no file, so its columns had neither background nor edge."""
+    used, known, own = {}, set(), space.resolve(page)
+    code = own.read_text("utf-8", errors="replace")
+    for file in space.walk():
+        if file.suffix.lower() not in (".css", ".html", ".htm", ".js") or file.stat().st_size > 1_000_000 or space.name(file).startswith("tests/"):
+            continue
+        text = re.sub(r"/\*.*?\*/", "", file.read_text("utf-8", errors="replace"), flags=re.S)
+        known |= set(re.findall(r"(--[\w-]+)[\"'`]?\s*[:,\]]", text)) | set(re.findall(r"@property\s+(--[\w-]+)", text))
+        for name in re.findall(r"var\(\s*(--[\w-]+)\s*\)", text) if file == own or file.suffix.lower() == ".css" and file.name in code else []:      # one with a second value after a comma is fine without
+            used.setdefault(name, space.name(file))
+    return [f"{name} (used in {file})" for name, file in used.items() if name not in known][:6]
+
+
 # FOUND twice in real jobs: every touchend on a card counted as a drop and drew the board anew, so a tap on one card's bin deleted the next card. Tests and reviews never asked.
 # A finger comes down on each kind of button and is lifted again. No click is sent: the only question is whether the button is still there when the click would come
 TAPPED = r"""(() => { const out = [], done = new Set(), words = (e) => (e.innerText || e.getAttribute('aria-label') || e.title || (e.id ? '#' + e.id : e.className ? '.' + String(e.className).trim().split(/\s+/)[0] : e.localName)).trim().slice(0, 40);
@@ -622,8 +651,10 @@ def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screen
         result.info = tab.evaluate(DESCRIBE) or {}
         result.boxes = (tab.evaluate(BOXES) or "")[:4000]
         result.unclear = [str(line)[:500] for line in tab.evaluate(UNCLEAR) or []][:4] + [c for c in result.console if c.startswith("Bounce: ")][:1]      # the kit itself noticed it
+        nowhere = without_value(workspace, path)
+        lost = [f"These names are used for colours or sizes, and no file gives them a value, so the browser leaves those rules out: {', '.join(nowhere)}. Use names that exist, or define them in :root."] if nowhere else []
         covered = [] if game else [str(line)[:300] for line in tab.evaluate(COVERED) or []]
-        result.unclear = [f"{line}. {MEND_COVERED}" for line in covered] + ([] if game else [f"{line}. {MEND_STICKS_OUT}" for line in tab.evaluate(STICKS_OUT) or []]) + (blank if keys else []) + [str(line)[:300] for line in tab.evaluate(UNSEEN) or []] + result.unclear
+        result.unclear = [f"{line}. {MEND_COVERED}" for line in covered] + ([] if game else [f"{line}. {MEND_STICKS_OUT}" for line in (tab.evaluate(STICKS_OUT) or []) + ([] if covered else tab.evaluate(OVER_WORDS) or [])] + lost) + (blank if keys else []) + [str(line)[:300] for line in tab.evaluate(UNSEEN) or []] + result.unclear
         result.text = " ".join((tab.evaluate("document.body ? document.body.innerText : ''") or "").split())
         tab.pump()
         if explore and not game and not result.errors:
@@ -632,8 +663,8 @@ def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screen
             if over := tab.evaluate(ON_A_PHONE):
                 result.unclear.append(f"On a phone (390 pixels wide) the page is wider than the screen, so people have to push it sideways. These stick out on the right: {over}. Let them wrap or shrink, for example with flex-wrap: wrap, "
                                       "max-width: 100% or grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)), and put a wide table into a box with overflow-x: auto.")
-            if outside := tab.evaluate(STICKS_OUT) or []:
-                if not any("sticks out of its box" in line for line in result.unclear):
+            if outside := (tab.evaluate(STICKS_OUT) or []) + (tab.evaluate(OVER_WORDS) or []):
+                if not any("sticks out of its box" in line or "lie on top of each other" in line for line in result.unclear):
                     result.unclear.append(f"On a phone (390 pixels wide): {'; '.join(outside)[:400]}. {MEND_STICKS_OUT}")
             if small := [] if covered else tab.evaluate(COVERED) or []:
                 result.unclear.append(f"On a phone (390 pixels wide): {'; '.join(small)[:500]}. {MEND_COVERED}")

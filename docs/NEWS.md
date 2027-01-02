@@ -9,6 +9,7 @@ Pages for fingers, and small web servers.
 ### Better
 
 - **A tap that never arrives is found.** Twice, a tap on one card's bin deleted the next card, and the Agent called it finished. Now every page is tried with a finger, without asking a model.
+- **Two more faults of a page are measured:** a button that lies on other words, and colours that are used but defined nowhere.
 - **Servers that the Agent makes are tested with real requests.** One passed all its tests and answered nobody, until a review noticed.
 - **Their page is a file of its own,** so the Agent can look at it, and what people enter is still there after a restart.
 

@@ -416,6 +416,24 @@ test('far', async () => { await reopen(); touch('#Milk', '#far'); assertEqual(do
             rows = run_page_tests(self.space, {"t.js": code}).tests
             self.assertEqual([r["ok"] for r in rows], right, rows)
 
+    def test_a_button_on_the_words_of_a_neighbour(self):
+        """FOUND on the desktop: "Delete column" lay on the title of the next column. That one had no visible edge, as its colour was defined nowhere."""
+        page = """<!DOCTYPE html><style>#board { display: flex; gap: 20px; overflow-x: auto } .col { flex: none; width: 300px; min-width: 0; background: var(--panel) } .row { display: flex; gap: 8px } .row * { flex: none } h2 { margin: 0; font-size: 20px } WRAP</style>
+          <div id="board"><div class="col"><div class="row"><h2 style="width: 220px">Todo</h2><button>Rename</button><button style="width: 120px">Delete column</button></div></div><div class="col"><div class="row"><h2>Doing now</h2></div></div></div>"""
+        for wrap, found in (("", True), (".row { flex-wrap: wrap } :root { --panel: #eee }", False)):
+            self.space.write("index.html", page.replace("WRAP", wrap))
+            said = " ".join(open_page(self.space, wait=0.2, explore=True).unclear)
+            self.assertEqual("“Delete column” and the words “Doing now” lie on top of each other" in said, found, said)
+            self.assertEqual("--panel (used in index.html)" in said, found, said)
+
+    def test_names_of_colours_without_a_value(self):
+        from harness.pages import without_value
+        self.space.write("a.css", ":root { --one: red; } p { color: var(--one); background: var(--two); border-color: var(--three, blue); width: var(--four); height: var(--five) } /* var(--six) */")
+        self.space.write("a.js", "document.body.style.setProperty('--four', '9px'); const s = { '--five': 1 };")
+        self.space.write("other.css", "p { color: var(--seven) }")
+        self.space.write("index.html", '<!DOCTYPE html><link rel="stylesheet" href="a.css"><p style="color: var(--eight)">x</p>')
+        self.assertEqual(sorted(without_value(self.space, "index.html")), ["--eight (used in index.html)", "--two (used in a.css)"], "a file that the page does not load does not matter")
+
     def test_a_tap_that_never_arrives_is_measured(self):
         """FOUND twice on the desktop: the end of a tap drew the board anew, and the click hit the next card. Here no test and no model is asked."""
         page = """<!DOCTYPE html><div id="list"></div><script>const list = document.getElementById('list');
