@@ -150,7 +150,8 @@ class Waiting(Pen, unittest.TestCase):
         self.assertEqual(json.loads(self.js(look)), [True] * 5)
 
     def test_nothing_pops_in_when_a_section_opens(self):
-        """What a section showed last time, or what was fetched after the start, stands there at once. MEASURED before: 20 to 48 things came late, and the box to type in jumped 323 dots."""
+        """What a section showed last time, or what was fetched after the start, stands there at once. MEASURED before: 20 to 48 things came late, and the box to type in jumped 323 dots.
+        Digits do not count: the free space on the drive stands there, and it changes while other tests write."""
         from harness.server import Handler
         usual = Handler._answer
 
@@ -163,7 +164,7 @@ class Waiting(Pen, unittest.TestCase):
                 if name == "Toys":                               # it moves all the time
                     continue
                 said = json.loads(self.js(f"(async () => {{ {self.GO} const away = {json.dumps('Toys' if name != 'Chat' else 'Image')}; press(away); await later(500); for (const n of {json.dumps(before)}) {{ press(n); await later(700); }} press({json.dumps(name)});" + """
-                  const see = () => new Map([...document.querySelectorAll('#main :is(button, input, textarea, h1, h2, h3, p)')].filter((e) => e.getBoundingClientRect().width && !e.closest('.checking, .line.warn')).map((e, i) => [e.tagName + ' ' + (e.innerText || e.placeholder || e.title || '').trim().slice(0, 40), Math.round(e.getBoundingClientRect().top)]));
+                  const see = () => new Map([...document.querySelectorAll('#main :is(button, input, textarea, h1, h2, h3, p)')].filter((e) => e.getBoundingClientRect().width && !e.closest('.checking, .line.warn')).map((e, i) => [e.tagName + ' ' + (e.innerText || e.placeholder || e.title || '').trim().slice(0, 40).replace(/[0-9]+/g, '0'), Math.round(e.getBoundingClientRect().top)]));
                   await frames(3); const first = see(); await later(1100); const end = see();
                   return JSON.stringify({ seen: end.size, came: [...end.keys()].filter((k) => !first.has(k) && k !== 'P Nothing found.'), moved: [...end].filter(([k, y]) => first.has(k) && Math.abs(first.get(k) - y) > 2).map(([k, y]) => k + ' ' + (y - first.get(k))) }); })()""", 30))
                 self.assertGreater(said["seen"], 2, name)
