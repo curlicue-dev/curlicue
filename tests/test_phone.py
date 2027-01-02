@@ -1041,6 +1041,26 @@ def small_pdf(*pages):
 
 @unittest.skipUnless(config.EDGE.exists(), "needs Edge")
 class ThePage(Base):
+    def test_a_wide_table_keeps_its_words_whole(self):
+        """FOUND on a small screen: twelve columns were squeezed until one letter stood in each line."""
+        table = "| " + " | ".join(f"Column number {n}" for n in range(12)) + " |\n" + "|---" * 12 + "|\n" + "| " + " | ".join("a value with words" for _ in range(12)) + " |"
+        self.talk.add("Wide", [("you", "All of them"), ("model", table)])
+        link, site = self.ready(), type("Site", (), {"origin": self.server})
+        browser = _Browser(self.server, (390, 780))
+        self.addCleanup(browser.close)
+        tab = _Tab(browser, PageResult(), site)
+        tab.call("Emulation.setDeviceMetricsOverride", width=320, height=568, deviceScaleFactor=2, mobile=True)
+        tab.open(link)
+        for what in ("[...document.querySelectorAll('.talks button')].find((b) => b.textContent.includes('Wide'))?.click()", "0"):
+            end = time.monotonic() + 15
+            while time.monotonic() < end and not tab.evaluate("document.querySelectorAll('.prose th').length === 12" if what == "0" else "[...document.querySelectorAll('.talks button')].some((b) => b.textContent.includes('Wide'))", 20):
+                tab.pump(0.1)
+            tab.evaluate(what, 20)
+        narrow, sideways, page = json.loads(tab.evaluate("""JSON.stringify([Math.min(...[...document.querySelectorAll('.prose th')].map((c) => c.clientWidth)),
+          document.querySelector('.prose table').scrollWidth > document.querySelector('.prose table').clientWidth, document.documentElement.scrollWidth <= innerWidth])""", 20))
+        self.assertGreater(narrow, 70)
+        self.assertEqual((sideways, page), (True, True))
+
     def test_a_pdf_is_read_on_the_phone(self):
         link, result = self.ready(), PageResult()
 

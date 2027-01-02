@@ -66,10 +66,12 @@ export function ago(time) {
 export const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** A short message. With undo it gets a button that takes back what was just done. label: another word for the button. */
+/** A note that goes by itself. What comes back takes it away at once. */
 export function toast(text, undo, label = "Undo") {
   const node = h("div", { class: "toast" }, text, undo && h("button", { class: "small", onclick: () => { leave(node); undo(); } }, label));
   document.getElementById("toasts").append(node);
   setTimeout(() => leave(node), undo ? 10000 : 5200);
+  return () => node.isConnected && leave(node);
 }
 
 export function diffView(text) {

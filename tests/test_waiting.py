@@ -105,6 +105,20 @@ class Waiting(Pen, unittest.TestCase):
                   return JSON.stringify(wrong); })()"""))
                 self.assertEqual(wrong, [], (name, wide, high))
 
+    def test_a_wide_table_keeps_its_words_whole(self):
+        """FOUND in a small window: "Colu mn num ber". A wide table is moved sideways, and the page is not."""
+        table = "| " + " | ".join(f"Column number {n}" for n in range(12)) + " |\n" + "|---" * 12 + "|\n" + "| " + " | ".join("a value with words" for _ in range(12)) + " |"
+        self.centre.talk._save({"id": "f" * 16, "title": "Wide", "created": 1, "updated": 1.9e9, "entries": [{"who": "you", "text": "All"}, {"who": "model", "model": "M", "text": table}]})
+        self.advanced()
+        self.tab.call("Emulation.setDeviceMetricsOverride", width=700, height=560, deviceScaleFactor=1, mobile=False)
+        self.js("location.hash = '#/talk'; [...document.querySelectorAll('#nav .talk .name')].find((b) => b.textContent.includes('Wide')).click()")
+        until = time.monotonic() + 15
+        while time.monotonic() < until and not self.js("document.querySelectorAll('.prose th').length === 12"):
+            self.tab.pump(0.1)
+        said = json.loads(self.js("""(() => { const word = document.createRange(), cell = document.querySelector('.prose th').firstChild; word.setStart(cell, 0); word.setEnd(cell, 6);
+          const box = document.querySelector('.prose .table'); return JSON.stringify([word.getClientRects().length, box.scrollWidth > box.clientWidth, document.documentElement.scrollWidth <= innerWidth]); })()"""))
+        self.assertEqual(said, [1, True, True])
+
     def test_an_open_menu_stays_inside_the_window(self):
         self.advanced()
         look = """(async () => { await new Promise(requestAnimationFrame); await new Promise((r) => setTimeout(r, 250)); const r = document.querySelector('.tools-menu .menu-list').getBoundingClientRect();
@@ -1089,6 +1103,23 @@ class Waiting(Pen, unittest.TestCase):
         self.tab.pump(0.6)
         self.assertEqual(self.js("document.querySelector('.link[aria-current=page]').textContent"), "Image")
         self.assertTrue(self.js("document.querySelector('.running').hidden"))
+
+    def test_the_note_goes_when_its_section_is_opened_by_hand(self):
+        """FOUND: "needs you" lay over the buttons of the very job that was open by then."""
+        c, go = self.centre, "[...document.querySelectorAll('.link')].find((l) => l.textContent === '%s').click()"
+        self.js(go % "Toys")
+        c.easel.working, c.easel.status, c.easel.how, c.easel.now = True, "Drawing", "stopped", {"prompt": "A lighthouse", "count": 1, "number": 1}
+        c.easel._show(changed=True)
+        self.tab.pump(1.6)
+        c.easel.working, c.easel.how = False, "ready"
+        c.easel._show(changed=True)
+        self.tab.pump(1.6)
+        self.js(go % "Chat")
+        self.tab.pump(0.8)
+        self.assertEqual(self.js("[...document.querySelectorAll('#toasts .toast')].filter((t) => t.textContent.includes('A lighthouse: ready')).length"), 1)   # another section: it stays
+        self.js(go % "Image")
+        self.tab.pump(1.2)
+        self.assertEqual(self.js("[...document.querySelectorAll('#toasts .toast')].filter((t) => t.textContent.includes('A lighthouse: ready')).length"), 0)
 
     def test_only_work_that_came_to_an_end_is_told(self):
         c, look = self.centre, self.centre.running.view

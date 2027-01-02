@@ -162,7 +162,7 @@ async function smaller(one) {
   }
 }
 const add = h("button", { class: "plain round", "aria-label": "Add a picture", onclick: () => file.click() }), strip = h("div", { class: "strip" });
-const think = h("button", { class: "plain think", onclick: () => { thinking = !thinking; keep("think", thinking ? "1" : "0"); buttons(); } }, icon("brain"), h("span", {}, "Think")), go = h("button", { class: "main round" });
+const think = h("button", { class: "plain think", "aria-label": "Think", onclick: () => { thinking = !thinking; keep("think", thinking ? "1" : "0"); buttons(); } }, icon("brain"), h("span", {}, "Think")), go = h("button", { class: "main round" });
 const kit = toolbox({ say: (text) => deliver(text), put: (text) => { input.value = [input.value.trim(), text].filter(Boolean).join("\n\n"); grow(); buttons(); input.focus(); }, chat: () => state.chat || { entries: [] }, changed: () => buttons() });
 const box = h("div", { class: "box" }, strip, input, file, h("div", { class: "row" }, add, kit.button, h("div", { class: "grow" }, choice), think, go)); foot.append(box);
 app.append(head, main, foot);

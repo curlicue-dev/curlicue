@@ -137,7 +137,7 @@ button.new { justify-content: flex-start; padding: 8px 11px; background: var(--p
 
 @media (max-width: 1240px) { .studio { grid-template-columns: minmax(270px, 320px) minmax(0, 1fr); } }
 @media (max-width: 1080px) { #top .title { max-width: 26vw; } #nav { width: 220px; } }
-@media (max-width: 860px) { .studio { grid-template-columns: minmax(0, 1fr); } #top .pill { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 860px) { .studio { grid-template-columns: minmax(0, 1fr); } #top .pill { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   #nav { width: 60px; } #nav :is(.running-list, .running .slot-title) { display: none; } #nav .running::after { content: attr(data-count); justify-self: center; font: 600 12px/22px var(--sans); min-width: 22px; text-align: center; border-radius: 11px; background: var(--accent); color: var(--panel); margin-top: 8px; } #nav :is(.brand span, .link span, .slot > *, .nav-about, .fold) { display: none; } .nav-top { justify-content: center; padding: 0; } .link { justify-content: center; padding: 10px 0; } .nav-tools { flex-direction: column; align-items: center; } }
 button.update { color: var(--accent-strong); border-color: var(--accent); background: var(--accent-soft); }
 /* The Computer side: what it did, one line for each step */

@@ -2,6 +2,14 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.19
+
+### Fixed
+
+- **Wide tables stay readable.** In a small window their words were broken into pieces, and on a phone one letter stood in each line. Now the words stay whole, and the table can be moved sideways.
+- **Narrow windows and phones.** The buttons under the text box stay in one line, the state of a job is shortened properly, and on a narrow phone the name of the model has room.
+- **The note "needs you" goes away** when you open that section yourself. It lay over the buttons for ten seconds.
+
 ## 1.53.18
 
 ### Fixed

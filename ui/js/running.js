@@ -67,11 +67,15 @@ function draw(found) {
   tell("running");
 }
 
+let notes = [];                          // FOUND: "needs you" lay over the buttons of the very job that was open by then
+addEventListener("click", () => setTimeout(() => { const now = here(); notes.filter((n) => n.to === now).forEach((n) => n.away()); notes = notes.filter((n) => n.to !== now); }, 60));
+
 function told({ over, count: now }) {
   if (count >= 0) {
     for (const o of over.filter((x) => x.n > count && x.to !== here())) {
       if (Boolean(o.private) !== state.private && o.private) continue;       // nothing about a private chat outside of it
-      toast(`${o.title}: ${{ ready: "ready", failed: "did not work", asks: "needs you" }[o.how]}`, () => visit(o), "Show");
+      const away = toast(`${o.title}: ${{ ready: "ready", failed: "did not work", asks: "needs you" }[o.how]}`, () => visit(o), "Show");
+      notes.push({ to: o.to, away });
     }
   }
   count = now;
