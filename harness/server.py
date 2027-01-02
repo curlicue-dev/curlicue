@@ -1191,6 +1191,14 @@ class Handler(LocalHandler):
     def post_sync_code(self, _):
         return {"code": self.server.sync.code()}
 
+    def post_sync_recovery(self, _):
+        return {"recovery": self.server.sync.recovery()}
+
+    def post_sync_email(self, d):
+        """An address, the code that came there, or neither: then the link goes."""
+        self.server.sync.email({k: str(d[k])[:300] for k in ("email", "code") if d.get(k)} or None)
+        return self.server.sync.view()
+
     def post_sync_room(self, d):
         return self.server.sync.make_room(bool(d.get("sure")))
 

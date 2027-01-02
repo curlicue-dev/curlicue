@@ -10,6 +10,7 @@ import struct
 import urllib.error
 import urllib.request
 import zlib
+from pathlib import Path
 
 import config
 from harness import lock, trust
@@ -20,7 +21,7 @@ PATTERNS = ("chats/*.json", "devices/*.json", "memory.txt", "instructions.txt", 
 ONE, ONCE = 1_890_000, 6_000_000           # bytes: one thing at most, and one message
 LONGEST = 60 * 2**20                       # of one chat, unpacked
 SIGNS = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"  # no letters that look like others
-CODE = 12
+CODE, RECOVERY = 12, 55                     # letters of a code for another computer, and of one to print out
 FULL = "Your sync is full, so new messages stay on this PC for now. Open Settings, Sync, and press Make room."
 
 
@@ -119,7 +120,7 @@ class Vault:
         if code != 200:
             raise CommandError("The server does not know this computer. Set up sync once more.")
         said = json.loads(answer)
-        self.rev, self.sizes = said["rev"], {"used": said["used"], "full": said["full"]}
+        self.rev, self.sizes = said["rev"], {"used": said["used"], "full": said["full"], "email": said.get("email")}      # None: the server links none
         there = {name: rev for name, rev, _ in said["things"]}
         try:
             old = json.loads(self.file.read_text("utf-8"))        # {sign: [rev, name, digest]}
@@ -202,7 +203,7 @@ class Vault:
             if code != 200:
                 raise CommandError("The server did not take it. Try again later.")
             said = json.loads(answer)
-            self.rev, self.sizes = said["rev"], {"used": said["used"], "full": said["full"]}
+            self.rev, self.sizes = said["rev"], {**self.sizes, "used": said["used"], "full": said["full"]}
             for sign in drop:
                 self.seen.pop(sign, None)
             for name in part:
@@ -217,6 +218,13 @@ class Vault:
         code, _ = _ask("DELETE", self.path, pass_=self.word)
         if code not in (200, 404, 410):
             raise CommandError("The server did not delete it. Try again later.")
+
+    def email(self, said=None):
+        """Links this place to an address for mail. {"email": …} sends a code there, {"code": …} shows that it arrived, None takes the link away."""
+        code, _ = _ask("POST" if said else "DELETE", f"{self.path}/email", json.dumps(said).encode() if said else None, self.word)
+        if code != 200:
+            raise CommandError({400: "That does not look like an email address.", 403: "That is not the code. Look at the mail once more.", 410: "That code is over. Ask for a new one.",
+                                423: "Too many codes for today. Try again tomorrow.", 424: "The mail could not be sent. Try again later."}.get(code, "That did not work. Try again later."))
 
 
 # ---------------------------------------------------------------- a second computer
@@ -240,9 +248,40 @@ def offer(address):
     return "-".join(code[i:i + 4] for i in range(0, CODE, 4))
 
 
+def recovery(address):
+    """The key as letters to print out, for when all computers are lost. It is made here and goes nowhere."""
+    key = lock.from_letters(address.removeprefix(MARK))
+    number, out = int.from_bytes(key + _check(key)), ""
+    for _ in range(RECOVERY):
+        number, rest = divmod(number, len(SIGNS))
+        out = SIGNS[rest] + out
+    return "-".join(out[i:i + 5] for i in range(0, RECOVERY, 5))
+
+
+def _check(key):
+    return hashlib.sha256(b"curlicue recovery" + key).digest()[:2]
+
+
+def _recovered(code):
+    number = 0
+    for c in code:
+        number = number * len(SIGNS) + SIGNS.index(c)
+    whole = number.to_bytes(35)                                   # 55 letters can hold a little more than 34 bytes
+    key = whole[1:33]
+    if whole[0] or whole[33:] != _check(key):
+        raise CommandError("There is a mistake in this recovery code. Compare it letter by letter.")
+    place = Vault(MARK + lock.letters(key), Path())           # only to ask, nothing is written
+    answer, _ = _ask("GET", place.path, pass_=place.word)
+    if answer != 200:
+        raise CommandError("The code is right, but the server has nothing under it any more.")
+    return MARK + lock.letters(key)
+
+
 def accept(code):
-    """The address that another computer offers."""
+    """The address that another computer offers, or the one in a recovery code."""
     code = "".join(c for c in str(code).upper() if c.isalnum())
+    if len(code) == RECOVERY and not set(code) - set(SIGNS):
+        return _recovered(code)
     if len(code) != CODE or set(code) - set(SIGNS):
         raise CommandError("A code has 12 letters and numbers, such as K7QM-9XRT-2HPW.")
     where, key = _from_code(code)

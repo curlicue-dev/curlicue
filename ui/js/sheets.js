@@ -192,6 +192,30 @@ function makeRoom() {
   box.append(h("button", { onclick: (e) => ask(e, false) }, "Make room")); return box;
 }
 
+/** An address for mail, without an account: a code goes there and is typed in here. Shown only when the server offers it. */
+function linkPart(s) {
+  if (typeof s.email !== "boolean") return null;
+  const box = h("div", { class: "sync-link" }), ask = async (button, body) => { button.disabled = true; const now = await post("sync-email", body); button.disabled = false; if (now) state.sync = now; return now; };
+  const field = (name, more) => h("input", { type: "text", "aria-label": name, placeholder: name, autocomplete: "off", spellcheck: "false", ...more });
+  const row = (input, label, run) => { const b = h("button", { onclick: () => input.value.trim() ? run(b) : input.focus() }, label); input.onkeydown = (e) => { if (e.key === "Enter" && !b.disabled) b.click(); }; return h("div", { class: "row" }, input, b); };
+  const begin = () => {
+    const address = field("Your email", { inputmode: "email" });
+    box.replaceChildren(h("p", {}, h("b", {}, "Link your email"), " (optional)"), h("p", { class: "muted small" }, "No account and no password. You get a code by email and type it in here. We keep no readable copy of the address."),
+      row(address, "Send the code", async (b) => { if (await ask(b, { email: address.value })) typeCode(address.value.trim()); }));
+  };
+  const typeCode = (address) => {
+    const code = field("Six digits", { inputmode: "numeric", maxlength: 9 });
+    box.replaceChildren(h("p", { class: "break" }, `A code is on its way to ${address}. It is good for ten minutes.`), row(code, "Link", async (b) => { if (await ask(b, { code: code.value })) { toast("Your email is linked."); done(); } }), h("div", { class: "row" }, h("button", { class: "quiet", onclick: begin }, "Another address")));
+    code.focus();
+  };
+  const done = () => box.replaceChildren(h("div", { class: "row" }, h("p", { class: "grow" }, "Your email is linked."), h("button", { onclick: async (e) => { if (await ask(e.currentTarget, {})) begin(); } }, "Remove the link")));
+  const paper = h("div", { class: "sync-paper" }), show = h("button", { onclick: async () => { const got = await post("sync-recovery"); if (!got) return;
+    paper.replaceChildren(h("p", { class: "mono break" }, got.recovery), h("p", { class: "muted small" }, "Write it down or print it, and keep it away from your PCs. If you lose them all, type it under Sync on a new one, and your chats are back. Whoever has it can read them. We do not have it, and cannot send it to you."),
+      h("div", { class: "row" }, h("button", { onclick: async () => { await navigator.clipboard.writeText(got.recovery); toast("Copied."); } }, icon("copy"), "Copy"), h("button", { onclick: () => paper.replaceChildren(show) }, "Hide"))); } }, "Show my recovery code");
+  paper.append(show); s.email ? done() : begin();
+  return [box, paper];
+}
+
 /** Sync goes over the server of Curlicue, locked, or through a private repository of the user's own. */
 export function syncSheet(code = "") {
   const s = state.sync || {}, on = Boolean(s.address), words = h("div", { class: "muted small" }), text = (placeholder, name) => h("input", { type: "text", placeholder, "aria-label": name, autocomplete: "off", spellcheck: "false" });
@@ -210,6 +234,7 @@ export function syncSheet(code = "") {
     h("label", { class: "row sync-pictures" }, pictures, h("span", { class: "grow" }, "Pictures too")), straight,
     s.long?.length ? h("p", { class: "muted small" }, `Too long for sync, so ${s.long.length === 1 ? "it stays" : "they stay"} on this PC: ${s.long.slice(0, 3).join(", ")}${s.long.length > 3 ? ` and ${s.long.length - 3} more` : ""}.`) : null,
     s.crowded || s.used > s.full * 0.85 ? makeRoom() : null,
+    ...(linkPart(s) || []),
     s.full ? h("p", { class: "faint small" }, `This computer is called ${s.name}.`) : null,
     h("div", { class: "row wrap" }, stop, sure("Delete it from the server", "Press again: the server's copy goes, your PCs keep theirs", act("sync-delete", null, () => toast("The server has nothing of yours any more.")))),
   ], false, room);

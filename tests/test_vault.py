@@ -50,12 +50,14 @@ class House(http.server.BaseHTTPRequestHandler):
             if what != ["put"]:
                 return self.answer(404)
             known = house.vaults[key] = {"pass": word, "rev": 0, "things": {}}
+        if what == ["email"]:
+            return self.mail(house, known, body)
         things, size = known["things"], lambda t: sum(len(d) for _, d in t.values())
         if self.command == "DELETE":
             known.update(closed=True, things={})
             return self.answer(200, b"{}")
         if self.command == "GET":
-            return self.answer(200, json.dumps({"rev": known["rev"], "used": size(things), "full": house.full, "things": [[n, r, len(d)] for n, (r, d) in things.items()]}).encode())
+            return self.answer(200, json.dumps({"rev": known["rev"], "used": size(things), "full": house.full, **({"email": "email" in known} if house.codes else {}), "things": [[n, r, len(d)] for n, (r, d) in things.items()]}).encode())
         if what == ["get"]:
             out = b""
             for n in json.loads(body):
@@ -77,6 +79,28 @@ class House(http.server.BaseHTTPRequestHandler):
         known.update(things=new, rev=rev)
         self.answer(200, json.dumps({"rev": rev, "used": size(new), "full": house.full}).encode())
 
+    def mail(self, house, known, body):
+        if not house.codes:
+            return self.answer(404)
+        if self.command == "DELETE":
+            known.pop("email", None)
+            return self.answer(200, b"{}")
+        said = json.loads(body)
+        if "email" in said:
+            if "@" not in said["email"]:
+                return self.answer(400)
+            if house.trouble:
+                return self.answer(house.trouble)
+            known["code"], known["tries"] = ("123456", said["email"]), 0
+            return self.answer(200, b"{}")
+        if "code" not in known or known["tries"] >= 5:
+            return self.answer(410)
+        known["tries"] += 1
+        if said["code"] != known["code"][0]:
+            return self.answer(403)
+        known["email"] = known.pop("code")[1]
+        self.answer(200, b"{}")
+
     do_GET = do_DELETE = do_POST
 
     def log_message(self, *a):
@@ -91,7 +115,7 @@ class Base(unittest.TestCase):
             self.server = REAL
         else:
             self.house = http.server.ThreadingHTTPServer(("127.0.0.1", 0), House)
-            self.house.asked, self.house.vaults, self.house.pairs, self.house.full, self.house.once, self.house.down, self.house.race = [], {}, {}, 10 * 2**20, 8_000_000, False, False
+            self.house.trouble, self.house.codes, self.house.asked, self.house.vaults, self.house.pairs, self.house.full, self.house.once, self.house.down, self.house.race = 0, False, [], {}, {}, 10 * 2**20, 8_000_000, False, False
             threading.Thread(target=self.house.serve_forever, args=(0.05,), daemon=True).start()
             self.addCleanup(self.house.server_close)
             self.addCleanup(self.house.shutdown)
@@ -243,6 +267,54 @@ class OnTheServer(Base):
 
 
 @unittest.skipIf(REAL, "looks into the stand-in")
+class LostAndLinked(Base):
+    def test_the_recovery_code_brings_everything_back(self):
+        code = vault.recovery(self.cloud)
+        self.assertRegex(code, r"^([2-9A-HJKMNP-Z]{5}-){10}[2-9A-HJKMNP-Z]{5}$")
+        with self.assertRaisesRegex(CommandError, "nothing under it"):          # before anything was sent
+            vault.accept(code)
+        self.a.chat("a", "Hello", "Hi")
+        self.a.go()
+        self.assertEqual(vault.accept(code.lower().replace("-", " ")), self.cloud)
+        for at in (0, 7, len(code) - 1):                         # one letter wrong, anywhere
+            wrong = code[:at] + ("3" if code[at] == "2" else "2") + code[at + 1:]
+            with self.assertRaisesRegex(CommandError, "mistake"):
+                vault.accept(wrong)
+
+    def test_every_key_survives_the_paper(self):
+        from harness import lock
+        for key in (bytes(32), b"\xff" * 32, bytes(31) + b"\x01"):
+            with mock.patch.object(vault, "_ask", lambda *a, **k: (200, b"")):
+                self.assertEqual(vault.accept(vault.recovery(vault.MARK + lock.letters(key))), vault.MARK + lock.letters(key))
+
+    @unittest.skipIf(REAL, "the real one sends real codes")
+    def test_an_address_is_linked_with_a_code(self):
+        self.a.chat("a", "Hello", "Hi")
+        self.a.go()
+        self.assertIsNone(self.a.sync.view().get("email"))       # the server offers it not yet
+        with self.assertRaises(CommandError):
+            self.a.sync.email({"email": "me@example.org"})
+        self.house.codes = True
+        self.a.go()
+        self.assertIs(self.a.sync.view()["email"], False)
+        with self.assertRaisesRegex(CommandError, "does not look like"):
+            self.a.sync.email({"email": "me"})
+        for self.house.trouble, words in ((423, "Too many codes"), (424, "could not be sent"), (503, "no connection")):
+            with self.assertRaisesRegex(CommandError, words):
+                self.a.sync.email({"email": "me@example.org"})
+        self.house.trouble = 0
+        self.a.sync.email({"email": "me@example.org"})
+        self.assertIs(self.a.sync.view()["email"], False)        # a code on its way is no link
+        with self.assertRaisesRegex(CommandError, "not the code"):
+            self.a.sync.email({"code": "000000"})
+        self.a.sync.email({"code": "123456"})
+        self.assertIs(self.a.sync.view()["email"], True)
+        self.b.go()
+        self.assertIs(self.b.sync.view()["email"], True)         # the other PC of the same person knows it too
+        self.a.sync.email()
+        self.assertIs(self.a.sync.view()["email"], False)
+
+
 class WhatTheServerSees(Base):
     def test_nothing_that_can_be_read(self):
         self.a.chat("a", "My secret plan", title="Secret title")

@@ -675,6 +675,18 @@ class Sync:
         except vault.Unreachable:
             raise CommandError("There is no connection just now. Try again later.") from None
 
+    def recovery(self):
+        return vault.recovery(self._own())
+
+    def email(self, said=None):
+        """Links the place on the server to an address for mail, see vault.py."""
+        try:
+            vault.Vault(self._own(), self.folder / "vault").email(said)
+        except vault.Unreachable:
+            raise CommandError("There is no connection just now. Try again later.") from None
+        if not said or "code" in said:
+            self._show(email=bool(said))
+
     def make_room(self, sure=False):
         """The oldest chats stay on this PC only, until a third of the place is free. First it only says which."""
         self._own()

@@ -3,13 +3,14 @@
 // What the server sees: how many things there are, how big, when they changed, and the internet address that asks.
 // Vault: one for each person. Register: counts them, so that the space is not used up by strangers.
 import { DurableObject } from "cloudflare:workers";
+import { codesOn, link } from "./codes.js";
 
 const FULL = 10 * 1024 * 1024, ONE = 1_900_000, ONCE = 8_000_000, THINGS = 5000, VAULTS = 400, FORGET = 180 * 24 * 3600 * 1000, PAIRING = 10 * 60 * 1000, PCS = 6, PIECE = 1_000_000;
 const hash = async (text) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const no = (status, words) => new Response(words, { status }), NAME = /^[0-9a-f]{32}$/;
 
 export async function vault(request, env, path) {
-  const at = path.match(/^\/(vault|pair)\/([0-9a-f]{32})(?:\/(get|put|live))?$/);
+  const at = path.match(/^\/(vault|pair)\/([0-9a-f]{32})(?:\/(get|put|live|email))?$/);
   if (!at || request.headers.has("Origin")) return no(404, "Nothing here.");                   // no web page has any business here
   const ip = request.headers.get("CF-Connecting-IP") || "";
   if (env.VISITS && !(await env.VISITS.limit({ key: ip })).success) return no(429, "Too often. Wait a minute.");
@@ -40,8 +41,9 @@ export class Vault extends DurableObject {
     }
     if (Date.now() - known.seen > 24 * 3600 * 1000) { known.seen = Date.now(); await storage.put("about", known); await storage.setAlarm(Date.now() + FORGET); }
     if (what === "live") return this.join(request);
+    if (what === "email") return link(request, this.env, storage, known);
     if (request.method === "DELETE" && !what) return this.shut(known);
-    if (request.method === "GET" && !what) return Response.json({ rev: known.rev, used: known.used, full: FULL, things: this.sql.exec("SELECT name, rev, length(data) AS size FROM things").toArray().map((t) => [t.name, t.rev, t.size]) });
+    if (request.method === "GET" && !what) return Response.json({ rev: known.rev, used: known.used, full: FULL, ...(codesOn(this.env) && { email: Boolean(known.email) }), things: this.sql.exec("SELECT name, rev, length(data) AS size FROM things").toArray().map((t) => [t.name, t.rev, t.size]) });
     if (request.method === "POST" && what === "get") return this.give(await request.json().catch(() => null));
     if (request.method === "POST" && what === "put") return this.take(Number(url.searchParams.get("base")), new Uint8Array(await request.arrayBuffer()));
     return no(405, "Not like that.");
@@ -101,7 +103,7 @@ export class Vault extends DurableObject {
 
   /** Everything goes. A mark stays for a while, so that the other PCs stop too, and do not fill it again. */
   async shut(known) {
-    this.sql.exec("DELETE FROM things"); await this.ctx.storage.put("about", { pass: known.pass, closed: true });
+    this.sql.exec("DELETE FROM things"); await this.ctx.storage.delete("code"); await this.ctx.storage.put("about", { pass: known.pass, closed: true });
     for (const s of this.ctx.getWebSockets()) s.close(4000, "Closed");
     await this.env.REGISTER.getByName("all").leave(known.id); await this.ctx.storage.setAlarm(Date.now() + FORGET);
     return Response.json({ closed: true });
@@ -132,5 +134,11 @@ export class Register extends DurableObject {
     const { sql } = this.ctx.storage; if (sql.exec("SELECT COUNT(*) AS n FROM vaults").one().n >= VAULTS) return false;
     sql.exec("INSERT OR IGNORE INTO vaults (id) VALUES (?)", id); return true;
   }
+  /** Counts one more, if there were not too many in this time. Then it forgets by itself. */
+  async may(most, time) {
+    const { storage } = this.ctx, now = Date.now(), before = ((await storage.get("times")) || []).filter((t) => t > now - time); if (before.length >= most) return false;
+    await storage.put("times", [...before, now]); await storage.setAlarm(now + time); return true;
+  }
+  async alarm() { await this.ctx.storage.delete("times"); }
   leave(id) { this.ctx.storage.sql.exec("DELETE FROM vaults WHERE id = ?", id); }
 }
