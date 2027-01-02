@@ -98,6 +98,14 @@ def circling(text, given=""):
     return False
 
 
+def counting(thoughts):
+    """Thoughts that say the same sentences for 3,000 letters, and only one number in them goes up: "Step 41: check it again." Only for thoughts, because a list in an answer may look like that.
+    A sum has more than one number that changes, and a real list has other words in each line."""
+    tail = re.sub(r"\d+", "0", thoughts[-3600:])
+    piece = next((n for n in range(30, 601) if len(tail) > 3000 and tail[-3000:-n] == tail[-3000 + n:]), 0)
+    return bool(piece) and tail[-piece:].count("0") == 1
+
+
 class ModelManager:
     private = False                  # True: private mode, where nothing may be left behind
     quiet = False                    # True: no logs, and no conversations on disk (the Chat section and private mode)
@@ -672,7 +680,7 @@ class ModelManager:
                     raise StopIteration
                 if reply.tokens - looked >= 80:
                     looked = reply.tokens
-                    if circling("".join((text or thoughts)[-1500:])) and not (text and not circling("".join(text), "\n".join(str(m.get("content") or "") for m in messages if m.get("role") != "assistant"))):      # MEASURED: replies that said the same thing for up to 28,000 letters
+                    if not text and counting("".join(thoughts[-1500:])) or circling("".join((text or thoughts)[-1500:])) and not (text and not circling("".join(text), "\n".join(str(m.get("content") or "") for m in messages if m.get("role") != "assistant"))):      # MEASURED: replies that said the same thing for up to 28,000 letters
                         self.on_event("hidden", {"tokens": reply.tokens, "sample": (text or thoughts)[-1]})
                         reply.finish = "loop"
                         raise StopIteration

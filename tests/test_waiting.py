@@ -84,7 +84,13 @@ class Waiting(Pen, unittest.TestCase):
     def again(self, rest=0.3):
         """Loads the page anew. FOUND beside many other tests: after a fixed pause the old page was still there, and it got the click."""
         self.js("window.old = true; location.reload(); 1")
-        self.until("!window.old && document.querySelector('#nav .link') && document.querySelector('#main > *')")
+        for attempt in range(3):
+            try:
+                self.until("!window.old && document.querySelector('#nav .link') && document.querySelector('#main > *')")
+                break
+            except CommandError as error:                        # FOUND: the question came in the moment in which the page changed
+                if attempt == 2 or "navigated" not in str(error):
+                    raise
         self.tab.pump(rest)
 
     SECTIONS = {"Chat": [], "Image": [], "Other": [], "Toys": [], "Models": [], "Projects": ["Agent"], "Code": ["Agent"], "Computer": ["Agent"], "Tasks": ["Agent"]}
@@ -356,8 +362,12 @@ class Waiting(Pen, unittest.TestCase):
                 self.tab.pump(0.4)
                 self.tab.screenshot(Path(os.environ["SHOT"]))
             self.js("[...document.querySelectorAll('.folder-row button')].find((b) => b.textContent === 'Use for new ones').click()")
-            self.tab.pump(1.5)
+            for _ in range(40):                                  # FOUND beside many other tests: after 1.5 seconds it had not arrived yet
+                self.tab.pump(0.25)
+                if config.model_folders()[0] == home / "before":
+                    break
             self.assertEqual(config.model_folders()[0], home / "before")
+            self.tab.pump(1)
             self.assertTrue(self.js("document.querySelector('.folders').open"))          # it stays open when the page is drawn again
 
     def test_four_pictures_have_one_toy_and_a_bar_for_all(self):

@@ -10,6 +10,7 @@ The newest version comes first. Curlicue shows this after an update, and under S
 - **Computer starts for users whose Windows name has such letters.** Before, it said that Windows does not allow it.
 - **Uninstalling removes the shortcut** for names with letters like И too.
 - **Files with many identical rows are copied to the end.** The protection against endless answers used to stop after about fifty. Real loops are still stopped.
+- **Thinking that only counts upwards is stopped too**, such as the same sentence again and again with the next number in it.
 - **Older NVIDIA cards get the build that still supports them.** That covers more cards now, such as the GTX 750 Ti, 940MX and Tesla P40. A Tesla card beside an Intel chip is no longer offered the build for Intel.
 - **Older AMD and Intel chips are no longer offered a build that cannot use them**, such as the RX 580, Vega and UHD 620. They keep the usual one, which works.
 - **Laptops with a small graphics card beside the built-in one** no longer try to put a whole model on the small card.

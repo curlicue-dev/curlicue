@@ -13,7 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import config
-from harness.models import ModelError, ModelManager, circling
+from harness.models import ModelError, ModelManager, circling, counting
 
 
 class Kept(unittest.TestCase):
@@ -102,6 +102,16 @@ class Circles(unittest.TestCase):
         long = "Shop hours\n" + row * 2000
         self.assertFalse(circling(long, long))
         self.assertTrue(circling(long + row * 3, long))
+
+
+    def test_thoughts_that_only_count(self):
+        step = lambda n: f"Step {n}: check the file again and then go on with the next step.\n"
+        self.assertTrue(counting("".join(map(step, range(80)))))
+        self.assertFalse(counting("".join(map(step, range(30)))))
+        words = "river stone lamp quiet garden window seven paper".split()
+        for line in (lambda n: f"n = {n}: {n * n} divided by 7 leaves {n * n % 7}, so go on.\n", lambda n: f"{n}\n", lambda n: f"Line {n} is about the {words[n % 8]} and the {words[n * 3 % 7]}.\n"):
+            self.assertFalse(counting("".join(map(line, range(400)))), line(5))
+        self.assertFalse(counting(Path("harness/models.py").read_text("utf-8")))
 
 
 class LongCircles(unittest.TestCase):
