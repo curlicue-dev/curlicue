@@ -88,7 +88,11 @@ try:
     said["cards"] = js("document.querySelectorAll('#sheet .firsts .first-card').length")
     press("Get this one")
     said["asked"] = asked
-    said["page"] = js("document.querySelector('#sheet h2').textContent")
+    for _ in range(40):                                          # as above: the next page comes once the PC has answered
+        said["page"] = js("document.querySelector('#sheet h2').textContent")
+        if said["page"] == "Just ask":
+            break
+        tab.pump(0.25)
     for _ in range(5):
         press("Next")
     said["waits"] = js(last + ".disabled")
