@@ -12,12 +12,12 @@ import traceback
 from pathlib import Path
 
 import config
-from harness import environments, library, notes, pages, sandbox, scheduler, survey, thinking as thoughts, tryout, web_search, watching
+from harness import effort, environments, library, notes, pages, sandbox, scheduler, survey, thinking as thoughts, tryout, web_search, watching
 from harness.commands import luck, same_ids, HELP as COMMANDS, Command, Tools, cut_middle, finished, impossible_check, parse, split_args, started, syntax_problem
 from harness.context import commands_help, plan_text, prompt, shorten, step_context, step_text
 from harness.files import Change, CommandError, Refused, Workspace, check_project_folder, full, keep as keep_file, read as read_file
 from harness.local_site import _plain as plainly
-from harness.models import LowMemory, ModelError, NeedsUser, Stopped, picture
+from harness.models import ALWAYS_THINKS, LowMemory, ModelError, NeedsUser, NoUse, Stopped, picture
 from harness.planner import STEP, TEXT, TEXTS, Planner, clean_step, obj, problems_with, step_list
 from harness.room import TURN
 from harness.snapshots import Snapshots
@@ -654,13 +654,18 @@ class Engine:
                 self._requeue(step)
         self.stop.wait(MEMORY_PAUSE)                             # Stop and Pause still work: the next model call sees them
 
+    def _went_well(self, job, role=""):
+        for key in ((job["id"], ""), (job["id"], role)):
+            getattr(self, "_troubles", {}).pop(key, None)
+
     def _model_trouble(self, job, error):
-        count = getattr(self, "_troubles", 0) + 1
-        self._troubles = count
+        role = getattr(error, "role", "")                        # a question without one usable answer is counted by itself. FOUND: a good plan between two bad ones set the count
+        troubles = self._troubles = {k: n for k, n in getattr(self, "_troubles", {}).items() if k[0] == job["id"]}      # back to 0, and a job planned for an hour
+        count = troubles[job["id"], role] = troubles.get((job["id"], role), 0) + 1
         self.store.event(job["id"], "warning", {"text": f"{error} (try {count} of 3)"})
         self._quiet_unload()
         if count >= 3:
-            self._troubles = 0
+            self._troubles = {}
             self._halt(job, "waiting", f"The model keeps failing: {error}")
             return
         for step in self.store.steps(job["id"]):
@@ -783,7 +788,7 @@ class Engine:
             self.models.load(model, stop=self.stop)
             reply = ask()
         if not options.get("schema"):                            # a reply in JSON still has to prove that it is usable, or this would go on for ever
-            self._troubles = 0
+            self._went_well(job)
         last = messages[-1]["content"]
         if isinstance(last, list):
             last = "\n".join(p["text"] if p["type"] == "text" else "[picture]" for p in last)
@@ -804,7 +809,7 @@ class Engine:
         if job.get("existing"):                                  # code takes room: what does not fit would stop the model altogether
             self._checkpoint(job)
             self.models.load(model, stop=self.stop)
-            room = config.MODELS[model].context - max_tokens - (config.THINKING_BUDGETS.get(role, config.MODELS[model].thinks) if self._thinks(thinking) else 0) - (1200 if pictures else 300)
+            room = config.MODELS[model].context - max_tokens - (config.THINKING_BUDGETS.get(role, config.MODELS[model].thinks) if self._thinks(thinking) else ALWAYS_THINKS if effort.always_thinks(config.MODELS[model]) else 0) - (1200 if pictures else 300)
             used = self.models.count_tokens([{"role": "system", "content": system}, {"role": "user", "content": text}], thinking)
             if used > room:
                 text = cut_middle(text, max(2000, int(len(text) - (used - room) * 1.1 * len(system + text) / used)))
@@ -818,14 +823,14 @@ class Engine:
                 found = json.loads(reply.text)
                 missing = [k for k in schema["required"] if k not in found]
                 if not missing:
-                    self._troubles = 0
+                    self._went_well(job, role)
                     return found
                 problem = f"missing {missing}"
             except ValueError as error:
                 problem = "the reply was too long" if reply.finish == "length" else str(error)
                 if mend and (found := complete_part(reply.text, schema)):
                     return found
-        raise ModelError(f"{config.MODELS[model].name} did not give a usable answer for “{role}”: {problem}")
+        raise NoUse(f"{config.MODELS[model].name} did not give a usable answer for “{role}”: {problem}", role)
 
     # ============================================================ stages of a job
     def _do_understanding(self, job):

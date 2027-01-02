@@ -6,6 +6,7 @@ from pathlib import Path
 import config
 from harness import library, notes, recipes, scheduler, survey
 from harness.context import plan_text, prompt, step_text
+from harness.models import NoUse
 
 TEXT = {"type": "string"}
 TEXTS = {"type": "array", "items": TEXT, "maxItems": 8}
@@ -420,7 +421,11 @@ class Planner:
         for _ in range(4):
             now = [self.store.step(s["id"]) for s in group]
             text = f"{about}THE PLAN\n" + "\n\n".join(step_text(s, n) for n, s in enumerate(now, 1))
-            steps = self.engine.ask_json("refine", self.engine.cast.coder, text + why, obj(steps=rewritten(len(group))), job, max_tokens=5000)["steps"]
+            try:
+                steps = self.engine.ask_json("refine", self.engine.cast.coder, text + why, obj(steps=rewritten(len(group))), job, max_tokens=5000)["steps"]
+            except NoUse as error:                               # the plan can be used as it is. FOUND: it was thrown away and made again, for an hour
+                self.store.event(job["id"], "note", {"text": f"The plan could not be made more exact, so it is used as it is. {error}"})
+                return
             known = " ".join([about] + [s["interface"] for s in now] + [s["interface"] for s in steps])
             reasons = []
             for item in sorted(steps, key=lambda s: s["number"]):

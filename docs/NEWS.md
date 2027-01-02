@@ -2,6 +2,14 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.18
+
+### Fixed
+
+- **The Agent no longer plans for ever.** With some models it made a good plan, got no usable answer when it asked for more exact steps, threw the plan away and began again, without an end. Now it goes on with the plan that it has. And when a model gives no usable answer to the same question again and again, the job stops and says so, whatever went well in between.
+- **Models that cannot switch off their thinking** used up all their room for thoughts, and the answer was empty. They now get a limit, so that there is room for the answer.
+- **When Windows has too little memory to promise,** the message no longer names numbers that say the model would have fitted.
+
 ## 1.53.17
 
 ### Better

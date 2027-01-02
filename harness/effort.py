@@ -34,6 +34,24 @@ def _from_file(path, _stamp):
     return levels, own[1] if own and own[1] in levels else ""
 
 
+@functools.lru_cache(64)
+def _no_switch(path, _stamp):
+    try:
+        template = gguf.template(path)
+    except (OSError, ValueError):
+        return False
+    return "enable_thinking" not in template and any(word in template for word in ("<think", "reasoning_effort", "reasoning_content"))
+
+
+def always_thinks(model):
+    """Is there no switch in its template that turns the thinking off? FOUND with a real model: asked not to think, it thought until no room was left, and the answer was empty."""
+    try:
+        info = Path(model.path).stat()
+    except OSError:
+        return False
+    return bool(model.can_think) and model.engine != "strata" and _no_switch(str(model.path), (info.st_mtime_ns, info.st_size))
+
+
 def _known(model):
     try:
         info = Path(model.path).stat()

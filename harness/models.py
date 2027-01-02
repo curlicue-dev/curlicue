@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import config
-from harness import monitor, native, raw, speeds, strata
+from harness import effort as effort_of, monitor, native, raw, speeds, strata
 from harness.commands import own_format
 from harness.helpers import watch
 from harness.sandbox import NO_WINDOW, Job
@@ -39,6 +39,14 @@ class LowMemory(ModelError):
         self.name, self.needs, self.kind = name, needs, kind     # which model it was, how many MB it wants free (0: not known), and of what: RAM, or the VRAM of a graphics card
 
 
+class NoUse(ModelError):
+    """The model answered, and nothing could be done with any of its answers to this question."""
+
+    def __init__(self, text, role):
+        super().__init__(text)
+        self.role = role
+
+
 class NeedsUser(ModelError):
     """Only the user can fix this, for example by closing a program."""
     help = ("models", "again")
@@ -48,6 +56,7 @@ class Stopped(Exception):
     """The user pressed Stop."""
 
 
+ALWAYS_THINKS = 1500                 # tokens for the thoughts of a model that thinks also when nobody asked for it
 STALL_SECONDS = 60                   # a reply that has begun and then stands still this long is over. MEASURED once: a model froze in the middle of a sentence and never went on
 TIGHT_MB = 12000                                                 # with less than this left to promise beside the model, the program is told to keep less
 NO_ROOM = re.compile(r"out of (device |host |video |gpu )?memory|OutOf(Device|Host)Memory|OUT_OF_(DEVICE|HOST|RESOURCES)|(unable|failed) to allocate|alloc\w* (\w+ )?failed|bad.?alloc", re.I)      # how the model programs say it
@@ -318,7 +327,10 @@ class ModelManager:
             other = f" {max(fits, key=size).name} fits." if fits else ""
         except (OSError, TypeError):
             return None
-        return LowMemory(f"Windows has too little memory left to promise: {self.promise / 1024:.0f} GB, and {model.name} needs about {needs / 1024:.0f}. Your RAM or graphics card need not be full for that.{other} "
+        short = f"{self.promise / 1024:.0f} GB, and {model.name} needs about {needs / 1024:.0f}."
+        if self.promise >= needs:                                # FOUND: "17 GB, and it needs about 13". Some programs take far more than the file
+            short = f"it had {self.promise / 1024:.0f} GB, and {model.name} used all of it while it opened."
+        return LowMemory(f"Windows has too little memory left to promise: {short} Your RAM or graphics card need not be full for that.{other} "
                          "To run bigger models, let Windows manage the page file (search for “Adjust the appearance and performance of Windows”, then Advanced, Change), or close other programs. A restart helps too.", model.name, 0, "PROMISE")
 
     def _modest(self, model, command):
@@ -530,6 +542,10 @@ class ModelManager:
             body["reasoning_control"] = bool(enough)
             if model.wrap_up:
                 body["reasoning_budget_message"] = model.wrap_up
+        elif effort_of.always_thinks(model):                     # it cannot be told not to think. MEASURED with a limit and the words that end a thought 4 of 4 answers were usable, without 0 of 6
+            body["thinking_budget_tokens"] = ALWAYS_THINKS
+            body["max_tokens"] += ALWAYS_THINKS
+            body["reasoning_budget_message"] = model.wrap_up or config.WRAP_UP
         if grammar:
             body["grammar"] = grammar
         if schema:

@@ -71,6 +71,23 @@ class Effort(unittest.TestCase):
                     manager.chat([{"role": "user", "content": "Hi"}], thinking=True, **more)
         self.assertEqual([(b["chat_template_kwargs"]["reasoning_effort"], b["thinking_budget_tokens"]) for b in sent], [("medium", 1000), ("low", 1000)])
 
+    def test_a_model_that_cannot_stop_thinking_gets_a_limit(self):
+        """FOUND: its template knew no switch, so it thought until no room was left for the answer, and every answer was empty."""
+        from harness.models import ALWAYS_THINKS, ModelManager
+        always, never = self.model(ANY), self.model("plain words")
+        self.assertEqual([effort.always_thinks(m) for m in (always, never, self.model("{{ enable_thinking }} <think>"), self.model(ANY, can_think=False), self.model(ANY, engine="strata"))],
+                         [True, False, False, False, False])
+        for model, limit in ((always, ALWAYS_THINKS), (never, 0)):
+            manager, sent = ModelManager(), []
+            manager.catalogue, manager.key = {"m": model}, "m"
+
+            def post(path, body, **_):
+                sent.append(body)
+                raise OSError("enough")
+            with mock.patch.object(manager, "_post", post), self.assertRaises(Exception):
+                manager.chat([{"role": "user", "content": "Hi"}], thinking=False, max_tokens=5000, schema={"type": "object"})
+            self.assertEqual((sent[0].get("thinking_budget_tokens", 0), sent[0]["max_tokens"], "reasoning_budget_message" in sent[0]), (limit, 5000 + limit, bool(limit)))
+
 
 if __name__ == "__main__":
     unittest.main()

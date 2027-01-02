@@ -638,6 +638,22 @@ class Repeats(EngineTest):
         self.assertIn("did not give a usable answer", self.wait("waiting", "finished", seconds=60)["waiting_for"])
         self.assertEqual(len(asked), 9)
 
+    def test_a_plan_that_cannot_be_refined_is_used_as_it_is(self):
+        """FOUND with a real model: the plan was good, no answer to "refine" was usable, and the job planned anew for an hour."""
+        plans, asked = [], []
+        self.begin({"plan": lambda m, t: plans.append(1) or {"steps": [PY_STEP]}, "refine": lambda m, t: asked.append(1) or {"nonsense": 1}, "write_tests": test_script})
+        job = self.submit()
+        self.wait("approval", seconds=60)
+        self.assertEqual((len(plans), len(asked)), (1, 3))
+        self.assertTrue(any("used as it is" in str(e) for e in self.engine.store.events(self.engine.current()["id"])))
+
+    def test_good_answers_between_the_bad_ones_do_not_hide_them(self):
+        plans, asked = [], []
+        self.begin({"plan": lambda m, t: plans.append(1) or {"steps": [PY_STEP]}, "check_plan": lambda m, t: asked.append(1) or {"nonsense": 1}})
+        self.submit()
+        self.assertIn("“check_plan”", self.wait("waiting", "approval", seconds=90)["waiting_for"])
+        self.assertEqual((len(plans), len(asked)), (3, 9))
+
     def test_a_reported_bug_that_is_not_there_is_dropped(self):
         proof = lambda look_at, now, right: {"run": "from calc import add" if look_at else "", "look_at": look_at, "now": now, "right": right}
         reviews, told = [], []

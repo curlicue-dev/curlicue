@@ -161,6 +161,7 @@ class WindowsPromisesNoMore(unittest.TestCase):
         self.assertIn("page file", str(error))
         self.assertEqual(self.why(9000, 5000).kind, "VRAM")
         self.assertEqual(self.why(9000, 200).kind, "PROMISE")    # it ran out on the way
+        self.assertIn("used all of it", str(self.why(9000, 200)))                            # and no numbers that say it would have fitted
         self.assertNotEqual(self.why(1020, 900, card=0).kind, "PROMISE")
 
     def test_the_program_says_it_itself_and_goes_on_running(self):
