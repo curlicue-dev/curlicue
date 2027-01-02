@@ -84,7 +84,7 @@ A model has dozens of settings, and the best ones depend on your computer. Press
 | The same model, on the same laptop | Before | After | |
 |---|---|---|---|
 | A 27B model on eight hard tasks | 8.3 | 22.5 | **2.7 times as fast** |
-| A 12B model writing code | 10 to 11 | 24 to 30 | **2.2 to 3 times** |
+| A 12B model writing code | 10 to 11 | 24 to 30 | **Up to 3 times** |
 | A 12B model changing code | 10 to 11 | 37 to 47 | **3.5 to 4 times** |
 
 On a PC with a graphics card of 16 GB, a 12B model is **8.2 times as fast at editing files**: 603 tokens a second in place of 74.

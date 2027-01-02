@@ -1,4 +1,6 @@
 """The website (cloud/www): it opens without a mistake, fits every window, says what is true, and loads nothing from others."""
+import sys
+import subprocess
 import functools
 import http.server
 import json
@@ -27,6 +29,14 @@ class Files(http.server.SimpleHTTPRequestHandler):
 
 
 class Website(unittest.TestCase):
+    def test_the_file_in_the_race_is_a_program_that_runs(self):
+        text = (config.PROJECT_DIR / "cloud" / "www" / "js" / "sample.js").read_text("utf-8").split("String.raw`")[1].rsplit("`;", 1)[0]
+        with tempfile.TemporaryDirectory() as box:
+            for _ in range(2):                                   # the second time it finds its own file
+                done = subprocess.run([sys.executable, "-I", "-c", text], cwd=box, capture_output=True, text=True, timeout=30)
+                self.assertEqual((done.returncode, done.stderr), (0, ""))
+                self.assertIn("4 days in a row", done.stdout)
+
     @classmethod
     def setUpClass(cls):
         box = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -305,6 +315,8 @@ class OnAScreen(unittest.TestCase):
         self.assertIn("8.2 times as fast at editing files", js("document.querySelector('#record').innerText"))
         js("document.querySelector('[data-race=edit]').click()")
         self.assertEqual(js("[document.querySelector('#times').textContent, ...[...document.querySelectorAll('[data-speed]')].map((n) => n.textContent)]"), ["8.2 times", "74", "603"])
+        wait("document.querySelector('.after').classList.contains('done')", 15)
+        self.assertLess(js("+document.querySelector('.before [data-now]').textContent * 3"), js("+document.querySelector('.after [data-now]').textContent"), "the quick one is done while the other has hardly begun")
         self.assertIn("on a PC with a graphics card", js("document.querySelector('#method').textContent"))
         self.assertNotIn("laptop", js("document.querySelector('#method').textContent"))
         self.assertEqual(js("document.querySelector('#record').offsetHeight"), 0, "it stands there already")

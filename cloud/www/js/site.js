@@ -2,6 +2,7 @@
 import { line } from "./line.js";
 import { plug } from "./plug.js";
 import { ready, rebuild } from "./rebuild.js";
+import { sample } from "./sample.js";
 import { thirst } from "./thirst.js";
 
 const $ = (s, from = document) => from.querySelector(s), all = (s, from = document) => [...from.querySelectorAll(s)], still = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -130,8 +131,8 @@ if (matchMedia("(pointer: coarse)").matches && !/Windows/.test(navigator.userAge
   // edit: on a PC with a card of 16 GB, the middle one of three rounds with three files, a fresh start each time. The slowest was 6.1 times. 364 questions with known answers: as many right as before
   const races = {
     hard: { text: hard, before: 8.3, after: 22.5, says: ["8.3", "22.5"], times: "2.7 times", of: "as fast, on the average of eight hard tasks.", how: "A 27B model" },
-    code: { text: code, code: true, before: 10.5, after: 27, says: ["10 to 11", "24 to 30"], times: "2.2 to 3 times", of: "as fast at writing code.", how: "A 12B model" },
-    edit: { text: code.replaceAll("streak", "run"), code: true, before: 73.9, after: 603, says: ["74", "603"], times: "8.2 times", of: "as fast at editing files.", how: "A 12B model", where: "this time on a PC with a graphics card of 16 GB" },
+    code: { text: code, code: true, before: 10.5, after: 27, says: ["10 to 11", "24 to 30"], times: "Up to 3 times", of: "as fast at writing code.", how: "A 12B model" },
+    edit: { text: sample, code: true, before: 73.9, after: 603, says: ["74", "603"], times: "8.2 times", of: "as fast at editing files.", how: "A 12B model", where: "this time on a PC with a graphics card of 16 GB" },
   };
   const lanes = all(".lane").map((node) => ({ node, pre: $("pre", node), now: $("[data-now]", node), speed: $("[data-speed]", node) })); let race = "hard", begun = 0, running = false, asked = 0, seen = true;
   const pieces = (text) => text.match(/\s*[A-Za-z]{1,6}|\s*[a-z]+|\s*\d|\s*[^\sA-Za-z\d]|\s+/g) || [];                                                                   // about as long as real tokens
