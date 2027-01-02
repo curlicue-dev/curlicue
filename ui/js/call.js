@@ -1,7 +1,7 @@
 // A call with a model: it listens all the time, notices by itself when somebody has said something, and speaks its answers. You can talk over it. The sound stays on this computer.
 import { h, icon, toast } from "./util.js";
 import { post } from "./state.js";
-import { pack } from "./voice.js";
+import { deaf, pack } from "./voice.js";
 import { getEars, getVoice } from "./ears.js";
 import { hush, onSpeaking, readOn, speaking, warm } from "./speech.js";
 
@@ -67,7 +67,7 @@ export async function startCall({ hears, voices }, heard, stopped) {
   if (now) return now;
   let sound, context;
   try { sound = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, noiseSuppression: true, echoCancellation: true, autoGainControl: true } }); }
-  catch (error) { toast(error.name === "NotAllowedError" ? "The microphone is not allowed. Allow it when the window asks, or in Windows: Privacy, Microphone." : "No microphone was found."); return null; }
+  catch (error) { toast(deaf(error)); return null; }
   const over = () => { sound.getTracks().forEach((t) => t.stop()); context?.close(); };
   try { context = new AudioContext({ sampleRate: 16000 }); await context.audioWorklet.addModule("/js/ear_worklet.js"); }
   catch { over(); toast("The call could not begin. Try it once more."); return null; }

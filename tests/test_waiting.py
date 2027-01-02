@@ -961,6 +961,8 @@ class Waiting(Pen, unittest.TestCase):
             self.js("navigator.mediaDevices.getUserMedia = async () => { window.listened = (window.listened || 0) + 1; throw new Error('no microphone in the test'); }; document.querySelector('.mic').click()")
             self.tab.pump(0.5)
             self.assertEqual((self.js(offered), self.js("window.listened")), (False, 1))      # it listens, and offers nothing
+            self.js("navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('in use', 'NotReadableError'); }; document.querySelector('.mic').click()")
+            self.until("document.getElementById('toasts').textContent.includes('Another program is using the microphone')")
             asked.clear()
             self.js("location.hash = '#chat'; 1")
             self.again()

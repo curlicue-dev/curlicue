@@ -112,6 +112,30 @@ class FirstSettings(unittest.TestCase):
                 self.assertEqual(monitor.small_card(), small, cards)
                 self.assertEqual("-ngl" in Shop._first_flags("good", 0), not small, cards)
 
+    def test_a_card_that_was_taken_out_does_not_count(self):
+        """Windows keeps every card that was ever in the computer in its registry."""
+        from harness import monitor, report
+        keys = {"0000": ("NVIDIA GeForce RTX 3090", 24576), "0001": ("NVIDIA GeForce RTX 4060", 8188)}
+        class Key:
+            def __init__(self, place, name):
+                if name[-4:] not in keys:
+                    raise OSError
+                self.row = keys[name[-4:]]
+            __enter__, __exit__ = lambda self: self, lambda self, *_: None
+        def value(key, what):
+            return {"DriverDesc": key.row[0], "HardwareInformation.qwMemorySize": key.row[1] * 2**20}.get(what, "1"), 0
+        fake = mock.Mock(OpenKey=Key, QueryValueEx=value, HKEY_LOCAL_MACHINE="")
+        with mock.patch.object(monitor, "winreg", fake), mock.patch.object(report, "winreg", fake):
+            for there, names in (({1}, ["NVIDIA GeForce RTX 4060"]), (None, [name for name, _ in keys.values()])):      # None: Windows did not say, so all of them as before
+                with mock.patch.object(monitor, "working", lambda: there):
+                    self.assertEqual([name for name, _ in monitor.graphics()], names)
+                    self.assertEqual([row[0] for row in report.drivers()], names)
+
+    def test_windows_says_which_chips_are_there(self):
+        from harness import monitor
+        there = monitor.working()
+        self.assertTrue(there is None or there and all(type(number) is int for number in there), there)
+
     def test_who_can_be_shared_between_card_and_memory(self):
         with mock.patch.object(monitor, "own_card", lambda: 16304), mock.patch.object(monitor, "reading", lambda: {"ram_total": 32000}):
             self.assertTrue(shares_well(27000, 8, True))

@@ -50,7 +50,7 @@ def clean(text, home=None, user=None, machine=None):
 def drivers():
     """[(graphics chip, version of its driver, its date)]"""
     found = []
-    for number in range(12):
+    for number in sorted(monitor.working() or range(12)):
         try:
             with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, f"{_CLASS}\\{number:04}") as key:
                 name, version, date = (str(winreg.QueryValueEx(key, k)[0]) for k in ("DriverDesc", "DriverVersion", "DriverDate"))

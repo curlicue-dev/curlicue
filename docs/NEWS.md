@@ -2,6 +2,11 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.27
+
+- **A microphone that another program is using gets the right message.** Curlicue said that there was no microphone.
+- A graphics card that was taken out of the PC, or switched off, no longer counts. After an upgrade, Curlicue could plan with the memory of the old card, because Windows keeps remembering it.
+
 ## 1.53.26
 
 - **Chat says why an answer was stopped.** When a model says the same thing again and again, Curlicue stops it, and now tells you so. If it only writes one sign, such as @@@@, it says that the model does not work with your graphics card and what to do about it.

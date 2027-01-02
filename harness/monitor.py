@@ -4,6 +4,7 @@ import functools
 import shutil
 import threading
 import time
+import uuid
 import winreg
 from ctypes import wintypes as W
 
@@ -156,6 +157,7 @@ class _Counter:
             return [(items[i].name, items[i].value.value) for i in range(count.value)]
 
 
+DISPLAY = "4d36e968-e325-11ce-bfc1-08002be10318"           # what Windows calls graphics chips
 _gpu = _Counter(r"\GPU Adapter Memory(*)\Total Committed")
 
 
@@ -164,10 +166,47 @@ def gpu_mb():
     return None if value is None else round(value / 2**20)
 
 
+class _Device(C.Structure):
+    _fields_ = [("size", W.DWORD), ("kind", C.c_byte * 16), ("node", W.DWORD), ("more", C.c_void_p)]
+
+
+def working():
+    """The registry numbers of the graphics chips that are in the computer and not switched off, or None when Windows does not say.
+    The registry also keeps every card that was ever in this computer: after a change of cards the old one would count."""
+    try:
+        setup, nodes = C.WinDLL("setupapi"), C.WinDLL("cfgmgr32")
+        setup.SetupDiGetClassDevsW.restype = C.c_void_p
+        setup.SetupDiGetClassDevsW.argtypes = [C.c_void_p, W.LPCWSTR, W.HWND, W.DWORD]
+        setup.SetupDiEnumDeviceInfo.argtypes = [C.c_void_p, W.DWORD, C.c_void_p]
+        setup.SetupDiGetDeviceRegistryPropertyW.argtypes = [C.c_void_p, C.c_void_p, W.DWORD, C.c_void_p, C.c_void_p, W.DWORD, C.c_void_p]
+        setup.SetupDiDestroyDeviceInfoList.argtypes = [C.c_void_p]
+        kind = (C.c_byte * 16).from_buffer_copy(uuid.UUID(DISPLAY).bytes_le)
+        every = setup.SetupDiGetClassDevsW(kind, None, None, 2)                  # 2: only what is there
+    except (OSError, AttributeError):
+        return None
+    if every in (None, C.c_void_p(-1).value):
+        return None
+    numbers, one, place = set(), _Device(C.sizeof(_Device)), C.create_unicode_buffer(300)
+    try:
+        for i in range(64):
+            if not setup.SetupDiEnumDeviceInfo(every, i, C.byref(one)):
+                break
+            state, problem = W.ULONG(0), W.ULONG(0)
+            if nodes.CM_Get_DevNode_Status(C.byref(state), C.byref(problem), one.node, 0) == 0 and problem.value in (22, 43):
+                continue                                                         # switched off by someone, or stopped by Windows because it failed
+            if setup.SetupDiGetDeviceRegistryPropertyW(every, C.byref(one), 9, None, place, C.sizeof(place), None):      # 9: where its driver stands in the registry
+                number = place.value.rpartition("\\")[2]
+                if number.isdigit():
+                    numbers.add(int(number))
+    finally:
+        setup.SetupDiDestroyDeviceInfoList(every)
+    return numbers or None
+
+
 def graphics():
     """[(name, MB of its own memory)] of the graphics chips, from the registry. A chip that shares the computer's memory has little or none of its own."""
-    found, place = [], r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
-    for number in range(12):
+    found, place = [], f"SYSTEM\\CurrentControlSet\\Control\\Class\\{{{DISPLAY}}}"
+    for number in sorted(working() or range(12)):
         try:
             with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, f"{place}\\{number:04}") as key:
                 name = str(winreg.QueryValueEx(key, "DriverDesc")[0])

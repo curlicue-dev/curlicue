@@ -2,6 +2,10 @@
 import { h, icon, toast } from "./util.js";
 import { post } from "./state.js";
 
+/** Why the microphone cannot be heard, in words. FOUND: one that another program held counted as missing. */
+export const deaf = (error) => error.name === "NotAllowedError" ? "The microphone is not allowed. Allow it when the window asks, or in Windows: Privacy, Microphone."
+  : error.name === "NotReadableError" ? "Another program is using the microphone. Close it there, then try again." : "No microphone was found. Plug one in, then try again.";
+
 /** 16,000 samples a second, one channel, as a WAV file in base64. */
 export async function wav(blob, longest = Infinity) {
   const context = new OfflineAudioContext(1, 1, 16000), sound = await context.decodeAudioData(await blob.arrayBuffer());
@@ -51,7 +55,7 @@ export function recorder(onWords, onStart = () => {}, missing = () => false, lon
     starting = true;
     let sound;
     try { sound = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, noiseSuppression: true, echoCancellation: true } }); }
-    catch (error) { return toast(error.name === "NotAllowedError" ? "The microphone is not allowed. Allow it when the window asks, or in Windows: Privacy, Microphone." : "No microphone was found."); }
+    catch (error) { return toast(deaf(error)); }
     finally { starting = false; }
     const pieces = [], context = new AudioContext(), meter = context.createAnalyser(), levels = new Uint8Array(meter.fftSize);
     context.createMediaStreamSource(sound).connect(meter);
