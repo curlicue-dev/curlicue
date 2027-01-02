@@ -2,6 +2,16 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.11
+
+### Fixed
+
+- **The Agent mends a fault that its own repair brought.** A repair could make a page wider than a phone, and the job then ended with only a warning. What the program itself measures now gets one more try.
+- **When Windows will not start a model at all,** because the memory is full or a virus scanner took its program away, Curlicue now says so and what to do. Before, it showed a line of Windows code.
+- **Messages about pictures and videos say "picture" and "video" again.** When memory ran out, they showed an inner name with numbers.
+- **A full drive no longer makes a finished picture look like a failed one.**
+- **On the Wi-Fi of a hotel or a train,** where a sign-in page answers in place of everything else, Curlicue now says that you have to sign in first. Before, it showed an error that only a programmer understands, and a map could keep that page as one of its pieces.
+
 ## 1.53.10
 
 The first minutes, seen with the eyes of somebody new.

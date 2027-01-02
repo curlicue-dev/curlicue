@@ -1739,7 +1739,7 @@ class Engine:
         looks = step.get("looks", 0) + 1
         self.store.update_step(step["id"], looks=looks)
         if found["verdict"] == "fix" and found["problems"]:
-            if looks < 2 or looks < 3 and (result.played or any(p in found["problems"] for p in still)):      # once more for something that it was told and did not mend
+            if looks < 2 or looks < 3 and (unclear or any(p in found["problems"] for p in still)):      # once more for what it was told and did not mend, and for a fault that is measured and no opinion. FOUND by a real job: the repair after the first look made the page wider than a phone, and the last look only warned
                 self.store.update_step(step["id"], phase="code", look_problem="; ".join(f"{p} (Measured in the page: {where[p][:300]})" if p in where else p for p in found["problems"]), complaints=found["problems"][:5])
                 raise AttemptFailed("The tests pass, but the page does not look right: " + self.store.step(step["id"])["look_problem"])
             self.store.event(job["id"], "warning", {"text": "The check still sees problems with the look: " + "; ".join(found["problems"])}, step["id"])

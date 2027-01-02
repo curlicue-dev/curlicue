@@ -5,6 +5,7 @@ A new version is first unpacked beside the app and started there, without a wind
 installed, so a broken one never replaces the one that works. Files with changes of your own are never touched.
 """
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -149,7 +150,7 @@ class Updater:
             self._show(**{"problem": "", **result, "news": news, "checked": time.time()})
         except subprocess.TimeoutExpired:
             self._show(state="failed", problem="The server took too long to answer.")
-        except OSError as error:
+        except (OSError, http.client.HTTPException, zipfile.BadZipFile, AttributeError, KeyError) as error:      # broken off in the middle, or not what was asked for
             text = str(error)
             offline = "resolve host" in text or "urlopen error" in text or "Failed to connect" in text or "unable to access" in text
             self._show(state="failed", problem="No connection to the server." if offline else f"Looking for a new version did not work. {trust.plain(error)}")
@@ -166,7 +167,7 @@ class Updater:
         self._looking()
         try:
             with self._open(RELEASE) as answer:
-                release = json.loads(answer.read(3_000_000))
+                release = trust.told(answer, most=3_000_000)
         except urllib.error.HTTPError as error:
             if error.code != 404:
                 raise

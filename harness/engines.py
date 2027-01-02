@@ -27,7 +27,7 @@ KINDS = {"vulkan": ("Vulkan", r"vulkan", 30), "cuda": ("CUDA, by NVIDIA", r"cuda
 OLD_NVIDIA = re.compile(r"\b(gtx (9|10)\d\d|titan (x|v)|quadro (m|p|gv)|mx[123]\d\d|gt 10\d\d)", re.I)      # NVIDIA's newest files no longer know these
 MARK, ROOM_GB = "curlicue.json", 6                               # the file in a folder that says it is ours; what packed and unpacked files need
 NO_DLL = 0xC0000135
-LOST = (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError)
+LOST = (trust.Garbled, urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError)
 
 
 def made_for(cards):
@@ -202,7 +202,7 @@ class EngineStore:
         for old in box.iterdir():
             shutil.rmtree(old, ignore_errors=True) if old.is_dir() else old.unlink(missing_ok=True)
         with self._open(RELEASES) as answer:
-            releases = json.load(answer)
+            releases = trust.told(answer, list)
         release, files = pick(releases, kind, any(OLD_NVIDIA.search(name) for name, _ in monitor.graphics()))
         if any(not str(f.get("digest")).startswith("sha256:") for f in files):
             raise CommandError("GitHub gives no fingerprint for this download, so it was not used.")

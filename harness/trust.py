@@ -6,6 +6,7 @@ public roots in roots.pem beside those of Windows. Nothing is ever accepted with
 """
 import errno
 import http.client
+import json
 import socket
 import ssl
 import subprocess
@@ -64,9 +65,29 @@ class Checked(urllib.request.HTTPSHandler):
         raise NotTrusted(HELP.format(host.split(":")[0]))
 
 
+class Garbled(OSError):
+    """Something answered, but not the service that was asked."""
+
+
+WALL = "Something else answered in its place. On the Wi-Fi of a hotel, a café or a train, open any web page first and sign in there, then try again."
+
+
+def told(answer, kind=dict, most=30_000_000):
+    """What a service says, as data. FOUND by pretending to be in a hotel: its sign-in page came in place of every answer, and the user read "Expecting value: line 1 column 1"."""
+    try:
+        said = json.loads(answer if isinstance(answer, bytes) else answer.read(most))
+    except http.client.HTTPException:
+        raise ConnectionError("The connection broke off.") from None
+    except ValueError:
+        raise Garbled(WALL) from None
+    if not isinstance(said, kind):
+        raise Garbled(WALL)
+    return said
+
+
 def plain(error):
     """What went wrong with a download or a file, in words for everybody."""
-    if isinstance(error, NotTrusted):
+    if isinstance(error, (NotTrusted, Garbled)):
         return str(error)
     cause = error.reason if isinstance(error, urllib.error.URLError) and isinstance(error.reason, BaseException) else error
     if isinstance(cause, ssl.SSLCertVerificationError):

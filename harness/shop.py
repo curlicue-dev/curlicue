@@ -139,7 +139,10 @@ class Shop:
 
     def _ask(self, path, **query):
         with self._open(f"{HUB}/api/{path}?{urllib.parse.urlencode(query, doseq=True)}") as answer:
-            return json.loads(answer.read(30_000_000))
+            try:
+                return trust.told(answer, (dict, list))
+            except OSError as error:
+                raise Lost(f"Hugging Face cannot be reached. {trust.plain(error)}") from None
 
     def search(self, words="", kind="chat", order="trendingScore"):
         words = str(words).strip()[:120]

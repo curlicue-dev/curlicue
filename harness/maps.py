@@ -33,6 +33,8 @@ def _get(address, seconds=20):
     try:
         with urllib.request.urlopen(urllib.request.Request(quote(address, safe="%/:=&?~#+!$,;'@()*[]{}"), headers={"User-Agent": "curlicue", "Accept-Encoding": "gzip", "Accept-Language": "en"}), timeout=seconds) as answer:
             data = answer.read(12_000_000)
+            if "html" in answer.headers.get("Content-Type", ""):      # no piece of a map is a web page, and it would be kept for weeks
+                raise trust.Garbled(trust.WALL)
             return (gzip.decompress(data) if answer.headers.get("Content-Encoding") == "gzip" else data), answer.headers.get("Content-Type", "application/octet-stream")
     except urllib.error.HTTPError as error:
         raise CommandError(f"The map service answered with error {error.code}.") from None

@@ -14,7 +14,7 @@ from pathlib import Path
 from tests.helpers import config
 from harness import pages, scheduler
 from harness.commands import CommandError
-from harness.engine import PHONE, Engine, add_tests, forgot_random, sort_out
+from harness.engine import PHONE, AttemptFailed, Engine, add_tests, forgot_random, sort_out
 from harness.files import Workspace
 from harness.fake_model import STEPS, FakeModels, write
 from harness.models import LowMemory
@@ -370,6 +370,29 @@ class Repeats(EngineTest):
         errors = [str(e["data"]) for e in self.engine.store.events(job["id"]) if "does not look right" in str(e["data"])]
         self.assertTrue(any(f"{fault} (Measured in the page: It is 300 pixels below.)" in e for e in errors), "the coder hears where it is")
         self.assertEqual(checks[0].count("image_url"), asked[0].count("image_url"), "the check sees what the look saw")
+
+    def test_a_measured_fault_gets_one_more_turn_and_an_opinion_does_not(self):
+        """FOUND by a real job: the repair after the first look made the page wider than a phone, and the last look only warned."""
+        wide, taste = "On a phone (390 pixels wide) the page is wider than the screen.", "It could be warmer."
+
+        def again(looks, measured=(), opinion=()):
+            """Whether a step that was looked at so often before goes back to the coder, and what the user is told."""
+            me, step = mock.MagicMock(), {"id": "s", "title": "Page", "goal": "", "summary": "", "looks": looks, "complaints": ["Nothing can be added."]}
+            me._open_page.return_value = mock.MagicMock(unclear=list(measured), played=[], phone="", boxes="", text="", screenshots=["1.png"])
+            me._pages_of.return_value, me.store.steps.return_value, me.store.events.return_value = ["index.html"], [], []
+            me.ask_json.return_value = {"seen": "", "problems": list(opinion), "verdict": "fix" if opinion else "ok"}
+            me.store.step.return_value = {"look_problem": "x"}
+            with mock.patch("harness.engine.step_text", return_value=""):
+                try:
+                    Engine._phase_look(me, {"id": "j", "brief": ""}, step)
+                    back = False
+                except AttemptFailed:
+                    back = True
+            return back, [c.args[2]["text"] for c in me.store.event.call_args_list if c.args[1] == "warning"]
+        self.assertEqual(again(1, [wide]), (True, []))
+        for what in (again(2, [wide]), again(1, [], [taste])):      # the third look is the last one, whatever it finds
+            self.assertEqual((what[0], len(what[1])), (False, 1), "and the user is told")
+        self.assertEqual(again(1), (False, []))
 
     def test_looking_again_and_again_is_stopped(self):
         """A model that only looks gets told to act, and the attempt ends long before the command limit."""

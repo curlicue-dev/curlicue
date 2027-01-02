@@ -1,4 +1,5 @@
 """Starts, stops and talks to the local models. Only one is ever loaded at a time."""
+import contextlib
 import base64
 import collections
 import http.client
@@ -187,7 +188,7 @@ class ModelManager:
                     pass
             self.log = None if self.quiet else open(log, "wb")
             self.job, self.name, self.began, room = Job(), model.name, True, monitor.free_mb()
-            self.process = self.job.popen(command, stdout=self.log or subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+            self.process = self._start(self.job, command, model.name, model.needs_free_mb, stdout=self.log or subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                           env=environment, creationflags=NO_WINDOW)
             if model.engine == "strata":
                 self.process = strata.Served(self.process, self.job, model, environment)
@@ -226,6 +227,24 @@ class ModelManager:
             self.swaps += 1
             speeds.note_opening(model, time.monotonic() - started)
             self._say("ready", seconds=round(time.monotonic() - started, 1), swaps=self.swaps, context=model.context)
+
+    def _start(self, job, command, name, needs=0, **options):
+        """FOUND by letting the memory jump up and down: Windows would not start the program at all, and the user read "[WinError 1455] The paging file is too small"."""
+        try:
+            return job.popen(command, **options)
+        except OSError as error:
+            job.close()
+            self.job = None
+            if self.log:
+                self.log.close()
+            code, file = getattr(error, "winerror", None) or 0, Path(command[0]).name
+            if code in (8, 14, 1450, 1455):
+                raise LowMemory(f"Windows has no memory left to open {name}. Close other apps, then try again.", name, needs) from None
+            if code in (2, 3, 225, 226):
+                raise NeedsUser(f"{file}, the program that runs it, is gone. A virus scanner may have taken it away. Get it again under Models.", error) from None
+            if code in (5, 1260):
+                raise NeedsUser(f"Windows did not let {file} start. A virus scanner or a rule of this computer may stand in the way.", error) from None
+            raise ModelError(f"{name} could not be started. Get its program again under Models.", error) from None
 
     def _strata(self, model):
         """Chat may use it, private mode not: we do not decide what it writes down."""
@@ -644,9 +663,9 @@ class ModelManager:
             self.job, self.name, lines = job, kind.name, []
             totals = rounds(kind, start, strength)
             # After the last step the picture is still to be made of it. MEASURED: seconds for a picture, minutes for a video, and without a word from the program
-            what = f"{kind.key} {width}x{height}x{seconds or 0}{' gentle' if gentle else ''}"
-            after, ended, turns = None if getattr(self, "private", False) else speeds.finishing(what), None, 2 if "--high-noise-steps" in kind.flags else 1
-            self.process = job.popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+            size = f"{kind.key} {width}x{height}x{seconds or 0}{' gentle' if gentle else ''}"
+            after, ended, turns = None if getattr(self, "private", False) else speeds.finishing(size), None, 2 if "--high-noise-steps" in kind.flags else 1
+            self.process = self._start(job, command, kind.name, kind.needs_free_mb, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                      creationflags=NO_WINDOW, **({"env": {**os.environ, "GGML_VK_MAX_NODES_PER_SUBMIT": "1"}} if gentle else {}))
             try:
                 def finish(steps):
@@ -693,14 +712,15 @@ class ModelManager:
                         raise LowMemory(f"There was too little memory for the {what}. Close other apps, then try again.", kind.name, *((0, "VRAM") if monitor.own_card() else (kind.needs_free_mb,)))
                     raise ModelError(f"The {what} could not be made. Try a smaller size, or another model.", " ".join(problems[-3:] or lines[-3:]))
                 if ended and not getattr(self, "private", False):
-                    speeds.note_finishing(what, time.monotonic() - ended)
+                    speeds.note_finishing(size, time.monotonic() - ended)
             finally:
                 job.kill()
                 self.process.wait()
                 job.close()
                 self.process = self.job = None
                 if not self.quiet:
-                    (config.LOGS_DIR / "image.log").write_text("\n".join(lines), "utf-8")
+                    with contextlib.suppress(OSError):              # a full drive must not take away what is done
+                        (config.LOGS_DIR / "image.log").write_text("\n".join(lines), "utf-8")
                 self.on_event("model", {"state": "empty", "model": None})
             return {"path": str(output), "width": width, "height": height, "seconds": round(time.monotonic() - started, 1)}
 
@@ -730,7 +750,7 @@ class ModelManager:
             what = "music" if maker.key == "music" else maker.noun
             started, job, lines = time.monotonic(), Job(), []
             self.job, self.name = job, what
-            self.process = job.popen(maker.ask(item, output, folder, processor), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=folder, creationflags=NO_WINDOW,
+            self.process = self._start(job, maker.ask(item, output, folder, processor), f"the program that makes {maker.noun if maker.key == 'music' else 'a ' + maker.noun}", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=folder, creationflags=NO_WINDOW,
                                      env={**os.environ, "TEMP": str(folder), "TMP": str(folder), **({"GGML_VK_MAX_NODES_PER_SUBMIT": "1"} if gentle else {})})      # what it unpacks goes with the folder
             process = self.process
 

@@ -66,6 +66,13 @@ def _ask(method, path, data=None, pass_="", wait=60):
         raise Unreachable from None
 
 
+def _said(answer):
+    try:
+        return trust.told(answer)
+    except OSError:                                              # the sign-in page of a hotel: that is no connection either
+        raise Unreachable from None
+
+
 class Vault:
     def __init__(self, address, folder):
         key = lock.from_letters(address.removeprefix(MARK))
@@ -120,7 +127,7 @@ class Vault:
             raise Closed("Your chats were deleted from the server on another computer, so this one has stopped too. What is here stays here.")
         if code != 200:
             raise CommandError("The server does not know this computer. Set up sync once more.")
-        said = json.loads(answer)
+        said = _said(answer)
         self.rev, self.sizes = said["rev"], {"used": said["used"], "full": said["full"], "email": said.get("email")}      # None: the server links none
         there = {name: rev for name, rev, _ in said["things"]}
         try:
@@ -203,7 +210,7 @@ class Vault:
                 raise CommandError("The server has no room for more people just now. Try again in a few days, or use a repository of your own.")
             if code != 200:
                 raise CommandError("The server did not take it. Try again later.")
-            said = json.loads(answer)
+            said = _said(answer)
             self.rev, self.sizes = said["rev"], {**self.sizes, "used": said["used"], "full": said["full"]}
             for sign in drop:
                 self.seen.pop(sign, None)
