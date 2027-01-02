@@ -1023,6 +1023,8 @@ class Handler(LocalHandler):
 
     def post_shop_download(self, d):
         self.server.shop.download(d["repo"], d["files"], d.get("setup", ""))
+        if self.server.engines.missing() and not self.server.engines.doing:      # a model alone does nothing. The page says that it comes along
+            self.server.engines.install("vulkan")
 
     # ------------------------------------------------------------ the best model for this computer
     def get_finder(self, _):

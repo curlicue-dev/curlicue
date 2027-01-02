@@ -727,6 +727,30 @@ class Repeats(EngineTest):
         self.assertEqual(job["report"]["tests"]["passed"], 1)
         self.assertEqual(len(said), 3)
 
+    def test_after_a_refused_done_the_older_tests_run_too(self):
+        """FOUND by a real job: "All 6 tests passed. Use done now." Then done ran all 14 and was refused, and that went round for half an hour."""
+        second = {**PY_STEP, "title": "Doubler", "goal": "Make double.py and keep calc.py.", "files": ["double.py"], "depends": [1], "interface": "double.py: double(n)", "must": ["double(4) is 8"]}
+        said = []
+
+        def tests(messages, title):
+            name = messages[0]["content"].rpartition('<write path="')[2].split('"')[0]
+            return write(name, PY_TEST if not (self.folders[-1] / "calc.py").exists() else "import unittest\nfrom double import double\n\nclass T(unittest.TestCase):\n    def test_double(self):\n        self.assertEqual(double(4), 8)\n")
+
+        def code(messages, title):
+            if not any(s["state"] == "passed" for s in self.engine.store.steps(self.engine.current()["id"])):      # still the first step
+                return write("calc.py", "def add(a, b):\n    return a + b") if len(messages) == 2 else "<done>\nok\n</done>"
+            said.append(messages[-1]["content"])
+            return [write("double.py", "def double(n):\n    return n * 2"), write("calc.py", "def add(a, b):\n    return 0"), "<done>\nok\n</done>",
+                    write("double.py", "def double(n):\n    return 2 * n"), "<test/>", write("calc.py", "def add(a, b):\n    return a + b"), "<test/>", "<done>\nok\n</done>"][min(len(said), 8) - 1]
+        self.begin({"plan": {"steps": [PY_STEP, second]}, "write_tests": tests, "code": code})
+        self.submit()
+        self.wait("approval")
+        self.engine.approve()
+        job = self.wait("finished")
+        told = [s for s in said if "this step broke something that worked before, so done would be refused" in s]
+        self.assertEqual((bool(told), job["report"]["tests"]["passed"]), (True, 2), [s[:300] for s in said])
+        self.assertNotIn("Use done now", told[0])
+
     def test_an_edit_that_changes_nothing_runs_the_tests(self):
         said = []
 

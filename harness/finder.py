@@ -11,6 +11,7 @@ from pathlib import Path
 
 import config
 from harness import gguf, monitor, speeds, strata
+from harness import files
 from harness.files import CommandError
 from harness.shop import SPARE, shares_well, verdict
 from harness.workshop import CODE_EXAM, EXAM
@@ -567,7 +568,7 @@ class Finder:
     # ------------------------------------------------------------ what the window shows
     def _changed(self):
         try:
-            self.file.write_text(json.dumps(self.saved, indent=1), "utf-8")
+            files.keep(self.file, json.dumps(self.saved, indent=1))
         except OSError:                                          # then it is only not remembered
             pass
         self.tell({"type": "finder", **self.view()})

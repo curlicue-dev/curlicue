@@ -7,7 +7,9 @@ import difflib
 import fnmatch
 import os
 import re
+import secrets
 import shutil
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -77,6 +79,22 @@ def decode(data):
         except (UnicodeDecodeError, LookupError):
             continue
     return data.decode("latin-1"), "latin-1"
+
+
+def keep(file, text):
+    """Saves a file of our own all or not at all. FOUND: an end at the wrong moment left half a list of downloads, and it was forgotten."""
+    fresh = file.with_name(f"{file.name}.{secrets.token_hex(3)}.new")
+    try:
+        fresh.write_text(text, "utf-8")
+        for wait in (0.05, 0.2, 0.5, 0):                         # somebody reads it just now, or a virus scanner does
+            try:
+                return os.replace(fresh, file)
+            except PermissionError:
+                if not wait:
+                    raise
+                time.sleep(wait)
+    finally:
+        fresh.unlink(missing_ok=True)
 
 
 def inside(path, folder):

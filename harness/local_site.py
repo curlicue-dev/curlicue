@@ -7,12 +7,13 @@ import http.server
 import json
 import mimetypes
 import secrets
+import sqlite3
 import sys
 import time
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import config
-from harness import report
+from harness import report, trust
 from harness.files import CommandError, Refused, inside, real
 from harness.models import ModelError
 from harness.snapshots import SnapshotError
@@ -45,6 +46,18 @@ class LocalSite(http.server.ThreadingHTTPServer):
 
     def use_code(self, code):
         return self.launch_codes.pop(code, 0) > time.monotonic()
+
+
+def _plain(error):
+    """For everybody, whatever went wrong."""
+    if isinstance(error, MemoryError):
+        return "The computer has run out of memory. Close other apps, then try again."
+    if isinstance(error, sqlite3.Error):
+        said = str(error).lower()
+        return "The drive is full, so nothing can be saved. Make some room, then try again." if "full" in said else "Another program is holding on to the files of Curlicue. Try it again in a moment." if "locked" in said else "Something in Curlicue broke. Try it again, and if it stays, open Curlicue again."
+    if isinstance(error, OSError):
+        return trust.plain(error)
+    return "Something in Curlicue broke. Try it again, and if it stays, open Curlicue again."
 
 
 class LocalHandler(http.server.BaseHTTPRequestHandler):
@@ -91,9 +104,9 @@ class LocalHandler(http.server.BaseHTTPRequestHandler):
         except (KeyError, TypeError, ValueError) as error:
             self._slip(error)
             self._send(400, {"ok": False, "error": f"That request was not understood: {error!r}", "slip": True})
-        except OSError as error:
+        except Exception as error:                               # FOUND by throwing nonsense at it: what nobody expected, such as a database on a full drive, got no answer at all
             self._slip(error)
-            self._send(500, {"ok": False, "error": str(error), "slip": True})
+            self._send(500, {"ok": False, "error": _plain(error), "slip": True})
 
     def _slip(self, error):
         """Nobody should ever see such an error, so a report has it."""

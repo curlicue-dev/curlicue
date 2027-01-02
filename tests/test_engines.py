@@ -100,6 +100,29 @@ class Fetching(unittest.TestCase):
         self.assertEqual((self.said[-1]["doing"], self.said[0]["doing"]["part"]), (None, 0))
         self.assertEqual((self.install(), len(self.asked)), ("", 2))      # it is here: nothing is fetched twice
 
+    def test_the_usual_one_comes_by_itself_when_the_connection_is_back(self):
+        """FOUND: a model goes on by itself after a break. The program that runs it did not, so the model lay there and nothing could open it."""
+        ended = lambda store: [time.sleep(0.01) for _ in range(2000) if store.doing]
+        self.broken = len(self.data) // 2
+        self.assertIn("connection", self.install("vulkan"))
+        self.store.again()                                       # still offline
+        ended(self.store)
+        self.assertTrue(self.store.lost)
+        self.broken = 0
+        self.store.again()
+        ended(self.store)
+        self.assertEqual((self.store.problem, self.store.missing()), ("", False))
+        many = len(self.asked)
+        self.store.again()                                       # it is here: nothing more is asked for
+        self.assertEqual(len(self.asked), many)
+
+    def test_a_damaged_one_is_not_tried_for_ever(self):
+        self.sum = "0" * 64
+        self.assertIn("damaged", self.install("vulkan"))
+        many = len(self.asked)
+        self.store.again()
+        self.assertEqual((len(self.asked), self.store.doing), (many, None))
+
     def test_it_goes_on_where_it_broke_off_also_after_a_restart(self):
         self.broken = len(self.data) // 2
         self.assertIn("connection", self.install())

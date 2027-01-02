@@ -10,6 +10,7 @@ from dataclasses import replace
 
 import config
 from harness import gguf
+from harness import files
 from harness.files import CommandError
 
 SIZES = (4096, 8192, 16384, 32768, 49152, 65536, 98304, 131072, 196608, 262144)
@@ -69,7 +70,7 @@ def choose(key, size):
     if size != config.MODELS[key].context:
         saved[key] = size
     _file().parent.mkdir(parents=True, exist_ok=True)
-    _file().write_text(json.dumps(saved), "utf-8")
+    files.keep(_file(), json.dumps(saved))
 
 
 class Catalogue(Mapping):

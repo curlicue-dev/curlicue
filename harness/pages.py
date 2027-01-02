@@ -755,6 +755,23 @@ ALONE = ("\n  This test passes when it runs alone on a fresh page, so something 
          "that function forgets to set something back, and the code is wrong. If the test only found what earlier tests had added, the code is right, and the test should begin with: await reopen()")
 
 
+ANEW = re.compile(r"(?i)start|reset|begin|again|\binit|new[ _-]?(?:game|round)|(?<!dis)play|clear")      # a test that says one of these may have found a page that forgets to set something back
+
+
+def on_a_fresh_page(code, name):
+    """The test file with "await reopen();" at the beginning of this test, or "" where that could hide a mistake of the page."""
+    found = re.search(rf"^test\(\s*(['\"`]){re.escape(name)}\1\s*,\s*(async\s*)?(\(\s*\)\s*=>\s*\{{|function\s*\(\s*\)\s*\{{)", code, re.M)
+    if not found:
+        return ""
+    after = re.search(r"^test\(", code[found.end():], re.M)
+    body = code[found.end():found.end() + after.start() if after else len(code)]
+    # FOUND by a real job: "// Clear localStorage to ensure a clean state" kept the cure out. Only what the test does counts
+    does = re.sub(r"/\*.*?\*/|(?<!:)//[^\n]*|localStorage\.\w+\([^\n;]*\)", "", body, flags=re.S)
+    if ANEW.search(does) or re.match(r"[^;]*\breopen\(", does):
+        return ""
+    return f"{code[:found.start(3)] if found[2] else code[:found.start(3)] + 'async '}{found[3]} await reopen();{code[found.end():]}"
+
+
 def _run_alone(browser, site, name, rows, most=3):
     """Says of a failing test whether it passes by itself. FOUND by a real job: cards that one test had added were counted by the next one, and minutes went into code that was right."""
     failing = [n for n, row in enumerate(rows) if n and not row["ok"] and "took longer than" not in row["error"]][:most]

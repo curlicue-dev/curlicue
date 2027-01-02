@@ -1096,7 +1096,25 @@ class Engine:
 
     def _run_tests(self, names):
         library.supply(self.space)
-        return self.keeper.run(names, self._python(), self._limits(), self.stop, alone=True)
+        run = lambda files: self.keeper.run(files, self._python(), self._limits(), self.stop, alone=True)
+        report = run(names)
+        changed = {}
+        for row in report.rows:                                  # MEASURED: a judge said "the code is correct" and blamed the test nine times, and nobody put in the one line that helps: half an hour
+            if not row["ok"] and pages.ALONE in row["error"]:
+                if code := pages.on_a_fresh_page(changed.get(row["file"]) or self.keeper.read(row["file"]), row["name"]):
+                    changed[row["file"]] = code
+        if not changed or self.stop.is_set():
+            return report
+        old = {file: self.keeper.read(file) for file in changed}
+        for file, code in changed.items():
+            self.keeper.save(file, code)
+        again = run(names)
+        fine = lambda rows, file: {r["name"] for r in rows if r["ok"] and r["file"] == file}
+        keep = [file for file in changed if fine(again.rows, file) > fine(report.rows, file)]
+        for file in changed:
+            if file not in keep:
+                self.keeper.save(file, old[file])
+        return again if len(keep) == len(changed) else run(names) if keep else report
 
     def _report(self, job, step, report, when=""):
         self.store.event(job["id"], "tests_run", {"ok": report.ok, "passed": report.passed, "total": len(report.rows), "when": when,
@@ -1154,6 +1172,12 @@ class Engine:
                     raise AttemptFailed(f"The tests still failed after {step['_test_failures']} fixes. {report.summary(3)}")
             if report.ok and step.get("_refused") and len(step["_tools"].changes) == step.get("_refused_at"):
                 return f"{report.summary()} But done was refused and nothing has changed since, so it would be refused again:\n{cut_middle(step['_refused'], 1500)}"
+            if report.ok and step.get("_older"):                 # MEASURED: "All 6 tests passed. Use done now.", and done ran 14 and was refused, four attempts long
+                older = self._run_tests([n for n in step["_older"] if self.keeper.read(n)])
+                if not older.ok:
+                    self._report(job, step, older, "tests of earlier steps")
+                    step["_last_failure"] = older.summary(3)
+                    return f"The tests of this step pass, but this step broke something that worked before, so done would be refused. Mend that in the code. {older.summary()}"
             return report.summary() + ("\nUse done now." if report.ok else self._watch(step, next((r["name"] for r in report.rows if not r["ok"]), ""), 2000))
 
         def open_page(command):
@@ -1536,6 +1560,7 @@ class Engine:
                 report = self._run_tests(earlier)
                 if not report.ok:
                     self._report(job, step, report, "tests of earlier steps")
+                    step["_older"] = earlier
                     if not step.get("start") or report.note:
                         return f"This step broke something that worked before. {report.summary()}"
                     again = lambda file, name: any(r["ok"] for r in self._run_tests([file]).rows if r["name"] == name)

@@ -46,7 +46,7 @@ export function quickStart(after = () => {}, later = false) {
     box.replaceChildren(...[
       simple() ? h("p", { class: "muted small" }, "These suit this computer. The first one is a good start.") : h("p", { class: "muted small" }, gb ? `What suits a card with ${gb} GB of its own memory.` : [h("b", {}, seen.chip || "This computer"), seen.own ? `: its own memory gives a model about ${room.toFixed(0)} GB of room.` : `: it shares the computer's memory, and a model can use about ${room.toFixed(0)} GB of it.`]),
       !simple() && h("div", { class: "row wrap", role: "group", "aria-label": "Graphics memory" }, h("button", { class: "chip", "aria-pressed": String(!gb), onclick: () => { gb = 0; look(); } }, "This computer"), seen.cards.map((n) => h("button", { class: "chip", "aria-pressed": String(gb === n), onclick: () => { gb = n; look(); } }, `${n} GB`))),
-      !seen.program && h("div", { class: "line warn small" }, icon("alert"), h("span", { class: "grow" }, "The program that runs models is missing."), h("button", { class: "small", onclick: async (e) => { e.currentTarget.disabled = true; await post("engine"); } }, "Get it, 30 MB")),
+      !seen.program && h("p", { class: "muted small" }, "The program that runs models comes along with the first one, about 30 MB."),
       h("div", { class: "firsts" }, wantedFirst(seen.picks.filter((m) => m.kind !== "big" || !simple())).map((m, i) => h("article", { class: `first-card ${i || m.have ? "" : "best"}` },
         h("div", { class: "row" }, h("span", { class: "small muted grow" }, KINDS[m.kind]), m.have ? h("span", { class: "pill" }, "You have it") : !i && h("span", { class: "pill good" }, "Start with this")),
         h("h3", {}, m.name), h("p", { class: "small" }, `${m.about}.`),

@@ -27,11 +27,23 @@ def request(body, prompt):
     return {**keep, "prompt": prompt, "n_predict": body["max_tokens"], "return_tokens": True}
 
 
+ENOUGH = "\n\nI have thought enough. Now the command."
+
+
+def closing(marks, prompt, thought, words):
+    """The numbers that go in to end a thought here and begin the text. MEASURED: thoughts of 5000 tokens ended with nothing. Closed at 1500, 16 of 16 replies were a whole command, about 10 seconds later."""
+    return [*prompt, *thought, *words, marks["end"], marks["begin"], marks["text"]]
+
+
 class Reader:
     """Turns the pieces of /completion into the pieces of a chat."""
     def __init__(self, marks):
         self.marks = {number: kind for kind, number in marks.items()}
         self.kind, self.begun, self.waiting, self.said = "text", False, "", ""
+
+    @property
+    def only_thinks(self):
+        return self.kind == "thought" and not self.said and not self.waiting.strip()
 
     def read(self, chunk):
         """[(part, text)], and whether the reply is over."""

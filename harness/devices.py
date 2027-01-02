@@ -11,7 +11,7 @@ import uuid
 from pathlib import Path
 
 import config
-from harness import monitor
+from harness import files, monitor
 
 FILE = config.DATA_DIR / "device.json"
 SIGN = re.compile(r"[0-9a-f]{16}")
@@ -29,7 +29,7 @@ def sign(file=None):
     except (OSError, ValueError, KeyError, TypeError):
         pass
     fresh = uuid.uuid4().hex[:16]
-    file.write_text(json.dumps({"id": fresh}), "utf-8")
+    files.keep(file, json.dumps({"id": fresh}))
     return fresh
 
 

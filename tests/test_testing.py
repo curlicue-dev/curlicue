@@ -6,6 +6,7 @@ import time
 import os
 import subprocess
 import tempfile
+import threading
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -59,6 +60,21 @@ class Testing(SandboxTest):
         self.assertEqual((self.space.root / "links.json").read_text("utf-8"), "[1]", "what the program stores is its own business")
         self.assertTrue(rows["test_a"]["ok"], rows)
         self.assertIn("changed or deleted index.html of the project", rows["test_b"]["error"])
+
+    def test_a_test_that_trips_over_earlier_ones_gets_a_fresh_page(self):
+        """MEASURED: a job lost half an hour to this, with a judge that said nine times that the code is right."""
+        from harness.engine import Engine
+        self.space.write("index.html", "<!DOCTYPE html><ul id=list></ul><script>let n = 0; function add() { list.append(document.createElement('li')); } function start() { n += 1; }</script>")
+        one = "test('one', () => { add(); start(); assertEqual(list.children.length, 1); });\n"
+        two = "test('two', () => {\n  // Clear localStorage for a clean start\n  localStorage.clear(); add(); assertEqual(list.children.length, 1); });\n"
+        bad = "test('bad', () => { start(); assertEqual(n, 1); });\n"
+        me = SimpleNamespace(keeper=self.keeper, space=self.space, stop=threading.Event(), _python=lambda: None, _limits=lambda: config.LIMITS)
+        self.keeper.save("t.js", f"// page: index.html\n{one}{two}{bad}")
+        with mock.patch("harness.engine.library.supply"):
+            rows = Engine._run_tests(me, ["t.js"]).rows
+        self.assertEqual([r["ok"] for r in rows], [True, True, False], rows)
+        self.assertIn("test('two', async () => { await reopen();", self.keeper.read("t.js"))
+        self.assertNotIn("await reopen(); start()", self.keeper.read("t.js"), "start() forgets to set n back: the mistake of the page must not be hidden")
 
     def test_nothing_is_put_back_through_a_link(self):
         with tempfile.TemporaryDirectory() as outside:

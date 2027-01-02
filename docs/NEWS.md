@@ -2,6 +2,26 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.10
+
+The first minutes, seen with the eyes of somebody new.
+
+### Better
+
+- **Download is enough.** The first model you get brings the program that runs it along. Before, that was a second button, and the page warned about it twice.
+- **The program comes by itself when the connection is back.** A model already did that, and the program that runs it did not.
+- **The Agent says so when a step breaks an earlier one.** It was told that all tests pass, and then refused again and again.
+- **In games, a shot does not hurt the one who fired it,** unless you ask for that. One game ended with the first shot.
+- **The Agent mends tests that trip over each other.** When a test only fails because an earlier one left something on the page, it now gets a fresh page by itself. One job lost half an hour to this.
+- **Some models thought without end and then said nothing.** In the Agent, such a thought is now ended in time, and the answer comes.
+
+### Fixed
+
+- **Computer mode** started the part that works on your screen after every question, also when it was not needed.
+- **A mistake inside Curlicue is told in plain words** and no longer leaves a page waiting for an answer.
+- **Downloads that were broken off** leave no half files behind that nothing needs any more.
+- **Your settings and lists are saved safely.** If the computer goes off in that moment, the old version is still there.
+
 ## 1.53.9
 
 Models whose work got lost on the way, and entries that can be deleted.

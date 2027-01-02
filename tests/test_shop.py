@@ -447,6 +447,45 @@ class Hub(Base):
         with mock.patch.object(shop.Shop, "_stream", side_effect=error):
             self.fetch("Big-Q4_K_M.gguf")
 
+    def test_no_half_file_is_left_behind_and_none_is_taken_from_another(self):
+        folder = config.MODELS_DIR / "big-gguf"
+        folder.mkdir(parents=True, exist_ok=True)
+        half = lambda name: folder / f"{name}.part"
+        item = lambda *files: {"repo": "maker/Big-GGUF", "files": list(files), "setup": "", "beside": "", "problem": "x", "lost": True}
+        for name in ("a.gguf", "eyes.gguf"):
+            half(name).write_bytes(b"x")
+        self.shop.unfinished = [item("a.gguf", "eyes.gguf")]
+        with mock.patch.object(self.shop, "_begin"):             # the same again, but without its eyes
+            self.shop.download("maker/Big-GGUF", ["a.gguf"])
+        self.assertEqual((half("a.gguf").exists(), half("eyes.gguf").exists()), (True, False))
+        half("eyes.gguf").write_bytes(b"x")
+        self.shop.unfinished = [item("a.gguf", "eyes.gguf"), item("b.gguf", "eyes.gguf")]
+        self.shop.drop("maker/Big-GGUF|a.gguf")
+        self.assertEqual((half("a.gguf").exists(), half("eyes.gguf").exists()), (False, True))
+        self.shop.drop("maker/Big-GGUF|b.gguf")
+        self.assertFalse(half("eyes.gguf").exists())
+
+    def test_a_fast_press_begins_no_second_one_beside_it(self):
+        """FOUND by shaking it: a stopped download said so a moment before it was over."""
+        beside = []
+
+        def tell(message):
+            if (message.get("load") or {}).get("state") == "failed" and not beside:
+                beside.append(1)
+                self.shop.download("maker/Big-GGUF", ["mmproj-F16.gguf"])
+                beside.append([len(self.shop.waiting), self.shop.working])
+        self.shop.tell = tell
+        with mock.patch.object(shop.Shop, "_stream", side_effect=[CommandError("x"), CommandError("x")]):
+            self.fetch("Big-Q4_K_M.gguf")
+            self.settle()
+        self.assertEqual(beside, [1, [1, True]])
+        self.assertFalse(self.shop.working)
+
+    def test_what_nobody_expected_does_not_block_the_next_one(self):
+        with mock.patch.object(shop.Shop, "_stream", side_effect=ZeroDivisionError), mock.patch.object(shop.traceback, "print_exc"):
+            self.assertIn("broke", self.fetch("Big-Q4_K_M.gguf")["problem"])
+        self.assertEqual(self.fetch("Big-Q4_K_M.gguf")["state"], "done")
+
     def test_it_goes_on_by_itself_when_the_app_opens(self):
         self.broken_off(CommandError("The app was closed."))
         self.shop = Shop(self.said.append)

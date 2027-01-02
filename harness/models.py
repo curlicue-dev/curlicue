@@ -416,6 +416,12 @@ class ModelManager:
             self.marks[self.key] = found
         return self.marks[self.key]
 
+    def _numbers(self, text, special):
+        connection, response = self._post("/tokenize", {"content": text, "add_special": special, "parse_special": special})
+        numbers = json.loads(response.read()).get("tokens", []) if response.status == 200 else []
+        connection.close()
+        return numbers
+
     def _prompt(self, messages, kwargs):
         connection, response = self._post("/apply-template", {"messages": raw.plain(messages), "chat_template_kwargs": kwargs})
         prompt = json.loads(response.read()).get("prompt", "")
@@ -464,12 +470,14 @@ class ModelManager:
         reader = raw.Reader(self.marks[self.key]) if direct and self.key in self.dropped else None
         reply, text, thoughts, last = Reply(""), [], [], 0.0
         seen_at, looked, hidden = 0, 0, ""
+        said, before, most = [], 0, 0                            # for the reader: the numbers of all tokens so far, how many came before a thought was closed, and how long it may be
         low_since = first = ended = None                         # when the thinking began and ended: (seconds, tokens)
         self._return_to(chat)
         try:
             letters = sum(len(m["content"]) if isinstance(m["content"], str) else 4000 for m in messages)
             where = "/v1/chat/completions"
             if reader:
+                most = min(body.get("thinking_budget_tokens") or model.thinks, body["max_tokens"] // 2)
                 where, body = "/completion", raw.request(body, self._prompt(messages, body["chat_template_kwargs"]))
             connection, response = self._post(where, body, timeout=180 + letters / 200)      # reading a long prompt is silent
         except OSError as error:
@@ -498,14 +506,15 @@ class ModelManager:
                 over = False
                 if reader:
                     parts, over = reader.read(chunk)
+                    said += chunk.get("tokens") or []
                     chunk["choices"] = [{"delta": {part: words}} for part, words in parts] + ([{"finish_reason": "length" if chunk.get("stop_type") == "limit" else "stop"}] if over else [])
                 timings = chunk.get("timings") or {}
                 if timings and not reply.tokens:
                     self._patience(connection, response, STALL_SECONDS)
                 if timings:
                     reply.speed = round(timings.get("predicted_per_second") or 0, 1)
-                    reply.tokens = timings.get("predicted_n") or reply.tokens
-                    reply.prompt_tokens = (timings.get("prompt_n") or 0) + (timings.get("cache_n") or 0)
+                    reply.tokens = before + timings["predicted_n"] if timings.get("predicted_n") else reply.tokens
+                    reply.prompt_tokens = max(0, (timings.get("prompt_n") or 0) + (timings.get("cache_n") or 0) - before)
                 if other and not timings:                          # it says how fast it was only at the end: until then the pieces are counted
                     if used := chunk.get("usage"):
                         reply.tokens, reply.prompt_tokens = used.get("completion_tokens") or reply.tokens, used.get("prompt_tokens") or 0
@@ -545,6 +554,16 @@ class ModelManager:
                     reply.finish = choice.get("finish_reason") or reply.finish
                 if over:
                     raise StopIteration
+                if reader and not before and len(said) >= most and reader.only_thinks:      # the server does not know where these thoughts end, so its own limit does nothing
+                    connection.close()
+                    words = self._numbers(raw.ENOUGH, False) if "<write path" in body["prompt"] else []
+                    body = {**body, "prompt": raw.closing(self.marks[self.key], self._numbers(body["prompt"], True), said, words), "n_predict": max(1, body["n_predict"] - len(said))}
+                    before, reader = len(said), raw.Reader(self.marks[self.key])
+                    connection, response = self._post(where, body, timeout=180 + letters / 200)
+                    if response.status != 200:
+                        raise ModelError(f"{model.name} could not work with this.", response.read().decode("utf-8", "replace"))
+                    self._patience(connection, response, STALL_SECONDS)
+                    continue
                 if reply.tokens - seen_at > HIDDEN_TOKENS:         # MEASURED: up to 4,500 tokens in a format of its own that the server hides
                     self.on_event("hidden", {"tokens": reply.tokens - seen_at, "sample": hidden})
                     reply.finish = "stop"

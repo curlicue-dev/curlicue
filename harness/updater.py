@@ -20,7 +20,7 @@ import zipfile
 from pathlib import Path
 
 import config
-from harness import trust
+from harness import files, trust
 from harness.sandbox import NO_WINDOW
 
 BRANCH = "stable"
@@ -98,7 +98,7 @@ class Updater:
             return {}
 
     def _save(self, **data):
-        self.file.write_text(json.dumps({**self._saved(), **data}), "utf-8")
+        files.keep(self.file, json.dumps({**self._saved(), **data}))
 
     # ------------------------------------------------------------ looking
     def view(self):

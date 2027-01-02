@@ -19,7 +19,7 @@ export function toyRoom() {
   /** The groups, and the toys of the chosen one. */
   function shelf() {
     const looking = search.value.trim(), list = listed(), mine = isLoved(chosen);
-    kinds.replaceChildren(...groups().map((g) => h("button", { class: "small", "aria-pressed": String(!looking && g === group), onclick: () => { group = g; keepGroup(g); search.value = ""; const at = kinds.scrollLeft; shelf(); kinds.scrollLeft = at; } }, g, h("span", { class: "toy-count" }, String(inGroup(g).length)))));
+    kinds.replaceChildren(...groups().map((g) => h("button", { class: "small", "aria-pressed": String(!looking && g === group), onclick: () => { group = g; keepGroup(g); search.value = ""; const at = kinds.scrollLeft; shelf(); kinds.scrollLeft = at; } }, g, g !== "All" && h("span", { class: "toy-count" }, String(inGroup(g).length)))));
     row.replaceChildren(...list.map((n) => h("button", { class: "slot-row", "aria-pressed": String(n === chosen), title: TOYS[n].hint, onclick: () => show(n) }, isLoved(n) ? "★ " : "", TOYS[n].name, isNew(n) && h("span", { class: "pill good toy-new" }, "New"))),
       ...(list.length ? [] : [h("span", { class: "faint" }, looking ? "No toy fits that." : "Press the star beside a toy's name to keep it here.")]));
     star.textContent = mine ? "★" : "☆"; star.classList.toggle("loved", mine); star.title = mine ? "One of your favourites" : "Add to favourites"; star.setAttribute("aria-label", star.title); star.setAttribute("aria-pressed", String(mine));

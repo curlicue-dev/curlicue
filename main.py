@@ -242,6 +242,7 @@ def main():
     harness.centre.direct.watch()
     harness.centre.phone.watch()
     harness.centre.shop.watch()
+    harness.centre.engines.watch()
     harness.centre.tasks.watch()
     harness.centre.finder.watch()
     threading.Thread(target=maps.tidy, daemon=True).start()

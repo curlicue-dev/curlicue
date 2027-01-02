@@ -106,7 +106,7 @@ class Desk:
 
     def tell(self, text, ask=False):
         """The line at the top of the screen, once it works there. ask: with Allow and No. It only shows something, so a problem here is no problem."""
-        if self.process:
+        if self.process and not os.environ.get("CURLICUE_NO_WINDOW"):      # FOUND: a test drew the frame over the screen of somebody who was working
             try:
                 self._once("pill", text=text, on=True, ask=ask)
             except CommandError:

@@ -98,6 +98,24 @@ class EngineStore:
         self._show()
         threading.Thread(target=self._guarded, args=(kind,), daemon=True).start()
 
+    def watch(self, seconds=45):
+        """Called once, when the app starts. FOUND: the model came by itself after a break, and the program that runs it did not."""
+        def run():                                               # a half one from before the app was closed counts as lost, too
+            half = config.LLAMA_SERVER.parent
+            self.lost = self.lost or half.with_name(f"{half.name}.new").joinpath("plan.json").exists()
+            while True:
+                self.again()
+                time.sleep(seconds)
+        threading.Thread(target=run, daemon=True).start()
+
+    def again(self):
+        """Once more, if only the connection was lost and nothing can run a model without it."""
+        if self.lost and not self.doing and self.missing():
+            try:
+                self.install("vulkan")
+            except CommandError:                                 # somebody else was faster
+                pass
+
     def stop(self):
         """What is here already is kept for the next time."""
         self.quit.set()

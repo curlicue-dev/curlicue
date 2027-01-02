@@ -144,6 +144,21 @@ print("SAID" + json.dumps(said))
 '''
 
 
+class AModelAlone(unittest.TestCase):
+    def test_the_first_download_brings_the_program_along(self):
+        """FOUND by walking through as somebody new: Download fetched gigabytes, and nothing could run them until a second button was pressed."""
+        from harness.server import Handler
+        for missing, doing, wanted in ((True, None, ["model", "vulkan"]), (True, {"kind": "vulkan"}, ["model"]), (False, None, ["model"])):
+            asked = []
+            page = mock.Mock()
+            page.server.shop.download = lambda *what: asked.append("model")
+            page.server.engines.missing = lambda: missing
+            page.server.engines.doing = doing
+            page.server.engines.install = asked.append
+            Handler.post_shop_download(page, {"repo": "a/b", "files": ["c.gguf"]})
+            self.assertEqual(asked, wanted)
+
+
 class FirstModels(unittest.TestCase):
     def test_every_size_of_card_gets_something_that_fits(self):
         with mock.patch.object(monitor, "model_room", return_value=(9000, False)):

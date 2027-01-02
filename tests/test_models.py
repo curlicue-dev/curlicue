@@ -1,4 +1,5 @@
 """The model manager without a model: which conversation is kept, restored and forgotten."""
+import dataclasses
 import http.server
 import json
 import shutil
@@ -153,7 +154,7 @@ class LeftOut(unittest.TestCase):
                 self.send_response(200)
                 self.end_headers()
                 if self.path == "/tokenize":
-                    return self.wfile.write(json.dumps({"tokens": [marks[body["content"]]] if knows else [7, 8, 9]}).encode())
+                    return self.wfile.write(json.dumps({"tokens": [marks[body["content"]]] if knows and body["content"] in marks else [7, 8, 9]}).encode())
                 if self.path == "/apply-template":
                     return self.wfile.write(json.dumps({"prompt": "PROMPT"}).encode())
                 kind, n = None, 0
@@ -199,6 +200,20 @@ class LeftOut(unittest.TestCase):
         self.assertEqual((raw[0]["prompt"], raw[0]["n_predict"], raw[0]["return_tokens"]), ("PROMPT", 900, True))
         models.chat([{"role": "user", "content": "And now?"}])
         self.assertEqual([path for path, _ in asked].count("/v1/chat/completions"), 1, "it is known now, and not tried in vain again")
+
+    def test_an_endless_thought_is_closed(self):
+        """MEASURED: thoughts of 5000 tokens, and then nothing."""
+        begin, think, text, end = self.MARKS
+        models, asked = self.serve([begin, think, *["Hm. "] * 40])
+        models.dropped.add("big")
+        models._marks()
+        with mock.patch.object(models, "catalogue", {"big": dataclasses.replace(models.catalogue["big"], thinks=20)}):
+            reply = models.chat([{"role": "user", "content": "x"}], max_tokens=900)
+        sent = [body for path, body in asked if path == "/completion"]
+        self.assertEqual(len(sent), 2, "closed once, and not again and again")
+        self.assertEqual(sent[1]["prompt"][-3:], [models.marks["big"][k] for k in ("end", "begin", "text")])
+        self.assertEqual(sent[1]["n_predict"] + len(sent[1]["prompt"]) - 3, 900 + 3, "the thought counts, and the made-up prompt has three numbers")
+        self.assertTrue(reply.thinking.startswith("Hm. Hm."))
 
     def test_words_and_then_a_command(self):
         begin, think, text, end = self.MARKS

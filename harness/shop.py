@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.parse
 import tempfile
+import traceback
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -21,6 +22,7 @@ from pathlib import Path
 import config
 from harness.helpers import watch
 from harness import gguf, monitor, neighbours, strata, trust
+from harness import files
 from harness.files import CommandError, inside, real
 
 HUB = "https://huggingface.co"
@@ -108,7 +110,7 @@ class Shop:
     def __init__(self, tell=lambda message: None):
         self.tell, self.lock, self.stop, self.closing = tell, threading.Lock(), threading.Event(), threading.Event()
         self.load = {"state": "idle"}                            # the download
-        self.now = {}
+        self.now, self.working = {}, False                       # what is being fetched, and whether it is really still at it
         self.waiting, self.unfinished = [], self._remembered()   # those after it, and those that were broken off
         self.ready = lambda key: None                            # called when a model has everything that it was waiting for, to set it up
 
@@ -418,7 +420,7 @@ class Shop:
         rows = [{k: v for k, v in i.items() if k not in ("problem", "lost")} for i in (*now, *self.waiting, *self.unfinished)]
         try:
             if rows or self._list.exists():
-                self._list.write_text(json.dumps(rows, indent=1), "utf-8")
+                files.keep(self._list, json.dumps(rows, indent=1))
         except OSError:                                          # then it is only not remembered
             pass
 
@@ -431,10 +433,12 @@ class Shop:
 
     def _add(self, item):
         with self.lock:
-            busy = self.load["state"] in ("running", "checking")
-            if busy and self._id(item) == self.load.get("id") or self._id(item) in map(self._id, self.waiting):
+            busy = self.working                                  # not the state: that says "stopped" a moment before it is over, and a fast press began a second one beside it
+            if busy and self._id(item) == self._id(self.now) or self._id(item) in map(self._id, self.waiting):
                 raise CommandError("That one is on its way already.")
-            self.unfinished = [i for i in self.unfinished if self._id(i) != self._id(item)]
+            gone = [i for i in self.unfinished if self._id(i) == self._id(item)]
+            self.unfinished = [i for i in self.unfinished if i not in gone]
+            self._sweep(gone, item, *([self.now] if busy else []))
             if busy:
                 self.waiting.append(item)
                 self._remember(self.now)
@@ -444,7 +448,7 @@ class Shop:
 
     def _begin(self, item):
         """Call this with the lock held."""
-        self.now = item
+        self.now, self.working = item, True
         self.stop, self.load = threading.Event(), {"state": "running", "id": self._id(item), "repo": item["repo"], "title": item.get("title", ""), "done": 0, "total": 0, "speed": 0, "file": ""}
         self._remember(item)
         threading.Thread(target=self._download, args=(item, self.stop), daemon=True).start()
@@ -487,11 +491,19 @@ class Shop:
         with self.lock:
             gone = [i for i in (*self.waiting, *self.unfinished) if self._id(i) == which]
             self.waiting, self.unfinished = [i for i in self.waiting if i not in gone], [i for i in self.unfinished if i not in gone]
-            self._remember(*([self.now] if self.load["state"] in ("running", "checking") else []))
-        for item in gone:
-            for target in self._targets(item):
-                target.with_name(target.name + ".part").unlink(missing_ok=True)
+            now = [self.now] if self.working else []
+            self._remember(*now)
+            self._sweep(gone, *now)
         self.tell({"type": "shop", "changed": True})
+
+    def _sweep(self, gone, *more):
+        """The half files of these go, but for what another download still needs. FOUND: the same model asked for again without its eyes left half a file behind for ever."""
+        needed = {t for i in (*more, *self.waiting, *self.unfinished) for t in self._targets(i)}
+        for target in {t for i in gone for t in self._targets(i)} - needed:
+            try:
+                target.with_name(target.name + ".part").unlink(missing_ok=True)
+            except OSError:                                      # a virus scanner looks into it
+                pass
 
     @classmethod
     def _targets(cls, item):
@@ -514,6 +526,7 @@ class Shop:
             if self.waiting:
                 self._begin(self.waiting.pop(0))
             else:
+                self.working = False
                 self._remember()
         self.tell({"type": "shop", "changed": True})
         if not problem and item.get("setup"):
@@ -602,6 +615,9 @@ class Shop:
             self._show(state="stopped", problem="Stopped. What was fetched is kept, so it goes on from there next time.")
         except (CommandError, OSError, ValueError, zipfile.BadZipFile) as error:
             self._show(state="failed", problem=str(error) if isinstance(error, CommandError) else trust.plain(error), lost=isinstance(error, (OSError, Lost)))
+        except Exception as error:                               # nobody expected it: without this it would be "on its way" for ever
+            traceback.print_exc()
+            self._show(state="failed", problem=f"Something in Curlicue broke ({type(error).__name__}). What was fetched is kept: press Go on.")
         return self.load["problem"]
 
     def delete_picture(self, key, sure=False):
@@ -702,7 +718,7 @@ class Shop:
     def _stream(self, address, part, check, have, before, name, stop):
         with self._open(address, {"Range": f"bytes={have}-"} if have else {}, timeout=40) as answer, open(part, "ab") as out:
             if have and answer.status != 206:
-                raise CommandError("The server cannot go on with a half file. Delete the .part file and try again.")
+                raise Lost("The server did not go on where the download stopped. What is here is kept.")
             begun, start, said = time.monotonic(), have, 0
             while piece := answer.read(2**20):
                 if stop.is_set():

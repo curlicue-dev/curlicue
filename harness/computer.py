@@ -15,6 +15,7 @@ from pathlib import Path
 
 import config
 from harness import claw_test, effort, gguf
+from harness import files
 from harness.files import CommandError
 from harness.desk import Desk
 from harness.hands import DESK, LOCAL, NAMES, NOTHING, SCREEN, TOOLS, Hands, desk_tools, take_back, tidy
@@ -423,7 +424,7 @@ class Computer(Room):
         if stop.is_set():
             raise Stopped()
         step["state"] = "now"
-        if self.hands and ask["kind"] != "command":              # the click on Allow moved the mouse, and that is not the user taking over
+        if self.hands and self.hands.desk.process and ask["kind"] != "command":      # only if it works on the screen: FOUND, every other question started that part for nothing. The click on Allow moved the mouse, and that is not the user taking over
             stop.wait(0.6)
             with contextlib.suppress(CommandError):
                 self.hands.desk.ask("mine")
@@ -470,7 +471,7 @@ class Computer(Room):
                     problems.append(f"{name}: {error}")
                     continue
                 self.results.parent.mkdir(parents=True, exist_ok=True)
-                self.results.write_text(json.dumps({**self.tests(), key: result}, indent=1), "utf-8")
+                files.keep(self.results, json.dumps({**self.tests(), key: result}, indent=1))
         finally:
             self.models.unload()
             self.testing, self.problem = None, " ".join(problems)

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import config
 from harness import lock, trust
+from harness import files
 from harness.files import CommandError
 
 MARK = "curlicue:"                         # what an address of this kind begins with. The key follows
@@ -166,7 +167,7 @@ class Vault:
 
     def _note(self):
         self.folder.mkdir(parents=True, exist_ok=True)
-        self.file.write_text(json.dumps(self.seen), "utf-8")
+        files.keep(self.file, json.dumps(self.seen))
 
     def push(self, may=lambda: True):
         """Sends what is different in the folder. Answers whether there was anything."""
