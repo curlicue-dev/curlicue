@@ -74,6 +74,19 @@ class Waiting(Pen, unittest.TestCase):
     def js(self, code, seconds=20):
         return self.tab.evaluate(code, seconds)
 
+    def until(self, what, seconds=20):
+        """Waits for something on the page, and not a fixed time: a busy computer is slower."""
+        end = time.monotonic() + seconds
+        while not (found := self.js(f"Boolean({what})")) and time.monotonic() < end:
+            self.tab.pump(0.1)
+        self.assertTrue(found, what)
+
+    def again(self, rest=0.3):
+        """Loads the page anew. FOUND beside many other tests: after a fixed pause the old page was still there, and it got the click."""
+        self.js("window.old = true; location.reload(); 1")
+        self.until("!window.old && document.querySelector('#nav .link') && document.querySelector('#main > *')")
+        self.tab.pump(rest)
+
     SECTIONS = {"Chat": [], "Image": [], "Other": [], "Toys": [], "Models": [], "Projects": ["Agent"], "Code": ["Agent"], "Computer": ["Agent"], "Tasks": ["Agent"]}
     GO = """const press = (name) => { const b = [...document.querySelectorAll('#nav .link, #top .sides button')].find((b) => b.textContent.trim() === name); if (!b) throw new Error('no ' + name); b.click(); };
       const frames = async (n) => { for (let k = 0; k < n; k++) await new Promise(requestAnimationFrame); }, later = (ms) => new Promise((r) => setTimeout(r, ms));"""
@@ -86,8 +99,8 @@ class Waiting(Pen, unittest.TestCase):
         for change in (quiet, painters):
             change.start()
             self.addCleanup(change.stop)
-        self.js("document.querySelector('.view-switch [data-simple=false]').click(); location.reload()")
-        self.tab.pump(3.5)                                       # the sections fetch what they will show a moment after the start
+        self.js("document.querySelector('.view-switch [data-simple=false]').click()")
+        self.again(2.5)                                          # the sections fetch what they will show a moment after the start
 
     def test_every_section_fits_windows_of_many_sizes(self):
         """FOUND at 900 x 600: no room for the list of chats, which lay on top of the memory, and a menu that began above the window."""
@@ -739,8 +752,7 @@ class Waiting(Pen, unittest.TestCase):
             with mock.patch.dict(config.PICTURE_MODELS, clear=True):
                 return view(results)
         self.centre.shop.view = slow
-        self.js("location.reload()")                             # nothing was fetched ahead yet
-        self.tab.pump(1.5)
+        self.again()                                             # nothing was fetched ahead yet
         look = "JSON.stringify([Boolean(document.querySelector('.shop-part .checking')?.offsetWidth), document.querySelectorAll('.card-soon').length])"
 
         def shows(what):
@@ -820,8 +832,7 @@ class Waiting(Pen, unittest.TestCase):
         self.assertIn(f"Version {news.read()[0]['version']}", sheet)
         self.assertIn((news.read()[0]["new"] + news.read()[0]["fixed"])[0].split(": ")[-1][:30], sheet)
         self.assertEqual(self.centre.store.settings()["news"], config.VERSION)
-        self.js("location.reload()")
-        self.tab.pump(1.5)
+        self.again(1)
         self.assertEqual(self.js(toast), "")
 
     def test_the_other_agent_pages_scroll(self):
@@ -927,10 +938,10 @@ class Waiting(Pen, unittest.TestCase):
             self.assertEqual((self.js(offered), self.js("window.listened")), (False, 1))      # it listens, and offers nothing
             asked.clear()
             self.js("location.hash = '#chat'; 1")
-            self.js("location.reload(); 1")
-            self.tab.pump(1.5)
+            self.again()
+            self.until("document.querySelector('.mic')")
             self.js("document.querySelector('.mic').click()")
-            self.tab.pump(0.3)
+            self.until("document.querySelector('.sheet .ears')")
             self.assertIn("200 MB", self.js("document.querySelector('.sheet .ears').textContent"))
             self.js("document.querySelector('.ears .main').click()")
             self.tab.pump(0.5)
@@ -991,8 +1002,7 @@ class Waiting(Pen, unittest.TestCase):
         mouth, asked = self.centre.mouth, []
         with mock.patch("harness.speech.voices", lambda: [["light_m1", "A voice"]] if "here" in asked else []), mock.patch.object(mouth, "install", lambda: asked.append("get")):
             self.js("location.hash = '#chat'; 1")
-            self.js("location.reload(); 1")
-            self.tab.pump(1.5)
+            self.again()
             for what, then in (("document.querySelector('.talk-box [aria-label=Voice]')", ".click()"), ("document.querySelector('.sheet .mouth .main')", " && 1")):
                 until = time.monotonic() + 15                    # a busy computer opens the page a little later
                 while time.monotonic() < until and not self.js(f"!!{what}"):
