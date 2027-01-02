@@ -688,15 +688,16 @@ test('nothing', () => { click('#nobody'); });
         self.space.write("game.js", "const keys = {}, player = { x: 0, y: 0 };\ndocument.addEventListener('keydown', (e) => { keys[e.key] = true; }); window.addEventListener('keyup', (e) => { keys[e.key] = false; });\n"
                                     "function step() { if (keys.w) player.y += 1; if (keys.d) player.x += 1; }\nfunction frame() { step(); requestAnimationFrame(frame); }\nframe();")
         test = """// page: index.html
-test('walks', async () => { const y = player.y; pressKey('w'); await wait(150); assert(player.y > y); const now = player.y; await wait(100); assertEqual(player.y, now); });
+test('walks', async () => { const y = player.y; pressKey('w'); for (let i = 0; i < 100 && keys.w; i++) await wait(20); assert(player.y > y); const now = player.y; await wait(100); assertEqual(player.y, now); });
 test('the next key lets go of the one before', () => { pressKey('w'); pressKey('d'); assertEqual([keys.w, keys.d], [false, true]); });
 test('let go after a test', () => { assertEqual(Object.values(keys).some(Boolean), false); });
 test('by hand', () => { const x = player.x; pressKey('d'); step(); assertEqual(player.x, x + 1); });
+test('a computer that is busy', async () => { const y = player.y; pressKey('w'); const end = performance.now() + 150; while (performance.now() < end); for (let i = 0; i < 100 && keys.w; i++) await wait(20); assert(player.y > y); assertEqual(keys.w, false); });
 test('held', async () => { const y = player.y; await holdKey('w', 200); assert(player.y > y + 3); assertEqual(keys.w, false); });
 test('opened again', async () => { await reopen(); const x = player.x; await holdKey('d', 200); assert(player.x > x); });
 """
         rows = run_page_tests(self.space, {"t.js": test}).tests
-        self.assertEqual([r["ok"] for r in rows], [True] * 6, rows)
+        self.assertEqual([r["ok"] for r in rows], [True] * 7, rows)
 
     def test_a_key_is_let_go_at_once_where_nobody_listens_for_it_or_only_a_field_does(self):
         self.space.write("index.html", '<!DOCTYPE html><input id="search"><b id="out"></b><script src="page.js"></script>')

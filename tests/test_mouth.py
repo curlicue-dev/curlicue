@@ -71,7 +71,7 @@ class Fetching(unittest.TestCase):
     def test_everything_lies_in_its_place(self):
         self.assertEqual(speech.voices(), [])
         self.assertEqual(self.get(), "")
-        self.assertEqual(len(speech.voices()), 10)
+        self.assertEqual([name for _, name in speech.voices()], ["Man 1", "Man 2", "Woman 1", "Woman 2"])
         self.assertTrue((self.engine / "sherpa_onnx_core.data" / "a.dll").exists())
         self.assertEqual([p.name for p in (self.home / "models").iterdir()], ["speak-light"], "nothing is left over")
         self.assertEqual({m["type"] for m in self.said}, {"mouth"})

@@ -83,7 +83,11 @@
       release();                                      // the key before is let go first
       const up = press(key);
       if (!holds()) return up();
-      const timer = setTimeout(() => release(), 60); held = () => { clearTimeout(timer); up(); };
+      // Frames are counted and not only time: on a busy computer 60 ms went by without a single one, and the game saw nothing again
+      const mine = held = up, view = opened || window, begun = performance.now(); let frames = 0;
+      const end = () => { clearTimeout(latest); if (held === mine) release(); }, latest = setTimeout(end, 1000);
+      const frame = () => { if (held !== mine) return; if (++frames > 2 && performance.now() - begun >= 60) end(); else view.requestAnimationFrame(frame); };
+      view.requestAnimationFrame(frame);
     },
     holdKey: async (key, ms = 200) => { release(); const up = press(key); held = up; await new Promise((done) => setTimeout(done, ms)); if (held === up) release(); },
     click: (selector) => { const found = element(selector); found.click(); return found; },
