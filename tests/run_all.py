@@ -32,6 +32,7 @@ PASSED = TIMES.with_name("passed.json")                      # {"files": what th
 PIECE = 40                                                   # seconds: a group that takes longer is cut into pieces of about this length
 AT_ONCE = 14                                                 # groups at the same time, if the processor has room for them
 EACH_MB, KEEP_MB = 700, 4500                                 # for a group that was never measured, and what stays free. FOUND: 14 at once filled a laptop with 16 GB, and programs were ended
+BEHIND = 0x4000                                              # below normal, for all alike. FOUND: the sandbox always runs like that, so beside tests of the window it waited: 220 seconds in place of 10, and proofs that ran out of time
 SETTLED = 20                                                 # seconds until a group has taken its memory
 ROOM = (os.cpu_count() or 4) * 0.75                          # cores that the tests may keep busy
 GUESS, GUESS_SLOW = 1, 12                                    # seconds for a test that was never timed
@@ -90,7 +91,7 @@ def run(group, tests, whole):
     most = _Limits(flags=0x2000)                             # when this program is stopped, its tests end too. FOUND: they went on for minutes
     K32.SetInformationJobObject(job, 9, C.byref(most), C.sizeof(most))
     begun = subprocess.Popen([sys.executable, "-W", "ignore", "-m", "unittest", "--durations", "0", *names], cwd=HERE.parent, env={**os.environ, "CURLICUE_NO_WINDOW": "1"},
-                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", creationflags=BEHIND)
     K32.AssignProcessToJobObject(job, int(begun._handle))
     said = begun.communicate()[1]
     K32.QueryInformationJobObject(job, 1, C.byref(used), C.sizeof(used), None)
