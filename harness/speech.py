@@ -31,8 +31,12 @@ def light_ready():
 
 
 def voices():
-    """What the user can pick from."""
-    return [[key, name] for key, _, name in (LIGHT if light_ready() else []) + (VOICES if ready() else [])]
+    """What the user can pick from: four at most. An older choice keeps its voice until they pick another one."""
+    men, women = ("light_m1", "light_m3"), ("light_f2", "light_f1")      # the ones that were liked best
+    if not light_ready():
+        full = [key for key, _, _ in VOICES] if ready() else []
+        men, women = ([k for k in full if k[1:3] == f"{sex}_"][:2] for sex in "mf")
+    return [[key, f"{word} {n}"] for word, keys in (("Man", men), ("Woman", women)) for n, key in enumerate(keys, 1)] or [[key, name] for key, _, name in VOICES[:4] if ready()]
 
 
 def plain(text):

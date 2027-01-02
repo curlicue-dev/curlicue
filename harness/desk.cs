@@ -102,6 +102,7 @@ public static class Desk {
       case "scroll": return Scroll(d);
       case "drag": return Drag(d);
       case "shot": return Shot(Number(d, "wide", 1280));
+      case "grid": return Grid();
       case "mouse": { POINT p; GetCursorPos(out p); return new Dictionary<string, object> { { "moved", Moved() }, { "x", p.X }, { "y", p.Y } }; }
       case "mine": { GetCursorPos(out left); placed = true; return null; }
       case "pill": Show(Text(d, "text"), Yes(d, "on"), Yes(d, "ask")); return null;
@@ -420,6 +421,19 @@ public static class Desk {
   }
 
   // ---------------------------------------------------------------- a picture of the screen
+  // The window in front as 48 x 27 grey values, to tell whether a click changed anything that no list shows, such as a picture or a slider of its own making
+  static Dictionary<string, object> Grid() {
+    RECT r; var none = new Dictionary<string, object> { { "grid", "" } };
+    if (target == IntPtr.Zero || !GetWindowRect(target, out r) || r.R - r.L < 48 || r.B - r.T < 27) return none;
+    using (var whole = new Bitmap(r.R - r.L, r.B - r.T)) using (var small = new Bitmap(48, 27)) {
+      using (var g = Graphics.FromImage(whole)) g.CopyFromScreen(new Point(r.L, r.T), Point.Empty, whole.Size);
+      using (var g = Graphics.FromImage(small)) { g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear; g.DrawImage(whole, 0, 0, 48, 27); }
+      var values = new StringBuilder();
+      for (int y = 0; y < 27; y++) for (int x = 0; x < 48; x++) { var c = small.GetPixel(x, y); values.Append(((c.R * 3 + c.G * 6 + c.B) / 10).ToString("x2")); }
+      return new Dictionary<string, object> { { "grid", values.ToString() } };
+    }
+  }
+
   static Dictionary<string, object> Shot(int wide) {
     var s = Screen.PrimaryScreen.Bounds;
     using (var whole = new Bitmap(s.Width, s.Height)) {

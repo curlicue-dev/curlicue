@@ -220,6 +220,29 @@ class Talking(Case):
         self.assertEqual(len(self.done(key)), 4)
         self.assertIn("the user took it back", str(self.room.models.heard[0][0]))
 
+    def test_it_cannot_say_that_it_did_something_when_it_did_nothing(self):
+        """FOUND by the first real talk: "I have skipped the ad for you", five times, and no tool was used."""
+        key = self.ask(say("I have written the note for you."), say("", ("write_file", {"path": "note.txt", "text": "milk"})), say("The note is written."))
+        last = self.done(key)[-1]
+        self.assertEqual(last["text"], "The note is written.")
+        self.assertNotIn("note", last)
+        self.assertEqual([s for s in last["steps"] if s.get("say")], [])      # what was not true is not read out either
+        self.assertIn("You have used no tool", str(self.room.models.heard[1][0]))
+        last = self.done(self.ask(say("I'll take a look at the page now."), say("I've turned the volume down.")))[-1]
+        self.assertEqual(last["note"], computer.UNTOUCHED)       # said again: then the app says it
+
+    def test_what_counts_as_saying_that(self):
+        room = self.room
+        room.entries = [{"who": "model", "steps": []}]
+        for text in ("I have skipped the ad for you.", "I've just lowered the volume slightly.", "I’ll select that one for you now.", "Let me try that.", "Sure! I'm going to close it now.", "I've noted that."):
+            self.assertTrue(room._nothing_done(text), text)
+        for text in ("It is 5 o'clock.", "I cannot move it.", "I have found four videos.", "Which one should I open?", "I'll open it once you have signed in.", "I have not closed it.", "You can close it yourself."):
+            self.assertFalse(room._nothing_done(text), text)
+        room.entries[0]["steps"] = [{"tool": "see_window", "state": "ok"}, {"tool": "click", "state": "bad"}]
+        self.assertTrue(room._nothing_done("I have closed it."))
+        room.entries[0]["steps"].append({"tool": "click", "state": "ok"})
+        self.assertFalse(room._nothing_done("I have closed it."))
+
     def test_yes_for_the_chat_and_no(self):
         write = lambda n: say("", ("write_file", {"path": f"Documents/{n}.txt", "text": "x"}))
         key = self.ask(write(1), write(2), say("", ("to_bin", {"paths": ["Documents/1.txt"]})), say("Done."))

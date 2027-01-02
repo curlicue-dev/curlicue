@@ -99,6 +99,7 @@ class ModelManager:
         self.context = 0                                         # the length of memory it was loaded with
         self.swaps, self.began = 0, False                        # began: the last try to open a model came as far as starting its program
         self.log = None
+        self.promise = self.least_promise = 1 << 30              # MB that Windows could still promise before the model was opened, and the least since then
         self.open_chat, self.open_tokens = None, 0               # the long conversation that the model has in its memory now
         self.letters = 3.0                                       # letters in a token, for an engine that cannot count them
         self.bare = False                                        # opened without its helper, see helpers.py
@@ -187,6 +188,7 @@ class ModelManager:
                 except OSError:
                     pass
             self.log = None if self.quiet else open(log, "wb")
+            self.promise = self.least_promise = monitor.promise_mb()
             self.job, self.name, self.began, room = Job(), model.name, True, monitor.free_mb()
             self.process = self._start(self.job, command, model.name, model.needs_free_mb, stdout=self.log or subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                           env=environment, creationflags=NO_WINDOW)
@@ -201,7 +203,10 @@ class ModelManager:
                 while not self._healthy():
                     self._stop_check(stop)
                     least = min(least, monitor.free_mb())
+                    self.least_promise = min(self.least_promise, monitor.promise_mb())
                     if self.process.poll() is not None:
+                        if none := self._no_promise(model):
+                            raise none
                         if least < config.MIN_FREE_MB:           # it went down because there was nothing left
                             raise short()
                         if NO_ROOM.search(self._said(key)):
@@ -296,6 +301,35 @@ class ModelManager:
             return (config.LOGS_DIR / f"{key}-server.log").read_text("utf-8", "replace")
         except OSError:
             return ""
+
+    def _no_promise(self, model):
+        """The error for a model that ended because Windows may promise no more memory, or None. The RAM can be half empty then, so the guard for that sees nothing."""
+        size = lambda m: sum(p.stat().st_size for p in (m.path, m.mmproj) if p and p.exists()) // 2**20
+        try:
+            needs = size(model) + 1000
+            if self.least_promise > 600 and (self.promise >= needs or not monitor.own_card()):      # a file that is only read from the drive is not promised, what goes on a card is
+                return None
+            fits = [m for m in self.catalogue.values() if m.key != model.key and m.path.exists() and bool(m.mmproj) >= bool(model.mmproj) and size(m) + 1500 < self.promise]
+            other = f" {max(fits, key=size).name} fits." if fits else ""
+        except (OSError, TypeError):
+            return None
+        return LowMemory(f"Windows has too little memory left to promise: {self.promise / 1024:.0f} GB, and {model.name} needs about {needs / 1024:.0f}. Your RAM or graphics card need not be full for that.{other} "
+                         "To run bigger models, let Windows manage the page file (search for “Adjust the appearance and performance of Windows”, then Advanced, Change), or close other programs. A restart helps too.", model.name, 0, "PROMISE")
+
+    def _broke_off(self, model, error):
+        """Why an answer ended in the middle. FOUND: two big models in a row "stopped before it was done. WinError 10054", and nobody could know what to do about that."""
+        process, key = self.process, self.key
+        try:
+            process.wait(2)                                      # the connection breaks a moment before the program has ended
+        except (subprocess.TimeoutExpired, AttributeError):
+            return ModelError(f"{model.name} stopped before it was done.", error)
+        if short := self._no_promise(model):
+            return short
+        if NO_ROOM.search(self._said(key)):
+            if monitor.own_card():
+                return LowMemory(f"The graphics card ran full while {model.name} was working. Close other apps, or take a smaller model.", model.name, 0, "VRAM")
+            return LowMemory(f"Memory ran out while {model.name} was working. Close other apps, or take a smaller model.", model.name, model.needs_free_mb)
+        return ModelError(f"The program that runs {model.name} ended in the middle of the answer. Try again. If it happens again, take a smaller model.", self._log_tail(key) or error)
 
     def _log_tail(self, key):
         if self.quiet:
@@ -500,14 +534,14 @@ class ModelManager:
                 where, body = "/completion", raw.request(body, self._prompt(messages, body["chat_template_kwargs"]))
             connection, response = self._post(where, body, timeout=180 + letters / 200)      # reading a long prompt is silent
         except OSError as error:
-            raise ModelError(f"{model.name} stopped before it was done.", error) from None
+            raise self._broke_off(model, error) from None
         try:
             if response.status != 200:
                 detail = response.read().decode("utf-8", "replace")
                 raise ModelError(f"This is too long for {model.name}. Make it shorter, or start a new chat." if "exceed" in detail and "context" in detail else f"{model.name} could not work with this.", detail)
             while True:
                 self._stop_check(stop)
-                free = monitor.free_mb()
+                free, self.least_promise = monitor.free_mb(), min(self.least_promise, monitor.promise_mb())
                 low_since = (low_since or time.monotonic()) if free < config.MIN_FREE_MB else None
                 if low_since and (free < config.MIN_FREE_MB / 2 or time.monotonic() - low_since > config.LOW_SECONDS):
                     raise LowMemory("Memory is nearly full. Close other apps, then press Resume.", model.name, model.needs_free_mb)
@@ -600,7 +634,7 @@ class ModelManager:
         except StopIteration:
             pass
         except (OSError, http.client.HTTPException) as error:
-            raise ModelError(f"{model.name} stopped before it was done.", error) from None
+            raise self._broke_off(model, error) from None
         finally:
             connection.close()                                    # closing makes the server stop generating
         self.open_chat, self.open_tokens = chat, reply.prompt_tokens

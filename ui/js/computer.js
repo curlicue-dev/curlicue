@@ -7,7 +7,10 @@ import { showSheet } from "./sheets.js";
 import { swap } from "./motion.js";
 import { waiting } from "./waiting.js";
 import { trouble } from "./trouble.js";
-import { calling, endCall, startCall, yesOrNo } from "./call.js";
+import { getEars, getVoice } from "./ears.js";
+import { speaking, hush, voiceSheet } from "./speech.js";
+import { recorder } from "./voice.js";
+import { calling, endCall, forAlways, pardon, startCall, yesOrNo } from "./call.js";
 
 const GOOD = 60;                                                 // from this score on a model gets most of the work right
 const IDEAS = [["file", "Tidy my Downloads", "Look in my Downloads folder and suggest how to sort it into folders by kind. Show me the plan, then do it when I say yes."],
@@ -48,6 +51,7 @@ function build(kind) {
   const input = h("textarea", { rows: 1, placeholder: about.hint, "aria-label": "What it should do", value: my.draft }), grow = () => { input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight, 220)}px`; };
   input.addEventListener("input", () => { my.draft = input.value; grow(); });
   input.addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); } });
+  const mic = recorder((said) => { input.value = my.draft = [input.value.trim(), said].filter(Boolean).join(" "); grow(); input.focus(); }, () => { if (speaking()) hush(); }, () => { if (!view.hears) getEars(() => look()); return !view.hears; });
   const left = h("div", { class: "row wrap" }), right = h("div", { class: "row" });
   const box = h("div", { class: "talk-box" }, h("div", { class: "composer" }, input, h("div", { class: "row controls" }, left, right)));
   const note = h("p", { class: "faint small computer-note" }, about.note), line_ = h("div", { class: "talk-inner" });
@@ -91,6 +95,10 @@ function build(kind) {
   async function phone() {
     if (calling()) return endCall();
     if (!chosen) return models();
+    if (!view.hears || !view.voices?.length) {                   // FOUND by the first real talk: it said to press the microphone, and there was none here. Now one thing follows the other, and then the call begins
+      const on_ = async () => { await look(); if (room.isConnected) phone(); };
+      return view.hears ? getVoice(on_, "This is the last part. Then the call begins.") : getEars(on_, view.voices?.length ? "Then the call begins." : "For a call it then also needs a voice to speak with, 150 MB more. It asks for that next.");
+    }
     const last = view.chat?.entries.length - 1;
     told = { entry: last, steps: Infinity, done: true, ask: "" };   // what stands there already is not read out
     call = await startCall(view, heard, () => { call = null; if (room.isConnected) draw(); });
@@ -99,12 +107,15 @@ function build(kind) {
     call.speak("Hi. What should I do?");
     draw();
   }
-  async function heard(text) {
-    const ask = view.now === my.current && view.asking;
+  /** A question as it is spoken. A short command is read out, a long one has to be looked at. It holds no word that would allow something, for the microphone may hear it. */
+  const aloud = (ask) => ask.kind !== "command" ? `${ask.title}. Shall I?` : ask.detail.length <= 90 && !ask.detail.includes("\n") ? `I want to run a command. ${ask.title}. The command is: ${ask.detail}. Shall I?` : `I want to run a command. ${ask.title}. It is a long one, so look at it in Curlicue. Shall I?`;
+  /** early: the question was not read out yet when they began to speak, so this is no answer to it. */
+  async function heard(text, early) {
+    const ask = !early && view.now === my.current && view.asking;
     if (ask) {
+      if (pardon(text)) return call.speak(aloud(ask), true);
       const yes = yesOrNo(text);
-      if (yes && ask.kind === "command") return call.speak("That is a command. Read it in Curlicue, and press Allow there.");
-      await post("computer-answer", { question: ask.id, yes: yes === true, always: false, note: yes === true || /^\W*\w+\W*$/.test(text) ? "" : text });
+      await post("computer-answer", { question: ask.id, yes: yes === true, always: yes === true && Boolean(ask.rule) && forAlways(text), note: yes === true || /^\W*\w+\W*$/.test(text) ? "" : text });
     } else if (view.working && /^\W*(stop|wait|cancel|hold on|pause|stop it|stop that)\W*$/i.test(text)) { await post("computer-stop"); call?.speak("Stopped."); }
     else await send(text);
     look();
@@ -117,7 +128,7 @@ function build(kind) {
     const steps = e.steps || [], busy = view.working && view.now === view.chat.id;
     steps.slice(told.steps).forEach((s) => s.say && call.speak(s.say)); told.steps = Math.max(steps.length, told.steps === Infinity ? 0 : told.steps);
     call.status(busy ? view.status || "Working" : "");
-    if (busy && view.asking && view.asking.id !== told.ask) { told.ask = view.asking.id; call.speak(view.asking.kind === "command" ? "I want to run a command. Please look at it in Curlicue." : `${view.asking.title}? Yes or no?`); }
+    if (busy && view.asking && view.asking.id !== told.ask) { told.ask = view.asking.id; call.speak(aloud(view.asking), true); }
     if (!busy && !told.done) { told.done = true; call.speak(e.note?.startsWith("You said no") ? e.note : e.text || (e.note === "Stopped." ? "" : e.note) || ""); }
   }
 
@@ -171,7 +182,7 @@ function build(kind) {
       h("button", { class: `small think ${think ? "on" : ""}`, "aria-pressed": String(think), title: "Slower, better at hard jobs", onclick: () => { think = !think; keep("think", think ? "1" : ""); draw(); } }, icon("brain"), "Think"),
       !code && h("button", { class: `small think ${live ? "on" : ""}`, "aria-pressed": String(live), title: "It sees your windows, and uses the mouse and the keyboard", onclick: () => live ? setLive(false) : askLive() }, icon("screen"), "Use my screen")].filter(Boolean));
     input.placeholder = here && !code ? "Say something in between" : about.hint;
-    right.replaceChildren(...[!code && able.length > 0 && view.hears !== undefined && h("button", { class: `small ${call ? "on" : ""}`, title: "Talk with it while it works on your screen", onclick: () => call ? phone() : askLive(phone) }, icon("phone"), call ? "End call" : "Call it"), (!code || chat) && h("button", { class: "icon small quiet", title: about.folder, "aria-label": about.folder, onclick: () => post(`${kind}-files`, { id: my.current }) }, icon("file")),
+    right.replaceChildren(...[!code && able.length > 0 && view.hears !== undefined && h("button", { class: `small ${call ? "on" : ""}`, title: "Talk with it while it works on your screen", onclick: () => call ? phone() : askLive(phone) }, icon("phone"), call ? "End call" : "Call it"), !code && view.voices?.length > 0 && h("button", { class: "icon small quiet", title: "How it sounds in a call", "aria-label": "Voice", onclick: () => voiceSheet(view.voices) }, icon("speaker")), !code && !call && view.hears !== undefined && mic.node, (!code || chat) && h("button", { class: "icon small quiet", title: about.folder, "aria-label": about.folder, onclick: () => post(`${kind}-files`, { id: my.current }) }, icon("file")),
       here ? h("button", { class: "icon main", title: "Stop", "aria-label": "Stop", onclick: () => post(`${kind}-stop`) }, icon("stop")) : h("button", { class: "icon main", title: "Send", "aria-label": "Send", onclick: () => send() }, icon("send"))].filter(Boolean));
     swap(side, [h("button", { class: "main", "data-id": "new", onclick: () => open("") }, icon("plus"), "New"), ...view.chats.map((c) => h("div", { class: `talk ${c.id === my.current ? "on" : ""}`, "data-id": c.id },
       h("button", { class: "name", title: c.title, onclick: () => open(c.id) }, h("span", { class: "clip" }, c.title), h("span", { class: "faint small clip" }, [code && nameOf(c.place), c.working ? "Working" : ago(c.changed)].filter(Boolean).join(" · "))),

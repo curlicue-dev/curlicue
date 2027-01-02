@@ -82,10 +82,11 @@ export function voiceSheet(voices) {
   const hear = () => { hush(); readAloud("Hi! This is how I sound. I can read my answers to you while I'm still writing them."); };
   sheet.replaceChildren(h("div", { class: "sheet", role: "dialog", "aria-label": "Voice" }, h("h2", {}, "Voice"),
     pick("Read answers aloud", choice.when, [["talk", "When I talk to it"], ["always", "Always"], ["never", "Only when I press the speaker"]], (v) => { set("when", v); changed(); }),
-    pick("Voice", choice.voice, voices, (v) => { set("voice", v); hear(); }),
+    h("div", { class: "voices", role: "group", "aria-label": "Voice" }, voices.map(([key, name]) => h("button", { class: key === choice.voice ? "on" : "", "aria-pressed": String(key === choice.voice),
+      onclick: (event) => { set("voice", key); for (const b of event.currentTarget.parentElement.children) { const on = b === event.currentTarget; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); } hear(); } }, name))),
     pick("Speed", choice.speed, [[0.85, "Slower"], [1, "Normal"], [1.15, "Faster"], [1.3, "Fast"]], (v) => { set("speed", Number(v)); hear(); }),
-    h("label", { class: "row" }, h("input", { type: "checkbox", checked: choice.send, onchange: (event) => set("send", event.target.checked) }), "Send what I said right away, without a look first"),
+    h("label", { class: "row" }, h("input", { type: "checkbox", checked: choice.send, onchange: (event) => set("send", event.target.checked) }), "Send what I said right away"),
     h("p", { class: "faint small" }, "The voice is made on this computer and nothing of it is saved."),
-    h("div", { class: "row" }, h("button", { onclick: hear }, "Hear it"), h("span", { class: "grow" }), h("button", { class: "main", onclick: end }, "Done"))));
+    h("div", { class: "row" }, h("button", { onclick: hear }, "Hear it again"), h("span", { class: "grow" }), h("button", { class: "main", onclick: end }, "Done"))));
   sheet.hidden = false;
 }

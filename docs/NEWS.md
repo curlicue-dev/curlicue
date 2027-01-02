@@ -2,6 +2,22 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.14
+
+### Fixed
+
+- **Computer no longer says that it did something when it did nothing.** An answer such as "I have skipped the ad" without a single click goes back to the model, which has to do it or say that it did not. If it claims it again, Curlicue tells you that nothing was touched.
+- **Computer sees better whether a click worked.** It also compares how the window looks before and after, and it can press a button by its name.
+- **In a live talk you get the word.** Speaking over an answer stops it also when it is loud, and nothing new is said until you are done. You have more time to finish a sentence, and one that stops in its middle waits for the rest.
+- **You can allow things by speaking, commands too.** In a live talk, Computer reads its question to you, with the command if it is short. Say "yes", "no", or "yes, always" for this chat. "Yes, but…" is not taken as a yes.
+- **The first call sets itself up.** What is missing is fetched one thing after the other, and then the call begins. Before, it told you to press a microphone that was not there. Computer has a microphone button now too.
+- **Four voices to choose from, and no more:** two men and two women. Press one to hear it.
+- **"Can you end the call?" ends the call.**
+- **A model that will not run now tells you the real reason.** Windows promises memory to programs, and never more than your RAM and the page file together. When that was used up, Curlicue blamed the graphics card, although it was not full. Now it says what is missing, how to change it, and which of your models fits.
+- **When the graphics card runs full in the middle of an answer, Curlicue says so,** and no longer shows a number of Windows.
+- **On your phone, answers are whole again after a gap in the signal.** An answer that ended while the phone was out of reach stayed half written there.
+- **A message from your phone is never sent twice.** When only the reply of your PC got lost, sending the same words again made a second message.
+
 ## 1.53.13
 
 ### Fixed

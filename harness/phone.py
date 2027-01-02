@@ -72,6 +72,7 @@ class Line:
         self.state, self.pages, self.number = "connecting", 0, 0
         self.away, self.waits = set(), {}                    # pages that nobody looks at just now, and what was asked for here and is not done: a chat, or "pictures"
         self.counted, self.watched, self.gallery = {}, {}, set()      # for each page: its last number (a message that comes twice is refused), its chat, and whether it looks at the pictures
+        self.sent = {}                                       # {key: chat} of the last messages. A phone that heard no answer sends the same one again
         self.many, self.turn = 0, threading.BoundedSemaphore(MOST_AT_ONCE)
         self.opened, self.asked, self.times = {}, {}, {}     # for each page: since when it is away (None: it is here) after the right PIN, and the question for its face. And when it asked for what
         self.programs, self.timers = {}, {}                  # {id: page} of the programs that wait for something typed, and {key: (when, page)}
@@ -480,6 +481,8 @@ class Phone:
         if "pin" in self._known(line) and not line.come_back(phone):
             return self._ask_pin(line, phone)
         self._tell_state(line)
+        if (name := line.watched.get(phone)) and any(t["id"] == name for t in self._talks()):
+            self._send_chat(name, line)                      # FOUND: an answer that ended while the phone had no signal stayed half written there
 
     @staticmethod
     def _not_too_often(line, what):
@@ -617,6 +620,11 @@ class Phone:
             self._send_chat(name, line)
 
     def _do_send(self, line, phone, d):
+        key = str(d.get("key", ""))[:32]
+        if key and (name := line.sent.get(key)) and any(t["id"] == name for t in self._talks()):      # it is here already, only the phone did not hear that
+            line.watched[phone] = name
+            line.say("sent", phone=phone, id=name, key=key)
+            return self._send_chat(name, line)
         text = str(d.get("text", ""))
         if len(text) > MOST_TEXT:
             raise CommandError("That is too long.")
@@ -627,7 +635,11 @@ class Phone:
         found = self.talk.send(text, str(d.get("model", "")), self._mine(d.get("id")), bool(d.get("thinking")), images=pictures, files=files, search=d.get("search") is True, tools=self._tools(d))
         line.watched[phone] = line.waits[phone] = found["id"]
         line.away.discard(phone)
-        line.say("sent", phone=phone, id=found["id"], key=str(d.get("key", ""))[:32])
+        if key:
+            line.sent[key] = found["id"]
+            while len(line.sent) > 50:
+                line.sent.pop(next(iter(line.sent)))
+        line.say("sent", phone=phone, id=found["id"], key=key)
         self._send_chat(found["id"], line)
 
     @staticmethod

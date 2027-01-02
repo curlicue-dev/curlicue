@@ -66,7 +66,7 @@ class Limits(Case):
     def test_windows_by_name(self):
         self.hands.do("see_window", {"window": "notes"})
         self.assertIn(("front", {"window": 6}), self.desk.done)
-        for name, words in (("passwords", "holds passwords"), ("nothing like it", "These are open"), ("curlicue", "no such window")):
+        for name, words in (("passwords", "holds passwords"), ("nothing like it", "These are open"), ("curlicue", "That is Curlicue itself")):
             with self.assertRaises(CommandError) as said:
                 self.hands.do("see_window", {"window": name})
             self.assertIn(words, str(said.exception))
@@ -113,6 +113,36 @@ class Limits(Case):
                 self.hands.do("click", d)
         self.assertNotIn("x", str(desk_tools(False)[1]["function"]["parameters"]["properties"]))      # a model that cannot see gets no spots
         self.assertEqual(len(desk_tools(True)) - len(desk_tools(False)), 1)
+
+
+class Seeing(Limits):
+    def setUp(self):
+        super().setUp()
+        del self.hands._after
+        patch = mock.patch.object(hands.time, "sleep", lambda _: None)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_by_its_name(self):
+        """FOUND by the first real talk: the number was from an older look, and the click did nothing."""
+        self.hands.do("see_window", {})
+        send = next(t for t in self.hands.view["things"] if t["name"] == "Send")
+        self.assertEqual(self.hands.meant("click", {"name": "send"}), ("click", {"name": "send", "number": send["n"]}))
+        self.assertEqual(self.hands.meant("click", {"name": "send", "number": 99})[1]["number"], send["n"])
+        self.assertIn("Send", self.hands.need(*self.hands.meant("click", {"name": "Send"}))["title"])      # it is asked like by its number
+        with self.assertRaises(CommandError):
+            self.hands.do("click", {"name": "Fly away"})
+
+    def test_what_changed_only_in_the_picture(self):
+        looks = []
+        real = self.desk.ask
+        self.desk.ask = lambda do, **more: {"grid": looks.pop(0)} if do == "grid" else real(do, **more)
+        for before, after, words in (("10" * 1296, "10" * 1296, "looks the same as well"), ("10" * 1296, "10" * 600 + "90" * 696, "does look different"), ("", "", "cannot be seen here")):
+            looks[:] = [before, after]
+            self.hands.do("see_window", {})
+            said = self.hands.do("press_keys", {"keys": "k"})
+            self.assertIn(hands.NOTHING, said)
+            self.assertIn(words, said)
 
 
 class Live(Chat):
@@ -203,7 +233,13 @@ HEAR = """(async () => { const { Listener, yesOrNo } = await import("/js/call.js
   const play = (loud, seconds, other, rest = loud) => { for (let i = 0; i < seconds * 31.25; i++) { const c = l.feed(piece(i % 10 > 7 ? rest : loud), other); if (c.begins) out.push("begins"); if (c.over) out.push(c.said ? "said " + Math.round(c.said.length / 31.25) : "noise"); } };
   play(0.003, 3); play(0.1, 2, false, 0.01); play(0.003, 1.5); play(0.1, 0.14); play(0.003, 2);
   play(0.02, 20); out.push("fan over"); play(0.2, 1, false, 0.03); play(0.02, 2); play(0.07, 1, true); out.push("itself"); play(0.3, 1, true, 0.03);
-  return JSON.stringify([out, ["Yes.", "Yeah, go ahead", "No, the blue one", "don't", "What is it?", "yes but first tell me what you would do with all of the others"].map(yesOrNo)]); })()"""
+  const quiet = new Listener(); for (let i = 0; i < 900; i++) quiet.feed(piece(0.02), true); let got = 0; for (let i = 0; i < 20; i++) if (quiet.feed(piece(0.08), true).begins) got = i; out.push(got > 0 && got < 10 ? "heard over its voice" : "not heard " + got);
+  const call = await import("/js/call.js");
+  out.push([call.forAlways("Yes, always."), call.forAlways("Yes."), call.pardon("Sorry?"), call.pardon("What is it for?")].map(Number).join(""));
+  out.push(["Could you, um...", "Open up a Google browser and find a.", "I want to be on my", "Turn it on.", "Can you skip the ad, please?", "Yes."].map(call.unfinished).map(Number).join(""));
+  out.push(["Can you end the call? Is that something you're able to do?", "All right, end the call please.", "Goodbye!", "End the call on Teams.", "Stop the video", "How do I end a call?"].map(call.goodbye).map(Number).join(""));
+  out.push([["I have skipped the ad", "I have skipped the ad for you."], ["Can you skip the ad", "I have put the volume down."], ["Yes", "Yes or no?"]].map(([a, b]) => Number(call.itself(a, b))).join(""));
+  return JSON.stringify([out, ["Yes.", "Yeah, go ahead", "No, the blue one", "don't", "What is it?", "yes but first tell me what you would do with all of the others", "Um, yes please, run it.", "You have my permission.", "Yes, but not that one.", "I don't know"].map(yesOrNo)]); })()"""
 
 
 class Hearing(unittest.TestCase):
@@ -227,8 +263,8 @@ class Hearing(unittest.TestCase):
         while not (said := tab.evaluate("window.heard || ''")) and time.monotonic() < end:
             tab.pump(0.1)
         out, meant = json.loads(said)
-        self.assertEqual(out, ["begins", "said 3", "begins", "noise", "begins", "noise", "fan over", "begins", "said 2", "itself", "begins"])      # a cough and a fan are nothing, and what the computer says itself neither
-        self.assertEqual(meant, [True, True, False, False, None, None])
+        self.assertEqual(out, ["begins", "said 4", "begins", "noise", "begins", "noise", "fan over", "begins", "said 3", "itself", "begins", "heard over its voice", "1010", "111000", "111000", "100"])      # a cough and a fan are nothing, and what the computer says itself neither
+        self.assertEqual(meant, [True, True, False, False, None, None, True, True, None, None])
 
 
 del Chat

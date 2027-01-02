@@ -859,6 +859,39 @@ class Waiting(unittest.TestCase):
         self.tab.pump(0.3)
         self.assertIsNone(self.js("document.querySelector('.sheet')"), "once is enough")
 
+    def test_a_call_gets_what_it_needs_and_then_begins(self):
+        """FOUND by the first real talk: it said "Press the microphone", and there was none in that section."""
+        ears, mouth, here = self.centre.ears, self.centre.mouth, set()
+        voices = lambda: [["light_m1", "Man 1"], ["light_f2", "Woman 1"]] if "mouth" in here else []
+        models = [{"key": "m", "name": "M", "no": "", "sees": False, "context": 32768, "test": None}]
+        real = self.centre.computer.view
+        with mock.patch("harness.voice.ready", lambda: "ears" in here), mock.patch("harness.speech.voices", voices), mock.patch.object(ears, "install", lambda: None), mock.patch.object(mouth, "install", lambda: None), \
+                mock.patch.object(self.centre.computer, "view", lambda key="": {**real(key), "models": models}):
+            self.js("localStorage.setItem('computer-live-known', '1'); localStorage.setItem('computer-model', 'm'); navigator.mediaDevices.getUserMedia = async () => { throw Object.assign(new Error('x'), { name: 'NotFoundError' }); }; 1")
+            self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Agent').click()")
+            self.js("[...document.querySelectorAll('.sides button')].find((b) => b.textContent === 'Computer').click()")
+            self.tab.pump(1)
+            call = "[...document.querySelectorAll('.computer button')].find((b) => b.textContent === 'Call it')"
+            self.assertTrue(self.js(f"Boolean({call}) && Boolean(document.querySelector('.computer .mic'))"), self.js("location.hash + document.body.innerText.slice(0, 600)"))
+            self.js(f"{call}.click()")
+            self.tab.pump(0.5)
+            self.assertIn("It asks for that next", self.js("document.querySelector('.sheet .ears').textContent"))
+            for part, one in (("ears", ears), ("mouth", mouth)):
+                one.tell({"type": part, "doing": {"kind": part, "doing": "Downloading", "part": 0.4, "left": 9}, "problem": ""})
+                self.tab.pump(0.3)
+                here.add(part)
+                one.tell({"type": part, "doing": None, "problem": ""})
+                self.tab.pump(0.8)
+                if part == "ears":
+                    self.assertIn("Then the call begins", self.js("document.querySelector('.sheet .mouth').textContent"))
+            self.assertIn("No microphone was found", self.js("document.getElementById('toasts').textContent"))      # so it went on to the call by itself
+            self.js("document.querySelector('.computer [aria-label=Voice]').click()")
+            self.tab.pump(0.3)
+            self.assertEqual(self.js("[...document.querySelectorAll('.voices button')].map((b) => b.textContent + b.getAttribute('aria-pressed')).join()"), "Man 1true,Woman 1false")
+            if folder := os.environ.get("VOICE_SHOT"):
+                self.tab.screenshot(Path(folder) / "voices.png")
+            self.js("[...document.querySelectorAll('.sheet button')].at(-1).click()")
+
     def test_the_speaker_offers_a_voice(self):
         mouth, asked = self.centre.mouth, []
         with mock.patch("harness.speech.voices", lambda: [["light_m1", "A voice"]] if "here" in asked else []), mock.patch.object(mouth, "install", lambda: asked.append("get")):

@@ -77,7 +77,7 @@ def desk_tools(sees):
     where = " Or x and y, from 0 to 1000 across and down the screen, for what has no number." if sees else ""
     return [
         _tool("see_window", "Shows which windows are open, and what is in the one in front: each button, link and field with a number. window: brings the one with these words in its title to the front first.", window=TEXT),
-        _tool("click", f"Clicks on the thing with this number.{where} double: twice, such as on a file. right: for its menu.", number=NUMBER, **spot, double=YES, right=YES),
+        _tool("click", f"Clicks on the thing with this number, or with exactly this name.{where} double: twice, such as on a file. right: for its menu.", number=NUMBER, name=TEXT, **spot, double=YES, right=YES),
         _tool("type_text", "Types on the keyboard. number: clicks in this field first. replace: instead of what is there. enter: presses Enter at the end, only when that is needed.", ["text"], text=TEXT, number=NUMBER, replace=YES, enter=YES),
         _tool("press_keys", "Presses keys together, such as ctrl+s, alt+left, enter or f5.", ["keys"], keys=TEXT),
         _tool("scroll", "Turns the mouse wheel in the window. times: about 5 for one page. number: over this thing.", up=YES, times=NUMBER, number=NUMBER),
@@ -559,6 +559,8 @@ class Hands:
         if words := str(d.get("window") or "").lower().strip():
             rows = [w for w in self.desk.ask("windows")["windows"] if not w["own"]]
             found = next((w for w in rows if words in w["title"].lower()), None) or next((w for w in rows if words in w["program"].lower()), None)
+            if not found and "curlicue" in words:
+                raise CommandError("That is Curlicue itself, where the user talks with you. You cannot see it or press anything in it. The user has to do that.")
             if not found:
                 raise CommandError("There is no such window. These are open: " + "; ".join(f"{_short(w['title'], 60)} ({w['program']})" for w in rows) + ". To start a program use open_for_user.")
             self._open_to_it(found)
@@ -573,6 +575,8 @@ class Hands:
 
     def meant(self, name, d):
         """(the tool, its words). The tools for web pages and for windows are alike. With a window in front and no page open, only one of them can be meant."""
+        if name == "click" and d.get("name") and not self._thing(d.get("number")):      # before anybody is asked, so that the question is about the right button
+            d = {**{k: v for k, v in d.items() if k != "number"}, **self._named(str(d["name"]))}
         if not self.view or self.surfer.tab:
             return name, d
         if name in ("press", "tap", "left_click", "double_click") and "number" in d:
@@ -611,13 +615,20 @@ class Hands:
             shown.append(row)
         return f"In front: {view['title']} ({view['program']})\n" + ("\n".join(shown) or "(It shows nothing that can be read. Use the keyboard" + (", or look_at_screen.)" if shown else ".)")) + ("\n\nAlso open: " + "; ".join(others[:12]) if others else "")
 
+    grid = b""                                                   # how the window looked before the last order
+
     def _after(self, seconds=0.6):
         """Every order for the screen answers with what came of it, so the model does not have to ask."""
         if self.more:
             return "Done."
         time.sleep(seconds)
         was, what = self._state(), self._look()
-        same = "" if not was or was != self._state() else f"\n\n{NOTHING} Some things cannot be seen here, like the tick in a few older programs. Do not do the same again: a second click could take it back. Tell the user if you cannot see whether it worked."
+        same = ""
+        if was and was == self._state():
+            before, now = self.grid, self._grid()
+            other = len(before) == len(now) > 0 and sum(abs(a - b) > 12 for a, b in zip(before, now)) > 1
+            same = f"\n\n{NOTHING} " + ("But the window does look different, so it may have worked. It can also be a video that goes on. Look at the screen if you can, before you say that it is done." if other else
+                                       "It looks the same as well, so it probably did not work." if before and now else "Some things cannot be seen here, like the tick in a few older programs.") + " Do not do the same again: a second click could take it back. Tell the user if you cannot see whether it worked."
         return "Done. Now it looks like this, with new numbers:\n" + what + same
 
     def _state(self):
@@ -625,16 +636,36 @@ class Hands:
         things = self.view.get("things")
         return things and [self.view.get("window"), *((t["type"], t["name"], *map(t.get, ("value", "on", "off", "x", "y"))) for t in things)]
 
+    def _named(self, words):
+        """{"number": n} of the one thing that is called like this, or {}. A name lasts longer than a number, which is new after every look."""
+        words, things = words.strip().casefold(), [t for t in self.view.get("things", ()) if t["name"].strip()]
+        for fits in (lambda n: n == words, lambda n: n.startswith(words), lambda n: words in n):
+            found = [t for t in things if fits(t["name"].strip().casefold())]
+            pressed = [t for t in found if t["type"] != "text"] or found      # the words on a button stand in the list too
+            if pressed:
+                return {"number": pressed[0]["n"]} if len(pressed) == 1 else {}
+        return {}
+
+    def _grid(self):
+        """What the window looks like, very small, or b"". Only ever compared, and never kept."""
+        try:
+            return bytes.fromhex(self.desk.ask("grid").get("grid", ""))
+        except (CommandError, ValueError):
+            return b""
+
     def _spot(self, d):
         if d.get("number") is not None:
             if not self._thing(int(d["number"])):
-                raise CommandError("There is no such number in the newest list. Use see_window.")
+                raise CommandError("There is no such number in the newest list. Use see_window, or click by name.")
             return {"n": int(d["number"])}
         if "x" in d and "y" in d:
             return {"x": min(1000, max(0, int(d["x"]))), "y": min(1000, max(0, int(d["y"])))}
+        if d.get("name"):
+            raise CommandError(f"Not exactly one thing here is called “{_short(str(d['name']), 50)}”. Use its number.")
         raise CommandError("Say the number of the thing.")
 
     def _click(self, d):
+        self.grid = self._grid()
         self.desk.ask("click", **self._spot(d), double=bool(d.get("double")), right=bool(d.get("right")))
         return self._after()
 
@@ -650,6 +681,7 @@ class Hands:
         return self._after(1.0 if d.get("enter") else 0.3)
 
     def _press_keys(self, d):
+        self.grid = self._grid()
         self.desk.ask("keys", keys=str(d["keys"]))
         return self._after()
 
@@ -659,6 +691,7 @@ class Hands:
 
     def _drag(self, d):
         spots = {k: min(1000, max(0, int(d[k]))) for k in ("x", "y", "x2", "y2")}
+        self.grid = self._grid()
         self.desk.ask("drag", **spots)
         return self._after()
 

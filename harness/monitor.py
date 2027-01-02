@@ -69,6 +69,14 @@ def free_mb():
     return memory.available // 2**20
 
 
+def promise_mb():
+    """How much memory Windows may still promise: all of it together may not go over the RAM and the page file, whether it is used or not. What stands on the graphics card counts too.
+    FOUND on a real computer: 16 GB of RAM were free, this was used up, and four models in a row ended with words about the graphics card."""
+    memory = _Memory(C.sizeof(_Memory))
+    k32.GlobalMemoryStatusEx(C.byref(memory))
+    return memory.available_commit // 2**20
+
+
 def processes():
     """[(pid, parent pid, name)] of everything running."""
     snapshot, entry, rows = k32.CreateToolhelp32Snapshot(2, 0), _Process(), []

@@ -2,6 +2,7 @@
 import http.client
 import io
 import sqlite3
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -107,6 +108,61 @@ class WindowsWillNotStartIt(unittest.TestCase):
         self.assertEqual(code.count('what = f"{kind.key}'), 0)
         self.assertEqual(code.count("note_finishing(size"), 1)
 
+
+
+class AModelEndsInTheMiddle(unittest.TestCase):
+    def test_the_reason_is_said(self):
+        """FOUND on a real computer: "stopped before it was done. WinError 10054", twice in a row."""
+        models = ModelManager.__new__(ModelManager)
+        models.process, models.key, model = mock.Mock(), "m", mock.Mock(needs_free_mb=5000)
+        models.promise = models.least_promise = 1 << 30
+        model.name = "Big One"
+        with mock.patch.object(ModelManager, "_log_tail", return_value="tail"), mock.patch("harness.models.monitor.own_card", return_value=True):
+            for said, kind, words in (("ggml_vulkan: ErrorOutOfDeviceMemory", LowMemory, "graphics card ran full"), ("bye", ModelError, "ended in the middle")):
+                with mock.patch.object(ModelManager, "_said", return_value=said):
+                    error = models._broke_off(model, ConnectionResetError(10054, "x"))
+                self.assertIsInstance(error, kind)
+                self.assertIn(words, str(error))
+            models.process.wait.side_effect = subprocess.TimeoutExpired("x", 2)      # it still runs
+            self.assertIn("stopped before it was done", str(models._broke_off(model, OSError("x"))))
+
+
+class WindowsPromisesNoMore(unittest.TestCase):
+    """FOUND on a real computer: 16 GB of RAM were free, and four models in a row ended with words about the graphics card. The page file was too small."""
+
+    def setUp(self):
+        box = tempfile.TemporaryDirectory()
+        self.addCleanup(box.cleanup)
+        self.models = ModelManager.__new__(ModelManager)
+        self.models.catalogue, self.models.process = {}, mock.Mock()
+        for key, size, sees in (("big", 17, True), ("middle", 7, True), ("blind", 9, False)):
+            file = Path(box.name) / key
+            with open(file, "wb") as f:
+                f.truncate(size * 2**20)
+            self.models.catalogue[key] = mock.Mock(key=key, path=file, mmproj=file if sees else None)
+            self.models.catalogue[key].name = key.capitalize()
+
+    def why(self, promise, least, card=16000, key="big"):
+        self.models.promise, self.models.least_promise, self.models.key = promise, least, key
+        with mock.patch("harness.models.monitor.own_card", return_value=card), mock.patch.object(ModelManager, "_said", return_value="ErrorOutOfDeviceMemory"):
+            return self.models._broke_off(self.models.catalogue[key], ConnectionResetError(10054, "x"))
+
+    def test_it_is_told_apart_from_a_full_card(self):
+        error = self.why(1020, 900)                              # the files here are tiny: 34 MB and the 1000 that come on top
+        self.assertEqual((error.kind, error.needs), ("PROMISE", 0))
+        self.assertIn("page file", str(error))
+        self.assertEqual(self.why(9000, 5000).kind, "VRAM")
+        self.assertEqual(self.why(9000, 200).kind, "PROMISE")    # it ran out on the way
+        self.assertNotEqual(self.why(1020, 900, card=0).kind, "PROMISE")
+
+    def test_a_model_that_fits_is_named(self):
+        self.models.catalogue["big"].path.open("r+b").truncate(900 * 2**20)
+        self.assertIn("Middle fits.", str(self.why(1900, 1800)))      # not the blind one: the big one sees
+
+    def test_windows_says_how_much(self):
+        from harness import monitor
+        now = monitor.reading()
+        self.assertLess(abs(monitor.promise_mb() - (now["commit_total"] - now["commit_used"])), 2000)
 
 
 class APowerCut(unittest.TestCase):

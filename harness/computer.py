@@ -44,12 +44,25 @@ The user lets you use the screen, the mouse and the keyboard, and watches what y
 - open_for_user starts a program or a web page on the screen. Use that instead of looking for a symbol. open_page is a hidden browser: on the screen the user sees nothing of it.
 - Keys are often surer than the mouse: ctrl+l goes to the address of a browser, ctrl+f finds, alt+left goes back.
 - Never type passwords, card numbers or codes. Ask the user to do that, and wait.
-- When the user says something in between, that counts more than what they said before."""
+- After the last click or key, compare the window with the wish, and say what it shows now. If nothing changed, it did not work.
+- A slider, such as for volume: click on it, then press up, down, left or right as often as it takes, and read its value.
+- win+shift+right puts the window in front on the other screen.
+- When the user says something in between, that counts more than what they said before.
+- You cannot see or change Curlicue itself, and you keep no notes for later. If the user wants that, say so."""
 SPOKEN = """
-- You talk with the user by voice. Say one short sentence before a longer piece of work, and one or two short sentences at the end. No lists, no signs, no addresses."""
+- You talk with the user by voice. Say one short sentence before a longer piece of work, and one or two short sentences at the end. No lists, no signs, no addresses.
+- This is a live talk in Curlicue: you hear the user through their microphone, and what you write is spoken. To end it the user says "end the call", or presses End call."""
+NOT_DONE = ("You have used no tool that does anything for this yet, so nothing has happened. Do it now with a tool. If you cannot, say plainly that you did not do it, and why. "
+            "If you were only speaking of something from earlier, say that.")
+UNTOUCHED = "Nothing was clicked, typed or changed for this answer."
 AGAIN = "You did exactly this three times already, and it will not come out different. Do something else, or tell the user what is in the way."
 CALL = re.compile(r"<tool_call>.*?(?:</tool_call>|\Z)|<function=.*?(?:</function>|\Z)", re.S)      # a call that a model writes as its answer when it may not call any more
 ECHO = re.compile(r"\n*\(What you did for this:.*\Z", re.S)      # a model copied how the harness tells it about its earlier steps
+LOOKS = {"look_in", "find_files", "find_text", "read_file", "about_computer", "web_search", "open_page", "read_more", "see_window", "look_at_screen", "wait"}      # these change nothing
+DONE = r"(?:clicked|pressed|selected|chosen|picked|opened|closed|skipped|put|turned|lowered|raised|muted|unmuted|paused|played|started|stopped|set|adjusted|changed|switched|moved|dragged|scrolled|typed|written|sent|saved|deleted|removed|renamed|created|made|added|copied|installed|noted|enabled|disabled|maximi[sz]ed|minimi[sz]ed|resized|exited|navigated)"
+DO = r"(?:click|press|select|choose|pick|open|close|skip|put|turn|lower|raise|mute|unmute|pause|play|start|stop|set|adjust|change|switch|move|drag|scroll|type|write|send|save|delete|remove|rename|create|make|add|copy|install|look|check|search|find|try|go|do|take|use|see|navigate|bring|get)"
+CLAIM = re.compile(rf"\b(?:I|we)(?:['’]ve| have|['’]d)?(?: (?:now|just|also|successfully|already))*\s+{DONE}\b", re.I)
+PROMISE = re.compile(rf"\b(?:I['’]ll|I will|let me|I['’]m going to|I am going to)(?: (?:now|just|also|quickly|first|then))*\s+{DO}\b(?![^.!?]*\b(?:if|once|when|after|as soon as)\b)", re.I)
 STEPS_LIVE = 120                                                 # clicks are small steps
 
 
@@ -81,7 +94,7 @@ class Computer(Room):
         self.results = Path(results or config.DATA_DIR / "claw-tests.json")      # it had this name when the tests were made for another program
         self.now, self.allowed = "", {}                          # the chat that works. What the user allowed for a whole chat, until Curlicue closes
         self.asking, self.answered, self.reply = None, threading.Event(), {}      # what the user has to allow now
-        self.testing, self.problem = None, ""
+        self.testing, self.problem, self.refused = None, "", {}
         self.heard, self.hands = [], None                        # what the user said while it worked. hands: of the work that goes on
 
     def _show(self, **data):
@@ -272,6 +285,7 @@ class Computer(Room):
         level, spare = effort.asked(think, options), min(config.REPLY_ROOM.get(model, 4096), options.context // 4)
         thoughts = (level.get("budget") or options.thinks) if think else 0
         self.refused = {}                                        # what the user said no to, in this answer
+        sent_back = False                                        # once in an answer: it said that it did something, and had used no tool
         before, looks, stuck, idle = {}, [], 0, 0                                   # looks: the answers that show a window. Only the newest two stay whole
         try:
             if live:                                             # the line with Stop is there from the first moment
@@ -292,11 +306,23 @@ class Computer(Room):
                     messages.append({"role": "assistant", "content": reply.text or "…"})
                     self._next(reply.text)
                     continue
+                empty = not reply.calls and self._nothing_done(reply.text)
+                if empty and not sent_back and not last:         # FOUND by the first real talk with it: "I have skipped the ad for you", five times, and nothing was touched
+                    sent_back = True
+                    messages.append({"role": "assistant", "content": reply.text})
+                    messages.append({"role": "user", "content": NOT_DONE})
+                    with self.lock:
+                        self.entries[-1]["text"] = ""
+                        self.entries[-1].pop("thinking", None)
+                    self._show(changed=True)
+                    continue
                 if not reply.calls or last:
                     with self.lock:
                         self.entries[-1]["text"] = ECHO.sub("", CALL.sub("", reply.text)).strip() or ("I could not finish this, so I stopped. Look at the steps above to see how far I came." if last else "")
                         if self.refused:                         # MEASURED: a model said "sent successfully" after three times no. So it does not depend on the model
                             self.entries[-1]["note"] = "You said no, so this was not done: " + "; ".join(dict.fromkeys(self.refused.values())) + "."
+                        elif empty:                              # it said so a second time. This too does not depend on the model
+                            self.entries[-1]["note"] = UNTOUCHED
                     if not self.entries[-1]["text"]:
                         raise ModelError("The model gave no answer. Say it in other words, or try another model.")
                     return
@@ -322,6 +348,12 @@ class Computer(Room):
         finally:
             self.hands = None
             hands.close()
+
+    def _nothing_done(self, text):
+        """Does this answer say that something was done, or will be done now, although no tool changed anything for it?"""
+        did = any(s.get("tool") and s["tool"] not in LOOKS and s.get("state") == "ok" for s in self.entries[-1].get("steps", ()))
+        said = ECHO.sub("", CALL.sub("", text)).strip()
+        return not did and not self.refused and not said.endswith("?") and bool(CLAIM.search(said) or PROMISE.search(said))
 
     def _listen(self, messages):
         with self.lock:

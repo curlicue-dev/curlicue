@@ -750,6 +750,35 @@ class WhatAPhoneMayDo(Base):
             self.assertTrue(self.until(lambda: self.phone.state != "ready"))
             self.assertTrue(self.until(lambda: self.phone.state == "ready"))
 
+    def test_an_answer_that_ends_while_the_phone_is_gone(self):
+        """FOUND: the phone came back to half an answer, and it stayed like that."""
+        p = self.pocket(self.ready())
+        p.say("send", text="Tell me", model="good")
+        name = p.hear("sent")["id"]
+        p.wire.close()
+        self.assertTrue(self.until(lambda: not self.talk.working, 15))
+        back = self.again(p.key)
+        back.name, back.boot, back.n = p.name, p.boot, p.n + 5
+        back.say("hello", device="iPhone")
+        d = back.hear("chat")
+        self.assertEqual((d["id"], d["working"]), (name, False))
+        self.assertEqual(d["entries"][-1]["text"], self.talk.all[name]["entries"][-1]["text"])
+
+    def test_the_same_message_twice_counts_once(self):
+        """FOUND: if only the "I have it" got lost, the phone asked to send it again, and then it was there twice."""
+        p = self.pocket(self.ready())
+        chats = len(self.talk.all)
+        names = []
+        for key in ("abc", "abc", "def"):
+            p.say("send", text="Tell me", model="good", key=key)
+            d = p.hear("sent")
+            self.assertEqual(d["key"], key)
+            names.append(d["id"])
+            self.assertTrue(self.until(lambda: not self.talk.working, 15))
+        self.assertEqual(names[0], names[1])
+        self.assertNotEqual(names[0], names[2])
+        self.assertEqual(len(self.talk.all), chats + 2)
+
     def test_a_long_chat_goes_without_its_beginning(self):
         long = self.talk.add("Long", [("you", "x" * 100_000)] * 12)
         p = self.pocket(self.ready())
@@ -1352,6 +1381,30 @@ class ThePage(Base):
             js, wait, _, result, _ = self.on_a_phone(self.ready())
             wait("document.querySelector('.where').textContent === 'Your PC' && document.querySelectorAll('.talks button').length === 1", 12)
         self.assertEqual(len(lost), 1)
+        self.assertEqual(result.errors, [])
+
+    def test_sending_again_after_no_answer_does_not_send_twice(self):
+        from harness.phone import Line
+        real, lost = Line.say, []
+
+        def say(line, what, **more):
+            if what == "sent" and not lost:
+                return lost.append(more["key"])
+            real(line, what, **more)
+        js, wait, _, result, _ = self.on_a_phone(self.ready())
+        wait("document.querySelectorAll('.talks button').length === 1", 12)
+        chats = len(self.talk.all)
+        js("document.querySelector('[aria-label=\"New chat\"]').click()")
+        press = "document.querySelector('.box .main').click()"
+        with mock.patch.object(Line, "say", say):
+            js("(() => { const i = document.querySelector('textarea'); i.value = 'Only once'; i.dispatchEvent(new Event('input')); })()")
+            js(press)
+            wait("document.body.innerText.includes('Your words are still here')", 20)
+            self.assertEqual(js("document.querySelector('textarea').value"), "Only once")
+            js(press)
+            wait("document.querySelector('.mine')?.textContent === 'Only once' && document.querySelector('textarea').value === ''")
+        self.assertEqual((len(lost), len(self.talk.all)), (1, chats + 1))
+        self.assertEqual([e["text"] for e in self.talk.open["entries"] if e["who"] == "you"], ["Only once"])
         self.assertEqual(result.errors, [])
 
     def test_an_older_curlicue_on_the_pc(self):

@@ -95,7 +95,7 @@ async function open(data) {
   if (paint.hear(d)) return;
   if (d.t === "work") { state.work = d.work; if (state.list && state.room === "chats") draw(); return; }
   if (d.t === "state") { const was = pin.locked; pin.open(); if ("pin" in d) pin.has(d.pin, d.face); if (was) { if (state.id) say("open", { id: state.id }); if (state.room === "pictures") say("pictures"); } bell.sender(d.sender); state.work = d.work || []; state.talks = d.talks; state.models = d.models; state.files = Boolean(d.files); kit.known(d.tools); wound(); paint.models(d.painters, d.movers); if (state.room === "pictures" && !paint.ready) state.room = "chats"; if (!state.models.some((m) => m.key === model)) model = state.models[0]?.key || ""; draw(); }
-  else if (d.t === "sent") { const own = waits?.own; settle(true); if (own) { papers = []; if (pictures.length) { sent = { id: d.id, pictures }; pictures = []; } } if (state.id === "" || state.id === d.id) { state.id = shared.chat = d.id; if (own) { input.value = ""; grow(); } } draw(); }
+  else if (d.t === "sent") { unsure = null; const own = waits?.own; settle(true); if (own) { papers = []; if (pictures.length) { sent = { id: d.id, pictures }; pictures = []; } } if (state.id === "" || state.id === d.id) { state.id = shared.chat = d.id; if (own) { input.value = ""; grow(); } } draw(); }
   else if (d.t === "chat" && d.id === state.id) {
     if (sent?.id === d.id) { const at = d.entries.findLastIndex((e) => e.who === "you"); if (d.entries[at]?.pictures === sent.pictures.length) { sent.pictures.forEach((data, i) => looks.set(`${at + d.cut}/${i}`, photo(data))); sent = null; } }
     state.chat = d; draw();
@@ -117,6 +117,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden && !bo
 
 // ---------------------------------------------------------------- what is seen
 let pictures = [], sent = null; const looks = new Map();             // pictures to send, those just sent, and those that are shown
+let unsure = null;                                               // the last message that got no answer: { key, what }. Sent again it keeps its key, so that the PC does not take it twice
 let waits = null;                                                // what was sent and not answered for yet: { key, own, done }. own: it came from the message box
 const settle = (good) => { const was = waits; waits = null; was?.done(good); };
 let wound = () => { wound = () => {}; tell("reload"); }; setTimeout(() => wound(), 4000);      // timers of recipes that were running go on, best when the PC can hear of them
@@ -177,9 +178,9 @@ function send() {
 /** Sends a message: from the box, with what was added there, or from a card such as a quiz. Says whether the PC has it. */
 function deliver(words, own = false) {
   if (waits || !ready() || !model) { if (!own) toast(waits ? "One moment, the last message is still on its way." : "Your PC cannot be reached just now."); return Promise.resolve(false); }
-  const key = letters(crypto.getRandomValues(new Uint8Array(6))), heavy = own && (pictures.length || papers.length); let done; const good = new Promise((ok) => { done = ok; }), mine = waits = { key, own, done }; bottom = true; buttons();
+  const what = JSON.stringify([state.id || "", words, own ? pictures.length : 0, own ? papers.map((p) => p.name) : []]), key = unsure?.what === what ? unsure.key : letters(crypto.getRandomValues(new Uint8Array(6))), heavy = own && (pictures.length || papers.length); let done; const good = new Promise((ok) => { done = ok; }), mine = waits = { key, own, done }; bottom = true; buttons();
   say("send", { id: state.id || "", text: words, model, thinking: thinking && Boolean(state.models.find((m) => m.key === model)?.thinks), key, ...kit.order(), ...(own && pictures.length ? { pictures } : {}), ...(own && papers.length ? { files: papers.map(({ name, text, data }) => (text ? { name, text } : { name, data })) } : {}) });
-  setTimeout(() => { if (waits === mine) { settle(false); toast(own ? "No answer from your PC. Your words are still here." : "No answer from your PC. Try it once more."); buttons(); } }, heavy ? 60000 : 15000);
+  setTimeout(() => { if (waits === mine) { unsure = { key, what }; settle(false); toast(own ? "No answer from your PC. Your words are still here." : "No answer from your PC. Try it once more."); buttons(); } }, heavy ? 60000 : 15000);
   return good;
 }
 go.addEventListener("click", send);
