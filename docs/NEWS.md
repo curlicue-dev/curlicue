@@ -6,6 +6,7 @@ The newest version comes first. Curlicue shows this after an update, and under S
 
 - **Old files in other languages are read right.** Text files and rich text from older Russian, Polish or Japanese programs came out as rubbish, and Curlicue now reads them in the letters that your computer uses.
 - **Files written by PowerShell and Notepad in two bytes a letter open as text.** Agent, Code and Computer took them for pictures. They also stay the same kind of file when they are changed.
+- **A short timer on the phone works on a slow connection.** If it was over before it reached your PC, it was refused. Now it rings at once.
 
 ## 1.53.24
 

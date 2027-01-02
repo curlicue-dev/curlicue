@@ -38,6 +38,7 @@ MOST_TEXT = 40_000
 MOST_PIECE = 700_000                    # bytes of a piece of a map: written as letters it is a third longer
 MOST_AT_ONCE, MOST_WAITING = 8, 120     # what takes longer, such as pieces of a map: how many at the same time, and how many may stand in line
 MOST_TIMERS, LONGEST_TIMER = 20, 24 * 3600
+LATE = 60                                                # seconds. FOUND: on a slow line a short timer was over before it arrived, and was refused. It rings at once now
 MOST_FILES = 900_000                    # bytes of all files of one message, for the same reason
 MOST_FILM = 80_000_000                  # bytes of a video that goes to a phone
 MOST_PICTURE = 900_000                  # letters of all pictures of one message: the server passes on a million bytes at most. The phone makes them smaller first
@@ -719,7 +720,7 @@ class Phone:
             line.timers.pop(key, None)
             if end is None:
                 return
-            if not isinstance(end, (int, float)) or not 0 < end - time.time() <= LONGEST_TIMER or len(line.timers) >= MOST_TIMERS:
+            if not isinstance(end, (int, float)) or not -LATE < end - time.time() <= LONGEST_TIMER or len(line.timers) >= MOST_TIMERS:
                 raise CommandError("That timer cannot be set.")
             line.timers[key] = (float(end), phone)
 

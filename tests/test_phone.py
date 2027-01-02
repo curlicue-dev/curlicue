@@ -453,8 +453,13 @@ class WhatAPhoneMayDo(Base):
         self.addCleanup(patch.stop)
         p.say("notify", address="https://web.push.apple.com/abc")
         line = next(iter(self.phone.lines.values()))
-        p.say("timer", key="looked at", end=time.time() + 1.5)
-        self.assertTrue(self.until(lambda: line.timers) and self.until(lambda: not line.timers))
+        rung, ring = [], self.phone._nudge
+        self.phone._nudge = lambda *a: (ring(*a), rung.append(a))
+        p.say("timer", key="looked at", end=time.time() + 0.4)
+        self.assertTrue(self.until(lambda: rung))
+        p.say("timer", key="came late", end=time.time() - 5)
+        self.assertTrue(self.until(lambda: len(rung) == 2))
+        self.assertEqual((woken, line.timers), ([], {}), "the page is open, so it rings by itself")
         p.say("timer", key="stopped", end=time.time() + 60)
         self.assertTrue(self.until(lambda: line.timers))
         p.say("timer", key="stopped")
@@ -462,7 +467,7 @@ class WhatAPhoneMayDo(Base):
         p.say("away")
         p.say("timer", key="asleep", end=time.time() + 0.4)
         self.assertTrue(self.until(lambda: woken == ["https://web.push.apple.com/abc"]))
-        for end in (time.time() - 5, time.time() + 90_000, "soon"):
+        for end in (time.time() - 500, time.time() + 90_000, "soon"):
             p.say("timer", key="wrong", end=end)
             self.assertIn("cannot be set", p.hear("problem")["text"])
 
