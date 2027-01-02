@@ -42,10 +42,27 @@ def trained(model):
         return 0
 
 
+grown = {}                                                       # model: the size it got because a chat needed it. Not saved: the next start is quick and small again
+
+
+def more(key):
+    """The next longer size that passed the test on this computer, or 0. Somebody who chose a size keeps it."""
+    now, clear = model(key).context, (tested(key) or {}).get("clear", 0)
+    return 0 if key in _read() else next((s for s in SIZES if now < s <= clear), 0)
+
+
+def grow(key):
+    """More room for a long chat. MEASURED: the engine starts again in 2 to 9 s, and the chat is read once more. Chat keeps nothing of a conversation in files of the engine, so it is not read back from the disk."""
+    size = more(key)
+    if size:
+        grown[key] = size
+    return bool(size)
+
+
 def model(key):
     """The model as Chat uses it."""
     one = config.MODELS[key]
-    wanted = _read().get(key)
+    wanted = _read().get(key) or grown.get(key)
     return replace(one, context=wanted) if wanted and wanted != one.context else one
 
 
@@ -67,6 +84,7 @@ def choose(key, size):
     if size not in {row["size"] for row in options(key)}:
         raise CommandError("This model cannot remember that much.")
     saved.pop(key, None)
+    grown.pop(key, None)
     if size != config.MODELS[key].context:
         saved[key] = size
     _file().parent.mkdir(parents=True, exist_ok=True)

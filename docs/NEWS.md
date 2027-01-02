@@ -2,6 +2,12 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.24
+
+- **Long chats get a longer memory by themselves.** When a chat fills up and your computer passed the test for a longer memory under Models, Curlicue gives the model more room and goes on in the same chat. It takes a few seconds. A summary in a new part comes only when there is no more room to give. If you chose a size yourself, it stays as you chose it.
+- **Chats full of numbers or code keep their beginning.** Such text takes more room than it looks, and the oldest part was left out although the computer could have given the model more room.
+- **Changing away from a small model is up to 15 seconds quicker.** Curlicue waited for graphics memory that such a model never had.
+
 ## 1.53.23
 
 - **A full chat goes on by itself.** Your next message moves to a new part with a summary of the old one. The old part stays as it is, and if the summary fails, your message is kept.

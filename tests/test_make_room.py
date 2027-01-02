@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -95,6 +96,15 @@ class Opening(unittest.TestCase):
                 mock.patch.object(monitor, "gpu_mb", lambda: 0), mock.patch.object(config, "LOGS_DIR", box), mock.patch.object(config, "CHATS_DIR", box):
             manager.load("big")
         return manager
+
+    def test_closing_waits_for_what_the_model_took_and_no_longer(self):
+        for before, used in ((3000, [3900, 3900, 3350, 3000]), (1000, [9000, 8000, 7600, 7400, 1000]), (3000, [3050, 3050])):
+            manager = self.open("import time; time.sleep(30)", [9000, 9000, 900], healthy=True)
+            manager.card, read, began = before, [], time.monotonic()
+            with mock.patch.object(monitor, "gpu_mb", lambda: read.append(used[min(len(read), len(used) - 1)]) or read[-1]):
+                manager.unload()
+            self.assertLess(time.monotonic() - began, 5)
+            self.assertEqual(read[-1], {3900: 3350, 9000: 7400, 3050: 3050}[used[0]], "a small one, a big one, and one that took nothing")
 
     def test_a_short_dip_does_not_stop_it(self):
         self.assertEqual(self.open("import time; time.sleep(30)", [9000, 9000, 250, 250, 900], healthy=True).key, "big")

@@ -504,7 +504,7 @@ export function talkRoom() {
   }
   const used = () => {                                           // how much of the model's room this chat takes
     const u = view.used || { tokens: 0, parts: [] }, model = view.models.find((m) => m.key === picked), room = model?.room || 1;
-    return { ...u, room, kept: model?.kept || 0, part: Math.min(1, u.tokens / room), full: u.tokens >= room * 0.99 };
+    return { ...u, room, kept: model?.kept || 0, part: Math.min(1, u.tokens / room), full: u.tokens >= room * 0.99, grows: Boolean(model?.grows) };
   };
   const compact = async () => { const made = await post("talk-compact", { id: current, model: picked }); if (made) { goal = "end"; open(made.id); } };
   const canCompact = () => !view.busy && (view.talk?.entries || []).filter((e) => e.who === "you").length > 1;
@@ -516,7 +516,7 @@ export function talkRoom() {
       h("div", { class: "split-bar" }, rows.map(([name, n, i]) => h("i", { class: `kind${i % 8}`, title: name, vars: { "--share": Math.min(1, n / u.room) } }))),
       h("div", { class: "split-list" }, rows.map(([name, n, i]) => [h("i", { class: `kind${i % 8}` }), h("span", {}, name), h("span", { class: "num" }, simple() ? "" : count(n)), h("span", { class: "num faint" }, `${(n / u.room * 100).toFixed(1)}%`)]),
         h("i", { class: "free" }), h("span", {}, "Free"), h("span", { class: "num" }, simple() ? "" : count(Math.max(0, u.room - u.tokens))), h("span", { class: "num faint" }, `${Math.round((1 - u.part) * 100)}%`)),
-      h("p", { class: "faint small" }, `${simple() ? "" : `Another ${count(u.kept)} tokens always stay free for the next answer and for compacting. The split is estimated. `}At 100% your next message goes on in a new chat, with a summary of this one. Compact sums it up and goes on in a new one, and this one stays as it is.`),
+      h("p", { class: "faint small" }, `${simple() ? "" : `Another ${count(u.kept)} tokens always stay free for the next answer and for compacting. The split is estimated. `}${u.grows ? "At 100% it gets a longer memory, which takes a few seconds." : "At 100% your next message goes on in a new chat, with a summary of this one."} Compact sums it up and goes on in a new one, and this one stays as it is.`),
       h("div", { class: "row" }, h("span", { class: "grow" }), h("button", { onclick: end }, "Close"), h("button", { class: "main", disabled: !canCompact(), onclick: () => { end(); compact(); } }, icon("shrink"), "Compact into a new chat"))));
     sheet.hidden = false;
   }
@@ -628,7 +628,7 @@ export function talkRoom() {
     ring.title = simple() ? `This chat is ${Math.round(u.part * 100)}% full. Press for more` : `${u.tokens.toLocaleString("en")} of ${u.room.toLocaleString("en")} tokens used. Press for more`;
     ring.setAttribute("aria-label", ring.title);
     ring.classList.toggle("high", u.part >= 0.8);
-    const tight = !state.private && u.part >= 0.8 && canCompact();
+    const tight = !state.private && u.part >= 0.8 && !u.grows && canCompact();      // it gets more room by itself
     full.hidden = !tight;
     if (tight) full.replaceChildren(h("span", { class: "grow" }, u.full ? "This chat is full. Your next message goes on in a new part, with a summary of this one." : "This chat is nearly full."), h("button", { class: "small", onclick: compact }, icon("shrink"), "Compact into a new chat"));
     const newSide = JSON.stringify([many, [...unfolded], view.topics, topic, state.private, view.talks, view.synced, current, found, chosen && [...chosen]]);

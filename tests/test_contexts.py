@@ -194,5 +194,89 @@ class BetterWords(Case):
         self.assertEqual([w["key"] for w in easel.writers()], ["b", "a"])
 
 
+class Growing(Case):
+    """A chat that gets too long for the usual memory gets a longer one, if this computer passed the test for it."""
+    def setUp(self):
+        super().setUp()
+        contexts.grown.clear()
+        self.addCleanup(contexts.grown.clear)
+        for target, name, new in ((ModelManager, "count_tokens", lambda _, messages, thinking=False, tools=None: len(str(messages)) // 4), (contexts, "tested", lambda key: {"most": 65536, "clear": 49152, "failed": 0}),
+                                  *((config, name, self.box / name) for name in ("PRIVATE_DIR", "LOGS_DIR", "TALKS_DIR"))):
+            patch = mock.patch.object(target, name, new)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.room, self.loaded, self.tight = TalkRoom(), [], False
+
+        def load(key, stop=None):
+            size = contexts.model(key).context
+            if self.tight and size > 16384:
+                raise ModelError("Memory ran out.")
+            if (self.room.models.key, self.room.models.context) != (key, size):
+                self.loaded.append(size)
+            self.room.models.key, self.room.models.context = key, size
+        self.room.models.load = load
+        self.room.models.chat = lambda messages, **_: self.room._from_model("stream", {"part": "reply", "text": "Yes."})
+
+    def say(self, text, name="", model="a"):
+        name = self.room.send(text, model, name)["id"]
+        self.room.thread.join(10)
+        return name
+
+    def long(self):
+        name = self.say("x" * 20000)
+        return self.say("y" * 20000, name)
+
+    def test_it_grows_only_when_it_must_and_the_chat_stays_the_same(self):
+        name = self.say("Hello")
+        self.assertEqual(self.loaded, [16384])
+        self.assertEqual([self.say(letter * 20000, name) for letter in "xyz"], [name] * 3)
+        self.assertEqual(self.loaded, [16384, 32768])
+        self.assertEqual(len(self.room.view(name)["talk"]["entries"]), 8, "nothing was summed up")
+        self.assertEqual(config.MODELS["a"].context, 16384, "the Agent keeps its own")
+        self.assertEqual(contexts._read(), {}, "and it is not a choice of the user")
+
+    def test_text_with_more_tokens_than_it_looks(self):
+        name = self.say("The boat is called Marigold.")
+        asked = []
+        self.room.models.chat = lambda messages, **_: (asked.append(str(messages)), self.room._from_model("stream", {"part": "reply", "text": "Yes."}))
+        with mock.patch.object(ModelManager, "count_tokens", lambda _, messages, thinking=False, tools=None: len(str(messages)) // 2):
+            self.say("7" * 30000, name)
+            self.assertEqual(self.loaded, [16384, 32768])
+            self.assertIn("Marigold", asked[-1], "the beginning is still there")
+            self.tight = True
+            self.say("8" * 30000, name)
+        self.assertEqual(self.room.view(name)["talk"]["entries"][-1]["text"], "Yes.")
+
+    def test_after_another_model_a_short_chat_gets_the_usual_size_again(self):
+        name = self.long()
+        self.say("z" * 20000, name)
+        self.say("Hi", model="b")
+        self.say("A new one")
+        self.assertEqual(self.loaded[-3:], [32768, 8192, 16384])
+        self.say("And the long one", name)
+        self.assertEqual(self.loaded[-1], 32768)
+
+    def test_who_chose_a_size_keeps_it(self):
+        contexts.choose("a", 8192)
+        self.assertEqual(contexts.more("a"), 0)
+        contexts.choose("a", 16384)
+        self.assertEqual(contexts.more("a"), 32768)
+
+    def test_never_beyond_what_the_test_found(self):
+        with self.assertRaises(CommandError):
+            self.say("x" * 400000)
+        self.assertEqual(contexts.grown, {}, "and it did not grow for nothing")
+        with mock.patch.object(contexts, "tested", lambda key: None):
+            self.assertEqual(contexts.more("a"), 0)
+
+    def test_without_the_memory_it_goes_on_in_the_usual_size(self):
+        name = self.long()
+        self.tight = True
+        self.say("z" * 20000, name)
+        last = self.room.view(name)["talk"]["entries"][-1]
+        self.assertEqual((self.room.models.context, last["text"], last.get("note")), (16384, "Yes.", None))
+        self.assertEqual(contexts.grown, {})
+
+
 if __name__ == "__main__":
     unittest.main()

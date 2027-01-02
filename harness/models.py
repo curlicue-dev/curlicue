@@ -118,6 +118,7 @@ class ModelManager:
         self.name = ""               # what the running program is called for people, also while it loads or draws
         self.process = self.job = self.api_key = None
         self.lock = threading.RLock()
+        self.card = None                                         # MB of graphics memory in use before the model came
         self.context = 0                                         # the length of memory it was loaded with
         self.swaps, self.began = 0, False                        # began: the last try to open a model came as far as starting its program
         self.log = None
@@ -214,6 +215,7 @@ class ModelManager:
                     pass
             self.log = None if self.quiet else open(log, "wb")
             self.job, self.name, self.began, room = Job(), model.name, True, monitor.free_mb()
+            self.card = monitor.gpu_mb()
             self.process = self._start(self.job, command, model.name, model.needs_free_mb, stdout=self.log or subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                           env=environment, creationflags=NO_WINDOW)
             if model.engine == "strata":
@@ -407,9 +409,11 @@ class ModelManager:
                 self.log.close()
             self.process = self.job = self.key = self.open_chat = None
             deadline = time.monotonic() + 15                     # wait until the GPU has really let go
-            while before and before > 2500 and time.monotonic() < deadline:
+            # FOUND: a model of 1 GB never gives 1,500 MB back, so each change away from it waited for all of the 15 s
+            back = 1500 if before is None or self.card is None else min(1500, (before - self.card) * 0.6)
+            while before and before > 2500 and back > 150 and time.monotonic() < deadline:
                 now = monitor.gpu_mb()
-                if now is None or now < before - 1500:
+                if now is None or now < before - back:
                     break
                 time.sleep(0.2)
             self.on_event("model", {"state": "empty", "model": None})

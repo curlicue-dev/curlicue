@@ -282,12 +282,29 @@ class TalkRoom(Room):
                 tokens = self.models.count_tokens(messages, thinking) + sum(map(len, extra)) // 3
                 if tokens <= limit or len(messages) < 3:
                     break
+                if not self.entries[-1].get("dropped") and self._longer(model):      # FOUND: numbers take twice the tokens of words, so the estimate said that it fits, and the beginning went
+                    options = self.models.catalogue[model]
+                    limit = options.context - config.REPLY_ROOM.get(model, 4096) - 300
+                    continue
                 if not self.entries[-1].get("dropped"):
                     limit, self.entries[-1]["dropped"] = limit - EARLIER // 3, True      # room for what is looked up below
                 messages = self._messages(self.entries[:-1], model, room=int(letters() * limit / tokens * 0.85))
             if told := self._earlier():
                 extra.append(told)
         return self._before_question(messages, extra)
+
+    def _longer(self, key):
+        """A longer memory in the middle of the work, if there is one to give. Called before the model is asked."""
+        if contexts.grow(key):
+            self._doing("Making room for a long chat", "loading", 0.5)
+            try:
+                self.models.load(key, stop=self.stop)
+                return True
+            except ModelError:
+                contexts.grown.pop(key, None)
+                self.models.load(key, stop=self.stop)
+                return False
+        return False
 
     def _earlier(self):
         """What fits the last message in the parts of the chat that the model cannot see: the beginning that had to go, and the chats that were summed up before this one."""
@@ -380,7 +397,12 @@ class TalkRoom(Room):
     def _reply(self, visit, stop, model, thinking, notes, search):
         self._see(visit, stop, model)
         try:
-            self.models.load(model, stop=stop)
+            try:
+                self.models.load(model, stop=stop)
+            except ModelError:                                   # other programs may need the memory now that was free in the test
+                if not contexts.grown.pop(model, None):
+                    raise
+                self.models.load(model, stop=stop)               # the beginning of the chat is left out then, and looked up when it matters
         except ModelError as error:
             if self.models.catalogue[model].context > config.MODELS[model].context:
                 error.args = (f"{error} You chose a longer context for this model. A shorter one may fit: the menu with the number, below.",)
@@ -421,7 +443,7 @@ class TalkRoom(Room):
             if m.chat_about:
                 kept = config.REPLY_ROOM.get(key, 4096) + COMPACT_ROOM
                 kept = min(kept, m.context // 2)                 # a short context would have no room left for the chat
-                rows.append({"key": key, "name": m.name, "about": m.chat_about, "sees": m.mmproj is not None, "context": m.context, "contexts": contexts.options(key), "room": m.context - kept, "kept": kept,
+                rows.append({"key": key, "name": m.name, "about": m.chat_about, "sees": m.mmproj is not None, "context": m.context, "contexts": contexts.options(key), "grows": bool(contexts.more(key)), "room": m.context - kept, "kept": kept,
                              "thinks": m.can_think, "effort": effort.choices(m), "ready": m.path.exists(), "speed": speeds.writing(key)})
         return rows
 
@@ -523,6 +545,24 @@ class TalkRoom(Room):
         if used + more > choice["room"]:
             raise CommandError("This chat is full. Compact it to go on in a new one." if used > choice["room"] * 0.9 else "That does not fit in this chat any more. Compact it first, or send less.")
 
+    def _with_room(self, talk, choice, item):
+        """Gives the model a longer memory if this computer can do that and the chat needs it. Raises CommandError if the message does not fit even then."""
+        key, was = choice["key"], contexts.grown.get(choice["key"])
+        while True:
+            try:
+                self._check_room(talk, choice, item)
+                return choice
+            except CommandError:
+                if contexts.grow(key):
+                    choice = self._choice(key)
+                    for f in item["files"]:
+                        f.pop("long", None)
+                    continue
+                contexts.grown.pop(key, None)                    # all of it was not enough
+                if was:
+                    contexts.grown[key] = was
+                raise
+
     def _fits_after_summing_up(self, talk, choice, item):
         """Nobody should have to press a button to go on talking. Not while something else is going on: the summary needs the model now."""
         try:
@@ -556,8 +596,12 @@ class TalkRoom(Room):
             item["id"] = talk["id"]
             if topic and not name and self.topics:
                 self.topics.put([talk["id"]], topic)             # before the answer begins, because its instructions count from the first one on
+            before = contexts.grown.get(model)
+            if before and (self.models.key != model or self.models.context != before):
+                contexts.grown.pop(model)                        # it starts anew anyway, so a short chat gets the usual size again
+                choice = self._choice(model)
             try:
-                self._check_room(talk, choice, item)
+                choice = self._with_room(talk, choice, item)
             except CommandError:
                 if not name or not self._fits_after_summing_up(talk, choice, item):
                     raise
@@ -586,8 +630,7 @@ class TalkRoom(Room):
     def _serve(self, item):
         try:
             talk, choice = self._load(item["id"]), self._choice(item["model"])
-            self._check_room(talk, choice, item)
-            self._ask(talk, choice, item)
+            self._ask(talk, self._with_room(talk, choice, item), item)
         except (CommandError, OSError) as error:
             self._unanswered(item, "The drive is full." if isinstance(error, OSError) and full(error) else str(error))
             self._show(changed=True)
