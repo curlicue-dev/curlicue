@@ -3,8 +3,12 @@ import { h, icon, size, toast } from "./util.js";
 import { get, post, simple, state } from "./state.js";
 import { showSheet } from "./sheets.js";
 
-let open = false, seen, asked;                                                 // what the computer could gain, or null. Undefined: nobody has looked yet
+let open = false, seen, asked, blind = null;                                                 // what the computer could gain, or null. Undefined: nobody has looked yet
 export const lookAtShare = () => asked ||= get("share").then((found) => { seen = found.advice; }, () => { seen = null; });
+export const lookForChip = () => get("share", { blind: 1 }).then((found) => { blind = found.blind; }, () => { /* then nothing is said */ });
+/** No graphics chip to be found: the processor does everything, and somebody has to say why it is so slow. */
+export const blindBanner = () => blind && h("div", { class: "banner warn" }, icon("alert"), h("div", { class: "grow" }, h("b", {}, "Models run on the processor, which is slow."), h("div", { class: "small" }, `Curlicue finds no graphics chip that it can use. ${blind.maker ? `Mostly a new driver from ${blind.maker} helps.` : "Mostly the driver is missing. Look in Windows Update, under Advanced options, Optional updates."} Then restart the computer.`)),
+  blind.page && h("a", { class: "button", href: blind.page, target: "_blank", rel: "noreferrer" }, "Get the driver"));
 
 const mb = (n) => size(n * 2 ** 20), NS = "http://www.w3.org/2000/svg";
 const s = (tag, set = {}, ...inside) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(set)) e.setAttribute(k, v); e.append(...inside.flat(Infinity).filter(Boolean)); return e; };

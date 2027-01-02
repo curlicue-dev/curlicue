@@ -2,6 +2,20 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.22
+
+### Fixed
+
+- **Voice works when your Windows name has letters like ö, И or 李.** Such a name stands in the path of every file, and the programs that listen and speak could not open it. Recordings are not written to the drive at all any more.
+- **Computer starts for users whose Windows name has such letters.** Before, it said that Windows does not allow it.
+- **Uninstalling removes the shortcut** for names with letters like И too.
+- **Files with many identical rows are copied to the end.** The protection against endless answers used to stop after about fifty. Real loops are still stopped.
+- **Older NVIDIA cards get the build that still supports them.** That covers more cards now, such as the GTX 750 Ti, 940MX and Tesla P40. A Tesla card beside an Intel chip is no longer offered the build for Intel.
+- **Older AMD and Intel chips are no longer offered a build that cannot use them**, such as the RX 580, Vega and UHD 620. They keep the usual one, which works.
+- **Laptops with a small graphics card beside the built-in one** no longer try to put a whole model on the small card.
+- **Models says when no graphics chip can be used.** With a missing or very old driver, the processor did all the work, and nothing told you why it was slow. Now it says so and links the driver.
+- **A full graphics card is recognised in more cases**, so that the message says what helps.
+
 ## 1.53.21
 
 ### Fixed

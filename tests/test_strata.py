@@ -61,7 +61,7 @@ class WithStrata(unittest.TestCase):
         self.box = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.box, ignore_errors=True)
         (self.box / "fake.py").write_text(FAKE, "utf-8")
-        (self.box / "strata.cmd").write_text(f'@"{sys.executable}" "{self.box / "fake.py"}" %*\r\n', "utf-8")
+        (self.box / "strata.cmd").write_text(f'@"{sys.executable}" "%~dp0fake.py" %*\r\n', "utf-8")
         (self.box / "a model.gguf").write_bytes(b"x" * 1000)
         import socket
         with socket.socket() as s:

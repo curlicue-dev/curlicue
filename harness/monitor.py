@@ -199,6 +199,12 @@ def own_card():
     return most if most >= CARD_MB else 0
 
 
+def small_card():
+    """Is there a graphics card too small to count on, such as a 2 GB one in a laptop? The model programs choose it all the same, before the chip in the processor."""
+    from harness import share
+    return not own_card() and any(900 <= mb < CARD_MB and "intel" not in name.lower() and not share.built_in(name) for name, mb in graphics())
+
+
 def _per_program(counter):
     """[(process number, bytes)]"""
     return [(int(what.split("_")[1]), size) for what, size in counter.each() or [] if what.startswith("pid_")]

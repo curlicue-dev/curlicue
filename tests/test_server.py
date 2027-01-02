@@ -4,6 +4,7 @@ import json
 import tempfile
 import time
 import unittest
+import urllib.parse
 from unittest import mock
 from pathlib import Path
 
@@ -143,7 +144,7 @@ class ServerTests(ServerCase, unittest.TestCase):
 
     def test_pictures_only_from_job_folders(self):
         for path in (r"C:\Windows\win.ini", str(config.UI_DIR / "index.html"), r"C:\Windows\Web\Screen\img100.jpg", str(config.JOBS_DIR / ".." / "harness.db")):
-            self.assertEqual(self.ask("GET", "/api/picture?path=" + path.replace("\\", "%5C").replace(" ", "%20")).status, 404)
+            self.assertEqual(self.ask("GET", "/api/picture?path=" + urllib.parse.quote(path)).status, 404)
 
     def test_bad_requests_do_no_harm(self):
         for body in (b"not json", b"[1, 2]", b'"text"', b"null"):

@@ -1,5 +1,7 @@
 """How much memory a graphics chip without its own may use, who can raise that, and what the finder puts on top of the model menus."""
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import config
@@ -38,6 +40,31 @@ class Share(unittest.TestCase):
         room, _ = monitor.model_room()
         self.assertGreater(room, 500)
         share.advice()
+
+
+class Blind(unittest.TestCase):
+    """Without a driver the model program finds no graphics chip, and everything was slow without a word."""
+    def asked(self, out, code=0, chips=(("NVIDIA GeForce RTX 3060", 0x10DE, 12288, 16000), ("Intel(R) UHD Graphics", 0x8086, 128, 16000))):
+        share._sees.clear()
+        self.addCleanup(share._sees.clear)
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "llama-server.exe").write_bytes(b"x")
+            with mock.patch.object(config, "LLAMA_SERVER", Path(folder) / "llama-server.exe"), mock.patch.object(share, "chips", lambda: chips), \
+                    mock.patch.object(share.subprocess, "run", return_value=mock.Mock(stdout=out, stderr="", returncode=code)) as run:
+                answers = share.blind(), share.blind()
+        self.assertEqual(*answers)
+        return answers[0], run.call_count
+
+    def test_who_is_told(self):
+        nothing = "Available devices:\n  (none)\n"
+        self.assertEqual(self.asked(nothing), ({"maker": "NVIDIA", "page": share.PAGES[share.NVIDIA]}, 1))
+        self.assertEqual(self.asked(nothing, chips=())[0], {"maker": "", "page": ""})      # Windows itself knows no chip
+        self.assertEqual(self.asked("Available devices:\n  Vulkan0: NVIDIA GeForce RTX 3060 (12288 MiB, 11500 MiB free)\n"), (None, 1))
+        self.assertIsNone(self.asked("error: invalid argument: --list-devices", 1)[0])      # an old program says nothing about the driver
+
+    def test_no_program_yet(self):
+        with mock.patch.object(config, "LLAMA_SERVER", Path("Z:/nowhere/llama-server.exe")):
+            self.assertIsNone(share.blind())
 
 
 class Picks(unittest.TestCase):

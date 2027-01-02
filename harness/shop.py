@@ -1036,7 +1036,7 @@ class Shop:
     @staticmethod
     def _first_flags(fits, experts):
         """Too big: llama-server decides how much goes to the graphics chip. MEASURED: it fills the card too far. With 2 GB left free, models with experts wrote 1.3 to 2.2 times as fast."""
-        if fits == "good" or fits == "tight" and not experts:
+        if (fits == "good" or fits == "tight" and not experts) and not monitor.small_card():      # all of it on a card of 2 GB would end in an error
             return PLAIN
         from harness import workshop                             # it needs this file first
         return [*PLAIN[2:], *(("--fit-target", "2048") if experts and workshop.knows(config.LLAMA_SERVER, "--fit-target") else ())]

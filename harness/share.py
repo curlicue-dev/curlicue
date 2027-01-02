@@ -6,19 +6,21 @@ import ctypes as C
 import functools
 import os
 import re
+import subprocess
 import uuid
 import winreg
 from ctypes import wintypes as W
 from pathlib import Path
 
+import config
 from harness import monitor
 
-INTEL, AMD = 0x8086, 0x1002
+INTEL, AMD, NVIDIA = 0x8086, 0x1002, 0x10DE
 LEAST_RAM = 10_000                   # MB: with less, Intel does not offer it
 DRIVER = (32, 0, 101, 6974)          # Intel's first driver that can do it
 MOST, WORTH = 87, 5                  # percent: more cannot be set, and for less than this it is not worth a restart
 PROGRAMS = {INTEL: ("Intel/Intel Graphics Software/IntelGraphicsSoftware.exe",), AMD: ("AMD/CNext/CNext/RadeonSoftware.exe",)}
-PAGES = {INTEL: "https://www.intel.com/content/www/us/en/support/detect.html", AMD: "https://www.amd.com/en/support"}
+PAGES = {INTEL: "https://www.intel.com/content/www/us/en/support/detect.html", AMD: "https://www.amd.com/en/support", NVIDIA: "https://www.nvidia.com/en-us/drivers/"}
 CLASS = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
 
 
@@ -91,6 +93,29 @@ def able(maker, processor):
     if maker == INTEL:
         return bool(re.search(r"Core\(TM\) Ultra X?\d (?:processor )?[2-9]\d\d", processor, re.I))
     return maker == AMD and bool(re.search(r"Ryzen AI", processor, re.I))
+
+
+_sees = {}                           # (program, when it was changed): does it find a chip?
+
+
+def blind():
+    """{maker, page} when the program that runs the models finds no graphics chip, or None. Then the processor does all of it, several times slower, and nothing else would say why.
+    Mostly the driver is missing or too old. Asked once for each version of the program."""
+    program = config.LLAMA_SERVER
+    try:
+        key = str(program), program.stat().st_mtime_ns
+        if key not in _sees:
+            ran = subprocess.run([str(program), "--list-devices"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
+            rows = ran.stdout.partition("Available devices:")
+            if ran.returncode or not rows[1]:                    # an old version, or it does not start at all: that is another trouble
+                return None
+            _sees[key] = re.search(r"^\s+\w+\d+: ", rows[2], re.M) is not None
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if _sees[key]:
+        return None
+    maker = next((m for _, m, _, _ in sorted(chips(), key=lambda c: -c[2]) if m in PAGES), 0)
+    return {"maker": {INTEL: "Intel", AMD: "AMD", NVIDIA: "NVIDIA"}.get(maker, ""), "page": PAGES.get(maker, "")}
 
 
 def advice():

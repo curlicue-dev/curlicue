@@ -58,6 +58,15 @@ class Removing(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.key)
 
+    def test_its_shortcut_is_known_whatever_the_user_is_called(self):
+        link = self.box / "x.lnk"
+        for name in ("Anna", "Jörg", "Иван", "李"):
+            top = Path("C:/Users") / name / "Curlicue"
+            for written in (f"{top}\\app", f"c:\\users\\{name}\\curlicue\\app"):
+                link.write_bytes(b"..." + written.encode("utf-16-le"))
+                self.assertTrue(uninstall.points_to(link, top), written)
+            self.assertFalse(uninstall.points_to(link, top.with_name("Curlicue 2")))
+
     def test_what_somebody_put_beside_it_stays(self):
         top, link = self.copy("a"), self.box / "Curlicue.lnk"
         (top / "my notes.txt").write_text("mine")

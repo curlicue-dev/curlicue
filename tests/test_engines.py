@@ -24,7 +24,7 @@ def release(tag, *names):
 
 class Choosing(unittest.TestCase):
     def test_every_card_gets_its_own(self):
-        for cards, kind in (([("NVIDIA GeForce RTX 4070", 12000), ("AMD Radeon(TM) Graphics", 500)], "cuda"), ([("AMD Radeon RX 9070 XT", 16000)], "hip"), ([("AMD Radeon(TM) Graphics", 500)], ""),
+        for cards, kind in (([("NVIDIA GeForce RTX 4070", 12000), ("AMD Radeon(TM) Graphics", 500)], "cuda"), ([("Tesla P40", 24576), ("Intel(R) UHD Graphics 770", 128)], "cuda"), ([("AMD Radeon RX 9070 XT", 16000)], "hip"), ([("AMD Radeon(TM) Graphics", 500)], ""),
                             ([("Intel(R) Arc(TM) 130V GPU", 100)], "sycl"), ([("Something else", 9000)], ""), ([], "")):
             self.assertEqual(made_for(cards), kind, cards)
             self.assertIn(kind or "vulkan", engines.KINDS)
@@ -39,7 +39,9 @@ class Choosing(unittest.TestCase):
         self.assertEqual((names("hip"), names("sycl"), pick(found, "vulkan")[0]), (["llama-b2-bin-win-rocm-10.0-x64.zip"], ["llama-b2-bin-win-sycl-x64.zip"], "b3"))
         with self.assertRaises(CommandError):
             pick(found[:1], "cuda")
-        for name, old in (("NVIDIA GeForce GTX 1060 6GB", True), ("NVIDIA GeForce RTX 4070", False), ("NVIDIA GeForce GTX 1660", False), ("NVIDIA GeForce GTX 970", True)):
+        for name, old in (("NVIDIA GeForce GTX 1060 6GB", True), ("NVIDIA GeForce RTX 4070", False), ("NVIDIA GeForce GTX 1660", False), ("NVIDIA GeForce GTX 970", True), ("NVIDIA GeForce GTX 750 Ti", True), ("NVIDIA GeForce 940MX", True), ("NVIDIA GeForce GTX 960M", True), ("Tesla P40", True),
+                          ("Tesla T4", False), ("NVIDIA TITAN RTX", False), ("NVIDIA TITAN Xp", True), ("NVIDIA Quadro RTX 4000", False), ("Quadro P2000", True), ("NVIDIA RTX A2000 12GB", False),
+                          ("NVIDIA GeForce MX450", False), ("NVIDIA GeForce GTX 1650 SUPER", False), ("NVIDIA GeForce RTX 5060 Ti", False), ("NVIDIA GeForce RTX 3080 Laptop GPU", False)):
             self.assertEqual(bool(engines.OLD_NVIDIA.search(name)), old, name)
 
 
@@ -91,6 +93,22 @@ class Fetching(unittest.TestCase):
             time.sleep(0.01)
         self.assertIsNone(store.doing)
         return store.problem
+
+    def test_an_old_chip_is_not_offered_a_build_that_leaves_it_out(self):
+        for name, kind in (("AMD Radeon RX 9070 XT", "hip"), ("AMD Radeon RX 6600", "hip"), ("AMD Radeon RX 5700 XT", "hip"), ("AMD Radeon Pro W7800", "hip"), ("AMD Radeon RX 7700S", "hip"),
+                           ("AMD Radeon RX 580 2048SP", ""), ("Radeon RX 570 Series", ""), ("Radeon RX Vega", ""), ("AMD Radeon VII", ""), ("AMD Radeon R9 390", ""), ("AMD Radeon Pro WX 7100", ""),
+                           ("Intel(R) Arc(TM) B580 Graphics", "sycl"), ("Intel(R) Arc(TM) 140V GPU (16GB)", "sycl"), ("Intel(R) Iris(R) Xe Graphics", "sycl"), ("Intel(R) UHD Graphics 770", "sycl"),
+                           ("Intel(R) UHD Graphics", "sycl"), ("Intel(R) Graphics", "sycl"), ("Intel(R) UHD Graphics 620", ""), ("Intel(R) HD Graphics 530", ""), ("Intel(R) Iris(R) Plus Graphics 655", ""),
+                           ("Intel(R) Iris(R) Plus Graphics", ""), ("Intel(R) Iris(R) Pro Graphics 580", "")):
+            self.assertEqual(engines.made_for([(name, 8000)]), kind, name)
+
+    def test_a_full_card_is_recognised_in_the_words_of_each_maker(self):
+        from harness.models import NO_ROOM
+        for words in ("CUDA error: out of memory", "cudaMalloc failed: out of memory", "failed to allocate CUDA0 buffer of size 9437184000", "CUBLAS_STATUS_ALLOC_FAILED", "cublasCreate: cuBLAS status 2",
+                      "hipMalloc failed: out of memory", "vk::Device::allocateMemory: ErrorOutOfDeviceMemory", "UR_RESULT_ERROR_OUT_OF_DEVICE_MEMORY"):
+            self.assertRegex(words, NO_ROOM)
+        for words in ("CUDA error: invalid device ordinal", "cublasCreate: cuBLAS status 1", "offloaded 33/33 layers to GPU"):
+            self.assertNotRegex(words, NO_ROOM)
 
     def test_it_comes_is_tried_and_lies_in_its_place(self):
         self.assertEqual(self.install(), "")

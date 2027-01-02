@@ -1,5 +1,7 @@
 """The Computer side on the screen: what it sees, who is asked first, words in between, and the call. Nothing here moves the real mouse: a made-up desk stands in for it."""
 import json
+import os
+import tempfile
 import threading
 import time
 import unittest
@@ -213,6 +215,19 @@ class TheProgram(unittest.TestCase):
         stop.set()
         with self.assertRaises(Stopped):
             real.ask("windows")
+
+    def test_it_starts_for_a_user_whose_name_the_compiler_cannot_write(self):
+        """The temporary folder has the name in it, and the compiler in Windows makes ???? of it."""
+        with tempfile.TemporaryDirectory(suffix=" Иван 李") as folder, mock.patch.dict(os.environ, {"TEMP": folder, "TMP": folder}):
+            with desk.compiler_world() as world:
+                self.assertTrue(world["TEMP"].isascii())
+                self.assertTrue(os.path.isdir(world["TEMP"]))
+            self.assertFalse(os.path.exists(world["TEMP"]))
+            real = desk.Desk(threading.Event())
+            self.addCleanup(real.close)
+            self.assertIsInstance(real.ask("windows")["windows"], list)
+        with mock.patch.dict(os.environ, {"TEMP": r"C:\Temp"}), desk.compiler_world() as world:
+            self.assertIsNone(world)                             # everybody else keeps the usual one
 
     def test_it_waits_while_the_user_has_the_mouse(self):
         made, spots, waits = desk.Desk(threading.Event()), [(1, 1), (5, 5), (9, 9)], []

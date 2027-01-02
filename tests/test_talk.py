@@ -621,13 +621,18 @@ class Listening(unittest.TestCase):
                     voice.listen(bad)
             run.assert_not_called()
 
-    def test_the_recording_is_deleted(self):
-        sound = base64.b64encode(b"RIFF\0\0\0\0WAVEfmt ").decode()
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(config, "VOICE_DIR", Path(folder)), mock.patch.object(voice, "ready", lambda: True), \
-                mock.patch.object(voice.subprocess, "run", return_value=mock.Mock(returncode=0, stdout=b" Hello there.\n [BLANK_AUDIO]\n")) as run:
-            self.assertEqual(voice.listen(sound), "Hello there.")
+    def test_the_recording_never_touches_the_drive(self):
+        """And no path of the user is given to the program: it cannot open one with an ö in it."""
+        recording = b"RIFF\0\0\0\0WAVEfmt "
+        with tempfile.TemporaryDirectory(suffix="Jörg Иван") as folder, mock.patch.object(config, "VOICE_DIR", Path(folder)), mock.patch.object(config, "WHISPER_MODEL", Path(folder) / "listen.bin"), \
+                mock.patch.object(voice, "ready", lambda: True), mock.patch.object(voice.subprocess, "run", return_value=mock.Mock(returncode=0, stdout=b" Hello there.\n [BLANK_AUDIO]\n")) as run:
+            self.assertEqual(voice.listen(base64.b64encode(recording).decode()), "Hello there.")
+            command, how = run.call_args.args[0], run.call_args.kwargs
+            self.assertEqual((how["input"], how["cwd"]), (recording, Path(folder)))
+            self.assertTrue(" ".join(command[1:]).isascii(), command)
+            self.assertIn("-of", command)                        # without it nothing comes back
             run.return_value.stdout = b"\n[00:00:00.000 --> 00:00:04.000]   Hello there.\n[00:00:04.000 --> 00:00:06.000]   [BLANK_AUDIO]\n[01:02:03.500 --> 01:02:09.000]   Good bye.\n"
-            self.assertEqual(voice.listen(sound, times=True), [[0, "Hello there."], [3723, "Good bye."]])
+            self.assertEqual(voice.listen(base64.b64encode(recording).decode(), times=True), [[0, "Hello there."], [3723, "Good bye."]])
             self.assertEqual(list(Path(folder).glob("*")), [])
 
 

@@ -91,6 +91,19 @@ class Circles(unittest.TestCase):
             self.assertFalse(circling(text), text[-60:])
 
 
+    def test_rows_that_stand_in_the_users_file_may_be_copied(self):
+        row = "| Monday | open | 9 to 5 |\n"
+        file = "Shop hours\n" + row * 60 + "The end."
+        self.assertTrue(circling("Shop hours\n" + row * 60))
+        for done in (46, 55, 60):
+            self.assertFalse(circling("Shop hours\n" + row * done, file), done)
+        self.assertTrue(circling("Shop hours\n" + row * 62, file))      # it went on after the file had ended
+        self.assertTrue(circling("Shop hours\n" + row * 400, file))
+        long = "Shop hours\n" + row * 2000
+        self.assertFalse(circling(long, long))
+        self.assertTrue(circling(long + row * 3, long))
+
+
 class LongCircles(unittest.TestCase):
     def test_a_long_piece_five_times_is_a_circle(self):
         piece = "".join(f"{n}: every line of this piece is a different one;" for n in range(8))

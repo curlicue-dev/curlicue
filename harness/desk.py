@@ -2,10 +2,13 @@
 
 What is allowed is decided in harness/hands.py, before anything arrives here.
 """
+import contextlib
 import json
 import os
 import queue
+import shutil
 import subprocess
+import tempfile
 import threading
 import time
 
@@ -15,7 +18,22 @@ from harness.models import Stopped
 from harness.sandbox import NO_WINDOW, Job
 
 QUIET = 3                                                        # seconds without a move of the mouse, then the user is done with it
-START = ("$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop'; Add-Type -Path '{file}' -ReferencedAssemblies UIAutomationClient,UIAutomationTypes,WindowsBase,System.Windows.Forms,System.Drawing,System.Web.Extensions,System.Core; [Desk]::Run({owner})")
+START = ("$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop'; Add-Type -TypeDefinition ([IO.File]::ReadAllText('{file}')) -ReferencedAssemblies UIAutomationClient,UIAutomationTypes,WindowsBase,System.Windows.Forms,System.Drawing,System.Web.Extensions,System.Core; [Desk]::Run({owner})")
+
+
+@contextlib.contextmanager
+def compiler_world():
+    """The environment for a PowerShell that compiles something, or None for the usual one.
+    FOUND: the compiler in Windows cannot write to a folder with И or 李 in its name, and the temporary folder of such a user has it. So it gets one with a plain name, that only this user can open."""
+    folder = None
+    if not (os.environ.get("TEMP") or tempfile.gettempdir()).isascii():
+        with contextlib.suppress(OSError):
+            folder = tempfile.mkdtemp(prefix="curlicue-", dir=os.environ.get("ProgramData") or "C:\\ProgramData")
+    try:
+        yield {**os.environ, "TEMP": folder, "TMP": folder} if folder else None
+    finally:
+        if folder:
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 class Desk:
@@ -30,8 +48,12 @@ class Desk:
         powershell = config.SYSTEM_ROOT / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
         file = str(config.PROJECT_DIR / "harness" / "desk.cs").replace("'", "''")
         self.job, self.said = Job(), queue.Queue()
+        with compiler_world() as world:
+            self._open(powershell, file, world)
+
+    def _open(self, powershell, file, world):
         self.process = self.job.popen([str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", START.format(file=file, owner=os.getpid())],
-                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NO_WINDOW)
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NO_WINDOW, env=world)
         threading.Thread(target=self._hear, args=(self.process, self.said), daemon=True).start()
         if not self._answer(60).get("ready"):
             self.close()

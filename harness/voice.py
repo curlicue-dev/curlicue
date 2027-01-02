@@ -1,8 +1,7 @@
-"""Turns speech into text on this computer, with whisper.cpp. The recording is deleted as soon as it is read."""
+"""Turns speech into text on this computer, with whisper.cpp. The recording is never written to the drive."""
 import base64
 import binascii
 import re
-import secrets
 import subprocess
 import threading
 
@@ -34,17 +33,14 @@ def listen(sound, times=False):
         raise CommandError("That recording was not understood.") from None
     if not data.startswith(b"RIFF") or data[8:12] != b"WAVE":
         raise CommandError("That recording was not understood.")
-    file = config.VOICE_DIR / f"{secrets.token_hex(8)}.wav"
-    file.parent.mkdir(parents=True, exist_ok=True)
     with one_at_a_time:
         try:
-            file.write_bytes(data)
-            done = subprocess.run([str(config.WHISPER), "-m", str(config.WHISPER_MODEL), "-f", str(file), *([] if times else ["-nt"]), "-np", "-t", "4", "-l", "en"],
-                                  capture_output=True, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=180 + len(data) // 32000)
+            # FOUND: it cannot open a path with ö or И in it, and a user's name stands in every path. So it gets the sound itself, and looks for the model where it starts.
+            # MEASURED: without -of it takes the - for a place to write to, and says nothing at all. No file is made
+            done = subprocess.run([str(config.WHISPER), "-m", config.WHISPER_MODEL.name, "-f", "-", "-of", "none", *([] if times else ["-nt"]), "-np", "-t", "4", "-l", "en"],
+                                  input=data, cwd=config.WHISPER_MODEL.parent, capture_output=True, creationflags=NO_WINDOW, timeout=180 + len(data) // 32000)
         except subprocess.TimeoutExpired:
             raise CommandError("Understanding the recording took too long.") from None
-        finally:
-            file.unlink(missing_ok=True)
     if done.returncode:
         raise CommandError("The recording could not be read.")
     said = done.stdout.decode("utf-8", "replace")

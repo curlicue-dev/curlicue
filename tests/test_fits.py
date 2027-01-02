@@ -101,6 +101,17 @@ class FirstSettings(unittest.TestCase):
         with mock.patch.object(workshop, "knows", lambda program, flag: False):   # an older llama-server would not start with it
             self.assertEqual(Shop._first_flags("big", 8), shop.PLAIN[2:])
 
+    def test_a_card_too_small_to_count_on_never_gets_a_whole_model(self):
+        """A laptop with 2 GB of NVIDIA beside the chip in its processor: the model programs choose the 2 GB."""
+        from harness import monitor
+        for cards, small in (([("NVIDIA GeForce MX450", 2048), ("Intel(R) Iris(R) Xe Graphics", 128)], True), ([("NVIDIA GeForce RTX 4060 Laptop GPU", 8188), ("Intel(R) UHD Graphics", 128)], False),
+                             ([("AMD Radeon 780M Graphics", 2048)], False), ([("Intel(R) Arc(TM) Graphics", 2048)], False), ([("NVIDIA GeForce GT 1030", 2048), ("NVIDIA GeForce RTX 3060", 12288)], False)):
+            monitor.own_card.cache_clear()
+            self.addCleanup(monitor.own_card.cache_clear)
+            with mock.patch.object(monitor, "graphics", return_value=cards):
+                self.assertEqual(monitor.small_card(), small, cards)
+                self.assertEqual("-ngl" in Shop._first_flags("good", 0), not small, cards)
+
     def test_who_can_be_shared_between_card_and_memory(self):
         with mock.patch.object(monitor, "own_card", lambda: 16304), mock.patch.object(monitor, "reading", lambda: {"ram_total": 32000}):
             self.assertTrue(shares_well(27000, 8, True))
@@ -116,10 +127,11 @@ PAGE = r'''
 import json, sys
 from pathlib import Path
 from main import Harness
-from harness import monitor
+from harness import monitor, share
 from harness.pages import PageResult, _Browser, _Tab
 from harness.shop import Shop
 monitor.own_card, monitor.model_room, monitor.reading = lambda: 16304, lambda: (15226, True), (lambda real: lambda: {**real(), "ram_total": 32000})(monitor.reading)
+share.blind = lambda: {"maker": "NVIDIA", "page": "https://www.nvidia.com/en-us/drivers/"}
 GB = 2**30
 Shop._ask = lambda self, path, **more: [{"type": "file", "path": name, "size": size} for name, size in (("Some-35B-A3B-Q2.gguf", 10 * GB), ("Some-35B-A3B-Q3.gguf", int(11.2 * GB)), ("Some-35B-A3B-Q6.gguf", 24 * GB), ("Some-35B-A3B-BF16.gguf", 65 * GB), ("mtp-Some-35B-A3B.gguf", GB))]
 harness = Harness(Path(sys.argv[1]) / "h.db", port=0)
@@ -146,6 +158,7 @@ try:
     tab.pump(1.2)
     look("advice")
     said["advice"] = js("document.querySelector('.shop-now')?.innerText || ''")
+    said["blind"] = js("import('/js/share.js').then(async (m) => { await m.lookForChip(); const b = m.blindBanner(); return [b.textContent, b.querySelector('a').href]; })")
     js("(() => { const row = document.querySelector('.shop-search'), box = row.querySelector('input'); box.value = 'somebody/Some-35B-A3B-GGUF'; box.dispatchEvent(new Event('input', { bubbles: true })); row.querySelector('button').click(); })()")
     for _ in range(40):
         if js("document.querySelectorAll('#sheet .size-row').length"): break
@@ -173,6 +186,8 @@ class InTheWindow(unittest.TestCase):
         said = json.loads(done.stdout.split("SAID")[1])
         self.assertEqual(said["errors"], [])
         self.assertIn("several times as fast", said["advice"])
+        self.assertIn("Mostly a new driver from NVIDIA helps.", said["blind"][0])
+        self.assertEqual(said["blind"][1], "https://www.nvidia.com/en-us/drivers/")
         self.assertIn("3.1× as fast as plain llama.cpp with nothing set, for the same work. Writes 2.86×, reads 2.5×, edits 3.33×.", said["advice"])
         self.assertEqual([pill for _, pill in said["sizes"]].count("Shared with memory"), 1, said["sizes"])
         self.assertIn("The best one for this computer", said["sizes"][0][0])

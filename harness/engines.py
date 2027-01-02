@@ -24,7 +24,11 @@ from harness.files import CommandError
 
 RELEASES = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10"
 KINDS = {"vulkan": ("Vulkan", r"vulkan", 30), "cuda": ("CUDA, by NVIDIA", r"cuda-[\d.]+", 800), "hip": ("ROCm, by AMD", r"(rocm|hip)[\w.-]*", 450), "sycl": ("SYCL, by Intel", r"sycl", 200)}      # the name, how its file is called, and about how many MB it is at most
-OLD_NVIDIA = re.compile(r"\b(gtx (9|10)\d\d|titan (x|v)|quadro (m|p|gv)|mx[123]\d\d|gt 10\d\d)", re.I)      # NVIDIA's newest files no longer know these
+OLD_NVIDIA = re.compile(r"\b(gtx (74|75|8\d|9\d|10\d)\d|titan (x|v)|quadro (k\d200|m|p|gv)|mx[123]\d\d|gt 10\d\d|[89][1-4]\dmx?|tesla (m|p|v)\d)", re.I)      # NVIDIA's newest files no longer know these
+# The builds of the other two makers leave out their older chips too: AMD's begins with the RX 5000 cards, Intel's with the processors of the 11th generation. The usual build runs on all of them
+OLD_AMD = re.compile(r"\b(rx ?[45]\d\d\b|(rx )?vega|radeon (pro )?vii\b|r[579] |hd \d{4}|pro (wx|duo|ssg|[45]\d\d\b)|firepro)", re.I)
+OLD_INTEL = re.compile(r"\b(u?hd graphics( p?\d{3,4})?|iris( plus| pro)?( graphics)?( p?\d{3,4})?)$", re.I)
+NEW_INTEL = re.compile(r"\buhd graphics( 7\d\d)?$", re.I)          # without a number it can be old or new
 MARK, ROOM_GB = "curlicue.json", 6                               # the file in a folder that says it is ours; what packed and unpacked files need
 NO_DLL = 0xC0000135
 LOST = (trust.Garbled, urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError)
@@ -34,12 +38,13 @@ def made_for(cards):
     """Which kind of build was made for the biggest of these [(name, MB)] graphics chips, or "" when only the usual one fits."""
     for name, mb in sorted(cards, key=lambda c: -c[1]):
         low = name.lower()
-        if any(word in low for word in ("nvidia", "geforce", "quadro")):
+        if any(word in low for word in ("nvidia", "geforce", "quadro", "tesla")):
             return "cuda"
         if "amd" in low or "radeon" in low:
-            return "hip" if mb >= monitor.CARD_MB else ""        # those without memory of their own are not supported
+            return "hip" if mb >= monitor.CARD_MB and not OLD_AMD.search(name.replace("(TM)", "")) else ""       # those without memory of their own are not supported
         if "intel" in low:
-            return "sycl"
+            plain = re.sub(r"\((r|tm)\)", "", low).strip()
+            return "sycl" if NEW_INTEL.search(plain) or not OLD_INTEL.search(plain) else ""
     return ""
 
 

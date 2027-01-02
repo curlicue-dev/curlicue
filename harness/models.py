@@ -59,7 +59,7 @@ class Stopped(Exception):
 ALWAYS_THINKS = 1500                 # tokens for the thoughts of a model that thinks also when nobody asked for it
 STALL_SECONDS = 60                   # a reply that has begun and then stands still this long is over. MEASURED once: a model froze in the middle of a sentence and never went on
 TIGHT_MB = 12000                                                 # with less than this left to promise beside the model, the program is told to keep less
-NO_ROOM = re.compile(r"out of (device |host |video |gpu )?memory|OutOf(Device|Host)Memory|OUT_OF_(DEVICE|HOST|RESOURCES)|(unable|failed) to allocate|alloc\w* (\w+ )?failed|bad.?alloc", re.I)      # how the model programs say it
+NO_ROOM = re.compile(r"out of (device |host |video |gpu )?memory|OutOf(Device|Host)Memory|OUT_OF_(DEVICE|HOST|RESOURCES)|(unable|failed) to allocate|alloc\w* (\w+ )?failed|alloc_failed|cublascreate\W+cublas status [23]\b|bad.?alloc", re.I)      # how the model programs say it
 LOW_LOADING = 3                      # seconds. MEASURED: a big model goes down to 456 MB free for a moment while it opens, and then works. One look below the limit is no reason to stop it
 KEEP_FROM = 1500                     # tokens: a shorter conversation is read again in a few seconds
 HIDDEN_TOKENS = 200                  # a reply that shows nothing new for this long is over
@@ -84,13 +84,17 @@ class Reply:
     settled: int = 0                 # after how many tokens the thinking was ended because the answer was there
 
 
-def circling(text):
-    """Does this end in the same piece again and again? Rows of a game map repeat too, so it takes a lot: 1,200 letters and 10 times, or 5 times for a long piece."""
+def circling(text, given=""):
+    """Does this end in the same piece again and again? Rows of a game map repeat too, so it takes a lot: 1,200 letters and 10 times, or 5 times for a long piece.
+    given: what the model was given. A file that has the same row sixty times is copied with all of them."""
     tail = text[-3200:]
     for size in range(1, 601):
         needed = max(1200, size * 10) if size <= 240 else size * 5      # MEASURED: a plan check repeated 384 letters 23 times, which took 4 minutes
         if len(tail) >= needed and tail[-needed:-size] == tail[-needed + size:]:
-            return True
+            run = needed
+            while given and run + size <= len(text) and text[-run - size:-run] == text[-run:size - run or None]:
+                run += size
+            return text[-run:] not in given                      # as often as it stands there, and not once more
     return False
 
 
@@ -668,7 +672,7 @@ class ModelManager:
                     raise StopIteration
                 if reply.tokens - looked >= 80:
                     looked = reply.tokens
-                    if circling("".join((text or thoughts)[-1500:])):      # MEASURED: replies that said the same thing for up to 28,000 letters
+                    if circling("".join((text or thoughts)[-1500:])) and not (text and not circling("".join(text), "\n".join(str(m.get("content") or "") for m in messages if m.get("role") != "assistant"))):      # MEASURED: replies that said the same thing for up to 28,000 letters
                         self.on_event("hidden", {"tokens": reply.tokens, "sample": (text or thoughts)[-1]})
                         reply.finish = "loop"
                         raise StopIteration

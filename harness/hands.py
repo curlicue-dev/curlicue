@@ -838,7 +838,9 @@ def screen():
     code = ("Add-Type -AssemblyName System.Windows.Forms,System.Drawing; Add-Type 'using System.Runtime.InteropServices; public class D { [DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware(); }'; [void][D]::SetProcessDPIAware();"
             "$b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $a=New-Object Drawing.Bitmap $b.Width,$b.Height; $g=[Drawing.Graphics]::FromImage($a); $g.CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size);"
             "$w=[Math]::Min(1600,$b.Width); $s=New-Object Drawing.Bitmap $a,$w,([int]($b.Height*$w/$b.Width)); $light=0; for($x=5;$x -lt $w;$x+=40){for($y=5;$y -lt $s.Height;$y+=40){$c=$s.GetPixel($x,$y); if($c.R+$c.G+$c.B -gt 12){$light++}}}; if(!$light){'black'; exit}; $m=New-Object IO.MemoryStream; $s.Save($m,[Drawing.Imaging.ImageFormat]::Png); [Convert]::ToBase64String($m.ToArray())")
-    done = subprocess.run([str(config.SYSTEM_ROOT / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", code], capture_output=True, text=True, timeout=40, creationflags=NO_WINDOW)
+    from harness.desk import compiler_world
+    with compiler_world() as world:
+        done = subprocess.run([str(config.SYSTEM_ROOT / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", code], capture_output=True, text=True, timeout=40, creationflags=NO_WINDOW, env=world)
     if done.stdout.strip() == "black":
         raise CommandError("The screen is black: it is off, or this computer is locked.")
     if done.returncode or len(done.stdout) < 1000:

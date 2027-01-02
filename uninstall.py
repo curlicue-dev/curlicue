@@ -51,11 +51,11 @@ def in_use(top):
 def points_to(link, top):
     """Does a shortcut lead to this copy? Another one may have made it since."""
     try:
-        data = link.read_bytes().lower()
+        data = link.read_bytes()
     except OSError:
         return False
-    name = str(top).lower() + "\\"
-    return name.encode("utf-16-le") in data or name.encode("mbcs", "replace") in data
+    name = str(top) + "\\"                                     # bytes know only A to Z as capitals, so both sides are made small in the same way. FOUND: И against и
+    return any(name.encode(code, "replace").lower() in data.lower() for code in ("utf-16-le", "mbcs"))
 
 
 def remove(top=HOME.parent, key=KEY, menu=None, note=None):

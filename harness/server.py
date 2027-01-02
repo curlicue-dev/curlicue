@@ -959,9 +959,9 @@ class Handler(LocalHandler):
     def post_send_report(self, d):
         return {"number": report.send(d.get("text"))}
 
-    def get_share(self, _):
+    def get_share(self, query):
         """Could the graphics chip have more of the computer's memory?"""
-        return {"advice": share.advice()}
+        return {"blind": share.blind()} if query.get("blind") else {"advice": share.advice()}      # the second one starts a program, and nobody should wait for that
 
     def post_share(self, _):
         return {"opened": share.open_program()}

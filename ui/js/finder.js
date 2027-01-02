@@ -2,7 +2,7 @@
 import { h, icon, onFrame, size, speedWords, toast } from "./util.js";
 import { get, on, post, simple, state } from "./state.js";
 import { chatWith } from "./talk.js";
-import { lookAtShare, shareCard } from "./share.js";
+import { lookAtShare, lookForChip, shareCard } from "./share.js";
 import { copy } from "./markdown.js";
 
 const GOALS = [["all", "chat", "A bit of everything", "Questions, writing, ideas"], ["code", "code", "Writing code", "Programs and web pages"], ["small", "fast", "Quick answers", "Fast, and still good"], ["pictures", "image", "Making pictures", "It draws what you describe"]];
@@ -12,13 +12,14 @@ const redraw = onFrame(() => { watching = new Set([...watching].filter((draw) =>
 export const finding = () => now;
 export async function lookAtFinder() { try { now = await get("finder"); } catch { /* the next message brings it */ } looked = true; redraw(); }
 lookAtShare().then(() => redraw());
+setTimeout(() => lookForChip().then(redraw), 4000);                            // after everything that the start needs
 on("finder", (message) => {
   const over = now.state === "on" && message.state === "done";
   now = message;
   if (over) toast("Curlicue found out what is best for this computer.");
   redraw();
 });
-on("engines", (message) => { now = { ...now, engine: message.doing }; redraw(); });
+on("engines", (message) => { now = { ...now, engine: message.doing }; redraw(); if (!message.doing) lookForChip().then(redraw); });      // a program that has just come can be asked for the first time
 on("shop", (message) => { if (message.load) { load = message.load; redraw(); } });
 
 /** How long it still takes. Nobody knows that to the minute, so it does not look like it. */

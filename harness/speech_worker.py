@@ -17,11 +17,13 @@ def main(engine, folder, light, threads):
     sys.path.insert(0, str(engine))
     import sherpa_onnx as s
     onnx = folder / "model.onnx"
+    if folder.is_dir():
+        os.chdir(folder)                                         # FOUND: one part of the voice cannot open a path with ö or И in it, so it gets none
     supertonic = s.OfflineTtsSupertonicModelConfig(**{part: str(light / f"{part}.int8.onnx") for part in ("duration_predictor", "text_encoder", "vector_estimator", "vocoder")},
                                                    tts_json=str(light / "tts.json"), unicode_indexer=str(light / "unicode_indexer.bin"), voice_style=str(light / "voice.bin"))
-    kokoro = s.OfflineTtsKokoroModelConfig(model=str(onnx), voices=str(folder / "voices.bin"), tokens=str(folder / "tokens.txt"), data_dir=str(folder / "espeak-ng-data"),
+    kokoro = s.OfflineTtsKokoroModelConfig(model=str(onnx), voices=str(folder / "voices.bin"), tokens=str(folder / "tokens.txt"), data_dir="espeak-ng-data",
                                            lexicon=f"{folder / 'lexicon-us-en.txt'}")
-    british = s.OfflineTtsKokoroModelConfig(model=str(onnx), voices=str(folder / "voices.bin"), tokens=str(folder / "tokens.txt"), data_dir=str(folder / "espeak-ng-data"),
+    british = s.OfflineTtsKokoroModelConfig(model=str(onnx), voices=str(folder / "voices.bin"), tokens=str(folder / "tokens.txt"), data_dir="espeak-ng-data",
                                             lexicon=f"{folder / 'lexicon-gb-en.txt'}")
     made = {}
 
