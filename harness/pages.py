@@ -7,6 +7,7 @@ Edge is not inside the AppContainer, so the page is boxed in differently:
 * control goes through private pipes, so there is no debugging port for a page to find
 """
 import base64
+import functools
 import http.server
 import json
 import mimetypes
@@ -22,7 +23,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 import config
-from harness import library, survey
+from harness import library, monitor, survey
 from harness.commands import brackets
 from harness.files import CommandError, Refused, Workspace
 from harness.models import LowMemory
@@ -320,7 +321,7 @@ class _Browser:
             if number not in self.waiting and self.starved:
                 raise LowMemory("Windows has given away nearly all its memory, so the page could not be tried. Close other apps, then press Resume. If it happens often, let Windows choose the size of its page file.")
             if number not in self.waiting:
-                raise CommandError(f"The test browser closed unexpectedly (exit code {self.process.poll()}, {self.job.peak_memory() // 1_000_000} MB at most).")
+                raise BrowserGone(f"The test browser closed unexpectedly (exit code {self.process.poll()}, {self.job.peak_memory() // 1_000_000} MB at most).")
             reply = self.waiting.pop(number)
         if "error" in reply:
             raise CommandError(f"The test browser refused {method}: {reply['error'].get('message')}")
@@ -650,6 +651,32 @@ ON_A_PHONE = r"""(() => { const wide = innerWidth + 4; if (document.documentElem
   return last.slice(0, 4).map((e) => e.id ? '#' + e.id : e.tagName.toLowerCase() + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/)[0] : '')).filter((n, i, a) => a.indexOf(n) === i).join(', '); })()"""
 
 
+SCARCE_MB = 1500                                                 # Windows can promise less than this: a page that stands still is then no proof against the page
+
+
+class BrowserGone(CommandError):
+    """It ended, or never loaded our own files, while nothing says that the page is to blame."""
+
+
+def _twice(work):
+    """FOUND by a real job: Windows was short of memory, the test browser closed three times, and the model was told to look for an endless loop in code that was right.
+    So there is a second try with a new browser before anybody hears of it."""
+    @functools.wraps(work)
+    def tried(*args, **more):
+        try:
+            return work(*args, **more)
+        except BrowserGone:
+            time.sleep(1)
+        try:
+            return work(*args, **more)
+        except BrowserGone as error:
+            if monitor.promise_mb() < SCARCE_MB or monitor.free_mb() < config.MIN_FREE_MB:
+                raise LowMemory("The test browser was closed twice, because Windows has nearly no memory left. Close other apps, then press Resume.") from error
+            raise
+    return tried
+
+
+@_twice
 def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screenshots=None, explore=False, play=False, phone=False):
     """Loads a page, optionally presses keys, and takes a screenshot before and after."""
     file = workspace.resolve(path)
@@ -789,21 +816,24 @@ def _run_alone(browser, site, name, rows, most=3):
             rows[n]["error"] += ALONE
 
 
+@_twice
 def run_page_tests(workspace: Workspace, tests: dict, timeout=45, alone=False):
     """Runs JavaScript test files ({name: code}), each in a fresh tab. Returns one PageResult. alone: tries a failing test once more by itself."""
     total, site = PageResult(), _Site(workspace, tests)
     browser = None
     try:
         browser = _Browser(site.origin)
-        for name in tests:
-            result = PageResult()
+        names, second = list(tests), set()                       # second: those that had their second try
+        while names:
+            name, result = names.pop(0), PageResult()
+            there = 1
             try:
                 tab = _Tab(browser, result, site)
                 tab.open(f"{site.origin}/__harness__/run/{name}")
                 end = time.monotonic() + timeout
-                while not tab.evaluate("!!(window.__harness && __harness.done)"):
+                while (there := tab.evaluate("window.__harness ? __harness.done ? 2 : 1 : 0")) != 2:
                     tab.pump(0.1)
-                    if time.monotonic() > end:
+                    if time.monotonic() > (end if there or name in second else end - timeout * 2 / 3):
                         raise Froze(name)
                 rows = [{"file": name, **t} for t in tab.evaluate("__harness.results") or []]
                 tab.pump()
@@ -815,11 +845,14 @@ def run_page_tests(workspace: Workspace, tests: dict, timeout=45, alone=False):
                         browser.close()
                         browser = _Browser(site.origin)
             except Froze:
-                total.tests.append({"file": name, "name": name, "ok": False,
-                                    "error": "it never finished. Look for an endless loop."})
-                total.froze = True
                 browser.close()
                 browser = _Browser(site.origin)
+                if name not in second and (not there or monitor.promise_mb() < SCARCE_MB):      # our own file was not there, or Windows has no memory left: that is not the page
+                    second.add(name)
+                    names.insert(0, name)
+                    continue
+                total.tests.append({"file": name, "name": name, "ok": False, "error": "it never finished. Look for an endless loop."})
+                total.froze = True
             total.errors += [e for e in result.errors if e not in total.errors]
     finally:
         if browser:

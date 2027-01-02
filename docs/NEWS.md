@@ -2,6 +2,13 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.17
+
+### Fixed
+
+- **Two sizes of the same Strata model can both be opened.** Before, only the first one worked. And when Strata refuses a model, Curlicue says why, and no longer blames the memory.
+- **The Agent is not sent after a fault that is not there.** When Windows was short of memory, the browser that tries out its pages could close, and the model was told to look for an endless loop in code that was right. Now there is a second try with a new browser first. If there is no memory left at all, the job pauses and can go on later.
+
 ## 1.53.16
 
 ### Fixed

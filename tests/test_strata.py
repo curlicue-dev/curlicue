@@ -107,7 +107,7 @@ class WithStrata(unittest.TestCase):
         self.assertEqual(json.loads((self.box / "asked.json").read_text())["body"]["reasoning_effort"], "none")
         self.models.unload()
         self.assertTrue(self.gone(), "nothing is left behind")
-        self.assertEqual(self.calls()[-1]["args"], ["launch", "--stop", "--preset", strata.NAME], "only our own is asked to stop")
+        self.assertEqual(self.calls()[-1]["args"], ["launch", "--stop", "--preset", strata.name(self.model)], "only our own is asked to stop")
 
     def test_the_server_dies(self):
         self.models.load("m-strata")
@@ -123,6 +123,23 @@ class WithStrata(unittest.TestCase):
             with self.assertRaisesRegex(ModelError, "did not open"):
                 self.models.load("m-strata")
             self.assertIsNone(self.models.process)
+
+    def test_it_says_why_it_refuses(self):
+        """FOUND on a real computer: Strata said that the saved launch belonged to another model, and the user read that Windows had too little memory."""
+        (self.box / "mode.txt").write_text("broken")
+        with mock.patch.object(self.models, "_said", lambda key: "The saved launch belongs to another model.\nRun again with --name."), mock.patch("harness.models.monitor.promise_mb", return_value=10), \
+                self.assertRaisesRegex(ModelError, "Strata refused it") as said:
+            self.models.load("m-strata")
+        self.assertIn("belongs to another model", said.exception.detail)
+
+    def test_each_file_has_a_launch_of_its_own(self):
+        sizes = []
+        for name in ("a.gguf", "b.gguf"):
+            (self.box / name).write_bytes(b"GGUF")
+            sizes.append(strata.name(mock.Mock(path=self.box / name)))
+        self.assertNotEqual(*sizes)
+        self.assertEqual(sizes[0], strata.name(mock.Mock(path=self.box / "a.gguf")))
+        self.assertRegex(sizes[0], "^Curlicue-[0-9a-f]{10}$")
 
     def test_stopped_while_it_gets_ready(self):
         (self.box / "loading").write_text("")

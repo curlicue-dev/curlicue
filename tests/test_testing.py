@@ -11,8 +11,9 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
-from harness import survey
+from harness import pages, survey
 from harness.engine import BROKEN_SCRIPT
+from harness.models import LowMemory
 from harness.pages import clearer, in_the_new_page, open_page, run_page_tests
 from harness.testing import replace_shared, shared_fault, without_doubles, without_musings, TestKeeper, breakages, try_breakages, try_proof, test_blocks, play_window
 from harness.watching import passes_alone, statements, watch
@@ -750,6 +751,46 @@ test('no name', async () => { sync(); await reopen(); assertEqual(last, null); }
         self.assertTrue(self.space.read_text("index.html").startswith("<!-- @about The page -->\n<!DOCTYPE html>"))
         self.space.write("a.js", "// @about Rules\nlet a = 1;\n")
         self.assertEqual(self.space.read_text("a.js"), "// @about Rules\nlet a = 1;\n")
+
+
+class BrowserTrouble(SandboxTest):
+    """FOUND by a real job: Windows was short of memory and the test browser closed. The model was told to look for an endless loop in code that was right."""
+    PAGE, TEST = "<!DOCTYPE html><title>A</title><h1>Hi</h1>", "// page: index.html\ntest('it greets', () => { if (document.querySelector('h1').textContent !== 'Hi') throw new Error('no'); });\n"
+
+    def run_with(self, browser, **more):
+        self.space.write("index.html", self.PAGE)
+        with mock.patch.object(pages, "_Browser", browser):
+            return pages.run_page_tests(self.space, {"test_a.js": self.TEST}, **more)
+
+    def test_one_that_closes_is_replaced(self):
+        real, made = pages._Browser, []
+
+        def browser(origin):
+            made.append(real(origin))
+            if len(made) == 1:
+                made[0].job.kill()
+            return made[-1]
+        found = self.run_with(browser)
+        self.assertEqual(([t["ok"] for t in found.tests], len(made)), ([True], 2), found.tests)
+
+    def test_two_that_close_are_a_matter_of_memory(self):
+        def gone(origin):
+            raise pages.BrowserGone("closed")
+        with mock.patch.object(pages.time, "sleep"), mock.patch.object(pages.monitor, "promise_mb", return_value=300), self.assertRaises(LowMemory):
+            self.run_with(gone)
+        with mock.patch.object(pages.time, "sleep"), mock.patch.object(pages.monitor, "promise_mb", return_value=30000), mock.patch.object(pages.monitor, "free_mb", return_value=30000), \
+                self.assertRaises(pages.BrowserGone):
+            self.run_with(gone)
+
+    def test_a_page_without_our_own_file_is_tried_again(self):
+        real, opened = pages._Tab.open, []
+
+        def lost(tab, address, *rest, **more):
+            opened.append(address)
+            return real(tab, "about:blank" if len(opened) == 1 else address, *rest, **more)
+        with mock.patch.object(pages._Tab, "open", lost):
+            found = self.run_with(pages._Browser, timeout=6)
+        self.assertEqual(([t["ok"] for t in found.tests], len(opened)), ([True], 2))
 
 
 class Doubles(unittest.TestCase):

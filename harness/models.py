@@ -208,6 +208,8 @@ class ModelManager:
                     least = min(least, monitor.free_mb())
                     self.least_promise = min(self.least_promise, monitor.promise_mb())
                     if self.process.poll() is not None:
+                        if model.engine == "strata" and self.process.launcher.poll() not in (0, strata.LOADING) and not re.search(rf"{NO_ROOM.pattern}|not enough (ram|memory)", said := self._said(key), re.I):
+                            raise ModelError(f"{model.name} did not open, because Strata refused it.", " ".join(said.split())[-500:])      # FOUND: it said why, and Curlicue blamed the memory
                         if none := self._no_promise(model):
                             raise none
                         if least < config.MIN_FREE_MB:           # it went down because there was nothing left

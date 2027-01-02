@@ -2,6 +2,7 @@
 Its server talks like llama-server, with these differences: a launcher starts it and ends, it knows no grammars of ours, and it cannot count tokens for us.
 It runs under a name of its own, so a Strata that somebody uses beside Curlicue is left alone."""
 import functools
+import hashlib
 import http.client
 import json
 import os
@@ -14,7 +15,7 @@ from pathlib import Path
 import config
 from harness import gguf
 
-KEY, NAME = "CURLICUE_STRATA_KEY", "Curlicue"
+KEY = "CURLICUE_STRATA_KEY"
 NO_WINDOW, LOADING = 0x08000000, 6                               # the launcher ends with 6 when the model is not ready yet
 # It fetches the engine for a model when there is none yet, and never a newer one by itself. And the two switches that are faster but answer differently stay off
 CALM = {"STRATA_NO_AUTO_UPDATE": "1", "STRATA_UPDATE_CHECK": "0", "STRATA_ROUTE_TAIL_SKIP": "0"}
@@ -78,10 +79,19 @@ def surroundings(model, key):
     return {**quiet_world(HOME if model.program and Path(model.program).is_relative_to(HOME) else None), **model.environment, KEY: key}
 
 
+def name(model):
+    """What its launch is saved under. FOUND: with one name for all, Strata opened only the first of two sizes of a model and refused the other for good."""
+    try:
+        size = model.path.stat().st_size
+    except OSError:
+        size = 0
+    return "Curlicue-" + hashlib.sha256(f"{model.path}|{size}".lower().encode()).hexdigest()[:10]
+
+
 def command(model):
     """The key is not on it: only the name of the place where it is."""
     made = [str(model.program), "launch", "--model-path", str(model.path), "--context", str(model.context), "--access", "local", "--port", str(config.MODEL_PORT),
-            "--api-key-env", KEY, "--save-preset", NAME, *model.flags, "--yes", "--no-tui"]
+            "--api-key-env", KEY, "--save-preset", name(model), *model.flags, "--yes", "--no-tui"]
     if any(ODD.search(part) for part in made):
         raise ValueError("The name of a folder or file has a sign that Strata cannot be given: one of \" & | < > ^ % !")
     return made
@@ -141,7 +151,7 @@ class Served:
         """Asks it to end, so that it lets go of the graphics card in order. What is left after that, the job ends."""
         if self.launcher.poll() in (0, LOADING):
             try:
-                subprocess.run([str(self.model.program), "launch", "--stop", "--preset", NAME], env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                subprocess.run([str(self.model.program), "launch", "--stop", "--preset", name(self.model)], env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                creationflags=NO_WINDOW, timeout=30)
             except (OSError, subprocess.SubprocessError):
                 pass
