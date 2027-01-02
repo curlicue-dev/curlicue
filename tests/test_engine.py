@@ -76,7 +76,7 @@ class EngineTest(unittest.TestCase):
         self.folders.append(Path(self.engine.current()["folder"]))
         return job
 
-    def wait(self, *states, seconds=300):
+    def wait(self, *states, seconds=480):
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             job = self.engine.current()

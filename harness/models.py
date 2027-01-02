@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import config
-from harness import monitor, native, speeds, strata
+from harness import monitor, native, raw, speeds, strata
 from harness.commands import own_format
 from harness.helpers import watch
 from harness.sandbox import NO_WINDOW, Job
@@ -102,6 +102,7 @@ class ModelManager:
         self.letters = 3.0                                       # letters in a token, for an engine that cannot count them
         self.bare = False                                        # opened without its helper, see helpers.py
         self.kept = {}                                           # conversation: the model that read it, for those saved on disk
+        self.marks, self.dropped = {}, set()                     # for raw.py: {model: numbers of its marks}, and the models whose commands the server left out
 
     # ------------------------------------------------------------ loading
     def _say(self, state, **data):
@@ -400,6 +401,27 @@ class ModelManager:
         connection.close()
         return tokens + pictures * 300
 
+    def _marks(self):
+        """The numbers of the marks that raw.py reads, or nothing if this model does not know them."""
+        if self.key not in self.marks:
+            found = {}
+            for kind, mark in raw.MARKS.items():
+                connection, response = self._post("/tokenize", {"content": mark, "add_special": False, "parse_special": True})
+                numbers = json.loads(response.read()).get("tokens", []) if response.status == 200 else []
+                connection.close()
+                if len(numbers) != 1:
+                    found = {}
+                    break
+                found[kind] = numbers[0]
+            self.marks[self.key] = found
+        return self.marks[self.key]
+
+    def _prompt(self, messages, kwargs):
+        connection, response = self._post("/apply-template", {"messages": raw.plain(messages), "chat_template_kwargs": kwargs})
+        prompt = json.loads(response.read()).get("prompt", "")
+        connection.close()
+        return prompt
+
     def chat(self, messages, thinking=False, max_tokens=None, grammar=None, schema=None, stop_words=None, stop=None,
              temperature=None, budget=None, on_text=None, role=None, title=None, steady=False, chat=None, extra=None, enough=None, effort=""):
         """Sends a conversation and streams the reply. Raises Stopped if the user presses Stop.
@@ -438,13 +460,18 @@ class ModelManager:
         if other := model.engine == "strata":
             body = strata.request(body, thinking, effort or model.effort)
         started = time.monotonic()
+        direct = not other and not schema and not body.get("tools") and raw.usable(messages)      # could this be asked for without the chat of the server?
+        reader = raw.Reader(self.marks[self.key]) if direct and self.key in self.dropped else None
         reply, text, thoughts, last = Reply(""), [], [], 0.0
         seen_at, looked, hidden = 0, 0, ""
         low_since = first = ended = None                         # when the thinking began and ended: (seconds, tokens)
         self._return_to(chat)
         try:
             letters = sum(len(m["content"]) if isinstance(m["content"], str) else 4000 for m in messages)
-            connection, response = self._post("/v1/chat/completions", body, timeout=180 + letters / 200)      # reading a long prompt is silent
+            where = "/v1/chat/completions"
+            if reader:
+                where, body = "/completion", raw.request(body, self._prompt(messages, body["chat_template_kwargs"]))
+            connection, response = self._post(where, body, timeout=180 + letters / 200)      # reading a long prompt is silent
         except OSError as error:
             raise ModelError(f"{model.name} stopped before it was done.", error) from None
         try:
@@ -468,6 +495,10 @@ class ModelManager:
                 chunk = json.loads(data)
                 if "error" in chunk:
                     raise ModelError(f"{model.name} could not finish its answer.", chunk['error'].get('message', chunk['error']))
+                over = False
+                if reader:
+                    parts, over = reader.read(chunk)
+                    chunk["choices"] = [{"delta": {part: words}} for part, words in parts] + ([{"finish_reason": "length" if chunk.get("stop_type") == "limit" else "stop"}] if over else [])
                 timings = chunk.get("timings") or {}
                 if timings and not reply.tokens:
                     self._patience(connection, response, STALL_SECONDS)
@@ -512,6 +543,8 @@ class ModelManager:
                             reply.finish = "stop"
                             raise StopIteration
                     reply.finish = choice.get("finish_reason") or reply.finish
+                if over:
+                    raise StopIteration
                 if reply.tokens - seen_at > HIDDEN_TOKENS:         # MEASURED: up to 4,500 tokens in a format of its own that the server hides
                     self.on_event("hidden", {"tokens": reply.tokens - seen_at, "sample": hidden})
                     reply.finish = "stop"
@@ -533,6 +566,9 @@ class ModelManager:
         finally:
             connection.close()                                    # closing makes the server stop generating
         self.open_chat, self.open_tokens = chat, reply.prompt_tokens
+        if direct and not reader and not text and not reply.calls and reply.tokens and reply.finish == "stop" and self._marks():
+            self.dropped.add(self.key)                           # it said something that the server left out. Once more, and from now on, read by ourselves
+            return self.chat(messages, thinking, max_tokens, grammar, None, stop_words, stop, temperature, budget, on_text, role, title, steady, chat, extra, enough, effort)
         reply.text, reply.thinking, reply.hidden = own_format("".join(text)) if model.native else "".join(text), "".join(thoughts), hidden
         reply.seconds = round(time.monotonic() - started, 1)
         if other and letters > 3000 and reply.prompt_tokens > 500:       # the next guess of a length is a better one, and still a little high

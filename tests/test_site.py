@@ -399,7 +399,10 @@ class OnAScreen(unittest.TestCase):
             js(f"document.querySelectorAll('#wishes button')[{number}].click()")
             self.tab.pump(0.3)                                   # the next one is pressed while the letters still fly
             self.assertTrue(there().startswith("Hi Sarah,"), name)
-        self.tab.pump(1.2)
+        for _ in range(40):                                      # a busy computer once needed longer than 1.2 seconds
+            self.tab.pump(0.3)
+            if not js("document.querySelectorAll('.letter .ghost, .keys .down').length"):
+                break
         self.assertEqual((number, js("[...document.querySelectorAll('.letter .ghost, .keys .down')].map((n) => n.className + n.textContent)"), [str(e) for e in self.result.errors]), (2, [], []))
         # the film: nothing of it is loaded before somebody wants it, then it plays, and it stops with its window
         self.assertFalse([path for path in self.house.asked if "film.mp4" in path])

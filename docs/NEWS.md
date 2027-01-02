@@ -2,6 +2,17 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.9
+
+Models whose work got lost on the way, and entries that can be deleted.
+
+### Better
+
+- **Commands that the model server dropped now arrive.** One family of models wrote its commands whole, and the Agent saw nothing of them, so every try failed. Curlicue notices it by itself and reads what the model really wrote.
+- **The score of a game moves while you play.** One stood still on the page until the game was over.
+- **Too little memory is no longer blamed on the page.** When Windows had given away all its memory, a sound page counted as frozen. Now the job waits and says why.
+- **What can be added can be deleted.** A board came out on which nothing could ever be removed. Boards, lists and trackers are now planned with it, and their cards can be taken by their words.
+
 ## 1.53.8
 
 The Agent tries what people do with a mouse and a phone.

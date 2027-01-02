@@ -137,5 +137,95 @@ class Frozen(unittest.TestCase):
         self.assertEqual(reply.text, "Hello there")
 
 
+class LeftOut(unittest.TestCase):
+    """A server that drops what has no mark for its kind, word for word as it was measured."""
+    MARKS = {"<|message_model|>": 1, "<|content_thinking|>": 2, "<|content_text|>": 3, "<|end_message|>": 4}
+    FILE = ["write", ' path="calc', '.js">', "\nfunction add(a, b) {", "\n  return a + b;\n}\n", "</write>"]
+
+    def serve(self, said, knows=True):
+        """said: what the model writes, marks and words. The chat shows the thoughts and the texts only."""
+        asked, marks = [], self.MARKS
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                asked.append((self.path, body))
+                self.send_response(200)
+                self.end_headers()
+                if self.path == "/tokenize":
+                    return self.wfile.write(json.dumps({"tokens": [marks[body["content"]]] if knows else [7, 8, 9]}).encode())
+                if self.path == "/apply-template":
+                    return self.wfile.write(json.dumps({"prompt": "PROMPT"}).encode())
+                kind, n = None, 0
+                for n, piece in enumerate(said, 1):
+                    times = {"timings": {"predicted_n": n, "prompt_n": 5}}
+                    if self.path == "/completion":
+                        self.send({"content": "" if piece in marks else piece, "tokens": [marks.get(piece, 50 + n)], "stop": False, **times})
+                    else:
+                        kind = {"<|content_thinking|>": "reasoning_content", "<|content_text|>": "content"}.get(piece, None if piece in marks else kind)
+                        self.send({"choices": [{"delta": {kind: piece} if kind and piece not in marks else {}}], **times})
+                if self.path == "/completion":
+                    return self.send({"content": "", "tokens": [], "stop": True, "stop_type": "eos"})
+                self.send({"choices": [{"delta": {}, "finish_reason": "stop"}], "timings": {"predicted_n": n, "prompt_n": 5}})
+                self.wfile.write(b"data: [DONE]\n\n")
+
+            def send(self, chunk):
+                try:
+                    self.wfile.write(b"data: " + json.dumps(chunk).encode() + b"\n\n")
+                except OSError:
+                    pass                                         # whoever asked has heard enough
+
+            def log_message(self, *_):
+                pass
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        for patch in (mock.patch.object(config, "MODEL_PORT", server.server_port), mock.patch("harness.monitor.free_mb", return_value=64_000)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        models = ModelManager()
+        models.key, models.api_key = "big", "x"
+        return models, asked
+
+    def test_a_command_that_the_server_drops_arrives(self):
+        begin, think, text, end = self.MARKS
+        models, asked = self.serve([begin, think, "Let me", " look.", end, begin, *self.FILE, end, begin, "list", ' path=""/>', end])
+        reply = models.chat([{"role": "user", "content": "Write it"}], max_tokens=900)
+        self.assertEqual(reply.text, '<write path="calc.js">\nfunction add(a, b) {\n  return a + b;\n}\n</write>', "one command, and not the second")
+        self.assertEqual((reply.thinking, reply.finish), ("Let me look.", "stop"))
+        raw = [body for path, body in asked if path == "/completion"]
+        self.assertEqual((raw[0]["prompt"], raw[0]["n_predict"], raw[0]["return_tokens"]), ("PROMPT", 900, True))
+        models.chat([{"role": "user", "content": "And now?"}])
+        self.assertEqual([path for path, _ in asked].count("/v1/chat/completions"), 1, "it is known now, and not tried in vain again")
+
+    def test_words_and_then_a_command(self):
+        begin, think, text, end = self.MARKS
+        models, _ = self.serve([begin, think, "Hm.", end, begin, *self.FILE, end])
+        models.dropped.add("big")
+        self.assertTrue(models._marks())
+        for said, heard in (([begin, text, "I'll write", " the file.", end, begin, "<list", ' path=""/>', end], 'I\'ll write the file.\n<list path=""/>'),
+                            ([begin, text, "write a test", " and run it, as the list says.", end], "write a test and run it, as the list says."),
+                            ([begin, text, "Done", ".", end], "Done."),
+                            ([begin, text, "read", ' path="a.js"/>', end], '<read path="a.js"/>')):
+            again, _ = self.serve(said)
+            again.dropped.add("big")
+            again._marks()
+            self.assertEqual(again.chat([{"role": "user", "content": "x"}]).text, heard)
+
+    def test_sentences_stay_sentences(self):
+        from harness import raw
+        for words in ("List of files: none.", "write a test and run it", "Reading it now"):
+            reader = raw.Reader({"begin": 1, "thought": 2, "text": 3, "end": 4})
+            out = reader.read({"content": words, "tokens": [9]})[0] + reader.read({"content": "", "tokens": [], "stop": True})[0]
+            self.assertEqual("".join(w for _, w in out), words)
+
+    def test_other_models_are_left_alone(self):
+        models, asked = self.serve(["<|message_model|>"], knows=False)
+        self.assertEqual(models.chat([{"role": "user", "content": "Hi"}]).text, "")
+        self.assertEqual([path for path, _ in asked], ["/v1/chat/completions", "/tokenize"])
+
+
 if __name__ == "__main__":
     unittest.main()

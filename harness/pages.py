@@ -25,6 +25,7 @@ import config
 from harness import library, survey
 from harness.commands import brackets
 from harness.files import CommandError, Refused, Workspace
+from harness.models import LowMemory
 from harness.sandbox import Job, Unseen, away
 
 TOOLS = Path(__file__).parent / "page_tools"
@@ -227,6 +228,7 @@ class _Browser:
         self.profile = config.SANDBOX_DIR / f"page-{secrets.token_hex(6)}"
         self.job = Job(memory_mb=3000, processes=40, below_normal=True)
         self.waiting, self.events, self.counter = {}, [], 0
+        self.starved = False
         self.lock, self.closed, self.online, self.own = threading.Condition(), False, online, set()
         theirs_in, ours_out = os.pipe()
         ours_in, theirs_out = os.pipe()
@@ -258,15 +260,26 @@ class _Browser:
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self):
+        try:
+            self._listen()
+        except MemoryError:                                      # MEASURED: 16 GB were free, but Windows had promised all it has. The thread ended, and a sound page counted as frozen
+            self.starved = True
+        with self.lock:
+            self.closed = True
+            self.lock.notify_all()
+
+    def _listen(self):
         buffer = b""
         while True:
             try:
-                data = os.read(self.input, 1 << 20)
+                data = os.read(self.input, 1 << 16)
             except OSError:
                 data = b""
             if not data:
                 break
             buffer += data
+            if b"\0" not in data:
+                continue
             *messages, buffer = buffer.split(b"\0")
             with self.lock:
                 for raw in messages:
@@ -280,9 +293,6 @@ class _Browser:
                         if message.get("method") == "Page.javascriptDialogOpening":
                             self._answer(message)
                 self.lock.notify_all()
-        with self.lock:
-            self.closed = True
-            self.lock.notify_all()
 
     def _answer(self, message):
         """A pop-up box is answered at once, in the thread that hears of it. MEASURED: the click that opens one waits for its end, so a page with one alert() counted as frozen,
@@ -307,6 +317,8 @@ class _Browser:
             os.write(self.output, json.dumps(message).encode() + b"\0")
             if not self.lock.wait_for(lambda: number in self.waiting or self.closed, timeout):
                 raise Froze(method)
+            if number not in self.waiting and self.starved:
+                raise LowMemory("Windows has given away nearly all its memory, so the page could not be tried. Close other apps, then press Resume. If it happens often, let Windows choose the size of its page file.")
             if number not in self.waiting:
                 raise CommandError(f"The test browser closed unexpectedly (exit code {self.process.poll()}, {self.job.peak_memory() // 1_000_000} MB at most).")
             reply = self.waiting.pop(number)
@@ -517,8 +529,8 @@ COVERED = r"""(() => { const out = [], name = (e) => { for (let n = e; n && n !=
     e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); const r = e.getClientRects()[0]; if (!r || r.width < 8 || r.height < 8) continue;
     const over = new Map(), free = new Set(), hit = new Set(); let all = 0, bad = 0, middle = false;
     for (const fy of [0.25, 0.5, 0.75]) for (const fx of [0.05, 0.14, 0.23, 0.32, 0.41, 0.5, 0.59, 0.68, 0.77, 0.86, 0.95]) { const x = r.left + r.width * fx, y = r.top + r.height * fy; if (!seen(e, x, y)) continue; all++; free.add(fx); const top = document.elementFromPoint(x, y); if (!top || top === e || e.contains(top) || top.contains(e) || [...(e.labels || [])].some((l) => l.contains(top)) || ahead(top)) continue; bad++; hit.add(fx); middle ||= fx === 0.5 && fy === 0.5; over.set(name(top), (over.get(name(top)) || 0) + 1); }
-    // from the side: a part of its width is covered from top to bottom, and the rest is free
-    const side = hit.size < free.size && bad >= hit.size * 2.5;
+    // from the side: one end is covered from top to bottom, and the other is free. What lies over the middle only came from above or below
+    const ends = [Math.min(...free), Math.max(...free)].filter((x) => hit.has(x)).length, side = ends === 1 && bad >= hit.size * 2.5;
     if (all && (middle || bad / all >= 0.3)) { const who = [...over].sort((a, b) => b[1] - a[1])[0][0], what = e.tagName === 'BUTTON' || e.tagName === 'A' ? `“${(e.innerText || e.getAttribute('aria-label') || name(e)).trim().slice(0, 40)}”` : name(e); out.push(`${who} lies over ${what} and takes its clicks (${Math.round(100 * bad / all)}% of it is covered${side ? ', from the side' : ''})`); }
   }
   scrollTo({ left: sx, top: sy, behavior: 'instant' }); return out; })()"""

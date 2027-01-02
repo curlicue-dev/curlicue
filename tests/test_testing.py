@@ -311,6 +311,21 @@ class ClearPage(SandboxTest):
                             (wide, "#shop { width: 900px; } @media (max-width: 600px) { #shop { width: auto; } }"), ('<canvas width="900" height="500"></canvas>', "")):
             self.assertEqual(on_a_phone(body, style), [], style)
 
+    def test_too_little_memory_is_no_fault_of_the_page(self):
+        """FOUND: with Windows at its limit the thread that reads from the browser ended, and the page was said to have frozen. The coder would have looked for an endless loop."""
+        from harness.models import LowMemory
+        self.space.write("index.html", "<!DOCTYPE html><h1>Hello</h1>")
+        real, reads = os.read, []
+
+        def read(handle, size):
+            reads.append(size)
+            if len(reads) > 6:
+                raise MemoryError
+            return real(handle, size)
+        with mock.patch("harness.pages.os.read", read), self.assertRaisesRegex(LowMemory, "nearly all its memory"):
+            open_page(self.space, wait=0.2)
+        self.assertEqual(open_page(self.space, wait=0.2).errors, [])
+
     def test_a_card_can_be_taken_by_its_words(self):
         """FOUND on a real board: the words were always editable, so the mouse selected them, and the card stayed where it was."""
         def stuck(card, script=""):
@@ -357,6 +372,10 @@ class ClearPage(SandboxTest):
         self.assertRegex(beside[0], r"h3\.title lies over “Delete column” .*\((4\d|5\d)% of it is covered, from the side\).*let the row wrap")
         narrow = covered('<div id="a">Prices of the week</div><button id="b">Buy now</button>', "@media (max-width: 600px) { #a { position: absolute; top: 0; left: 0; width: 100%; height: 200px; } }", True)
         self.assertEqual([u.startswith("On a phone") for u in narrow], [True])
+        # FOUND: a chart that was higher than its box rose over the middle of a wide button, and the advice spoke of things that stand side by side
+        middle = covered('<div id="box"><div id="chart"></div></div><button id="add">Clear all</button>', "#box { height: 40px; } #chart { position: relative; width: 300px; height: 200px; margin: auto; background: #ccc; } button { width: 90vw; height: 30px; display: block; margin: auto; }")
+        self.assertEqual(len(middle), 1)
+        self.assertNotIn("from the side", middle[0])
         for body, style in ((pie, "#pie { width: 300px; height: 300px; }"),
                             ('<button><svg width="20" height="20"></svg> Save it</button>', ""),
                             ('<label>Dark<input type="checkbox" id="c"><span class="knob"></span></label>', "label { position: relative; display: block; } .knob { position: absolute; inset: 0; }"),

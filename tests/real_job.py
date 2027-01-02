@@ -46,6 +46,7 @@ listener = store.listen()
 job_id = engine.job_id if resuming else engine.submit(sys.argv[1], folder=folder, persistence=sys.argv[2] if len(sys.argv) > 2 else "normal")
 started = time.time()
 try:
+    ended = False
     while True:
         try:
             message = listener.get(timeout=1)
@@ -62,6 +63,10 @@ try:
                 print("   PLAN", {k: step[k] for k in ("title", "goal", "files", "test", "interface", "must")})
             engine.approve()
         elif job["state"] in ("finished", "failed", "waiting", "stopped") and listener.empty():
+            if not ended:                                        # the state turns a moment before the report is written down
+                ended = True
+                time.sleep(2)
+                continue
             print("END", job["state"], job.get("waiting_for", ""), job["folder"], f"{(time.time() - started) / 60:.1f} minutes")
             break
 finally:
