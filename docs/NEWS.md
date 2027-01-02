@@ -2,6 +2,13 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.15
+
+### Fixed
+
+- **"Bad allocation" now says what it means.** When Windows gives a model no more memory in the middle of an answer, Curlicue tells you so and what helps. It also closes the model, so that the next try begins with that memory free.
+- **Models keep less when memory is tight.** Beside a long conversation, a model keeps copies of what it has read. With little left for Windows to give, it now keeps 4 and not 32.
+
 ## 1.53.14
 
 ### Fixed

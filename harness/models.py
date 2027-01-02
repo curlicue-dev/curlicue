@@ -49,7 +49,8 @@ class Stopped(Exception):
 
 
 STALL_SECONDS = 60                   # a reply that has begun and then stands still this long is over. MEASURED once: a model froze in the middle of a sentence and never went on
-NO_ROOM = re.compile(r"out of (device |host |video |gpu )?memory|OutOf(Device|Host)Memory|OUT_OF_(DEVICE|HOST|RESOURCES)|(unable|failed) to allocate|alloc\w* (\w+ )?failed", re.I)      # how the model programs say it
+TIGHT_MB = 12000                                                 # with less than this left to promise beside the model, the program is told to keep less
+NO_ROOM = re.compile(r"out of (device |host |video |gpu )?memory|OutOf(Device|Host)Memory|OUT_OF_(DEVICE|HOST|RESOURCES)|(unable|failed) to allocate|alloc\w* (\w+ )?failed|bad.?alloc", re.I)      # how the model programs say it
 LOW_LOADING = 3                      # seconds. MEASURED: a big model goes down to 456 MB free for a moment while it opens, and then works. One look below the limit is no reason to stop it
 KEEP_FROM = 1500                     # tokens: a shorter conversation is read again in a few seconds
 HIDDEN_TOKENS = 200                  # a reply that shows nothing new for this long is over
@@ -172,13 +173,16 @@ class ModelManager:
             started, usual = time.monotonic(), None if key in config.PRIVATE_MODELS else speeds.opening(key)
             for old in config.CHATS_DIR.glob("*.bin"):           # left behind by a crash
                 if old.stem not in self.kept:
-                    old.unlink(missing_ok=True)
+                    with contextlib.suppress(OSError):
+                        old.unlink(missing_ok=True)
             self.api_key = secrets.token_urlsafe(24)
             command = self._strata(model) if model.engine == "strata" else [str(model.program or config.LLAMA_SERVER), "-m", str(model.path), "--alias", key, "-c", str(model.context), *watch.flags(model),
                        "--host", config.HOST, "--port", str(config.MODEL_PORT), "--no-ui",
                        "--cors-origins", "localhost", "--no-slots", *(() if self.quiet else ("--slot-save-path", str(config.CHATS_DIR)))]
             if model.mmproj:
                 command += ["--mmproj", str(model.mmproj)]
+            self.promise = self.least_promise = monitor.promise_mb()
+            command += self._modest(model, command)
 
             environment = strata.surroundings(model, self.api_key) if model.engine == "strata" else {**CLEAR, **os.environ, **model.environment, "LLAMA_API_KEY": self.api_key}      # not on the command line, where others can see it
             log = config.LOGS_DIR / f"{key}-server.log"
@@ -188,7 +192,6 @@ class ModelManager:
                 except OSError:
                     pass
             self.log = None if self.quiet else open(log, "wb")
-            self.promise = self.least_promise = monitor.promise_mb()
             self.job, self.name, self.began, room = Job(), model.name, True, monitor.free_mb()
             self.process = self._start(self.job, command, model.name, model.needs_free_mb, stdout=self.log or subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                           env=environment, creationflags=NO_WINDOW)
@@ -316,6 +319,25 @@ class ModelManager:
         return LowMemory(f"Windows has too little memory left to promise: {self.promise / 1024:.0f} GB, and {model.name} needs about {needs / 1024:.0f}. Your RAM or graphics card need not be full for that.{other} "
                          "To run bigger models, let Windows manage the page file (search for “Adjust the appearance and performance of Windows”, then Advanced, Change), or close other programs. A restart helps too.", model.name, 0, "PROMISE")
 
+    def _modest(self, model, command):
+        """Flags for when Windows can promise little beside the model. The program keeps up to 32 copies of what it has read, MEASURED: up to 160 MB each. With fewer it reads a little more again."""
+        from harness.workshop import knows                       # it needs this file itself
+        if model.engine or "--ctx-checkpoints" in command or self.promise - model.path.stat().st_size // 2**20 > TIGHT_MB or not knows(model.program or config.LLAMA_SERVER, "--ctx-checkpoints"):
+            return []
+        return ["--ctx-checkpoints", "4"]
+
+    def _ran_out(self, model, detail):
+        """The error for when the program goes on running but says itself that it got no memory, or None.
+        FOUND in a report: "could not finish its answer. (got exception: bad allocation)", and nobody could know what to do about that."""
+        if not NO_ROOM.search(str(detail)):
+            return None
+        left = min(self.least_promise, monitor.promise_mb())
+        error = self._no_promise(model) or LowMemory(f"Windows gave {model.name} no more memory in the middle of its answer. It could still promise {left / 1024:.1f} GB at the lowest. Close other programs or take a smaller model. "
+                                                     "It can also help to let Windows manage the page file.", model.name, 0, "PROMISE")
+        error.detail = " ".join(str(detail).split())[:500]
+        self.unload()                                            # what it holds is free again, and the next try begins with a fresh one
+        return error
+
     def _broke_off(self, model, error):
         """Why an answer ended in the middle. FOUND: two big models in a row "stopped before it was done. WinError 10054", and nobody could know what to do about that."""
         process, key = self.process, self.key
@@ -403,7 +425,8 @@ class ModelManager:
         self.kept.pop(chat, None)
         if self.open_chat == chat:
             self.open_chat = None
-        (config.CHATS_DIR / f"{chat}.bin").unlink(missing_ok=True)
+        with contextlib.suppress(OSError):                       # the program may still be writing it. It goes when the next model opens
+            (config.CHATS_DIR / f"{chat}.bin").unlink(missing_ok=True)
 
     # ------------------------------------------------------------ talking
     def _post(self, path, body, timeout=60):
@@ -538,6 +561,8 @@ class ModelManager:
         try:
             if response.status != 200:
                 detail = response.read().decode("utf-8", "replace")
+                if none := self._ran_out(model, detail):
+                    raise none
                 raise ModelError(f"This is too long for {model.name}. Make it shorter, or start a new chat." if "exceed" in detail and "context" in detail else f"{model.name} could not work with this.", detail)
             while True:
                 self._stop_check(stop)
@@ -555,6 +580,8 @@ class ModelManager:
                     break
                 chunk = json.loads(data)
                 if "error" in chunk:
+                    if none := self._ran_out(model, chunk["error"]):
+                        raise none
                     raise ModelError(f"{model.name} could not finish its answer.", chunk['error'].get('message', chunk['error']))
                 over = False
                 if reader:

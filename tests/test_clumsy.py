@@ -155,6 +155,31 @@ class WindowsPromisesNoMore(unittest.TestCase):
         self.assertEqual(self.why(9000, 200).kind, "PROMISE")    # it ran out on the way
         self.assertNotEqual(self.why(1020, 900, card=0).kind, "PROMISE")
 
+    def test_the_program_says_it_itself_and_goes_on_running(self):
+        """FOUND in a report: "could not finish its answer. (got exception: bad allocation)"."""
+        self.models.promise, self.models.least_promise = 30000, 2000
+        model = self.models.catalogue["big"]
+        with mock.patch.object(ModelManager, "unload") as gone, mock.patch("harness.models.monitor.own_card", return_value=16000), mock.patch("harness.models.monitor.promise_mb", return_value=9000):
+            self.assertIsNone(self.models._ran_out(model, {"message": "something else"}))
+            gone.assert_not_called()
+            error = self.models._ran_out(model, {"code": 500, "message": "got exception: bad allocation"})
+            gone.assert_called_once()
+        self.assertEqual((error.kind, error.needs), ("PROMISE", 0))
+        self.assertIn("2.0 GB", str(error))
+        self.assertIn("bad allocation", error.detail)
+
+    def test_it_keeps_less_when_little_is_left(self):
+        model = self.models.catalogue["big"]
+        model.engine, model.program = "", None
+        with mock.patch("harness.workshop.knows", return_value=True) as knows:
+            self.models.promise = 50000
+            self.assertEqual(self.models._modest(model, []), [])
+            self.models.promise = 8000
+            self.assertEqual(self.models._modest(model, []), ["--ctx-checkpoints", "4"])
+            self.assertEqual(self.models._modest(model, ["--ctx-checkpoints", "9"]), [])
+            knows.return_value = False                           # an older program would not start with it
+            self.assertEqual(self.models._modest(model, []), [])
+
     def test_a_model_that_fits_is_named(self):
         self.models.catalogue["big"].path.open("r+b").truncate(900 * 2**20)
         self.assertIn("Middle fits.", str(self.why(1900, 1800)))      # not the blind one: the big one sees
