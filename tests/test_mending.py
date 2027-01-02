@@ -53,16 +53,24 @@ class Mending(SandboxTest):
                 self.assertEqual(exercises.try_out(language, code, cases, answers, self.folder, self.id), (len(cases), None))
 
     def test_the_long_list_of_rules(self):
-        """Another solution gives the same answers, and every slip that is easily made is noticed."""
+        """Another solution gives the same answers."""
+        self.assertEqual(self.parcels(PARCELS), (self.many, None))
+
+    def parcels(self, code):
         if "page" not in languages.available():
             self.skipTest("needs Edge")
         solve, _, cases = mending.TASKS["parcels"]
-        answers = [solve(c) for c in cases]
-        self.assertEqual(exercises.try_out("js", PARCELS, cases, answers, self.folder, self.id), (len(cases), None))
-        for old, new in SLIPS:
-            self.assertEqual(PARCELS.count(old), 1, old)
-            with self.subTest(new or old):
-                self.assertLess(exercises.try_out("js", PARCELS.replace(old, new), cases, answers, self.folder, self.id)[0], len(cases))
+        self.many = len(cases)
+        return exercises.try_out("js", code, cases, [solve(c) for c in cases], self.folder, self.id)
+
+    def slip(self, old, new):
+        """Every slip that is easily made is noticed. Each is a test of its own, so that they can run side by side."""
+        self.assertEqual(PARCELS.count(old), 1, old)
+        self.assertLess(self.parcels(PARCELS.replace(old, new))[0], self.many, new or old)
+
+
+for _number, (_old, _new) in enumerate(SLIPS, 1):
+    setattr(Mending, f"test_the_slip_{_number:02}_is_noticed", lambda self, old=_old, new=_new: self.slip(old, new))
 
 
 if __name__ == "__main__":

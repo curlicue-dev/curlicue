@@ -71,19 +71,20 @@ test('looks good by itself', () => { const box = (s) => document.querySelector(s
         result = pages.run_page_tests(self.space, {"t.js": test})
         self.assertTrue(result.tests and result.tests[0]["ok"], f"{result.tests} {result.errors}")
 
-    def test_every_library_works_in_the_browser(self):
+    def test_every_library_has_its_script_here(self):
         self.assertEqual(set(SCRIPTS) | {"look.css"}, set(library.LIBRARIES))
-        for name in SCRIPTS:
-            with self.subTest(name):
-                self.assertIn(name, library.ready())
-                (self.folder / "index.html").write_text(f'<!doctype html><html><body><button id="b">Start</button><script src="lib/{name}"></script><script src="main.js"></script></body></html>')
-                (self.folder / "main.js").write_text(SCRIPTS[name])
-                self.assertEqual(library.supply(self.space), [name])
-                self.assertEqual(library.supply(self.space), [])
-                test = "// page: index.html\ntest('works', async () => { click('#b'); await wait(700); assertEqual(window.works, true); });\n"
-                result = pages.run_page_tests(self.space, {"t.js": test})
-                self.assertTrue(result.tests and result.tests[0]["ok"], f"{result.tests} {result.errors}")
-                self.assertEqual(result.errors, [])
+
+    def works(self, name):
+        """Each library is a test of its own, so that they can run side by side."""
+        self.assertIn(name, library.ready())
+        (self.folder / "index.html").write_text(f'<!doctype html><html><body><button id="b">Start</button><script src="lib/{name}"></script><script src="main.js"></script></body></html>')
+        (self.folder / "main.js").write_text(SCRIPTS[name])
+        self.assertEqual(library.supply(self.space), [name])
+        self.assertEqual(library.supply(self.space), [])
+        test = "// page: index.html\ntest('works', async () => { click('#b'); await wait(700); assertEqual(window.works, true); });\n"
+        result = pages.run_page_tests(self.space, {"t.js": test})
+        self.assertTrue(result.tests and result.tests[0]["ok"], f"{result.tests} {result.errors}")
+        self.assertEqual(result.errors, [])
 
     def test_bounce_keeps_its_promises(self):
         """The rules that a simulation must not break: nothing gets through a wall, nothing goes wild, the same seed gives the same run."""
@@ -189,6 +190,10 @@ test('every sound and picture works', async () => { game.begin(); for (const s o
         (self.folder / "index.html").write_text('<script src="lib/matter.min.js"></script>')
         library.supply(self.space)
         self.assertNotIn("lib/matter.min.js", survey.survey(self.space)["files"])
+
+
+for _name in SCRIPTS:
+    setattr(Shelf, "test_it_works_in_the_browser_" + _name.replace(".", "_").replace("-", "_"), lambda self, name=_name: self.works(name))
 
 
 if __name__ == "__main__":
