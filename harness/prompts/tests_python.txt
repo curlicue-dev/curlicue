@@ -4,7 +4,7 @@ Write a Python test file that uses unittest from the standard library.
 - If the code works with a file of an earlier step, at least one test goes through the real functions of that file, without made-up data for what they return.
 - Never open windows, ask for input, use the network or sleep.
 - If the code reads or writes files, use tempfile.TemporaryDirectory(), and make real small files in it, also for a page or a settings file that the program reads. Never write, change or delete a file of the project itself. To give a file a date: t = datetime(2024, 3, 5).timestamp(); os.utime(path, (t, t))
-- If the code starts a server: give it port 0, which means any free one, and read the real port from server_address[1]. Stop it in tearDown with shutdown() and server_close(), or the next test talks to the old one. Connect to 127.0.0.1.
+- If the code starts a server: give it port 0, which means any free one, and read the real port from server_address[1]. Stop it in tearDown with shutdown() and server_close(), or the next test talks to the old one. Connect to 127.0.0.1. At least one test sends a real request with urllib.request to the running server and looks at the answer: functions that work alone do not show that the server answers.
 - Do not test for missing rights: on Windows a read-only file can still be renamed and deleted.
 - A line with @patch above a test runs before the test exists, so self cannot be used in it. To give input and catch what is printed, write this inside the test:
     with patch("builtins.input", return_value=path), patch("sys.stdout", new_callable=io.StringIO) as out:

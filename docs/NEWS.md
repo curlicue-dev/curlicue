@@ -2,6 +2,15 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.6
+
+Small web servers, made better.
+
+### Better
+
+- **Servers that the Agent makes are tested with real requests.** One passed all its tests and answered nobody, until a review noticed.
+- **Their page is a file of its own,** so the Agent can look at it, and what people enter is still there after a restart.
+
 ## 1.53.5
 
 The Agent checks whether a repair really repaired something.
