@@ -2,9 +2,14 @@
 
 Running it again while it is already open brings up its window instead of starting a second copy.
 """
+import contextlib
+import errno
+import io
 import json
+import msvcrt
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -27,6 +32,7 @@ from harness.updater import Updater
 PATIENCE = 45                                            # seconds for our own window to show the first page. After that Edge does it
 GRACE = 8                                                # seconds for a new window to get in touch
 RUNNING_FILE = config.DATA_DIR / "running.json"
+TURN_FILE = config.DATA_DIR / "starting.lock"            # held by the copy that is starting
 EDGE_FLAGS = ["--window-size=1440,900", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync",
               "--disable-background-mode", "--disable-background-networking", "--disable-component-update", "--disable-default-apps",
               "--renderer-process-limit=1", "--disable-features=msEdgeSidebarV2,msUndersideButton,Translate"]
@@ -170,15 +176,46 @@ class Harness:
         self.store.close()
 
 
-def wait_for_port(port, seconds=40):
-    """The copy before this one may still be closing: it ends its work and sends the last chats."""
-    until = time.monotonic() + seconds
-    while time.monotonic() < until:
-        with socket.socket() as trial:
-            try:
-                return trial.bind((config.HOST, port))
-            except OSError:
-                time.sleep(0.3)
+def my_turn(port, seconds=40):
+    """Waits until this copy may start. None: another one is open, and shows its window now. Otherwise what to close once this copy can be found.
+
+    The copy before this one may still be closing: it ends its work and sends the last chats. And somebody who clicks twice starts two at once. FOUND: the second looked for
+    the first only once, too early, waited 40 seconds and then said that the port is in use. Both could also have put a new version in place at the same time."""
+    until, turn = time.monotonic() + seconds, None
+    while True:
+        if already_running():
+            if turn:
+                turn.close()
+            return None
+        try:
+            if turn is None:
+                TURN_FILE.parent.mkdir(parents=True, exist_ok=True)
+                turn = _locked(TURN_FILE)
+            with socket.socket() as trial:
+                trial.bind((config.HOST, port))
+            return turn
+        except OSError:
+            if time.monotonic() > until:
+                return turn or io.BytesIO()                  # the start itself then says what is wrong
+            time.sleep(0.3)
+
+
+def _locked(path):
+    """Windows gives the lock back by itself when a copy ends, however it ends."""
+    file = open(path, "ab")
+    try:
+        file.seek(0)
+        msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError:
+        file.close()
+        raise
+    return file
+
+
+def cannot_start(problem):
+    if sys.stdout is None:                                   # started from the shortcut, where nobody sees a terminal
+        taskbar.say(problem, "Curlicue cannot start")
+    sys.exit(problem)
 
 
 def check():
@@ -214,24 +251,26 @@ def main():
     trust.use()
     if "--check" in sys.argv:
         return check()
-    if already_running():
+    turn = my_turn(config.GUI_PORT)                          # before anything else: a copy that closes still uses the files
+    if turn is None:
         print("Curlicue is already open. Its window has been brought up.")
         return
-    wait_for_port(config.GUI_PORT)                           # before anything else: a copy that closes still uses the files
     if Updater().install():                                  # tried out while the app was open before
+        turn.close()                                         # the next one needs it, and this one waits for it
         return start_again()
     if config.PROBLEM:
-        if sys.stdout is None:          # started from the shortcut
-            taskbar.say(config.PROBLEM, "Curlicue cannot start")
-        sys.exit(config.PROBLEM)
+        cannot_start(config.PROBLEM)
     try:
         harness = Harness()
-    except OSError as error:
-        problem = f"Port {config.GUI_PORT} is in use ({error}). Another Curlicue may still be closing: wait a moment and open it again. If that does not help, change GUI_PORT in config.py."
-        if sys.stdout is None:          # started from the shortcut
-            taskbar.say(problem, "Curlicue cannot start")
-        sys.exit(problem)
-    RUNNING_FILE.write_text(json.dumps({"address": harness.centre.address, "cookie": harness.centre.cookie, "token": harness.centre.token}), "utf-8")
+    except (OSError, sqlite3.Error) as error:
+        if getattr(error, "winerror", None) in (10013, 10048):
+            cannot_start(f"Port {config.GUI_PORT} is in use ({error}). Another Curlicue may still be closing: wait a moment and open it again. If that does not help, change GUI_PORT in config.py.")
+        if "disk is full" in str(error):
+            error = OSError(errno.ENOSPC, "No space left on device")
+        cannot_start(f"Curlicue could not open its own files in {config.DATA_DIR}. {trust.plain(error)}")
+    with contextlib.suppress(OSError):                       # a full drive: it opens all the same, so that one can make room
+        RUNNING_FILE.write_text(json.dumps({"address": harness.centre.address, "cookie": harness.centre.cookie, "token": harness.centre.token}), "utf-8")
+    turn.close()
     harness.first_view()
     harness.start()
     harness.centre.updater.watch(lambda: harness.store.settings()["updates"])
@@ -252,6 +291,8 @@ def main():
     except OSError:
         pass
     harness.show_window()
+    if harness.store.damaged:
+        taskbar.notify("A file of Curlicue was damaged", "Settings and Agent jobs were taken over as far as they could be read. Your chats are not in that file.")
     print("Curlicue is open. Close its window when no job is running, or press Stop here, to end it.")
     try:
         while True:

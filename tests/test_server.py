@@ -189,7 +189,8 @@ class Restarting(unittest.TestCase):
         held.listen()
         threading.Timer(0.8, held.close).start()
         begun = time.monotonic()
-        main.wait_for_port(held.getsockname()[1])
+        with tempfile.TemporaryDirectory() as box, mock.patch.object(main, "TURN_FILE", Path(box) / "turn"), mock.patch.object(main, "already_running", lambda: False):
+            main.my_turn(held.getsockname()[1]).close()
         self.assertGreater(time.monotonic() - begun, 0.5)
         self.assertLess(time.monotonic() - begun, 6)
 

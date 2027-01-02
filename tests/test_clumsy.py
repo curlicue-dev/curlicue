@@ -10,6 +10,7 @@ from unittest import mock
 from harness import files
 from harness.local_site import LocalHandler
 from harness.models import LowMemory, ModelError, ModelManager, NeedsUser
+from harness.store import Store
 
 
 class EveryFaultIsAnswered(unittest.TestCase):
@@ -105,6 +106,44 @@ class WindowsWillNotStartIt(unittest.TestCase):
         code = inspect.getsource(ModelManager)
         self.assertEqual(code.count('what = f"{kind.key}'), 0)
         self.assertEqual(code.count("note_finishing(size"), 1)
+
+
+
+class APowerCut(unittest.TestCase):
+    """The file with settings and jobs is damaged. FOUND by reading: Curlicue then never opened again."""
+
+    def setUp(self):
+        box = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(box.cleanup)
+        self.file = Path(box.name) / "harness.db"
+        store = Store(self.file)
+        store.set_settings({"simple": True})
+        for number in range(300):
+            store._run("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?)", str(number), "t" * 200, "", "", "done", 1, 1, "{}")
+        store.close()
+
+    def test_it_opens_again_and_keeps_the_old_file(self):
+        good = self.file.read_bytes()
+        middle = bytearray(good)
+        middle[9 * 4096:10 * 4096] = b"\xa7" * 4096
+        for data, kept in ((b"\0" * len(good), 0), (good[:len(good) // 2], 0), (bytes(middle), 1)):
+            self.file.write_bytes(data)
+            store = Store(self.file)
+            self.assertEqual(store.damaged.read_bytes()[:100], data[:100])
+            self.assertEqual(store.saved_settings(), {"simple": True} if kept else {})
+            self.assertGreaterEqual(len(store._run("SELECT * FROM jobs")), kept)
+            store.set_settings({"simple": False})
+            store.close()
+            store.damaged.unlink()
+
+    def test_a_good_or_a_locked_file_is_left_alone(self):
+        store = Store(self.file)
+        self.assertIsNone(store.damaged)
+        store.close()
+        for words in ("database is locked", "database or disk is full"):
+            with mock.patch.object(Store, "_open", side_effect=sqlite3.OperationalError(words)), self.assertRaises(sqlite3.OperationalError):
+                Store(self.file)
+        self.assertEqual([f.name for f in self.file.parent.glob("*damaged*")], [])
 
 
 if __name__ == "__main__":

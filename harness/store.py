@@ -27,17 +27,72 @@ CREATE INDEX IF NOT EXISTS events_job ON events(job_id, id);
 """
 
 
+TABLES = ("settings", "jobs", "steps", "events")
+DAMAGED = ("not a database", "malformed")                    # never for a file that is only locked, or a full drive
+
+
 class Store:
     def __init__(self, path=None):
         self.folder = Path(path or config.DATABASE).parent       # a copy for a test has its own, so it never finds the user's sync
-        self.db = sqlite3.connect(str(path or config.DATABASE), check_same_thread=False)
-        self.db.row_factory = sqlite3.Row
-        self.db.execute("PRAGMA journal_mode=WAL")
-        self.db.execute("PRAGMA synchronous=NORMAL")
-        self.db.executescript(SCHEMA)
+        self.damaged = None                                  # where a file is that could not be read any more
+        file = Path(path or config.DATABASE)
+        try:
+            self.db = self._open(file)
+        except sqlite3.DatabaseError as error:
+            if not any(words in str(error) for words in DAMAGED):
+                raise
+            self.damaged = self._aside(file)
+            self.db = self._open(file)
+            self._rescue(self.damaged)
         self.lock = threading.RLock()
         self.listeners = set()
         self.on_broadcast = None                             # the control centre remembers a few of these
+
+    @staticmethod
+    def _open(file):
+        db = sqlite3.connect(str(file), check_same_thread=False)
+        try:
+            db.row_factory = sqlite3.Row
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA synchronous=NORMAL")
+            db.executescript(SCHEMA)
+            db.execute("SELECT * FROM events ORDER BY id DESC LIMIT 1").fetchall()      # there can be very many of those, so only the last
+            for table in TABLES[:3]:                         # a damaged file can open all the same, and fail later
+                for found, in db.execute(f"PRAGMA quick_check({table})"):
+                    if found != "ok":
+                        raise sqlite3.DatabaseError(f"malformed: {found}")
+        except sqlite3.Error:
+            db.close()
+            raise
+        return db
+
+    @staticmethod
+    def _aside(file):
+        """A power cut can damage the file, and then Curlicue never opened again. Nothing is deleted: it is kept beside the new one."""
+        aside = file.with_name(f"{file.name}.damaged-{time.strftime('%Y%m%d-%H%M%S')}")
+        file.replace(aside)
+        for end in ("-wal", "-shm"):
+            part = file.with_name(file.name + end)
+            if part.exists():
+                part.replace(aside.with_name(aside.name + end))
+        return aside
+
+    def _rescue(self, old):
+        """Takes over what can still be read, row by row."""
+        try:
+            source = sqlite3.connect(str(old))
+        except sqlite3.Error:
+            return
+        try:
+            for table, way in ((table, way) for table in TABLES for way in ("", " ORDER BY rowid DESC")):      # from both ends up to the damage
+                try:
+                    for row in source.execute(f"SELECT * FROM {table}{way}"):
+                        self.db.execute(f"INSERT OR IGNORE INTO {table} VALUES({','.join('?' * len(row))})", row)
+                except sqlite3.Error:
+                    continue
+            self.db.commit()
+        finally:
+            source.close()
 
     def _run(self, sql, *values):
         with self.lock:

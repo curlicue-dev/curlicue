@@ -2,6 +2,14 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.13
+
+### Fixed
+
+- **Clicking Curlicue twice opens it once.** The second click waited 40 seconds and then said that a port is in use. Now it brings up the window.
+- **A power cut cannot lock you out.** If the file with your settings and Agent jobs is damaged, Curlicue opens all the same, takes over what can still be read, and keeps the old file. Chats are not in that file.
+- **A full drive is called a full drive.** At the start, Curlicue blamed a port, or did not open and said nothing.
+
 ## 1.53.12
 
 ### Fixed

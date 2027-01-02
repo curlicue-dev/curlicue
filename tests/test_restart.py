@@ -61,7 +61,7 @@ class Restart(unittest.TestCase):
         def edge(address):
             self.windows.append(Window(address))
             return self.windows[-1]
-        for thing, name, value in ((main, "Harness", harness), (main, "open_edge", edge), (main, "open_window", lambda _address: None), (main, "RUNNING_FILE", home / "running.json"), (main.config, "GUI_PORT", port), (main.config, "PROBLEM", ""), (main, "GRACE", 1), (main.taskbar, "close", lambda *_: None),
+        for thing, name, value in ((main, "Harness", harness), (main, "open_edge", edge), (main, "open_window", lambda _address: None), (main, "RUNNING_FILE", home / "running.json"), (main, "TURN_FILE", home / "starting.lock"), (main.config, "GUI_PORT", port), (main.config, "PROBLEM", ""), (main, "GRACE", 1), (main.taskbar, "close", lambda *_: None),
                                    (main.maps, "tidy", lambda: None), (main, "start_again", lambda: self.again.append(1)), (main.taskbar, "mark_soon", lambda *_: None), (main.Updater, "install", lambda _: False), (main.sys, "argv", ["main.py"])):
             patch = mock.patch.object(thing, name, value)
             patch.start()
@@ -97,6 +97,24 @@ class Restart(unittest.TestCase):
         note = json.loads(main.RUNNING_FILE.read_text("utf-8"))
         self.assertEqual(note["token"], self.copies[1].centre.token)      # the old copy left the note of the new one alone
         self.assertTrue(main.already_running())
+
+    def test_clicked_twice_at_once_only_one_starts(self):
+        """FOUND: the second looked too early, waited 40 seconds and then said that the port is in use."""
+        begun = time.monotonic()
+        for _ in range(3):
+            self.start()
+        self.assertTrue(until(lambda: len(self.windows) == 3), "the others bring up the window of the first")
+        self.assertTrue(until(lambda: sum(t.is_alive() for t in self.threads) == 1))
+        self.assertEqual(len(self.copies), 1)
+        self.assertLess(time.monotonic() - begun, 20)
+
+    def test_a_drive_without_room_is_named_and_not_the_port(self):
+        import sqlite3
+        for error, words in ((sqlite3.OperationalError("database or disk is full"), "drive is full"), (OSError(28, "No space left on device"), "drive is full")):
+            with mock.patch.object(main, "Harness", side_effect=error), self.assertRaises(SystemExit) as end:
+                main.main()
+            self.assertIn(words, str(end.exception))
+            self.assertNotIn("Port", str(end.exception))
 
     def test_opened_twice_it_stays_open(self):
         """Edge hands the second window over to the process that is there already, and its own process ends at once."""
