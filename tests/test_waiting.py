@@ -158,7 +158,9 @@ class Waiting(Pen, unittest.TestCase):
         def slow(handler, do):
             time.sleep(0.15)
             return usual(handler, do)
-        with mock.patch.object(Handler, "_answer", slow):
+        # FOUND: which models are suggested depends on the free space, and on a nearly full drive one more fitted from one second to the next
+        space = mock.Mock(total=10**12, used=5 * 10**11, free=5 * 10**11)
+        with mock.patch.object(Handler, "_answer", slow), mock.patch("shutil.disk_usage", return_value=space):
             self.advanced(chats=5)
             for name, before in self.SECTIONS.items():
                 if name == "Toys":                               # it moves all the time
