@@ -2,6 +2,10 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.26
+
+- **Chat says why an answer was stopped.** When a model says the same thing again and again, Curlicue stops it, and now tells you so. If it only writes one sign, such as @@@@, it says that the model does not work with your graphics card and what to do about it.
+
 ## 1.53.25
 
 - **Old files in other languages are read right.** Text files and rich text from older Russian, Polish or Japanese programs came out as rubbish, and Curlicue now reads them in the letters that your computer uses.

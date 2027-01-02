@@ -327,6 +327,12 @@ class Room:
             with self.lock:
                 if visit == self.visit:
                     self._note("The answer stops here, because this chat fills the whole memory of the model." + (" Compact it to go on." if self.kind == "talk" else ""))
+        elif getattr(reply, "finish", "") == "loop":             # FOUND: it was stopped without a word, and a driver that makes a model write only @@@@ looked like a broken Curlicue
+            one_sign = len(set("".join((reply.text or reply.thinking)[-600:].split()))) < 4
+            with self.lock:
+                if visit == self.visit:
+                    self._note("The model writes the same sign again and again. If it does that with every question, it does not work with your graphics card: update the driver of the card, or choose another model."
+                               if one_sign else "The model said the same thing again and again, so Curlicue stopped it. Ask again, or in other words.")
         if self.kind == "talk":                                  # private mode writes nothing down
             speeds.note(model, getattr(reply, "thought_speed", 0))
         return reply

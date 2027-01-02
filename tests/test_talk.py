@@ -430,6 +430,17 @@ class Talking(unittest.TestCase):
             self.room.send("z" * 30000, "big", name)
         self.room.working = False
 
+    def test_it_says_why_an_answer_was_stopped(self):
+        """FOUND: an answer that went round in circles just ended, and a card that makes a model write only @@@@ looked like a broken Curlicue."""
+        for text, thinking, told in (("@" * 1300, "", "graphics card"), ("", "G G " * 400, "graphics card"), ("The dog ran home. " * 80, "", "other words"), ("All good.", "", None)):
+            def chat(messages, **_):
+                reply = Reply(text)
+                reply.thinking, reply.finish = thinking, "loop" if told else "stop"
+                return reply
+            self.room.models.chat = chat
+            entry = self.room.view(self.say("Hello"))["talk"]["entries"][-1]
+            self.assertIn(told, entry["note"]) if told else self.assertNotIn("note", entry)
+
     def test_a_full_chat_takes_no_more_but_can_be_compacted(self):
         self.room._fits_after_summing_up = lambda *_: False
         name = self.say("a" * 1000)
