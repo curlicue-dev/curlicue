@@ -2,6 +2,7 @@
 
 Every action is saved as an event. The control centre, the timeline and crash recovery all read the same events.
 """
+import contextlib
 import json
 import queue
 import sqlite3
@@ -96,9 +97,14 @@ class Store:
 
     def _run(self, sql, *values):
         with self.lock:
-            cursor = self.db.execute(sql, values)
-            rows = cursor.fetchall()
-            self.db.commit()
+            try:
+                cursor = self.db.execute(sql, values)
+                rows = cursor.fetchall()
+                self.db.commit()
+            except sqlite3.Error:                                # what was refused must not come along with the next change
+                with contextlib.suppress(sqlite3.Error):
+                    self.db.rollback()
+                raise
             return rows if rows else cursor.lastrowid if sql.startswith("INSERT") else rows
 
     def close(self):

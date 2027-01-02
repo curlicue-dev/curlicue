@@ -42,6 +42,7 @@ CODE = "import json\n\n\nclass Shelf:\n    def __init__(self, name, size):\n    
 SAME = {"-fa": ("--flash-attn",), "-ctk": ("--cache-type-k",), "-ctv": ("--cache-type-v",), "-ub": ("--ubatch-size",), "-b": ("--batch-size",), "--spec-draft-model": ("-md", "--model-draft"), "--spec-draft-ngl": ("-ngld", "--gpu-layers-draft"),
         "--spec-type": (), "--spec-draft-n-max": (), "--spec-draft-p-min": (), "-ngl": ("--gpu-layers", "--n-gpu-layers"), "-ncmoe": ("--n-cpu-moe",), "--moe-cache-mib": (), "--moe-cache-cpu-share": (),
         "--fit-target": ("-fitt",), "--load-mode": ("-lm",)}
+SLOWER_READING = 0.6                                            # reading at less than this part of the old speed is told
 EXPERTS = ("-ncmoe", "--moe-cache-mib", "--moe-cache-cpu-share", "--fit-target")      # sharing the experts of a big model between the graphics card and the processor
 LENGTHS = ("short", "medium", "long")
 WRITING = {"Python": "Write a Python class LRUCache with get and put, without imports. Only code.", "JavaScript": "Write a JavaScript class TodoList with add, remove, toggle, count and saving to localStorage. Only code.",
@@ -625,6 +626,9 @@ class Workshop(Room):
             self.now["gain"] = round((usual if first["seconds"] else start["seconds"]) / row["seconds"], 2)
         if experts and big and own and (row.get("free") or 1e6) < 1500:
             self.now["advice"] = "This model fills nearly all memory of this computer. Close other programs while you use it."
+        if changed and last and old.get("reading") and last["reading"] < old["reading"] * SLOWER_READING:
+            # MEASURED on a big model: 1.6 times as fast at editing, and a long text was read three times slower. All in all it won, but one should know
+            self.now["advice"] = " ".join(filter(None, (self.now["advice"], "With the faster settings it answers faster, and reads long texts slower. If you mostly work with long files, the old settings may suit you better.")))
         found = {"trials": self.now["trials"], "advice": self.now["advice"], "better": self.now["better"], "gain": self.now.get("gain"), "length": length, "held": self.now.get("held")}
         self._keep(model.key, tuned=found)                       # before the last comparison, so that stopping it loses nothing
         final = best["model"] if changed else model

@@ -2,6 +2,13 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.21
+
+### Fixed
+
+- **Chats, lists and settings survive a power cut better.** Curlicue now waits until the new text is really on the drive before it lets go of the old one. Without that, a power cut could leave an empty file.
+- **Tuning says it when the faster settings read slower.** Some settings answer faster and read long texts slower. Now the result tells you, so that you can choose.
+
 ## 1.53.20
 
 ### Fixed

@@ -1,12 +1,15 @@
 """Our small lists: what is there stays, whatever happens to the file."""
 import json
+import os
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from harness import connectors, lend, phone, saved_prompts, tasks, topics
-from harness.files import CommandError
+from harness.files import CommandError, keep
+from harness.store import Store
 
 HOURLY = {"kind": "every", "minutes": 60}
 
@@ -93,6 +96,32 @@ class Lists(unittest.TestCase):
                 self.assertRaises(OSError, do)
         self.assertEqual(([(t["prompt"], t["on"]) for t in room.tasks], links.rows), ([("a", True), ("b", True)], []))
         self.assertEqual(self.saved("tasks.json")["tasks"], room.tasks)
+
+    def test_the_text_is_on_the_drive_before_the_old_one_goes(self):
+        """After a power cut a file must be the old one or the new one, and not one full of zeros."""
+        file, done, sync, move = self.folder / "a.json", [], os.fsync, os.replace
+        file.write_text("old", "utf-8")
+        with mock.patch("harness.files.os.fsync", lambda number: (done.append("text"), sync(number))), mock.patch("harness.files.os.replace", lambda a, b: (done.append("name"), move(a, b))):
+            keep(file, "one\ntwo")
+        self.assertEqual((done, file.read_text("utf-8")), (["text", "name"], "one\ntwo"))
+        with mock.patch("harness.files.os.fsync", side_effect=OSError(28, "No space left on device")):
+            self.assertRaises(OSError, keep, file, "new")
+        self.assertEqual((file.read_text("utf-8"), [f.name for f in self.folder.iterdir()]), ("one\ntwo", ["a.json"]))
+        with mock.patch("harness.files.os.fsync", side_effect=OSError(22, "not on this drive")):
+            keep(file, "new")
+        self.assertEqual(file.read_text("utf-8"), "new")
+
+    def test_a_refused_change_does_not_come_along_with_the_next(self):
+        store = Store(self.folder / "h.db")
+        self.addCleanup(store.close)
+        pages = store.db.execute("PRAGMA page_count").fetchone()[0]
+        store.db.execute(f"PRAGMA max_page_count={pages}")       # a full drive, for this file only
+        with self.assertRaisesRegex(sqlite3.OperationalError, "full"):
+            store.add_job("x" * 50000, self.folder)
+        self.assertFalse(store.db.in_transaction)
+        store.db.execute("PRAGMA max_page_count=1000000")
+        store.set_settings({"theme": "light"})
+        self.assertEqual((store.settings()["theme"], store.db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]), ("light", 0))
 
 
 if __name__ == "__main__":

@@ -83,6 +83,17 @@ class Tuning(unittest.TestCase):
         self.assertIn("Held", now["trials"][-3]["note"])
         self.assertEqual(config.MODELS[self.key].flags, ("-ngl", "all"))           # nothing is changed until the user says so
 
+    def test_it_is_told_when_the_faster_settings_read_slower(self):
+        """FOUND with a big model: it edited 1.6 times as fast and read at a third of the speed, and nobody was told."""
+        self.speed = lambda flags, context: 20 * (2 if "draft-mtp" in flags else 1)
+        measure = self.room._measure
+        for reading, told in ((300, True), (900, False)):
+            self.room._measure = lambda stop, model, *more: {**measure(stop, model, *more), "reading": reading if "draft-mtp" in model.flags else 1000}
+            with self.subTest(reading):
+                now = self.run_it("tune", "short")
+                self.assertIn("draft-mtp", now["better"]["flags"])
+                self.assertEqual("reads long texts slower" in now["advice"], told)
+
     def test_all_settings_against_none(self):
         """Also for a model that was tuned long ago: then the button finds nothing better, and the gain over the plain program is still shown."""
         self.speed = lambda flags, context: 10 if not flags else 30

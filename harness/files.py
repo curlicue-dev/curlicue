@@ -126,7 +126,14 @@ def keep(file, text):
     """Saves a file of our own all or not at all. FOUND: an end at the wrong moment left half a list of downloads, and it was forgotten."""
     fresh = file.with_name(f"{file.name}.{secrets.token_hex(3)}.new")
     try:
-        fresh.write_text(text, "utf-8")
+        with open(fresh, "w", encoding="utf-8") as out:
+            out.write(text)
+            out.flush()
+            try:                                                 # without this the name can be on the drive before the text is, and a power cut leaves a file full of zeros
+                os.fsync(out.fileno())                           # MEASURED: 1 to 4 thousandths of a second
+            except OSError as error:                             # a drive that cannot do it. A full one must not count as saved
+                if full(error):
+                    raise
         swap(fresh, file)
     finally:
         with contextlib.suppress(OSError):

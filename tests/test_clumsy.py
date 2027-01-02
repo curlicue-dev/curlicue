@@ -47,10 +47,19 @@ class AllOrNothing(unittest.TestCase):
             self.assertEqual([other.exists() for other in left], [False, True])
             left[1].unlink()
 
-            def half(self, text, *_):
-                self.write_bytes(text.encode()[:2])
-                raise OSError(28, "No space left on device")
-            with mock.patch.object(Path, "write_text", half), self.assertRaises(OSError):
+            def half(path, *more, **options):
+                """A file that takes two letters, and then the drive is full."""
+                out = open(path, *more, **options)
+                write = out.write
+
+                def full(text):
+                    write(text[:2])
+                    out.flush()
+                    raise OSError(28, "No space left on device")
+                box = mock.MagicMock(wraps=out, write=full)
+                box.__enter__.return_value, box.__exit__.side_effect = box, lambda *_: out.close()
+                return box
+            with mock.patch.object(files, "open", half, create=True), self.assertRaises(OSError):
                 files.keep(file, "a new one")
             self.assertEqual((file.read_text("utf-8"), [p.name for p in Path(folder).iterdir()]), ("old", ["list.json"]))
             files.keep(file, "a new one")
