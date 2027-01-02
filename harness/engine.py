@@ -119,6 +119,13 @@ def echoed(claim, visible):
     return sum(h.lower() in claim.lower() and h.lower() not in there for h in OUR_HEADINGS) > 1 or bool(OUR_WORDS.search(claim)) and len(visible) < 600 and "prompt" not in there
 
 
+# MEASURED on the desktop, 10 answers each: without these sentences it took our question for words on a page that was all grey every time, with them never. A page with missing things was found 10 times of 10 both ways
+ABOVE = "The screenshots above are the page. Everything from here on describes what was ordered. None of these words are on the page.\n\n"
+
+
+ROUNDING = re.compile(r"\d\.\d*(?:0{7,}|9{7,})\d")
+
+
 def sort_out(problems, look, again):
     """Tries out every reported bug. Returns (those to fix, those that are not there).
 
@@ -138,8 +145,12 @@ def sort_out(problems, look, again):
             if result == "not there":
                 cleared.append({**problem, "seen": why[:300], "reason": "two tries did not show it"})
                 continue
+        if result != "real" and ROUNDING.search(problem["wrong"]):      # MEASURED: three such claims were refuted by the program, the fourth could not be tried, and code that was right was rewritten for 268 seconds
+            cleared.append({**problem, "seen": why[:300], "reason": "a wrong last digit has to show in the real program"})
+            continue
         if result == "real":
             problem["shown"] = (f"after {cut_middle(proof['run'], 300)}: " if proof["run"].strip() else "") + why[:300]
+            problem["proof"] = proof                             # it is run again after the repair
         kept.append(problem)
     return kept, cleared
 
@@ -1450,13 +1461,35 @@ class Engine:
         found = self.ask_json("review_code", self.cast.planner, text, CODE_REVIEW, job, step, thinking=True)
         found["problems"] = [p for p in found["problems"] if not no_bug(p)]
         self._try_proofs(job, step, found, text)
+        proofs = [{"wrong": f"{p['file']}: {cut_middle(p['wrong'], 300)}", "proof": proof, "said": 0} for p in found["problems"] if (proof := p.pop("proof", None))]
         self.store.event(job["id"], "reviewed", found, step["id"])
+        self.store.update_step(step["id"], proofs=((step.get("proofs") or []) + proofs)[-4:])
         step = self.store.update_step(step["id"], reviews=step.get("reviews", 0) + 1)
         if found["problems"]:
             problems = [f"{p['file']}: {p['wrong']} Fix: {p['fix']}" + (f" (Tried out in the real program, {p['shown']})" if p.get("shown") else "") for p in found["problems"]]
             self._next(step, "code", to_fix=problems, wished=((step.get("wished") or []) + [cut_middle(p, 300) for p in problems])[-6:], attempts=step["attempts"] - 1)      # finding more to improve is not a failed try
         else:
             self._after_review(job, step, step["summary"])
+
+    def _still_there(self, step):
+        """FOUND by a real job: a review was right, the repair did nothing, and nobody noticed, as no test was about it. So what showed the bug in the real program is run once more."""
+        proofs = self.store.step(step["id"]).get("proofs") or []
+        header = re.match(r"\s*//\s*(?:load|page):[^\n]*", self.keeper.read(test_file_name(step))) if proofs else None
+        found = []
+        for item in proofs:
+            if item["said"] >= 2:                                # said twice is enough: a proof can be wrong too, and must not hold up a job
+                continue
+            try:
+                result, why = try_proof(self.keeper, item["proof"], header[0].strip() if header else "", self._python(), self._limits(), self.stop)
+            except OSError:
+                continue
+            if result == "real":
+                item["said"] += 1
+                found.append(f"- {item['wrong']}\n  Tried out just now" + (f", after {cut_middle(item['proof']['run'], 300)}" if item["proof"]["run"].strip() else "") + f": {why[:300]}")
+        if not found:
+            return ""
+        self.store.update_step(step["id"], proofs=proofs)
+        return "All tests pass, but what the review found is still there. The last change did not mend it:\n" + "\n".join(found)
 
     def _try_proofs(self, job, step, found, text):
         """Looks in the real program whether each reported bug is there. One that is not is dropped, so that nobody has to "fix" it."""
@@ -1488,6 +1521,8 @@ class Engine:
                 if not report.ok:
                     step["_last_failure"] = report.summary(3)
                     return report.summary()
+                if still := self._still_there(step):
+                    return still
             earlier = [test_file_name(s) for s in self.store.steps(job["id"])
                        if s["state"] == "passed" and s["test"] != "none" and s["id"] != step["id"]]
             earlier = [n for n in earlier if self.keeper.read(n)]
@@ -1617,6 +1652,11 @@ class Engine:
         return (self.space.root / "index.html").exists() and any(f.endswith((".html", ".css", ".js")) for f in step["files"]) and (
             any(f.endswith((".html", ".css")) for f in step["files"]) or "// page:" in self.keeper.read(test_file_name(step)))
 
+    def _eyes(self):
+        """The model of this job that can look at pictures, or "". FOUND by a real job: everything was built and every test passed, and then the job stopped for good,
+        because the planner had no picture part. Nobody chose another model, so none is taken from outside the job."""
+        return next((k for k in (self.cast.planner, self.cast.second_coder, self.cast.coder) if k in config.MODELS and config.MODELS[k].mmproj), "")
+
     def _phase_look(self, job, step):
         if job.get("existing") and not self._worth_looking(step):
             self._passed(job, step, step["summary"])
@@ -1633,7 +1673,10 @@ class Engine:
         earlier = step.get("complaints") or []
         if earlier:                                              # without them it forgot what it had found before, and passed a page with the same fault
             note += "\n\nWHAT YOU FOUND WRONG BEFORE. It was worked on since. Look whether each of these is really gone.\n" + "\n".join(f"{n}. {p}" for n, p in enumerate(earlier, 1))
-        found = self.ask_json("look", self.cast.planner, f"PROJECT\n{job.get('brief')}\n\n{step_text(step)}{note}\n\nABOUT THE PAGE\n{result.summary()}\n\n" + ("The first screenshot is from before the change, the second from now. " if before else "") + (f"The second screenshot was taken after {result.did}." if result.did else "Nothing was clicked."),
+        eyes = self._eyes()
+        if not eyes:
+            self.store.event(job["id"], "note", {"text": "None of this job's models can see pictures, so the page is only measured and used, not looked at."}, step["id"])
+        found = {"seen": "", "problems": [], "verdict": "ok", "blind": True} if not eyes else self.ask_json("look", eyes, f"{ABOVE}PROJECT\n{job.get('brief')}\n\n{step_text(step)}{note}\n\nABOUT THE PAGE\n{result.summary()}\n\n" + ("The first screenshot is from before the change, the second from now. " if before else "") + (f"The second screenshot was taken after {result.did}." if result.did else "Nothing was clicked."),
                               obj(seen=TEXT, **({"still": {"type": "array", "items": {"type": "integer"}, "maxItems": 5}} if earlier else {}), problems=TEXTS, verdict={"enum": ["ok", "fix"]}), job, step, pictures=pictures)
         still = [earlier[n - 1] for n in dict.fromkeys(found.pop("still", None) or []) if 0 < n <= len(earlier)]
         if still:
@@ -1645,7 +1688,7 @@ class Engine:
         where = {}                                               # what the check measured about a true complaint. FOUND: "a stray number 9" was the clock without a word; the check knew its place, the coder was never told and found nothing
         small = found["verdict"] == "ok" and not step.get("looks") and not job.get("existing")      # FOUND: it named a real fault of a form, called the page ok, and the fault was lost
         if (found["verdict"] == "fix" or small) and found["problems"] and result.boxes:      # MEASURED: it said a list was empty that was plainly there
-            checked = self.ask_json("look_check", self.cast.planner, f"{step_text(step)}{note}\n\nCOMPLAINTS\n" + "\n".join(f"{n}. {p}" for n, p in enumerate(found["problems"][:5], 1))
+            checked = self.ask_json("look_check", eyes, f"{ABOVE}{step_text(step)}{note}\n\nCOMPLAINTS\n" + "\n".join(f"{n}. {p}" for n, p in enumerate(found["problems"][:5], 1))
                                     + f"\n\nMEASURED IN THE REAL PAGE\n{result.summary()}\n{result.boxes}",
                                     obj(checked={"type": "array", "items": obj(fact=TEXT, true={"type": "boolean"}), "maxItems": 5}), job, step, thinking=True, pictures=pictures)["checked"]
             checked = [{**c, "true": c["true"] and not echoed(c["fact"], result.text)} for c in checked]      # FOUND: with one picture less than the look had, it said that there is no second one, and threw a true complaint away
@@ -1739,7 +1782,12 @@ class Engine:
             file = folder / f"{step['id']}-{number}.png"
             self.store.broadcast({"type": "working-on", "role": "make_image", "model": config.PICTURES, "step": step["id"], "thinking": False})
             made = self.models.make_image(text, file, first["width"], first["height"], stop=self.stop)
-            verdict = self.ask_json("image_check", self.cast.planner, f"{brief}\n\nTHE PROMPT WAS\n{text}",
+            eyes = self._eyes()
+            if not eyes:                                         # nobody can judge it, so the first one is taken, and the summary says so
+                self.store.event(job["id"], "picture", {**made, "kind": "image", "prompt": text}, step["id"])
+                best = (None, file)
+                break
+            verdict = self.ask_json("image_check", eyes, f"{brief}\n\nTHE PROMPT WAS\n{text}",
                                     obj(seen=TEXT, score={"type": "integer"}, problems=TEXTS, better_prompt=TEXT), job, step, pictures=[file])
             self.store.event(job["id"], "picture", {**made, "kind": "image", "prompt": text, "verdict": verdict}, step["id"])
             if best is None or verdict["score"] > best[0]:
@@ -1750,7 +1798,7 @@ class Engine:
         target = self.space.resolve(step["files"][0], write=True)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(best[1], target)
-        note = "" if best[0] >= 7 else f" It is the best of {limit} tries, but it only scored {best[0]} out of 10."
+        note = " None of this job's models can see pictures, so nobody has looked at it." if best[0] is None else "" if best[0] >= 7 else f" It is the best of {limit} tries, but it only scored {best[0]} out of 10."
         self._passed(job, step, f"Made the picture {step['files'][0]}.{note}")
 
     # ============================================================ the conversation loop
@@ -2288,7 +2336,7 @@ class Engine:
                               f"REQUEST\n{job['request']}\n" + "\n".join(f"The user also said: {i}" for i in job.get("instructions", [])) + f"\n\nBRIEF\n{job.get('brief')}\n\nDECIDED WITHOUT ASKING\n" + "\n".join(f"- {a['text']}" for a in job.get("assumptions", []) if a.get("source") != "you") + f"\n\nSTEPS\n{rows}\n\nTESTS\n{tests}"
                               + (f"\nTests from before: {old_tests['passed']} of {old_tests['total']} still pass." if old_tests else "") + f"{page}\n\n"
                               + (f"WHAT CHANGED\n{self._diff(job['first_snapshot'], changes, 8000)}" if job.get("existing") else f"FILES\n{self.space.listing(limit=40)}{self._in_the_code(job)}"),
-                              obj(summary=TEXT, works=TEXTS, missing=TEXTS, run=TEXT, fixes=step_list(0, 3)), job, thinking=True, pictures=shots)
+                              obj(summary=TEXT, works=TEXTS, missing=TEXTS, run=TEXT, fixes=step_list(0, 3)), job, thinking=True, pictures=shots if config.MODELS[self.cast.planner].mmproj else ())
         fixes = [s for s in map(clean_step, found["fixes"]) if not problems_with(s)]
         if fixes and found["missing"] and rounds < (3 if job["persistence"] == "relentless" else 0 if job["persistence"] == "quick" else 1):
             self.store.event(job["id"], "note", {"text": "The final check found something missing: " + "; ".join(found["missing"])})

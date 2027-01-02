@@ -1,4 +1,5 @@
 """The test runner, locked tests and deliberate breakages."""
+import re
 import shutil
 from types import SimpleNamespace
 import time
@@ -6,6 +7,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from harness import survey
@@ -357,8 +359,8 @@ class ClearPage(SandboxTest):
     def test_a_new_page_begins_as_it_should(self):
         self.space.write("new.html", '// @about The page\n<html lang="en"><body>Hi</body></html>')
         self.assertEqual(self.space.read_text("new.html"), '<!DOCTYPE html>\n<!-- @about The page -->\n<html lang="en"><body>Hi</body></html>')
-        self.space.write("old.html", "<!doctype html><html></html>")
-        self.space.write("old.html", "<html><p>Old</p></html>")      # the page was there: how it is laid out stays as it is
+        (self.space.root / "old.html").write_text("<html></html>", "utf-8")
+        self.space.write("old.html", "<html><p>Old</p></html>")      # the page was there without it: how it is laid out stays as it is
         self.assertEqual(self.space.read_text("old.html"), "<html><p>Old</p></html>")
         for name, text in (("a.js", "// @about Rules\nlet a;\n"), ("a.py", "# @about Rules\na = 1\n"), ("part.html", "<p>A part</p>")):
             self.space.write(name, text)
@@ -396,6 +398,48 @@ class ClearPage(SandboxTest):
         self.assertEqual(result.errors, [])
         self.assertRegex(result.did, r"clicking “Add column” and clicking “\+ Task”, then writing “[^”]+” and clicking “Save”")
         self.assertRegex(result.text, "Coffee|Train ticket|Books")
+
+    def test_a_finger_moves_and_taps(self):
+        """FOUND on the desktop: the end of a tap counted as a drop, the board was drawn anew, and the bin of one card deleted the next one. No test had tapped."""
+        page = """<!DOCTYPE html><style>.c { height: 40px } #far { height: 60px; margin-top: 80px }</style><div id="list"></div><div id="far"></div><script>
+          let cards = ['Milk', 'Bread', 'Eggs'], from = null; const list = document.getElementById('list'), far = document.getElementById('far');
+          function draw() { list.innerHTML = ''; for (const c of cards) { const d = document.createElement('div'); d.className = 'c'; d.id = c; d.innerHTML = c + ' <button id="bin' + c + '">x</button>';
+            d.querySelector('button').onclick = () => { cards = cards.filter((o) => o !== c); draw(); };
+            d.addEventListener('touchend', (e) => { const t = e.changedTouches[0]; if (document.elementFromPoint(t.clientX, t.clientY) === far) { far.textContent = c; cards = cards.filter((o) => o !== c); }
+              else if (CARELESS) { const n = cards.indexOf(c); cards.splice(n, 1); cards.splice(n + 1, 0, c); } draw(); }); list.append(d); } } draw();</script>"""
+        code = """// page: index.html
+test('bin', () => { tap('#binBread'); assertEqual(cards.join(), 'Milk,Eggs'); });
+test('far', async () => { await reopen(); touch('#Milk', '#far'); assertEqual(document.getElementById('far').textContent, 'Milk'); });
+"""
+        for careless, right in (("false", [True, True]), ("true", [False, True])):
+            self.space.write("index.html", page.replace("CARELESS", careless))
+            rows = run_page_tests(self.space, {"t.js": code}).tests
+            self.assertEqual([r["ok"] for r in rows], right, rows)
+
+    def test_what_sticks_out_of_its_box_is_measured(self):
+        page = """<!DOCTYPE html><style>body { margin: 20px } .col { width: 300px; border: 1px solid #888; display: flex; gap: 8px } .col * { flex: none } .wrap { flex-wrap: wrap }</style>
+          <div class="col WRAP"><h2 style="width: 150px">Coffee</h2><button>Rename</button><button style="width: 120px">Delete column</button></div><div class="col" style="position: relative"><button style="position: absolute; right: -20px">New</button></div>"""
+        for wrap, found in (("", True), ("wrap", False)):
+            self.space.write("index.html", page.replace("WRAP", wrap))
+            said = [line for line in open_page(self.space, wait=0.2, explore=True).unclear if "sticks out" in line]
+            self.assertEqual(len(said), int(found), said)
+            self.assertTrue(not found or re.match(r"“Delete column” sticks out of its box \(\.col\) by \d+ pixels", said[0]), said)
+
+    def test_a_port_that_the_browser_refuses_is_not_used(self):
+        from harness import pages
+        seen = []
+        class Ports(set):
+            def __contains__(self, port):
+                seen.append(port)
+                return len(seen) < 3
+        with mock.patch.object(pages, "REFUSED", Ports()):
+            site = pages._Site(self.space)
+        try:
+            self.assertEqual(len(seen), 3)
+            self.assertEqual(site.server_address[1], seen[-1])
+        finally:
+            site.shutdown()
+            site.server_close()
 
     def test_dragging_with_real_events(self):
         """FOUND on the desktop: the test called a function, and passed, while nobody could drag a card."""
@@ -442,6 +486,14 @@ test('nothing', () => { click('#nobody'); });
             self.assertEqual(bare_script(name, same), same)
         self.space.write("page.js", "@about The rules\n<script>\nlet a = 1;\n</script>")
         self.assertEqual(self.space.read_text("page.js"), "// @about The rules\nlet a = 1;\n")
+
+    def test_a_second_version_of_a_page_keeps_its_doctype(self):
+        self.space.write("index.html", "<!-- @about The page -->\n<!DOCTYPE html>\n<html><body>1</body></html>")
+        self.space.write("index.html", "<!-- @about The page -->\n\n<html><body>2</body></html>")
+        self.assertIn("<!doctype html>", self.space.read_text("index.html").lower())
+        (self.space.root / "old.html").write_text("<html><body>1</body></html>", "utf-8")
+        self.space.write("old.html", "<html><body>2</body></html>")
+        self.assertNotIn("<!doctype", self.space.read_text("old.html").lower(), "a page that never had one is laid out for that")
 
     def test_what_an_earlier_test_left_behind_is_noticed(self):
         self.space.write("index.html", "<!DOCTYPE html><script>let left = 6; function start() {} function lose() { left -= 1; }</script>")

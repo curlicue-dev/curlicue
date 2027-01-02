@@ -2,6 +2,7 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 import contextlib
+import dataclasses
 import shutil
 import tempfile
 import time
@@ -596,6 +597,43 @@ class Repeats(EngineTest):
         self.assertIn("Too slow.", sent)                          # nothing could be tried out, so it stays
         self.assertIn("Tried out in the real program", sent)
         self.assertEqual([p.name for p in (Path(job["folder"]) / "tests").iterdir() if "proof" in p.name], [])
+
+    def test_a_repair_that_does_nothing_is_noticed(self):
+        """FOUND by a real job: after a pause the snake jumped at once. The review saw it, the repair did nothing, and all tests were green."""
+        step = {"id": "s1", "test": "python", "files": ["game.py"], "proofs": [{"wrong": "game.py: the timer runs on", "proof": {"run": "from game import timer", "look_at": "timer()", "now": "5", "right": "0"}, "said": 0}]}
+        store = SimpleNamespace(step=lambda _: step, update_step=lambda _, **new: step.update(new))
+        answers = iter([("real", "timer() is 5, and should be 0")] * 3 + [("not there", "timer() is 0")])
+        me = SimpleNamespace(store=store, keeper=SimpleNamespace(read=lambda name: ""), stop=None, _python=lambda: None, _limits=lambda: None)
+        with mock.patch("harness.engine.try_proof", lambda *a: next(answers)):
+            said = Engine._still_there(me, step)
+            self.assertIn("is still there", said)
+            self.assertIn("timer() is 5, and should be 0", said)
+            self.assertTrue(Engine._still_there(me, step))
+            self.assertEqual(Engine._still_there(me, step), "", "said twice is enough")
+            step["proofs"][0]["said"] = 0
+            self.assertTrue(Engine._still_there(me, step))
+            self.assertEqual(Engine._still_there(me, step), "", "it is mended")
+        step["proofs"] = []
+        self.assertEqual(Engine._still_there(me, step), "")
+
+    def test_a_rounding_error_has_to_show_in_the_real_program(self):
+        bug = {"file": "a.js", "wrong": "0.01 with 15% returns 0.015000000000000002 instead of 0.015", "fix": "Use toFixed(2)", "proof": {"run": "", "look_at": "", "now": "", "right": ""}}
+        self.assertEqual([len(part) for part in sort_out([dict(bug)], lambda proof: ("unclear", "x"), None)], [0, 1])
+        self.assertEqual([len(part) for part in sort_out([dict(bug)], lambda proof: ("real", "x"), None)], [1, 0])
+        self.assertEqual([len(part) for part in sort_out([{**bug, "wrong": "100 gives 1000.50 and not 100.5"}], lambda proof: ("unclear", "x"), None)], [1, 0])
+
+    def test_models_without_eyes_finish_a_page(self):
+        """FOUND by a real job: everything was built and every test passed, and then "The model keeps failing", for ever."""
+        asked = []
+        self.begin({"look": lambda messages, title: asked.append(title) or {"seen": "x", "problems": [], "verdict": "ok"}})
+        blind = {k: dataclasses.replace(m, mmproj=None) for k, m in config.MODELS.items()}
+        with mock.patch.object(config, "MODELS", blind):
+            self.submit()
+            self.wait("approval")
+            self.engine.approve()
+            job = self.wait("finished")
+        self.assertEqual(asked, [])
+        self.assertEqual(sum("None of this job's models can see pictures" in str(e["data"].get("text", "")) for e in self.engine.store.events(job["id"], kinds=("note",))), 1)
 
     def test_a_bug_is_only_dropped_after_a_second_look(self):
         bug = lambda: {"file": "a.js", "wrong": "w", "fix": "f", "proof": {"run": "bad", "look_at": "x", "now": "1", "right": "0"}}

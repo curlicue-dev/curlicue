@@ -107,6 +107,10 @@ def in_the_new_page(code):
 
 
 # ---------------------------------------------------------------- the page's own little web server
+# Ports above 1023 that Chromium never opens
+REFUSED = {1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, *range(6665, 6670), 6679, 6697, 10080}
+
+
 class _Site(http.server.ThreadingHTTPServer):
     def handle_error(self, request, client_address):
         """The browser is closed as soon as a check is done, often in the middle of a request."""
@@ -114,7 +118,11 @@ class _Site(http.server.ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, workspace: Workspace, tests: dict | None = None):
-        super().__init__((config.HOST, 0), _SiteHandler)
+        for _ in range(20):                                      # FOUND: Windows gave port 4045, and Edge said "can't reach this page"
+            super().__init__((config.HOST, 0), _SiteHandler)
+            if self.server_address[1] not in REFUSED:
+                break
+            self.server_close()
         self.workspace, self.tests = workspace, tests or {}
         self.missing = []
         threading.Thread(target=self.serve_forever, args=(0.05,), daemon=True).start()
@@ -510,6 +518,18 @@ COVERED = r"""(() => { const out = [], name = (e) => { for (let n = e; n && n !=
     if (all && (middle || bad / all >= 0.3)) { const who = [...over].sort((a, b) => b[1] - a[1])[0][0], what = e.tagName === 'BUTTON' || e.tagName === 'A' ? `“${(e.innerText || e.getAttribute('aria-label') || name(e)).trim().slice(0, 40)}”` : name(e); out.push(`${who} lies over ${what} and takes its clicks (${Math.round(100 * bad / all)}% of it is covered)`); }
   }
   scrollTo({ left: sx, top: sy, behavior: 'instant' }); return out; })()"""
+# FOUND: "Delete column" ended 64 pixels outside its column and covered the next title. The look said so, and the check, which had only the left edges, threw it out
+STICKS_OUT = r"""(() => { const out = [], name = (e) => e.id ? '#' + e.id : typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/)[0] : e.tagName.toLowerCase();
+  const clear = (c) => c === 'transparent' || /, 0\)$/.test(c);
+  for (const e of [...document.querySelectorAll('button, a[href], input, select, textarea')].slice(0, 120)) {
+    if (out.length > 2) break; if (e.type === 'hidden' || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue; const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue;
+    for (let n = e, box = e.parentElement; box && box !== document.body; n = box, box = box.parentElement) {
+      const own = getComputedStyle(n), s = getComputedStyle(box); if (/absolute|fixed|sticky/.test(own.position) || own.transform !== 'none' || own.float !== 'none' || /auto|scroll/.test(s.overflowX) || box.localName === 'label') break;
+      const edged = s.borderRightWidth !== '0px' && s.borderRightStyle !== 'none' && !clear(s.borderRightColor) || !clear(s.backgroundColor) || s.boxShadow !== 'none'; if (!edged) continue;
+      const b = box.getBoundingClientRect(), by = Math.round(Math.max(r.right - b.right, b.left - r.left)); if (by >= 16) out.push(`“${(e.innerText || e.getAttribute('aria-label') || e.placeholder || name(e)).trim().slice(0, 40)}” sticks out of its box (${name(box)}) by ${by} pixels`); break;
+    } }
+  return out; })()"""
+MEND_STICKS_OUT = "Let the row wrap (flex-wrap: wrap), or make the things in it smaller."
 # FOUND: a pie with a single part was an arc that ended where it began, so the first thing that every user of the page saw was an empty place
 BLANK = r"""(() => [...document.querySelectorAll('svg')].filter((s) => { const r = s.getBoundingClientRect(); if (r.width < 60 || r.height < 60 || !s.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
   const drawn = [...s.querySelectorAll('path, circle, rect, line, polyline, polygon, ellipse, image, use, text')].filter((e) => !e.closest('defs, clipPath, mask, symbol')); if (!drawn.length) return false;
@@ -588,7 +608,7 @@ def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screen
         result.boxes = (tab.evaluate(BOXES) or "")[:4000]
         result.unclear = [str(line)[:500] for line in tab.evaluate(UNCLEAR) or []][:4] + [c for c in result.console if c.startswith("Bounce: ")][:1]      # the kit itself noticed it
         covered = [] if game else [str(line)[:300] for line in tab.evaluate(COVERED) or []]
-        result.unclear = [f"{line}. {MEND_COVERED}" for line in covered] + (blank if keys else []) + [str(line)[:300] for line in tab.evaluate(UNSEEN) or []] + result.unclear
+        result.unclear = [f"{line}. {MEND_COVERED}" for line in covered] + ([] if game else [f"{line}. {MEND_STICKS_OUT}" for line in tab.evaluate(STICKS_OUT) or []]) + (blank if keys else []) + [str(line)[:300] for line in tab.evaluate(UNSEEN) or []] + result.unclear
         result.text = " ".join((tab.evaluate("document.body ? document.body.innerText : ''") or "").split())
         tab.pump()
         if explore and not game and not result.errors:
@@ -597,6 +617,9 @@ def open_page(workspace: Workspace, path="index.html", keys=(), wait=1.0, screen
             if over := tab.evaluate(ON_A_PHONE):
                 result.unclear.append(f"On a phone (390 pixels wide) the page is wider than the screen, so people have to push it sideways. These stick out on the right: {over}. Let them wrap or shrink, for example with flex-wrap: wrap, "
                                       "max-width: 100% or grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)), and put a wide table into a box with overflow-x: auto.")
+            if outside := tab.evaluate(STICKS_OUT) or []:
+                if not any("sticks out of its box" in line for line in result.unclear):
+                    result.unclear.append(f"On a phone (390 pixels wide): {'; '.join(outside)[:400]}. {MEND_STICKS_OUT}")
             if small := [] if covered else tab.evaluate(COVERED) or []:
                 result.unclear.append(f"On a phone (390 pixels wide): {'; '.join(small)[:500]}. {MEND_COVERED}")
             tab.call("Emulation.clearDeviceMetricsOverride")

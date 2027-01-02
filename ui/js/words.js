@@ -56,7 +56,7 @@ export function describe(event) {
     case "file": return ["files", "file", "", `${d.action[0].toUpperCase()}${d.action.slice(1)} ${d.path}`];
     case "picture": return ["files", "image", "", d.kind === "screenshot" ? `Screenshot of ${d.of}` : "Made a picture"];
     case "reviewed": return ["tests", "brain", d.problems.length ? "warn" : "good", d.problems.length ? `The review of the code found: ${d.problems.map((p) => p.wrong).join(" ")}` : "The review of the code found no bugs"];
-    case "looked": return ["tests", "image", d.verdict === "ok" ? "good" : "warn", d.verdict === "ok" ? "The page looks right" : `The look of the page needs changes: ${(d.problems || []).join("; ")}`];
+    case "looked": return ["tests", "image", d.verdict === "ok" ? "good" : "warn", d.verdict === "ok" ? (d.blind ? "The page was measured and used. No model of this job can look at it" : "The page looks right") : `The look of the page needs changes: ${(d.problems || []).join("; ")}`];
     case "web": return ["web", "globe", "", d.search ? `Searched the web: ${d.search}` : `Read ${d.address}`];
     case "snapshot": return ["files", "flag", "", `Save point: ${d.label}`];
     case "undo": return ["files", "back", "warn", `You undid changes to ${d.changes?.length} files`];

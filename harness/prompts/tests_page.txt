@@ -12,6 +12,8 @@ Use only these functions, which already exist (there is no describe, it, expect,
 - pressKey("ArrowUp")                presses and releases a key on the page
 - click("#start")                    clicks an element
 - dragTo("#card", "#column")         drags one element onto another with real events
+- touch("#card", "#column")          a finger presses on one element, moves to another and lets go
+- tap("#delete")                     a finger taps without moving, and the browser then clicks
 - await wait(100)                    waits, in milliseconds. Use it as little as possible.
 - const page = await reopen()        only with // page: opens the page again, as after closing it. Then look at page.document
 
@@ -34,6 +36,7 @@ Test movement with the real speeds of the game. Never set a speed of your own so
 In a game, also test what goes on: call the function that moves time on several times with the same things, and check that one hit counts once.
 
 If something can be dragged, at least one test uses dragTo and looks at the page afterwards. Calling the page's own function for it does not show whether dragging works.
+If the page reacts to fingers, use touch and tap, and never make a Touch or TouchEvent yourself. Also test that a tap without moving changes nothing else: tap a button inside something that can be dragged, and check that exactly this one was meant.
 
 If the page moves by itself, a wait never gives an exact number of moves. Call the function that makes one move, or check only that something changed.
 The page is already open when a test starts, so a value that you put in localStorage then does not show. To check what is kept or read when the page opens:

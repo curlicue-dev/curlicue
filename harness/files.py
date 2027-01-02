@@ -289,7 +289,7 @@ class Workspace:
             before, after = MARKS.get(file.suffix.lower(), ("", ""))
             if not note[1] or before and before.strip() != note[1]:
                 content = f"{before}{note[2].strip()}{after}{content[note.end():]}"
-        if file.suffix.lower() in (".html", ".htm") and not file.exists():      # without it a browser lays the page out by the rules of 1998
+        if file.suffix.lower() in (".html", ".htm") and (not file.exists() or "<!doctype" in (self._peek(file) or "")[:400].lower()):      # also when a second version forgets it. Without it a browser lays the page out by the rules of 1998
             content = re.sub(r"\A((?:\s*<!--.*?-->)*\s*)(?=<html\b)", lambda m: f"<!DOCTYPE html>\n{m[1].lstrip()}", content, count=1, flags=re.S | re.I)
         content = closed_comments(file.name, bare_script(file.name, content))
         before = self._peek(file)

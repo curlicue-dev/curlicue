@@ -36,7 +36,22 @@
   const NUMBERS = { " ": 32, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
   // FOUND twice: a test gave click() the element itself and not its name, and the judge was asked three times
   const element = (which) => { if (which && which.nodeType === 1) return which; const found = (opened || window).document.querySelector(which); if (!found) fail(`nothing on the page matches ${which}`); return found; };
-  const own = new Set(["test", "assert", "assertContains", "assertEqual", "assertNotEqual", "assertClose", "assertNot", "assertTrue", "assertFalse", "assertThrows", "wait", "pressKey", "click", "dragTo", "reopen", "document", "location", "localStorage"]);
+  // Touch and pointer events as a browser sends them: all to the element where the finger came down. False if the page wants no click afterwards
+  const finger = (start, way) => {
+    const view = opened || window, centre = (e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+    let click = true, at = centre(start);
+    const send = (kind, pointer) => {
+      const [clientX, clientY] = at, last = kind === "end", options = { bubbles: true, cancelable: true, composed: true, view };
+      start.dispatchEvent(new view.PointerEvent("pointer" + pointer, { ...options, clientX, clientY, pointerId: 2, pointerType: "touch", isPrimary: true, buttons: last ? 0 : 1 }));
+      const one = new view.Touch({ identifier: 1, target: start, clientX, clientY, pageX: clientX + view.scrollX, pageY: clientY + view.scrollY, screenX: clientX, screenY: clientY });
+      if (!start.dispatchEvent(new view.TouchEvent("touch" + kind, { ...options, touches: last ? [] : [one], targetTouches: last ? [] : [one], changedTouches: [one] })) && kind !== "move") click = false;
+    };
+    send("start", "down");
+    if (way.length > 1) { const [x, y] = at, [tx, ty] = centre(way[1]); for (const part of [0.1, 0.5, 1]) { at = [x + (tx - x) * part, y + (ty - y) * part]; send("move", "move"); } }
+    send("end", "up");
+    return click;
+  };
+  const own = new Set(["test", "assert", "assertContains", "assertEqual", "assertNotEqual", "assertClose", "assertNot", "assertTrue", "assertFalse", "assertThrows", "wait", "pressKey", "click", "dragTo", "touch", "tap", "reopen", "document", "location", "localStorage"]);
   Object.assign(window, {
     test: (name, run) => tests.push({ name: String(name), run }),
     assert: (value, message) => { if (!value) fail(message || "expected something true, got " + show(value)); },
@@ -73,6 +88,18 @@
         const both = (e, kind, at, buttons) => { e.dispatchEvent(new view.PointerEvent("pointer" + kind, { ...spot(at), buttons, pointerId: 1, isPrimary: true })); e.dispatchEvent(new view.MouseEvent("mouse" + kind, { ...spot(at), buttons })); };
         both(start, "down", start, 1); both(start, "move", start, 1); both(end, "move", end, 1); both(end, "up", end, 0);
       }
+    },
+    // A finger. MEASURED: a test made a Touch without a place, no code could pass it, and after 14 minutes the program had a branch for events that no finger makes
+    touch: (from, to) => { const [start, end] = [element(from), element(to)]; finger(start, [start, end]); },
+    // A finger that does not move. The browser then clicks whatever is under it NOW. FOUND: the end of the touch drew the board anew, and a tap on one card's bin deleted the next card
+    tap: (which) => {
+      const view = opened || window, start = element(which); start.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+      const r = start.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+      if (!finger(start, [start])) return;
+      const now = view.document.elementFromPoint(x, y) || (start.isConnected ? start : null); if (!now) return;
+      const spot = { bubbles: true, cancelable: true, composed: true, view, clientX: x, clientY: y, detail: 1 };
+      for (const kind of ["mousedown", "mouseup"]) now.dispatchEvent(new view.MouseEvent(kind, spot));
+      now.dispatchEvent(new view.MouseEvent("click", spot));
     },
     // The page as somebody sees it who closes it and opens it again: a second copy that shares only what was stored. Without this, tests put a value in localStorage
     // of a page that was open already and wanted it to appear, and one coder rewired localStorage to please such a test.

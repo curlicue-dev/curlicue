@@ -2,6 +2,19 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.5
+
+The Agent checks whether a repair really repaired something.
+
+### Better
+
+- **What a review found is tried out again after the repair.** If the fault is still there, the Agent goes back to it, even if all tests pass.
+- **A planner that cannot see pictures no longer stops the job.** The page is then measured and used, but not looked at, and the Agent says so.
+- **The look at a page is more reliable.** In 10 trials with a page that was all grey, the Agent never again took the question for words on the page. Before, it did so every time.
+- **Fingers are tested like fingers.** The Agent's tests can tap and drag as on a phone. Before, a tap on one card's bin could delete the next card, and no test noticed.
+- **What sticks out of its box is measured,** such as a button that covers the next column.
+- **A message that only appears later,** such as "Paused", is no longer called missing.
+
 ## 1.53.4
 
 The Agent knows when one test got in the way of another.
