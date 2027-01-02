@@ -196,6 +196,11 @@ class Talking(Case):
         self.room.models = Model({"m": config.MODELS["m"]}, *says)
         return self.room.send(text, "m", key=key)["id"]
 
+    def test_undo_without_an_open_chat_is_answered(self):
+        for key in ("", "gone"):
+            with self.assertRaises(computer.CommandError):
+                self.room.undo(key, "x")
+
     def until(self, what):
         end = time.monotonic() + 10
         while not what():

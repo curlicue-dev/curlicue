@@ -92,7 +92,7 @@ class Computer(Room):
         super().__init__(tell, agent, config.MODELS)
         self.folder, self.files = Path(folder or config.DATA_DIR / "computer"), Path(files or config.AI_DIR / "computer")
         self.results = Path(results or config.DATA_DIR / "claw-tests.json")      # it had this name when the tests were made for another program
-        self.now, self.allowed = "", {}                          # the chat that works. What the user allowed for a whole chat, until Curlicue closes
+        self.chat, self.now, self.allowed = {}, "", {}                          # the chat that works. What the user allowed for a whole chat, until Curlicue closes
         self.asking, self.answered, self.reply = None, threading.Event(), {}      # what the user has to allow now
         self.testing, self.problem, self.refused = None, "", {}
         self.heard, self.hands = [], None                        # what the user said while it worked. hands: of the work that goes on
@@ -231,7 +231,7 @@ class Computer(Room):
     def undo(self, key, step):
         """Takes back one change to files."""
         with self.lock:
-            live = key == self.now
+            live = bool(key) and key == self.now
             if live and self.working:
                 raise CommandError("One moment, it is still working.")
             chat = {**self.chat, "entries": self.entries} if live else self._read(key)

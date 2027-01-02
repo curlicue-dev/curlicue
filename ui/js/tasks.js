@@ -1,6 +1,6 @@
 // Planned tasks, beside our own agent: what a model does by itself at a set time, and what came of it.
 import { ago, h, icon, onFrame, plural } from "./util.js";
-import { get, on, post, state } from "./state.js";
+import { get, on, post, simple, state } from "./state.js";
 import { markdown } from "./markdown.js";
 import { showSheet } from "./sheets.js";
 import { swap } from "./motion.js";
@@ -23,14 +23,15 @@ function said(when) {
 }
 const STATES = { done: ["Done", "good"], same: ["Nothing new", ""], failed: ["Did not work", "bad"], stopped: ["Stopped", "warn"], running: ["Running", "live"] };
 
-let refresh = null, open = "";
+let refresh = null, open = "", had = null;      // had: what was there last time, so that nothing pops in
+on("warm", async () => { if (!simple() && !had) try { had ||= await get("tasks"); } catch { /* it is asked again when it is opened */ } });
 on("tasks", (message) => refresh?.(message));
 
 export function tasks() {
   const page = h("section", { class: "claw tasks" });
-  let view = null, line = null;
+  let view = had, line = null;
   async function look() {
-    try { view = await get("tasks"); } catch (error) { return page.replaceChildren(h("div", { class: "line warn" }, icon("alert"), error.message)); }
+    try { view = had = await get("tasks"); } catch (error) { return page.replaceChildren(h("div", { class: "line warn" }, icon("alert"), error.message)); }
     draw();
   }
   const soon = onFrame(look), act = (path, body) => async (event) => { const b = event.currentTarget; b.disabled = true; await post(path, body); b.disabled = false; look(); };
@@ -112,6 +113,7 @@ export function tasks() {
     drawWhen(); drawMay();
   }
   refresh = (message) => { if (!page.isConnected) { refresh = null; return; } if (message.status !== undefined && line) line.textContent = message.status || "Starting"; if (message.changed) soon(); };
+  if (view) draw();
   look();
   return page;
 }

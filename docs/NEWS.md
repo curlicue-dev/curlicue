@@ -4,11 +4,18 @@ The newest version comes first. Curlicue shows this after an update, and under S
 
 ## 1.53.17
 
+### Better
+
+- **Sections open all at once.** When you changed to Code, Computer, Tasks or Models, parts came in late and pushed the rest around. Now each section shows at once what it will show, and only what is new is added.
+- **Small windows.** In a low window the list of chats gets its room back, and nothing lies on top of anything else. The buttons above a toy stay in one line, and the Tools menu stays inside the window.
+
 ### Fixed
 
+- **The Agent goes on after a full drive.** When the drive filled up in the middle of a job, the Agent stopped for good and the job said "working" until Curlicue was opened again. Now it says that the drive is full, waits, and goes on after Resume.
 - **Two sizes of the same Strata model can both be opened.** Before, only the first one worked. And when Strata refuses a model, Curlicue says why, and no longer blames the memory.
 - **The Agent is not sent after a fault that is not there.** When Windows was short of memory, the browser that tries out its pages could close, and the model was told to look for an endless loop in code that was right. Now there is a second try with a new browser first. If there is no memory left at all, the job pauses and can go on later.
 - **A picture, a song or a chat can be deleted while it is being read,** for example by a virus scanner.
+- **A model whose file is gone** is no longer shown as ready.
 - **When something in Curlicue itself breaks in the middle of an answer or a picture, it says so.** Before, the work sometimes just ended without a word.
 
 ## 1.53.16

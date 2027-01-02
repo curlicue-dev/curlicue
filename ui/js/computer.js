@@ -1,6 +1,6 @@
 // Two sides of the Agent section that work alike: Computer does things on this computer, Code works on the code in a folder. Say what should happen, watch it step by step, and allow what needs it.
 import { ago, diffView, h, icon, onFrame, toast } from "./util.js";
-import { get, on, post } from "./state.js";
+import { get, on, post, simple } from "./state.js";
 import { markdown } from "./markdown.js";
 import { picker } from "./menu.js";
 import { showSheet } from "./sheets.js";
@@ -36,6 +36,7 @@ const SIDES = {
 };
 const kept = {};                                                 // for each side: the chat that is open, what is typed, and who draws it
 for (const kind of Object.keys(SIDES)) { kept[kind] = { current: "", draft: "", refresh: null, open: new Set() }; on(kind, (message) => kept[kind].refresh?.(message)); }
+on("warm", async () => { if (!simple()) for (const kind of Object.keys(SIDES)) if (!kept[kind].view && !kept[kind].current) try { kept[kind].view ||= await get(kind); } catch { /* it is asked again when it is opened */ } });
 const goTo = (kind) => (id) => { kept[kind].current = id; kept[kind].refresh?.({ changed: true }); };
 /** Another part of the app wants this chat on the screen. */
 export const openComputer = goTo("computer"), openCoder = goTo("coder");
@@ -60,6 +61,7 @@ function build(kind) {
   async function look() {
     try { view = await get(kind, my.current ? { id: my.current } : {}); } catch (error) { return problem.replaceChildren(h("div", { class: "line warn" }, icon("alert"), error.message)); }
     if (my.current && !view.chat) { my.current = ""; }
+    my.view = view;
     draw();
     if (call) tellNew();
   }
@@ -239,6 +241,8 @@ function build(kind) {
     if (call) { clearTimeout(soon.timer); soon.timer = setTimeout(look, 60); return; }      // also while another window lies over this one
     soon();
   };
+  // What it showed last time stands there in the first picture. MEASURED: before, the box to type in jumped 323 dots at every visit
+  if (my.view && (my.view.chat?.id || "") === my.current) queueMicrotask(() => { if (!view && room.isConnected) { view = my.view; draw(); } });
   look();
   return Object.assign(room, { side });
 }

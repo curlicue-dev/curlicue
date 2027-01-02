@@ -105,7 +105,7 @@ button.new { justify-content: flex-start; padding: 8px 11px; background: var(--p
 .card { background: var(--panel); border: 1px solid var(--line-soft); border-radius: var(--radius); padding: 14px; display: grid; gap: 11px; overflow-wrap: anywhere; }
 .card h3 { font-size: 17px; }
 .card ul { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
-.fresh { animation: rise .35s var(--ease); }
+.fresh:not(.talk-main, .easel-room) { animation: rise .35s var(--ease); }
 
 /* the slide-over and the full-size sheet */
 #drawer { position: fixed; inset: 0 0 0 auto; width: min(620px, 94vw); background: var(--panel); border-left: 1px solid var(--line); box-shadow: var(--shadow); z-index: 30; display: flex; flex-direction: column; animation: slide .28s var(--ease); }
@@ -150,3 +150,9 @@ button.update { color: var(--accent-strong); border-color: var(--accent); backgr
 .call-bar { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; padding: 10px 12px 10px 16px; border: 1px solid var(--accent); border-radius: 18px; background: var(--panel); } .call-words { display: grid; min-width: 0; line-height: 1.35; }
 .call-orb { flex: none; width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--accent) 45%, white), var(--accent)); transform: scale(calc(0.8 + var(--loud, 0) * 0.5)); transition: transform 0.08s linear; }
 .call-bar:is([data-state="works"], [data-state="reads"]) .call-orb { animation: breathe 1.4s infinite; } .call-bar[data-state="muted"] .call-orb { background: var(--ink-3); transform: none; } .call-bar [aria-pressed="true"] { color: var(--accent); }
+.rate { display: inline-block; min-width: 7ch; text-align: right; }
+/* A low window: the chats come first. FOUND at 900 x 600: the list had no room at all, and its last line lay on top of the memory */
+.talks { overflow: hidden; }
+@media (max-height: 760px) { #nav { padding-block: 10px 8px; gap: 9px; } .link { padding-block: 5px; } .slot { padding-top: 9px; } .nav-foot { padding-top: 8px; gap: 7px; } .memory > .row { display: none; } .memory { padding-block: 2px; } }
+@media (max-height: 640px) { .nav-about { display: none; } .talks { gap: 6px; } }
+.computer > .talk-inner { width: min(740px, 100% - 48px); margin-inline: auto; }

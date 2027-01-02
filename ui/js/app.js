@@ -235,7 +235,7 @@ follow(() => otherSide() || section, visit);
 running.addEventListener("click", (event) => { if (event.target === running && slim()) fold(); });      // the number in the narrow sidebar
 let opened = false;
 // A change of the job must not tear down a chat that is being written, so the other sections stay as they are
-on("reload", () => { if (state.latest.anywhere) came(); pausing = false; drawNav(); drawTop(); if (section === "agent" || !opened) drawMain(); opened = true; });
+on("reload", () => { if (state.latest.anywhere) came(); pausing = false; drawNav(); drawTop(); if (section === "agent" || !opened) drawMain(); if (!opened) setTimeout(() => tell("warm"), 1200); opened = true; });      // warm: the other sections fetch what they will show
 on("job", (before) => { if (before !== state.job.state) { pausing = false; drawBanner(); } refreshTop(); refreshTab(); refreshToy(); });
 on("model online settings jobs update", refreshTop);
 on("gauges", refreshAbout);

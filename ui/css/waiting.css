@@ -29,3 +29,4 @@
 @media (max-width: 900px) { .toy-bar h1 { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; } }
 @media (max-width: 900px) { .toy-bar h1 { font-size: 18px; } }
 .toy-new { margin-left: auto; font-size: 11px; padding: 1px 7px; }
+.toy-room { container: toys / inline-size; } @container toys (max-width: 900px) { .toy-bar button:not(.icon) { font-size: 0; gap: 0; padding-inline: 10px; } .toy-bar button:not(.icon) .rate { font-size: 13px; } .toy-bar { gap: 7px; } }

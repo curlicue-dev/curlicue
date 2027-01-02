@@ -17,7 +17,7 @@ import config
 import main
 from harness import claw_test, computer as computer_module, monitor, news
 from harness.files import CommandError
-from harness.pages import PageResult, _Tab
+from harness.pages import Froze, PageResult, _Tab
 from tests.quick import Quick as _Browser
 
 OLD_TOYS = 87                                              # how many came before toys noted their version
@@ -40,12 +40,14 @@ class Pen:
     def toy(self, code):
         """Runs code in the page of the app, with TOYS, a pen that draws nowhere anybody sees, and rest(milliseconds).
         Every tenth picture is really painted. The others only go through the motions: shapes that cannot be are still refused."""
-        said = json.loads(self.js("(async () => { let turn = 0; const { TOYS } = await import('/js/toys.js'), made = () => document.createElement('canvas').getContext('2d'), pen = made(), dry = made(), rest = (ms) => new Promise((done) => setTimeout(done, ms)), still = ['fill', 'stroke', 'fillRect', 'strokeRect', 'clearRect', 'fillText', 'strokeText', 'drawImage'].forEach((name) => { dry[name] = () => {}; }), frame = (toy, mouse = null) => toy.frame(turn++ %% 10 ? dry : pen, 0.0167, { time: performance.now(), shape: 1, mouse }); %s })().then(JSON.stringify, (e) => JSON.stringify({ broke: `${e.message} ${e.stack}` }))" % code, 60))
+        said = json.loads(self.js("(async () => { let turn = 0; const { TOYS } = await import('/js/toys.js'), made = () => document.createElement('canvas').getContext('2d'), pen = made(), dry = made(), rest = (ms) => new Promise((done) => setTimeout(done, ms)), still = ['fill', 'stroke', 'fillRect', 'strokeRect', 'clearRect', 'fillText', 'strokeText', 'drawImage'].forEach((name) => { dry[name] = () => {}; }), frame = (toy, mouse = null) => toy.frame(turn++ %% 10 ? dry : pen, 0.0167, { time: performance.now(), shape: 1, mouse }); %s })().then(JSON.stringify, (e) => JSON.stringify({ broke: `${e.message} ${e.stack}` }))" % code, 150))      # MEASURED: 15 s alone, more than 60 on a busy computer
         self.assertFalse(isinstance(said, dict) and "broke" in said, said)
         return said
 
 
 class Waiting(Pen, unittest.TestCase):
+    maxDiff = 3000
+
     def setUp(self):
         box = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(box.cleanup)
@@ -71,6 +73,68 @@ class Waiting(Pen, unittest.TestCase):
 
     def js(self, code, seconds=20):
         return self.tab.evaluate(code, seconds)
+
+    SECTIONS = {"Chat": [], "Image": [], "Other": [], "Toys": [], "Models": [], "Projects": ["Agent"], "Code": ["Agent"], "Computer": ["Agent"], "Tasks": ["Agent"]}
+    GO = """const press = (name) => { const b = [...document.querySelectorAll('#nav .link, #top .sides button')].find((b) => b.textContent.trim() === name); if (!b) throw new Error('no ' + name); b.click(); };
+      const frames = async (n) => { for (let k = 0; k < n; k++) await new Promise(requestAnimationFrame); }, later = (ms) => new Promise((r) => setTimeout(r, ms));"""
+
+    def advanced(self, chats=0):
+        for k in range(chats):
+            self.centre.talk._save({"id": f"{k:016x}", "title": f"A chat about number {k}", "created": k, "updated": 1.7e9 + k * 5000, "entries": [{"who": "you", "text": "Hello"}]})
+        quiet = mock.patch.object(self.centre.shop, "search", lambda *_, **__: {"found": []})      # the section Models asks Hugging Face, and no test goes online
+        painters = mock.patch.object(self.centre.shop, "_painters", lambda: [])                       # the files of the painters in this test are made up
+        for change in (quiet, painters):
+            change.start()
+            self.addCleanup(change.stop)
+        self.js("document.querySelector('.view-switch [data-simple=false]').click(); location.reload()")
+        self.tab.pump(3.5)                                       # the sections fetch what they will show a moment after the start
+
+    def test_every_section_fits_windows_of_many_sizes(self):
+        """FOUND at 900 x 600: no room for the list of chats, which lay on top of the memory, and a menu that began above the window."""
+        self.advanced(chats=25)
+        for name, before in self.SECTIONS.items():
+            self.js(f"(async () => {{ {self.GO} for (const n of {json.dumps([*before, name])}) {{ press(n); await frames(3); }} await later(250); return 1; }})()")
+            for wide, high in ((700, 560), (860, 600), (900, 600), (1024, 720), (1280, 720), (1440, 900), (1920, 1080), (3440, 1440)):
+                self.tab.call("Emulation.setDeviceMetricsOverride", width=wide, height=high, deviceScaleFactor=1, mobile=False)
+                wrong = json.loads(self.js("""(async () => { await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame);
+                  const wrong = [], W = innerWidth, box = (e) => e.getBoundingClientRect(), slides = (e) => { for (let p = e.parentElement; p; p = p.parentElement) if (/auto|scroll|hidden/.test(getComputedStyle(p).overflowX) && p.scrollWidth > p.clientWidth + 1) return true; return false; };
+                  if (document.documentElement.scrollWidth > W + 1) wrong.push('the page scrolls sideways');
+                  for (const e of document.querySelectorAll('#nav button, #top *, #main button, #main input, #main textarea, #main h1, #main h2, #main p')) { const r = box(e); if (r.width && r.height && (r.right > W + 1 || r.left < -1) && !slides(e)) wrong.push('outside: ' + (e.innerText || e.title || e.tagName).slice(0, 40)); }
+                  const list = document.querySelector('#nav .talk-list'), foot = document.querySelector('#nav .nav-foot'), last = document.querySelector('#nav .side-foot');
+                  if (list && box(list).width) { if (box(list).height < 60) wrong.push('no room for the chats: ' + box(list).height); if (box(last).bottom > box(foot).top + 1) wrong.push('the sidebar lies over itself'); }
+                  return JSON.stringify(wrong); })()"""))
+                self.assertEqual(wrong, [], (name, wide, high))
+
+    def test_an_open_menu_stays_inside_the_window(self):
+        self.advanced()
+        look = """(async () => { await new Promise(requestAnimationFrame); await new Promise((r) => setTimeout(r, 250)); const r = document.querySelector('.tools-menu .menu-list').getBoundingClientRect();
+          return JSON.stringify([r.width > 200, r.left >= 0, r.top >= 0, r.right <= innerWidth, document.documentElement.scrollWidth <= innerWidth]); })()"""
+        size = lambda wide, high: self.tab.call("Emulation.setDeviceMetricsOverride", width=wide, height=high, deviceScaleFactor=1, mobile=False)
+        size(1300, 900)
+        self.js("document.querySelector('.tools-menu > button').click()")
+        self.assertEqual(json.loads(self.js(look)), [True] * 5)
+        size(700, 560)                                           # the window is made smaller while the menu is open
+        self.assertEqual(json.loads(self.js(look)), [True] * 5)
+
+    def test_nothing_pops_in_when_a_section_opens(self):
+        """What a section showed last time, or what was fetched after the start, stands there at once. MEASURED before: 20 to 48 things came late, and the box to type in jumped 323 dots."""
+        from harness.server import Handler
+        usual = Handler._answer
+
+        def slow(handler, do):
+            time.sleep(0.15)
+            return usual(handler, do)
+        with mock.patch.object(Handler, "_answer", slow):
+            self.advanced(chats=5)
+            for name, before in self.SECTIONS.items():
+                if name == "Toys":                               # it moves all the time
+                    continue
+                said = json.loads(self.js(f"(async () => {{ {self.GO} const away = {json.dumps('Toys' if name != 'Chat' else 'Image')}; press(away); await later(500); for (const n of {json.dumps(before)}) {{ press(n); await later(700); }} press({json.dumps(name)});" + """
+                  const see = () => new Map([...document.querySelectorAll('#main :is(button, input, textarea, h1, h2, h3, p)')].filter((e) => e.getBoundingClientRect().width && !e.closest('.checking, .line.warn')).map((e, i) => [e.tagName + ' ' + (e.innerText || e.placeholder || e.title || '').trim().slice(0, 40), Math.round(e.getBoundingClientRect().top)]));
+                  await frames(3); const first = see(); await later(1100); const end = see();
+                  return JSON.stringify({ seen: end.size, came: [...end.keys()].filter((k) => !first.has(k) && k !== 'P Nothing found.'), moved: [...end].filter(([k, y]) => first.has(k) && Math.abs(first.get(k) - y) > 2).map(([k, y]) => k + ' ' + (y - first.get(k))) }); })()""", 30))
+                self.assertGreater(said["seen"], 2, name)
+                self.assertEqual((said["came"], said["moved"]), ([], []), name)
 
     def test_thoughts_never_break_their_lines_anew(self):
         """A quick model: what was written stays where it stands in its line, also when the oldest words are taken away."""
@@ -654,11 +718,12 @@ class Waiting(Pen, unittest.TestCase):
         def slow(results):
             go.wait(10)
             if broken:
-                broken.clear()
                 raise CommandError("The folder is gone.")
             with mock.patch.dict(config.PICTURE_MODELS, clear=True):
                 return view(results)
         self.centre.shop.view = slow
+        self.js("location.reload()")                             # nothing was fetched ahead yet
+        self.tab.pump(1.5)
         look = "JSON.stringify([Boolean(document.querySelector('.shop-part .checking')?.offsetWidth), document.querySelectorAll('.card-soon').length])"
         self.js("[...document.querySelectorAll('#nav .link')].find((b) => b.getAttribute('aria-label') === 'Models').click()")
         self.tab.pump(0.5)
@@ -668,6 +733,7 @@ class Waiting(Pen, unittest.TestCase):
         self.assertEqual(json.loads(self.js(look)), [False, 0])  # it did not work: that is said, with a way to try again
         self.assertIn("The folder is gone.", self.js("document.querySelector('.shop-inner').innerText"))
         go.clear()
+        broken.clear()
         self.js("[...document.querySelectorAll('.shop-part button')].find((b) => b.textContent === 'Try again').click()")
         self.tab.pump(0.3)
         self.assertEqual(json.loads(self.js(look)), [True, 2])
@@ -1054,8 +1120,12 @@ class Toys(Pen, unittest.TestCase):
         cls.addClassCleanup(cls.home.doCleanups)
 
     def setUp(self):
+        try:
+            self.home.js("localStorage.clear(); 1")
+        except Froze:                                            # the test before this one hangs. FOUND: six others failed with it
+            self.home.doCleanups()
+            self.home.setUp()
         self.js = self.home.js
-        self.js("localStorage.clear(); 1")
         self.home.tab.open(self.home.launched + "/js/toys.js")   # a page with nothing on it, and every file is read anew
 
     def test_the_number_of_toys_is_told_roughly(self):

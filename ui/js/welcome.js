@@ -31,13 +31,17 @@ function progress() {
 }
 
 /** A first model for this computer, or for another graphics card. after() runs when a download has begun. */
+/** What was offered last time. It stands there at once, and the newest takes its place. */
+const had = {};
+on("warm", async () => { for (const what of ["starters", "painters"]) if (!had[what]) try { had[what] = await get(what, what === "starters" ? { gb: 0 } : {}); } catch { /* it is asked again when it is opened */ } });
+
 export function quickStart(after = () => {}, later = false) {
   const box = h("div", { class: "first" });
-  let gb = 0, seen = null, problem = "", all = false;
+  let gb = 0, seen = had.starters || null, problem = "", all = false;
   const fetchIt = (m) => async () => { if (await post("shop-download", { repo: m.repo, files: m.files })) { if (load.state !== "running") load = { state: "running", total: 0, done: 0 }; draw(); after(); } };
   const fits = (m) => m.have ? "You have it" : { good: "fits", tight: "only just fits", big: "too big for this computer's graphics" }[m.fits_here];
   async function look() {
-    try { seen = await get("starters", { gb }); problem = ""; } catch (error) { problem = error.message; }
+    try { seen = await get("starters", { gb }); if (!gb) had.starters = seen; problem = ""; } catch (error) { problem = error.message; }
     draw();
   }
   function draw() {
@@ -68,9 +72,9 @@ export function quickStart(after = () => {}, later = false) {
 /** Models that draw. One press gets everything: the model, its parts, and the program that draws. */
 export function pictureStart(after = () => {}) {
   const box = h("div", { class: "first" }), KIND = { draw: "Draws from words", change: "Draws, and changes photos" };
-  let seen = null, problem = "";
+  let seen = had.painters || null, problem = "";
   async function look() {
-    try { seen = await get("painters"); problem = ""; } catch (error) { problem = error.message; }
+    try { seen = had.painters = await get("painters"); problem = ""; } catch (error) { problem = error.message; }
     draw();
   }
   function draw() {

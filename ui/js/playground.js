@@ -35,7 +35,7 @@ export function toyRoom() {
   const voice = h("button", { class: "icon quiet", onclick: () => { may.flip(); label(); } }), label = () => { voice.replaceChildren(icon(may.on ? "speaker" : "mute")); voice.title = may.on ? "Sound is on" : "Sound is off"; voice.setAttribute("aria-label", "Sound"); voice.setAttribute("aria-pressed", String(may.on)); };
   label();
   const card = state.gauges?.gpu_own; power.usual = Boolean(card);
-  let shown = 0, counted = 0; const rate = h("span", { class: "num" }), strong = h("button", { onclick: () => { power.flip(); fine = pace(); shown = 0; counted = performance.now(); rate.textContent = ""; strength(); } }, icon("spark"), h("span", {}, "Performance"), rate);
+  let shown = 0, counted = 0; const rate = h("span", { class: "num rate" }), strong = h("button", { onclick: () => { power.flip(); fine = pace(); shown = 0; counted = performance.now(); rate.textContent = ""; strength(); } }, icon("spark"), h("span", {}, "Performance"), rate);
   const strength = () => { strong.classList.toggle("main", power.on); strong.setAttribute("aria-pressed", String(power.on)); strong.title = power.on ? "Full quality all the time, also while a model works. Press to leave it the graphics chip" : "Full quality while nothing else runs. A working model gets the graphics chip first. Press to keep full quality then too"; };
   strength();
   let times = 1;

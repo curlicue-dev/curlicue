@@ -53,6 +53,7 @@ function hear(message) {
   if (message.meter) view.meter = message.meter;
   redraw();
 }
+on("warm", () => { if (!state.private && view === empty) fetchAll(); });
 on("easel", (message) => state.private || hear(message));
 on("private", (message) => state.private && hear(message));
 on("ears-here", () => state.private || fetchAll());

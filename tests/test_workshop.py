@@ -455,7 +455,7 @@ class Tuning(unittest.TestCase):
             return Reply(f"```python\n{source}\nimport sys\nprint({solve.__name__}(sys.argv[1]))\n```", finish="stop", speed=20)
         self.room.models.chat = chat
         with mock.patch.dict(workshop.MIX, {"contest": tuple((l, (n,)) for l, n in expert.LANGUAGES)}), mock.patch.object(workshop, "hopeless", lambda *a: False):
-            rows = self.run_it("code", "contest", 100)["rows"]
+            rows = self.run_it("code", "contest", 400)["rows"]
         self.assertEqual([(r["task"], r["passed_on"], r["of"] - r["passed"]) for r in rows], [(n, int(l == "python"), int(l == "js")) for l, n in expert.LANGUAGES], [r["problem"] for r in rows])
 
     def test_the_solutions_for_types_and_shapes(self):

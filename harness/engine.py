@@ -1,8 +1,10 @@
 """Runs a job from request to report. One worker thread, one job at a time, one model at a time."""
+import contextlib
 import json
 import re
 import secrets
 import shutil
+import sqlite3
 import textwrap
 import threading
 import time
@@ -13,7 +15,8 @@ import config
 from harness import environments, library, notes, pages, sandbox, scheduler, survey, thinking as thoughts, tryout, web_search, watching
 from harness.commands import luck, same_ids, HELP as COMMANDS, Command, Tools, cut_middle, finished, impossible_check, parse, split_args, started, syntax_problem
 from harness.context import commands_help, plan_text, prompt, shorten, step_context, step_text
-from harness.files import Change, CommandError, Refused, Workspace, check_project_folder, keep as keep_file
+from harness.files import Change, CommandError, Refused, Workspace, check_project_folder, full, keep as keep_file
+from harness.local_site import _plain as plainly
 from harness.models import LowMemory, ModelError, NeedsUser, Stopped, picture
 from harness.planner import STEP, TEXT, TEXTS, Planner, clean_step, obj, problems_with, step_list
 from harness.room import TURN
@@ -22,6 +25,7 @@ from harness.testing import TestKeeper, changed_lines, test_file_name, try_break
 
 ACTIVE = ("understanding", "planning", "working", "finishing")       # the engine is doing something
 OPEN = ACTIVE + ("asking", "approval", "paused", "waiting", "stopped")  # not finished yet
+AGAIN = 3                                                        # seconds until a halt that could not be written down is tried once more
 LOOK_KEYS = ("enter", "right", "down", "left", "up", "space")
 
 
@@ -562,33 +566,61 @@ class Engine:
 
     # ============================================================ the worker
     def _loop(self):
+        owed = None                                              # (job, why): it must halt, but that could not be written down yet
         while not self.closing:
-            job = self.current()
-            if job is None or job["state"] not in ACTIVE:
-                if job is None or job["state"] in ("finished", "failed", "stopped", "closed", "paused"):
-                    self._quiet_unload()
-                if self._next_job(job):
-                    continue
-                with self.wake:
-                    self.wake.wait(1.0)
-                continue
+            job = None
             try:
-                self._open_folder(job)
-                getattr(self, "_do_" + job["state"])(job)
-                self._short = 0
-            except Stopped:
-                self._halt(job, "stopped", "Stopped. Press Resume to carry on.")
-            except NeedsUser as error:
-                self._halt(job, "waiting", str(error))
-            except LowMemory as error:
-                self._wait_for_room(job, error)
-            except ModelError as error:
-                self._model_trouble(job, error)
-            except Exception as error:                               # a bug in the harness: say so, keep the job
-                traceback.print_exc()
-                (config.LOGS_DIR / "errors.log").open("a", encoding="utf-8").write(traceback.format_exc() + "\n")
-                self._halt(job, "waiting", f"The harness hit a problem of its own: {error!r}. Details are in {config.LOGS_DIR}\\errors.log.")
+                if owed:
+                    now = self.current()
+                    if now and now["id"] == owed[0]["id"] and now["state"] in ACTIVE:       # nobody stopped or closed it meanwhile
+                        self._halt(owed[0], "waiting", owed[1])
+                    owed = None
+                job = self.current()
+                self._turn(job)
+            except Exception as error:                           # FOUND by reading: with a full drive even the halt cannot be written. The thread ended, and the job said "working" for ever
+                if not owed:
+                    with contextlib.suppress(OSError, ValueError, AttributeError):      # without a console there is nothing to print to
+                        traceback.print_exc()
+                if not owed and job and job["state"] in ACTIVE:
+                    owed = (job, plainly(error).replace("then try again", "then press Resume") if isinstance(error, (OSError, sqlite3.Error)) else f"The harness hit a problem of its own: {error!r}.")
+                    self._quiet_unload()
+                    with contextlib.suppress(Exception):
+                        self.store.broadcast({"type": "said", "text": f"The Agent has to wait. {plainly(error)}"})
+                with self.wake:
+                    self.wake.wait(AGAIN)
         self._quiet_unload()
+
+    def _turn(self, job):
+        if job is None or job["state"] not in ACTIVE:
+            if job is None or job["state"] in ("finished", "failed", "stopped", "closed", "paused"):
+                self._quiet_unload()
+            if self._next_job(job):
+                return
+            with self.wake:
+                self.wake.wait(1.0)
+            return
+        try:
+            self._open_folder(job)
+            getattr(self, "_do_" + job["state"])(job)
+            self._short = 0
+        except Stopped:
+            self._halt(job, "stopped", "Stopped. Press Resume to carry on.")
+        except NeedsUser as error:
+            self._halt(job, "waiting", str(error))
+        except LowMemory as error:
+            self._wait_for_room(job, error)
+        except ModelError as error:
+            self._model_trouble(job, error)
+        except sqlite3.OperationalError:                         # the drive is full, or another program holds the file: _loop tells it
+            raise
+        except Exception as error:                               # a bug in the harness: say so, keep the job
+            if isinstance(error, OSError) and full(error):
+                raise
+            with contextlib.suppress(OSError, ValueError, AttributeError):
+                traceback.print_exc()
+            with contextlib.suppress(OSError), (config.LOGS_DIR / "errors.log").open("a", encoding="utf-8") as log:
+                log.write(traceback.format_exc() + "\n")
+            self._halt(job, "waiting", f"The harness hit a problem of its own: {error!r}. Details are in {config.LOGS_DIR}\\errors.log.")
 
     def _quiet_unload(self):
         try:

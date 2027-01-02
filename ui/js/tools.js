@@ -1,4 +1,5 @@
 // The Tools button in Chat: a menu with a switch for each. What is off is never mentioned to the model.
+import { within } from "./menu.js";
 import { h, icon } from "./util.js";
 
 const SIGNS = { pages: "page", recipes: "pot", study: "brain", charts: "chart", sums: "sums", lists: "choose", maps: "place", code: "play" };
@@ -15,7 +16,7 @@ export function toolMenu(connect) {
   const outside = (event) => { if (!node.contains(event.target)) set(false); };
   function set(to, back) {
     if (list.hidden === !to) return;
-    list.hidden = !to; button.setAttribute("aria-expanded", String(to));
+    list.hidden = !to; if (to) within(list, button); button.setAttribute("aria-expanded", String(to));
     if (to) { document.addEventListener("pointerdown", outside); list.querySelector("button")?.focus(); }
     else { document.removeEventListener("pointerdown", outside); if (back) button.focus(); }
   }

@@ -1,6 +1,8 @@
 """Whole jobs with the fake model. The engine, sandbox, tests and browser are all real."""
 from types import SimpleNamespace
 from unittest.mock import patch
+import threading
+import sqlite3
 import contextlib
 import dataclasses
 import re
@@ -122,6 +124,37 @@ class Memory(EngineTest):
 
 
 @quick
+class FullDrive(EngineTest):
+    def test_the_job_waits_and_goes_on(self):
+        """FOUND by reading: with a full drive the halt could not be written down either. The worker ended, and the job said "working" until Curlicue was opened again."""
+        full, tries = threading.Event(), []
+
+        def tests(messages, title):
+            tries.append(1)
+            if len(tries) == 1:
+                full.set()
+            return test_script(messages, title)
+        self.begin({"plan": {"steps": [PY_STEP]}, "write_tests": tests, "code": lambda m, t: write("calc.py", "def add(a, b):\n    return a + b") if len(m) == 2 else "<done>\nok\n</done>"})
+        store, real = self.engine.store, self.engine.store._run
+
+        def run(sql, *values):
+            if full.is_set() and not sql.startswith("SELECT"):
+                raise sqlite3.OperationalError("database or disk is full")
+            return real(sql, *values)
+        with mock.patch("harness.engine.AGAIN", 0.05), mock.patch.object(store, "_run", run):
+            self.submit()
+            self.wait("approval")
+            self.engine.approve()
+            self.assertTrue(full.wait(20))
+            time.sleep(0.5)
+            self.assertTrue(self.engine.thread.is_alive())
+            full.clear()
+            job = self.wait("waiting")
+            self.assertEqual(job["waiting_for"], "The drive is full, so nothing can be saved. Make some room, then press Resume.")
+            self.engine.resume()
+            self.wait("finished")
+
+
 class OtherModels(EngineTest):
     def test_the_user_changes_the_models_while_it_runs(self):
         """The next reply already comes from the new model, in the middle of a step, and only this job has it."""

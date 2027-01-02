@@ -29,6 +29,7 @@ async function refresh() {
   draw?.();
 }
 const redraw = onFrame(() => draw?.());
+on("warm", async () => { if (!state.private) lookAtStrata(); if (!known && !state.private) try { let old = await get("shop", { old: 1 }); if (!old.models) old = await get("shop"); if (!known && !state.private && old.models) { view = old; known = true; } } catch { /* it is asked again when it is opened */ } });
 let second = null;                       // Strata, the second engine: {here, ours, doing, problem, megabytes, engine}
 async function lookAtStrata() { if (simple()) return; try { second = await get("strata"); redraw(); } catch { /* it is only an extra */ } }
 on("strata", (message) => { const came = message.here && second && !second.here; second = second && { ...second, ...message }; if (came) toast("Strata is ready. Open Details of a model to try it."); if (came || !message.doing) { lookAtStrata(); refresh(); } redraw(); });

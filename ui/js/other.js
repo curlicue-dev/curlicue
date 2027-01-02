@@ -33,6 +33,7 @@ async function fetchAll() {
   draw?.();
 }
 const redraw = onFrame(() => draw?.());
+on("warm", () => { if (!view) fetchAll(); });
 on("other", (message) => { if (message.changed) return fetchAll(); if (view) { if (message.status) view.status = message.status; if (message.meter) view.meter = message.meter; } return redraw(); });
 on("makers", (message) => { const was = load.doing?.kind; load = message; if (was && !load.doing) fetchAll().then(() => { if (view?.makers.find((m) => m.key === was)?.ready) toast(`${SIDES[was].name} is ready to use.`); }); redraw(); });
 
