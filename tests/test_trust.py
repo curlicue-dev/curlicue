@@ -9,6 +9,31 @@ from unittest import mock
 
 from harness import trust
 
+# Two pretend roots, made for this test. Nobody has their key any more. The first ran out in 2021, the second is good until 2099
+GONE = """-----BEGIN CERTIFICATE-----
+MIIBhDCCASmgAwIBAgIUL1Yb0saV2S1ZI+b2mE2f8zWCiuowCgYIKoZIzj0EAwIw
+FzEVMBMGA1UEAwwMUHJldGVuZCBnb25lMB4XDTIwMDEwMTAwMDAwMFoXDTIxMDEw
+MTAwMDAwMFowFzEVMBMGA1UEAwwMUHJldGVuZCBnb25lMFkwEwYHKoZIzj0CAQYI
+KoZIzj0DAQcDQgAE2luwwvIm15ihCewkGg3uter8CJHY5lgVieWEDcq4Mj2vTTRy
+DSxO/eMaxWx5w2QxMoNvDRLfWPNOjhl2X93P+qNTMFEwHQYDVR0OBBYEFNDiG0gU
+oYo9iRzjNyxgGGK7VfOeMB8GA1UdIwQYMBaAFNDiG0gUoYo9iRzjNyxgGGK7VfOe
+MA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDSQAwRgIhAI5vRZN4zAXz7YZJ
+jwg/cPiHDpXnoQ18JhKRbQ0hfx1rAiEA5kMXM9YQ7hQRo2wYpgks96Go0hkQr99B
+5Wt9oEMdxN0=
+-----END CERTIFICATE-----
+"""
+GOOD = """-----BEGIN CERTIFICATE-----
+MIIBhjCCASugAwIBAgIUDbbnczJrfjvpQAFJHejFaTwkLukwCgYIKoZIzj0EAwIw
+FzEVMBMGA1UEAwwMUHJldGVuZCBnb29kMCAXDTIwMDEwMTAwMDAwMFoYDzIwOTkw
+MTAxMDAwMDAwWjAXMRUwEwYDVQQDDAxQcmV0ZW5kIGdvb2QwWTATBgcqhkjOPQIB
+BggqhkjOPQMBBwNCAATaW7DC8ibXmKEJ7CQaDe616vwIkdjmWBWJ5YQNyrgyPa9N
+NHINLE794xrFbHnDZDEyg28NEt9Y806OGXZf3c/6o1MwUTAdBgNVHQ4EFgQU0OIb
+SBShij2JHOM3LGAYYrtV854wHwYDVR0jBBgwFoAU0OIbSBShij2JHOM3LGAYYrtV
+854wDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNJADBGAiEA9BQkZ7EiKw5x
+sPftc5KyMiONy65BWRHRNg+8FkpmMZUCIQCz+tcQN1/g6XkceJnZ4qWY8JJTbA7K
+N94OFuFjUBgSHg==
+-----END CERTIFICATE-----
+"""
 BAD = urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate verify failed"))
 
 
@@ -56,6 +81,18 @@ class TrustTest(unittest.TestCase):
     def test_other_errors_stay_what_they_are(self):
         gone = urllib.error.URLError(ConnectionRefusedError())
         self.assertEqual(self.ask(gone), (gone, 0))
+
+    def test_what_has_run_out_is_left_out(self):
+        """FOUND on a real computer: Windows still held an old certificate, Python chose it, and github.com could not be reached at all."""
+        def windows(*a, **k):
+            made = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            made.load_verify_locations(cadata=GONE + GOOD)
+            return made
+        self.assertEqual(len(windows().get_ca_certs()), 2)
+        with mock.patch("ssl.create_default_context", windows):
+            names = [dict(part[0] for part in one["subject"]).get("commonName") for one in trust.context().get_ca_certs()]
+        self.assertIn("Pretend good", names)
+        self.assertNotIn("Pretend gone", names)
 
     def test_our_roots_can_be_read_and_are_still_valid(self):
         made = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)

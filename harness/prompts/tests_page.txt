@@ -10,6 +10,7 @@ Use only these functions, which already exist (there is no describe, it, expect,
 - assertClose(actual, expected, within)
 - assertThrows(() => ...)
 - pressKey("ArrowUp")                presses and releases a key on the page
+- await holdKey("w", 200)            holds a key down, in milliseconds. For a game that moves while a key is held
 - click("#start")                    clicks an element
 - dragTo("#card", "#column")         drags one element onto another with real events
 - touch("#card", "#column")          a finger presses on one element, moves to another and lets go

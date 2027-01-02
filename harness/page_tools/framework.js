@@ -34,6 +34,20 @@
   const check = (good, message) => { if (good) right += 1; else if (wrong.length < 6) wrong.push(new Error(message())); };
   const CODES = { " ": "Space", Enter: "Enter", Escape: "Escape", ArrowUp: "ArrowUp", ArrowDown: "ArrowDown", ArrowLeft: "ArrowLeft", ArrowRight: "ArrowRight" };
   const NUMBERS = { " ": 32, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
+  // A key goes down now, and the answer lets it go. FOUND by a real job: both came in the same instant, so a game that moves in each frame while a key is down never saw it,
+  // no code could pass, and 24 minutes went into that. So a page that listens for the end of a key gets it a few frames later, when the next key comes, or at the end of the test.
+  const press = (key) => {
+    const { document, KeyboardEvent } = opened || window;
+    const options = { key, code: CODES[key] || (/^[a-z]$/i.test(key) ? "Key" + key.toUpperCase() : key), keyCode: NUMBERS[key] || key.toUpperCase().charCodeAt(0), bubbles: true, cancelable: true };
+    const target = document.activeElement && document.activeElement !== document.body ? document.activeElement : document.body;
+    target.dispatchEvent(new KeyboardEvent("keydown", options));
+    return () => { (target.isConnected ? target : document.body).dispatchEvent(new KeyboardEvent("keyup", options)); };
+  };
+  let held = null, ends = false;
+  const release = () => { const up = held; held = null; if (up) up(); };
+  const listen = EventTarget.prototype.addEventListener;
+  EventTarget.prototype.addEventListener = function (kind, ...rest) { if (kind === "keyup" && (!this || this === window || this === document || this === document.body)) ends = true; return listen.call(this ?? window, kind, ...rest); };
+  const holds = () => ends || window.onkeyup || document.onkeyup || document.body.onkeyup;
   // FOUND twice: a test gave click() the element itself and not its name, and the judge was asked three times
   const element = (which) => { if (which && which.nodeType === 1) return which; const found = (opened || window).document.querySelector(which); if (!found) fail(`nothing on the page matches ${which}`); return found; };
   // Touch and pointer events as a browser sends them: all to the element where the finger came down. False if the page wants no click afterwards
@@ -51,7 +65,7 @@
     send("end", "up");
     return click;
   };
-  const own = new Set(["test", "assert", "assertContains", "assertEqual", "assertNotEqual", "assertClose", "assertNot", "assertTrue", "assertFalse", "assertThrows", "wait", "pressKey", "click", "dragTo", "touch", "tap", "reopen", "document", "location", "localStorage"]);
+  const own = new Set(["test", "assert", "assertContains", "assertEqual", "assertNotEqual", "assertClose", "assertNot", "assertTrue", "assertFalse", "assertThrows", "wait", "pressKey", "holdKey", "click", "dragTo", "touch", "tap", "reopen", "document", "location", "localStorage"]);
   Object.assign(window, {
     test: (name, run) => tests.push({ name: String(name), run }),
     assert: (value, message) => { if (!value) fail(message || "expected something true, got " + show(value)); },
@@ -66,12 +80,12 @@
     assertThrows: (run, message) => { let threw = false; try { run(); } catch { threw = true; } if (!threw) fail(message || "expected an error, but there was none"); },
     wait: (ms) => new Promise((done) => setTimeout(done, ms)),
     pressKey: (key) => {
-      const { document, KeyboardEvent } = opened || window;
-      const options = { key, code: CODES[key] || (/^[a-z]$/i.test(key) ? "Key" + key.toUpperCase() : key), keyCode: NUMBERS[key] || key.toUpperCase().charCodeAt(0), bubbles: true, cancelable: true };
-      const target = document.activeElement && document.activeElement !== document.body ? document.activeElement : document.body;
-      target.dispatchEvent(new KeyboardEvent("keydown", options));
-      target.dispatchEvent(new KeyboardEvent("keyup", options));
+      release();                                      // the key before is let go first
+      const up = press(key);
+      if (!holds()) return up();
+      const timer = setTimeout(() => release(), 60); held = () => { clearTimeout(timer); up(); };
     },
+    holdKey: async (key, ms = 200) => { release(); const up = press(key); held = up; await new Promise((done) => setTimeout(done, ms)); if (held === up) release(); },
     click: (selector) => { const found = element(selector); found.click(); return found; },
     // What a browser does when somebody drags one thing onto another. FOUND: a test called the page's own function for it, and passed, while real dragging did nothing
     dragTo: (from, to) => {
@@ -153,7 +167,7 @@
         wrong = []; right = 0; opened = null; stopped = new Set();
         try {
           await Promise.race([Promise.resolve().then(run), new Promise((_, no) => { timer = setTimeout(() => no(new Error("took longer than 5 seconds")), 5000); })]);
-        } catch (error) { wrong.push(error); } finally { clearTimeout(timer); }
+        } catch (error) { wrong.push(error); } finally { clearTimeout(timer); try { release(); } catch (error) { wrong.push(error); } }
         const [first, ...more] = wrong.map((error) => { const at = line(error); const text = String(error && error.message || error); return text + invented(text) + (at ? ` (${at[1]} line ${at[2]})` : ""); });
         if (first === undefined) { this.results.push({ name, ok: true }); continue; }
         // MEASURED: "Required" was the message of the test before. Coder and judge looked for 15 minutes for the code that had written it.

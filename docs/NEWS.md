@@ -2,6 +2,13 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.12
+
+### Fixed
+
+- **Downloads work again where Windows holds an outdated certificate.** On such a computer, nothing from GitHub could be fetched: no update, no program for the models. The connection is checked as strictly as before.
+- **The Agent can test games in which you hold a key.** In a test, a key was let go in the same instant as it was pressed, so a game that moves while a key is down never noticed it, and right code was called wrong. One job lost 24 minutes to this.
+
 ## 1.53.11
 
 ### Fixed

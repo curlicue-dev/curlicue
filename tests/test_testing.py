@@ -682,6 +682,32 @@ test('nothing', () => { click('#nobody'); });
         self.space.write("index.html", '<!DOCTYPE html><html><body><p id="p"></p><button onclick="p.innerText = 9">Roll</button></body></html>')
         self.assertEqual(open_page(self.space, keys=("x",), wait=0.2, explore=True).did, "clicking “Roll”")
 
+    def test_a_key_stays_down_for_games_that_ask_which_keys_are_held(self):
+        """FOUND by a real job: keydown and keyup came in the same instant, no code could pass, and 24 minutes went into that."""
+        self.space.write("index.html", '<!DOCTYPE html><canvas id="c"></canvas><script src="game.js"></script>')
+        self.space.write("game.js", "const keys = {}, player = { x: 0, y: 0 };\ndocument.addEventListener('keydown', (e) => { keys[e.key] = true; }); window.addEventListener('keyup', (e) => { keys[e.key] = false; });\n"
+                                    "function step() { if (keys.w) player.y += 1; if (keys.d) player.x += 1; }\nfunction frame() { step(); requestAnimationFrame(frame); }\nframe();")
+        test = """// page: index.html
+test('walks', async () => { const y = player.y; pressKey('w'); await wait(150); assert(player.y > y); const now = player.y; await wait(100); assertEqual(player.y, now); });
+test('the next key lets go of the one before', () => { pressKey('w'); pressKey('d'); assertEqual([keys.w, keys.d], [false, true]); });
+test('let go after a test', () => { assertEqual(Object.values(keys).some(Boolean), false); });
+test('by hand', () => { const x = player.x; pressKey('d'); step(); assertEqual(player.x, x + 1); });
+test('held', async () => { const y = player.y; await holdKey('w', 200); assert(player.y > y + 3); assertEqual(keys.w, false); });
+test('opened again', async () => { await reopen(); const x = player.x; await holdKey('d', 200); assert(player.x > x); });
+"""
+        rows = run_page_tests(self.space, {"t.js": test}).tests
+        self.assertEqual([r["ok"] for r in rows], [True] * 6, rows)
+
+    def test_a_key_is_let_go_at_once_where_nobody_listens_for_it_or_only_a_field_does(self):
+        self.space.write("index.html", '<!DOCTYPE html><input id="search"><b id="out"></b><script src="page.js"></script>')
+        self.space.write("page.js", "let steps = 0; document.addEventListener('keydown', () => { steps += 1; });\n"
+                                    "document.getElementById('search').addEventListener('keyup', (e) => { document.getElementById('out').textContent = 'typed ' + e.key; });")
+        rows = run_page_tests(self.space, {"t.js": """// page: index.html
+test('field', () => { document.getElementById('search').focus(); pressKey('a'); assertEqual(document.getElementById('out').textContent, 'typed a'); });
+test('steps', () => { const before = steps; pressKey('ArrowUp'); pressKey('ArrowUp'); assertEqual(steps, before + 2); });
+"""}).tests
+        self.assertEqual([r["ok"] for r in rows], [True, True], rows)
+
     def test_bare_names_mean_the_page_that_was_opened_again(self):
         """A right program failed for 25 minutes: its tests filled in the new page, and then called a function of the old one."""
         self.space.write("index.html", '<!DOCTYPE html><input id="total"><b id="out"></b><button id="go" onclick="twice()">Go</button><script src="page.js"></script>')

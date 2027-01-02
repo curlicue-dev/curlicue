@@ -10,12 +10,13 @@ import json
 import socket
 import ssl
 import subprocess
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 ROOTS = Path(__file__).with_name("roots.pem")
-HELP = "The safe connection to {} could not be checked. Look whether the date and time of this computer are right. A virus scanner or a company network that looks into connections can cause this too."
+HELP = "The safe connection to {} could not be checked. Look whether the date and time of this computer are right, and whether Windows has its updates. A virus scanner or a company network that looks into connections can cause this too."
 
 
 class NotTrusted(urllib.error.URLError):
@@ -23,10 +24,19 @@ class NotTrusted(urllib.error.URLError):
         return self.reason
 
 
+def _valid(usual):
+    """The certificates of Windows without those that have run out. FOUND on a real computer: Windows still held an old one of the makers of github.com's certificate. Python
+    chose that one of the two and refused the site, with "certificate has expired", although the other is good for years."""
+    now = time.time()
+    return [raw for raw, about in zip(usual.get_ca_certs(True), usual.get_ca_certs()) if ssl.cert_time_to_seconds(about["notAfter"]) > now]
+
+
 def context():
     """Checks like Python before 3.13. Since then it also refuses roots with small faults of form, and those of many virus scanners have them."""
-    made = ssl.create_default_context()
+    made = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)                # it asks for a certificate and compares the name, like the usual one
     made.load_verify_locations(ROOTS)
+    if known := b"".join(_valid(ssl.create_default_context())):
+        made.load_verify_locations(cadata=known)
     made.verify_flags &= ~ssl.VERIFY_X509_STRICT
     return made
 
