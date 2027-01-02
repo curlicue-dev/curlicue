@@ -301,6 +301,13 @@ class OnAScreen(unittest.TestCase):
         before, after = js("[...document.querySelectorAll('[data-now]')].map((n) => +n.textContent)")
         self.assertTrue(2 < after / before < 3.6, (before, after))
         self.assertEqual(js("[...document.querySelectorAll('[data-speed]')].map((n) => n.textContent)"), ["8.3", "22.5"])
+        # the record: always with the kind of work and the computer beside it
+        self.assertIn("8.2 times as fast at editing files", js("document.querySelector('#record').innerText"))
+        js("document.querySelector('[data-race=edit]').click()")
+        self.assertEqual(js("[document.querySelector('#times').textContent, ...[...document.querySelectorAll('[data-speed]')].map((n) => n.textContent)]"), ["8.2 times", "74", "603"])
+        self.assertIn("on a PC with a graphics card", js("document.querySelector('#method').textContent"))
+        self.assertNotIn("laptop", js("document.querySelector('#method').textContent"))
+        self.assertEqual(js("document.querySelector('#record').offsetHeight"), 0, "it stands there already")
         # the cable
         js("document.querySelector('#pull').scrollIntoView()")
         js("document.querySelector('#pull').click()")
