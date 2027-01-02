@@ -1387,6 +1387,10 @@ class ThePage(Base):
                 tab.pump(0.05)
             self.assertTrue(tab.evaluate(f"Boolean({code})", 20), (code, text(), result.errors))
 
+        def reload():                                            # the old page stays for a moment, and what is waited for next stood there already
+            tab.evaluate("window.old = true, location.reload()", 20)
+            wait("!window.old && document.body")
+
         def press(name, where="document"):
             tab.evaluate(f"[...{where}.querySelectorAll('button')].find((b) => b.textContent.includes({json.dumps(name)}) || b.getAttribute('aria-label') === {json.dumps(name)}).click()", 20)
 
@@ -1408,7 +1412,7 @@ class ThePage(Base):
             wait("document.querySelectorAll('.talks button').length === 1")
             self.assertEqual(tab.evaluate("[location.hash, localStorage.getItem('key').length]", 20), ["", 43], "the key is out of sight")
             self.assertNotEqual(tab.evaluate("localStorage.getItem('key')", 20), link.split("#k=")[1])
-            tab.evaluate("location.reload()", 20)
+            reload()
             wait("document.querySelectorAll('.talks button').length === 1")
             # a PIN
             press("This phone")
@@ -1424,7 +1428,7 @@ class ThePage(Base):
             self.assertEqual(self.phone.view()["list"][0]["pin"], True)
             wait("[...document.querySelectorAll('.flip')].some((b) => b.textContent.startsWith('Fingerprint'))")
             shot("pin-set")
-            tab.evaluate("location.reload()", 20)
+            reload()
             says("Locked")
             self.assertNotIn("Dinner", text())
             shot("pin")
@@ -1439,14 +1443,14 @@ class ThePage(Base):
             press("Fingerprint or face")
             self.assertTrue(self.until(lambda: self.phone.saved["phones"][0].get("face"), 10), (text(), result.errors))
             wait("[...document.querySelectorAll('.flip')].some((b) => b.textContent.startsWith('Fingerprint') && b.getAttribute('aria-checked') === 'true')")
-            tab.evaluate("location.reload()", 20)
+            reload()
             wait("[...document.querySelectorAll('.middle button')].some((b) => b.textContent.startsWith('Use') && !b.hidden)")
             shot("pin-face")
             press("Use Fingerprint or face")
             wait("document.querySelectorAll('.talks button').length === 1")
             # somebody else's finger
             tab.call("WebAuthn.setUserVerified", authenticatorId=maker, isUserVerified=False)
-            tab.evaluate("location.reload()", 20)
+            reload()
             wait("[...document.querySelectorAll('.middle button')].some((b) => b.textContent.startsWith('Use') && !b.hidden)")
             press("Use Fingerprint or face")
             says("Type your PIN")
@@ -1460,7 +1464,7 @@ class ThePage(Base):
             put("Your PIN now", "2580")
             press("Switch it off")
             self.assertTrue(self.until(lambda: not {"pin", "face"} & set(self.phone.saved["phones"][0])))
-            tab.evaluate("location.reload()", 20)
+            reload()
             wait("document.querySelectorAll('.talks button').length === 1")
             self.phone.remove(self.phone.view()["list"][0]["sign"])
             says("This phone was removed")
@@ -1482,8 +1486,8 @@ class ThePage(Base):
             key = self.phone.saved["phones"][0]["key"]
             self.assertEqual((tab.evaluate("location.hash", 20), self.phone.view()["list"][0]["name"]), (f"#k={key}", "iPhone"))
             self.assertNotIn(key, link)
-            tab.evaluate("localStorage.clear(), location.reload()", 20)      # the home screen has a memory of its own, and only the address
-            self.assertTrue(self.until(lambda: tab.pump(0.05) or tab.evaluate("document.querySelectorAll('.talks button').length === 1", 20), 12))
+            tab.evaluate("window.old = true, localStorage.clear(), location.reload()", 20)      # the home screen has a memory of its own, and only the address
+            self.assertTrue(self.until(lambda: tab.pump(0.05) or tab.evaluate("!window.old && document.querySelectorAll('.talks button').length === 1", 20), 12))
         finally:
             browser.close()
 
