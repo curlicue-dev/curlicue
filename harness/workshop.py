@@ -24,6 +24,7 @@ from harness.room import Room
 from harness.sandbox import NO_WINDOW
 from harness.shop import HELPER, Shop, verdict
 
+TRIALS = "_model-test"                                      # the folder in which the code of a tested model is tried out
 RESULTS = config.DATA_DIR / "model-tests.json"
 BETTER = 0.97                        # a change must save at least 3% of the time, or it is only chance
 PLAINLY = speeds.PLAINLY
@@ -761,7 +762,7 @@ class Workshop(Room):
         todo = [t for t in asked[:many] if t["id"] not in done]
         self.now["doing"] = "Loading the model"
         self.models.catalogue = {model.key: model}
-        place = Path(config.PROJECTS_DIR / "_model-test")
+        place = Path(config.PROJECTS_DIR / TRIALS)
         place.mkdir(parents=True, exist_ok=True)
 
         def save():
@@ -806,7 +807,7 @@ class Workshop(Room):
             self.now["rows"] = list(part["rows"])
         done = {(r["language"], r["task"]) for r in self.now["rows"]}
         project = "model-test"
-        folder = Path(config.PROJECTS_DIR / "_model-test")
+        folder = Path(config.PROJECTS_DIR / TRIALS)
         folder.mkdir(parents=True, exist_ok=True)
         try:
             sandbox.share(folder, sandbox.sid_text(project), "edit")

@@ -17,7 +17,8 @@ import config
 import main
 from harness import claw_test, computer as computer_module, monitor, news
 from harness.files import CommandError
-from harness.pages import PageResult, _Browser, _Tab
+from harness.pages import PageResult, _Tab
+from tests.quick import Quick as _Browser
 
 OLD_TOYS = 87                                              # how many came before toys noted their version
 NAME = "Some-Very-Long-Model-Name-27B-Instruct-Extra-UD-Q4_K_XL-v2-final"
@@ -31,7 +32,20 @@ STARTER = """(async () => { const { starter } = await import('/js/alter.js'); co
 
 
 @unittest.skipUnless(config.EDGE.exists(), "needs Edge")
-class Waiting(unittest.TestCase):
+class Pen:
+    QUICK = """const quick = new Proxy({}, { get: (o, n) => n in o ? o[n] : n === 'getTransform' ? () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }) : n === 'measureText' ? () => ({ width: 9 }) : /^create/.test(String(n)) ? () => ({ addColorStop() {} }) : () => {}, set: (o, n, v) => { o[n] = v; return true; } });
+            const go = (t, n, mouse = null) => { for (let k = 0; k < n; k++) t.frame(quick, 1 / 60, { time: k * 16, shape: 0, mouse }); }, until = (t, what, most = 60 * 240) => { let k = 0; while (!what() && k < most) { go(t, 1); k++; } return k / 60; };
+            """
+
+    def toy(self, code):
+        """Runs code in the page of the app, with TOYS, a pen that draws nowhere anybody sees, and rest(milliseconds).
+        Every tenth picture is really painted. The others only go through the motions: shapes that cannot be are still refused."""
+        said = json.loads(self.js("(async () => { let turn = 0; const { TOYS } = await import('/js/toys.js'), made = () => document.createElement('canvas').getContext('2d'), pen = made(), dry = made(), rest = (ms) => new Promise((done) => setTimeout(done, ms)), still = ['fill', 'stroke', 'fillRect', 'strokeRect', 'clearRect', 'fillText', 'strokeText', 'drawImage'].forEach((name) => { dry[name] = () => {}; }), frame = (toy, mouse = null) => toy.frame(turn++ %% 10 ? dry : pen, 0.0167, { time: performance.now(), shape: 1, mouse }); %s })().then(JSON.stringify, (e) => JSON.stringify({ broke: `${e.message} ${e.stack}` }))" % code, 60))
+        self.assertFalse(isinstance(said, dict) and "broke" in said, said)
+        return said
+
+
+class Waiting(Pen, unittest.TestCase):
     def setUp(self):
         box = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(box.cleanup)
@@ -50,6 +64,7 @@ class Waiting(unittest.TestCase):
         browser = _Browser(site.origin, (1300, 1000))
         self.addCleanup(browser.close)
         self.tab = _Tab(browser, result, site)
+        self.launched = site.origin
         self.tab.open(self.centre.launch_address())
         self.users, self.reading = users, reading
         self.tab.pump(1)
@@ -772,12 +787,6 @@ class Waiting(unittest.TestCase):
             self.assertEqual((room.chats(), self.js("document.querySelectorAll('.slot-list .talk').length")), ([], 0))
 
     # ------------------------------------------------------------ the toys that need more than a picture
-    def toy(self, code):
-        """Runs code in the page of the app, with TOYS, a pen that draws nowhere anybody sees, and rest(milliseconds)."""
-        said = json.loads(self.js("(async () => { const { TOYS } = await import('/js/toys.js'), pen = document.createElement('canvas').getContext('2d'), rest = (ms) => new Promise((done) => setTimeout(done, ms)), frame = (toy, mouse = null) => toy.frame(pen, 0.0167, { time: performance.now(), shape: 1, mouse }); %s })().then(JSON.stringify, (e) => JSON.stringify({ broke: `${e.message} ${e.stack}` }))" % code, 60))
-        self.assertFalse(isinstance(said, dict) and "broke" in said, said)
-        return said
-
     def test_one_restart_brings_the_newest_version(self):
         c, order = self.centre, []
         c.updater.check, c.open_again = lambda: order.append("look"), lambda: order.append("again")
@@ -915,6 +924,137 @@ class Waiting(unittest.TestCase):
             self.assertIn("Read answers aloud", self.js("document.querySelector('.sheet').textContent"))
             self.js("[...document.querySelectorAll('.sheet button')].at(-1).click()")
 
+
+    def test_new_toys_wear_a_tag_until_the_next_series(self):
+        said = self.toy("""const { state } = await import('/js/state.js'), { isNew, groups, inGroup } = await import('/js/toy_shelf.js'), real = state.version, look = (v) => { state.version = v; const had = [Object.keys(TOYS).filter(isNew).sort(), groups().includes('New'), inGroup('New').length]; state.version = real; return had; };
+            return { real, first: look('1.16.0'), later: look('1.16.7'), next: look('99.0.0'), ten: look('1.1.0'), since: Object.values(TOYS).map((t) => t.since).filter(Boolean), without: Object.keys(TOYS).filter((n) => !TOYS[n].since).length };""")
+        self.assertEqual(said["real"], config.VERSION)
+        self.assertEqual(said["first"], [["fractal", "hands", "match"], True, 3])
+        self.assertEqual(said["later"], said["first"])
+        self.assertEqual((said["next"][0], said["ten"]), ([], [[], False, 0]))
+        self.assertTrue(all(re.fullmatch(r"\d+\.\d+", s) for s in said["since"]))
+        self.assertEqual(said["without"], OLD_TOYS, "a new toy needs since: the series that it came with")
+
+    def test_the_right_button_speeds_up(self):
+        """Ten toys run faster while the right button is held, or a finger. The left button only clicks."""
+        said = self.js("""(async () => { const { rushing } = await import('/js/toybox.js'), { TOYS } = await import('/js/toys.js');
+            return [rushing(null), rushing({ down: true }), rushing({ right: true }), rushing({ down: true, touch: true }),
+                ['pipes', 'flap', 'cars', 'guess', 'corner', 'spiro', 'opening', 'airport', 'pendulums', 'train'].filter((n) => !/hold the right button/i.test(TOYS[n].hint))]; })()""")
+        self.assertEqual(said, [False, False, True, True, []])
+
+    def test_the_buttons_of_the_mouse(self):
+        said = self.js("""(async () => { const { listen } = await import('/js/toybox.js'), c = document.createElement('canvas'), log = []; document.body.append(c); c.setPointerCapture = () => {}; let mouse = null;
+            listen(c, () => ({ x: 1, y: 2 }), (m) => { mouse = m; }, () => ({ poke: () => log.push('poke'), second: () => log.push('second') })); const say = (kind, button, buttons) => { const e = kind.startsWith('pointer') ? new PointerEvent(kind, { button, buttons, pointerId: 1, pointerType: 'mouse' }) : new MouseEvent(kind, { button, buttons }); c.dispatchEvent(e); log.push(mouse && `${mouse.down ? 'L' : '-'}${mouse.right ? 'R' : '-'}`); };
+            say('pointerdown', 0, 1); say('mousedown', 0, 1); say('mousedown', 2, 3); say('mouseup', 2, 1); say('mouseup', 0, 0); say('mousedown', 2, 2); c.remove(); return log; })()""")
+        self.assertEqual(said, [None, "poke", "L-", "second", "LR", "L-", "--", "second", "-R"])
+
+    def test_performance_mode(self):
+        self.js("[...document.querySelectorAll('.link')].find((l) => l.textContent === 'Toys').click()")
+        self.tab.pump(1.5)
+        button = "[...document.querySelectorAll('.toy-bar button')].find((b) => b.textContent.startsWith('Performance'))"
+        on = self.js(f"{button}.getAttribute('aria-pressed')")
+        self.assertRegex(self.js(f"{button}.textContent"), r"\d+ fps")
+        self.js(f"{button}.click()")
+        self.assertNotEqual(self.js(f"{button}.getAttribute('aria-pressed')"), on)
+        waits = self.toy("const { power } = await import('/js/toybox.js'), all = () => [power.wait({ slow: true }, false), power.wait({}, false), power.wait({}, true)]; power.free = false; localStorage.setItem('toys-power', '1'); const fast = all(); localStorage.setItem('toys-power', '0'); const saving = all(); localStorage.removeItem('toys-power'); return [fast, saving];")
+        self.assertEqual(waits, [[3, 3, 14], [30, 14, 30]])
+        self.tab.pump(0.6)
+        self.assertTrue(self.toy("const { power } = await import('/js/toybox.js'); return power.free && power.best;"))      # nothing else runs: full quality, also with the button off
+
+    def test_a_game_goes_on_when_the_window_changes_its_size(self):
+        """A toy that nobody touched fills the new size. One that somebody plays with is only drawn bigger or smaller, and the mouse still hits."""
+        self.js("""import('/js/toys.js').then(({ TOYS }) => { const real = TOYS.dice.make; window.made = []; TOYS.dice.make = (w, tall) => { made.push([w, tall]); const t = real(w, tall), poke = t.poke; t.poke = (x, y) => { window.hit = [x, y]; poke.call(t, x, y); }; return t; }; })""")
+        self.js("[...document.querySelectorAll('.link')].find((l) => l.textContent === 'Toys').click()")
+        self.tab.pump(0.5)
+        self.js("(() => { const s = document.querySelector('.toy-search'); s.value = 'dice'; s.dispatchEvent(new Event('input')); document.querySelector('.slot-row').click(); })()")
+        size = lambda w, tall: (self.js(f"(() => {{ const c = document.querySelector('.toy-canvas'); c.style.flex = 'none'; c.style.border = '0'; c.style.width = '{w}px'; c.style.height = '{tall}px'; }})()"), self.tab.pump(0.4))
+        press = lambda x, y: self.js(f"(() => {{ const c = document.querySelector('.toy-canvas'), b = c.getBoundingClientRect(); c.dispatchEvent(new MouseEvent('mousedown', {{ button: 0, buttons: 1, clientX: b.left + b.width * {x}, clientY: b.top + b.height * {y} }})); c.dispatchEvent(new MouseEvent('mouseup', {{ button: 0, clientX: 0, clientY: 0 }})); }})()")
+        self.tab.pump(0.4)
+        size(800, 400)
+        size(600, 300)
+        self.assertEqual(self.js("made.slice(-2)"), [[800, 400], [600, 300]])
+        many = self.js("made.length")
+        press(0.75, 0.5)
+        self.assertEqual([round(v) for v in self.js("window.hit")], [150, 0])
+        size(900, 450)
+        press(0.75, 0.5)
+        self.assertEqual((self.js("made.length"), [round(v) for v in self.js("window.hit")]), (many, [150, 0]))
+        if os.environ.get("SHOT"):
+            self.tab.screenshot(Path(os.environ["SHOT"]))
+        size(900, 300)                                           # another shape: all of it stays in sight, in the middle
+        press(0.5, 1)
+        self.assertEqual((self.js("made.length"), [round(v) for v in self.js("window.hit")]), (many, [0, 150]))
+        self.js("[...document.querySelectorAll('.toy-bar button')].find((b) => b.getAttribute('aria-label') === 'Start this toy again').click()")
+        self.tab.pump(0.4)
+        self.assertEqual(self.js("made.at(-1)"), [900, 300])
+
+    # ------------------------------------------------------------ what runs, in every section
+    def test_running_work_is_shown_beside_the_toys_and_told_when_ready(self):
+        c = self.centre
+        rows = "JSON.stringify([...document.querySelectorAll('.running-row')].map((r) => [r.querySelector('.clip').textContent, r.querySelector('.live-dot').classList.contains('live')]))"
+        self.assertTrue(self.js("document.querySelector('.running').hidden"))
+        self.js("[...document.querySelectorAll('.link')].find((l) => l.textContent === 'Toys').click()")
+        c.easel.working, c.easel.status, c.easel.how = True, "Drawing, step 4 of 8", "stopped"
+        c.easel.now, c.easel.meter = {"prompt": "A lighthouse in a storm", "count": 4, "number": 2}, {"phase": "drawing", "step": 4, "steps": 8}
+        c.talk.queue = [{"key": "k1", "id": "a", "text": "What is the tallest tree?", "images": [], "files": []}]
+        c.talk._show(changed=True)
+        self.tab.pump(1.6)
+        self.assertEqual(json.loads(self.js(rows)), [["A lighthouse in a storm", True], ["What is the tallest tree?", False]])
+        self.assertEqual(self.js("document.querySelector('.running .slot-title').textContent"), "Running · 1 waiting")
+        self.assertFalse(self.toy("const { power } = await import('/js/toybox.js'); return power.free;"))
+        self.assertGreater(self.js("[...document.querySelectorAll('.toy-row > *')].filter((b) => b.getBoundingClientRect().bottom <= document.querySelector('.toy-row').getBoundingClientRect().bottom + 1).length"), 2, "there is room for the toys beside it")
+        self.assertEqual(self.js("document.querySelector('.running-row .bar').style.getPropertyValue('--part')"), "0.375")      # one and a half of four
+        if os.environ.get("SHOT"):
+            self.tab.screenshot(Path(os.environ["SHOT"]))
+        c.easel.working, c.easel.how, c.talk.queue = False, "ready", []
+        c.easel._show(changed=True)
+        self.tab.pump(1.6)
+        self.assertIn("A lighthouse in a storm: ready", self.js("document.querySelector('#toasts').textContent"))
+        self.js("[...document.querySelectorAll('#toasts button')].at(-1).click()")
+        self.tab.pump(0.6)
+        self.assertEqual(self.js("document.querySelector('.link[aria-current=page]').textContent"), "Image")
+        self.assertTrue(self.js("document.querySelector('.running').hidden"))
+
+    def test_only_work_that_came_to_an_end_is_told(self):
+        c, look = self.centre, self.centre.running.view
+        for how, told in (("stopped", []), ("failed", ["failed"]), ("ready", ["failed", "ready"])):
+            c.workshop.working, c.workshop.now = True, {"name": "Some model"}
+            self.assertEqual([r["title"] for r in look()["rows"]], ["Testing Some model"])
+            c.workshop.working, c.workshop.how = False, how
+            self.assertEqual([o["how"] for o in look()["over"]], told)
+        c.private.working, c.private.entries = True, [{"who": "you", "text": "a secret"}]
+        self.assertNotIn("secret", json.dumps(look()))
+        c.private.working = False
+
+    # ------------------------------------------------------------ a picture to change
+    def test_another_picture_of_the_same_shape_takes_its_place(self):
+        found = json.loads(self.js(STARTER + """(async () => { const one = plate('#c00'), two = plate('#00c'), look = () => [...node.querySelector('canvas').getContext('2d').getImageData(20, 20, 1, 1).data];
+            await s.use(one); const first = look(); await s.use(two); return JSON.stringify([first, look()]); })(); })()"""))
+        self.assertEqual(found, [[204, 0, 0, 255], [0, 0, 204, 255]])
+
+    def test_what_the_model_sees_of_it(self):
+        found = json.loads(self.js(STARTER + """(async () => { await s.use(plate('#0a0')); const board = node.querySelector('.mask'), r = board.getBoundingClientRect(), at = (kind, x, y) => board.dispatchEvent(new PointerEvent(kind, { clientX: r.x + r.width * x, clientY: r.y + r.height * y, pointerId: 1, bubbles: true }));
+            board.setPointerCapture = () => {}; const nothing = Object.keys(s.seen([512, 512])); at('pointerdown', .5, .5); at('pointermove', .55, .5); at('pointerup', .55, .5);
+            const seen = s.seen([512, 512]), image = new Image(); image.src = seen.marked; await image.decode(); const c = document.createElement('canvas'); c.width = c.height = 512; const pen = c.getContext('2d'); pen.drawImage(image, 0, 0);
+            const row = [...Array(512).keys()].map((x) => [...pen.getImageData(x, 256, 1, 1).data].slice(0, 3)); return JSON.stringify([nothing, row[256], row[10], row.some(([r, g]) => r > 200 && g < 60)]); })(); })()"""))
+        self.assertEqual(found[:2], [["photo"], [0, 170, 0]])    # what may change keeps its colour
+        self.assertTrue(80 < found[2][0] < 160 and found[2][1] > found[2][0] + 50, found[2])      # the rest is paler, and still green
+        self.assertTrue(found[3])                                # with a red line between
+
+
+class Toys(Pen, unittest.TestCase):
+    """The rules of the toys. MEASURED: each of these tests opened the whole app and painted thousands of pictures that nobody looked at, and that was a quarter of the work of all tests."""
+    @classmethod
+    def setUpClass(cls):
+        cls.home = Waiting("js")
+        cls.home.setUp()
+        cls.addClassCleanup(cls.home.doCleanups)
+
+    def setUp(self):
+        self.js = self.home.js
+        self.js("localStorage.clear(); 1")
+        self.home.tab.open(self.home.launched + "/js/toys.js")   # a page with nothing on it, and every file is read anew
+
     def test_the_number_of_toys_is_told_roughly(self):
         """It changes all the time, so the texts say "over 100", and that has to be true."""
         many = self.toy("return Object.keys(TOYS).length;")
@@ -980,10 +1120,6 @@ class Waiting(unittest.TestCase):
         self.assertTrue(said["own"]["mine"])
         self.assertGreater(said["own"]["score"], 0)
         self.assertEqual(said["begun"], -2.2)                    # the first click begins a new game
-
-    QUICK = """const quick = new Proxy({}, { get: (o, n) => n in o ? o[n] : n === 'getTransform' ? () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }) : n === 'measureText' ? () => ({ width: 9 }) : /^create/.test(String(n)) ? () => ({ addColorStop() {} }) : () => {}, set: (o, n, v) => { o[n] = v; return true; } });
-            const go = (t, n, mouse = null) => { for (let k = 0; k < n; k++) t.frame(quick, 1 / 60, { time: k * 16, shape: 0, mouse }); }, until = (t, what, most = 60 * 240) => { let k = 0; while (!what() && k < most) { go(t, 1); k++; } return k / 60; };
-            """
 
     def test_a_game_stays_yours_until_you_lose(self):
         """The mouse may go away for a while: the computer takes over only after the game is lost."""
@@ -1259,16 +1395,6 @@ class Waiting(unittest.TestCase):
             return { mine: a.mine, kept, won: [won.done, won.woke, won.fair, won.open === won.cols * won.rows - won.count], best, lost: [lost.woke === u.hogs[0], lost.done], alone: [alone.now().mine, alone.now().open > 5], phone: [phone.now().cols < phone.now().rows, phone.now().open > 1], tiny: tiny.now().open > 0 };""")
         self.assertEqual(said, {"mine": True, "kept": [-1, 1], "won": [True, -1, True, True], "best": "1", "lost": [True, False], "alone": [False, True], "phone": [True, True], "tiny": True})
 
-    def test_new_toys_wear_a_tag_until_the_next_series(self):
-        said = self.toy("""const { state } = await import('/js/state.js'), { isNew, groups, inGroup } = await import('/js/toy_shelf.js'), real = state.version, look = (v) => { state.version = v; const had = [Object.keys(TOYS).filter(isNew).sort(), groups().includes('New'), inGroup('New').length]; state.version = real; return had; };
-            return { real, first: look('1.16.0'), later: look('1.16.7'), next: look('99.0.0'), ten: look('1.1.0'), since: Object.values(TOYS).map((t) => t.since).filter(Boolean), without: Object.keys(TOYS).filter((n) => !TOYS[n].since).length };""")
-        self.assertEqual(said["real"], config.VERSION)
-        self.assertEqual(said["first"], [["fractal", "hands", "match"], True, 3])
-        self.assertEqual(said["later"], said["first"])
-        self.assertEqual((said["next"][0], said["ten"]), ([], [[], False, 0]))
-        self.assertTrue(all(re.fullmatch(r"\d+\.\d+", s) for s in said["since"]))
-        self.assertEqual(said["without"], OLD_TOYS, "a new toy needs since: the series that it came with")
-
     def test_kept_dice_stand_on_the_shelf_from_low_to_high(self):
         said = self.toy("""const t = TOYS.dice.make(900, 600), settle = () => { for (let k = 0; k < 1500 && (t.now().state === 'roll' || !k); k++) frame(t); }, run = (n) => { for (let k = 0; k < n; k++) frame(t); };
             t.poke(0, 0); for (let n = 0; n < 3; n++) t.poke(-900 / 2 + 42 + 600 * 0.13 * 0.3 * 5, 300 - 39); settle(); const many = t.now().dice.length, seen = [];
@@ -1324,13 +1450,6 @@ class Waiting(unittest.TestCase):
             while (t.now().past) press('undo'); out.start = all() === first; press('hint'); out.hint = Boolean(t.now().hint) || t.now().note.startsWith('No easy'); return out;""")
         self.assertEqual(said, {"nowhere": True, "pulled": 0, "undone": True, "start": True, "hint": True})
 
-    def test_the_right_button_speeds_up(self):
-        """Ten toys run faster while the right button is held, or a finger. The left button only clicks."""
-        said = self.js("""(async () => { const { rushing } = await import('/js/toybox.js'), { TOYS } = await import('/js/toys.js');
-            return [rushing(null), rushing({ down: true }), rushing({ right: true }), rushing({ down: true, touch: true }),
-                ['pipes', 'flap', 'cars', 'guess', 'corner', 'spiro', 'opening', 'airport', 'pendulums', 'train'].filter((n) => !/hold the right button/i.test(TOYS[n].hint))]; })()""")
-        self.assertEqual(said, [False, False, True, True, []])
-
     def test_the_clicker(self):
         said = self.toy("""const C = await import('/js/clicker_toy.js'), { state } = await import('/js/state.js'), real = Date.now, out = {}; let now = real(); Date.now = () => now; localStorage.removeItem('toy-clicker-save'); localStorage.removeItem('toy-clicker');
             const live = (t, s) => { for (let k = 0; k < s * 60; k++) { now += 16.7; frame(t); } }, at = (t, id) => t.now().rows.find((r) => r[0] === id).slice(1, 3);
@@ -1345,105 +1464,6 @@ class Waiting(unittest.TestCase):
         when = said.pop("when")
         self.assertEqual(said, {"alone": [False, True, None], "first": [True, 1], "bought": [1, 0, 0.2], "poor": 1, "earned": 2, "kept": 1, "hour": 720, "cap": 5760, "back": True, "double": 2.22, "asked": 0, "forest": [3, 0, True], "better": 1.3, "private": True, "broken": False, "words": ["999", "1,234", "1.50 million", "2.00 billion"]})
         self.assertTrue(list(when) == sorted(when, key=when.get) and when["oak"] <= 12 and 20 <= when["moon"] <= 240, when)
-
-    def test_the_buttons_of_the_mouse(self):
-        said = self.js("""(async () => { const { listen } = await import('/js/toybox.js'), c = document.createElement('canvas'), log = []; document.body.append(c); c.setPointerCapture = () => {}; let mouse = null;
-            listen(c, () => ({ x: 1, y: 2 }), (m) => { mouse = m; }, () => ({ poke: () => log.push('poke'), second: () => log.push('second') })); const say = (kind, button, buttons) => { const e = kind.startsWith('pointer') ? new PointerEvent(kind, { button, buttons, pointerId: 1, pointerType: 'mouse' }) : new MouseEvent(kind, { button, buttons }); c.dispatchEvent(e); log.push(mouse && `${mouse.down ? 'L' : '-'}${mouse.right ? 'R' : '-'}`); };
-            say('pointerdown', 0, 1); say('mousedown', 0, 1); say('mousedown', 2, 3); say('mouseup', 2, 1); say('mouseup', 0, 0); say('mousedown', 2, 2); c.remove(); return log; })()""")
-        self.assertEqual(said, [None, "poke", "L-", "second", "LR", "L-", "--", "second", "-R"])
-
-    def test_performance_mode(self):
-        self.js("[...document.querySelectorAll('.link')].find((l) => l.textContent === 'Toys').click()")
-        self.tab.pump(1.5)
-        button = "[...document.querySelectorAll('.toy-bar button')].find((b) => b.textContent.startsWith('Performance'))"
-        on = self.js(f"{button}.getAttribute('aria-pressed')")
-        self.assertRegex(self.js(f"{button}.textContent"), r"\d+ fps")
-        self.js(f"{button}.click()")
-        self.assertNotEqual(self.js(f"{button}.getAttribute('aria-pressed')"), on)
-        waits = self.toy("const { power } = await import('/js/toybox.js'), all = () => [power.wait({ slow: true }, false), power.wait({}, false), power.wait({}, true)]; power.free = false; localStorage.setItem('toys-power', '1'); const fast = all(); localStorage.setItem('toys-power', '0'); const saving = all(); localStorage.removeItem('toys-power'); return [fast, saving];")
-        self.assertEqual(waits, [[3, 3, 14], [30, 14, 30]])
-        self.tab.pump(0.6)
-        self.assertTrue(self.toy("const { power } = await import('/js/toybox.js'); return power.free && power.best;"))      # nothing else runs: full quality, also with the button off
-
-    def test_a_game_goes_on_when_the_window_changes_its_size(self):
-        """A toy that nobody touched fills the new size. One that somebody plays with is only drawn bigger or smaller, and the mouse still hits."""
-        self.js("""import('/js/toys.js').then(({ TOYS }) => { const real = TOYS.dice.make; window.made = []; TOYS.dice.make = (w, tall) => { made.push([w, tall]); const t = real(w, tall), poke = t.poke; t.poke = (x, y) => { window.hit = [x, y]; poke.call(t, x, y); }; return t; }; })""")
-        self.js("[...document.querySelectorAll('.link')].find((l) => l.textContent === 'Toys').click()")
-        self.tab.pump(0.5)
-        self.js("(() => { const s = document.querySelector('.toy-search'); s.value = 'dice'; s.dispatchEvent(new Event('input')); document.querySelector('.slot-row').click(); })()")
-        size = lambda w, tall: (self.js(f"(() => {{ const c = document.querySelector('.toy-canvas'); c.style.flex = 'none'; c.style.border = '0'; c.style.width = '{w}px'; c.style.height = '{tall}px'; }})()"), self.tab.pump(0.4))
-        press = lambda x, y: self.js(f"(() => {{ const c = document.querySelector('.toy-canvas'), b = c.getBoundingClientRect(); c.dispatchEvent(new MouseEvent('mousedown', {{ button: 0, buttons: 1, clientX: b.left + b.width * {x}, clientY: b.top + b.height * {y} }})); c.dispatchEvent(new MouseEvent('mouseup', {{ button: 0, clientX: 0, clientY: 0 }})); }})()")
-        self.tab.pump(0.4)
-        size(800, 400)
-        size(600, 300)
-        self.assertEqual(self.js("made.slice(-2)"), [[800, 400], [600, 300]])
-        many = self.js("made.length")
-        press(0.75, 0.5)
-        self.assertEqual([round(v) for v in self.js("window.hit")], [150, 0])
-        size(900, 450)
-        press(0.75, 0.5)
-        self.assertEqual((self.js("made.length"), [round(v) for v in self.js("window.hit")]), (many, [150, 0]))
-        if os.environ.get("SHOT"):
-            self.tab.screenshot(Path(os.environ["SHOT"]))
-        size(900, 300)                                           # another shape: all of it stays in sight, in the middle
-        press(0.5, 1)
-        self.assertEqual((self.js("made.length"), [round(v) for v in self.js("window.hit")]), (many, [0, 150]))
-        self.js("[...document.querySelectorAll('.toy-bar button')].find((b) => b.getAttribute('aria-label') === 'Start this toy again').click()")
-        self.tab.pump(0.4)
-        self.assertEqual(self.js("made.at(-1)"), [900, 300])
-
-    # ------------------------------------------------------------ what runs, in every section
-    def test_running_work_is_shown_beside_the_toys_and_told_when_ready(self):
-        c = self.centre
-        rows = "JSON.stringify([...document.querySelectorAll('.running-row')].map((r) => [r.querySelector('.clip').textContent, r.querySelector('.live-dot').classList.contains('live')]))"
-        self.assertTrue(self.js("document.querySelector('.running').hidden"))
-        self.js("[...document.querySelectorAll('.link')].find((l) => l.textContent === 'Toys').click()")
-        c.easel.working, c.easel.status, c.easel.how = True, "Drawing, step 4 of 8", "stopped"
-        c.easel.now, c.easel.meter = {"prompt": "A lighthouse in a storm", "count": 4, "number": 2}, {"phase": "drawing", "step": 4, "steps": 8}
-        c.talk.queue = [{"key": "k1", "id": "a", "text": "What is the tallest tree?", "images": [], "files": []}]
-        c.talk._show(changed=True)
-        self.tab.pump(1.6)
-        self.assertEqual(json.loads(self.js(rows)), [["A lighthouse in a storm", True], ["What is the tallest tree?", False]])
-        self.assertEqual(self.js("document.querySelector('.running .slot-title').textContent"), "Running · 1 waiting")
-        self.assertFalse(self.toy("const { power } = await import('/js/toybox.js'); return power.free;"))
-        self.assertGreater(self.js("[...document.querySelectorAll('.toy-row > *')].filter((b) => b.getBoundingClientRect().bottom <= document.querySelector('.toy-row').getBoundingClientRect().bottom + 1).length"), 2, "there is room for the toys beside it")
-        self.assertEqual(self.js("document.querySelector('.running-row .bar').style.getPropertyValue('--part')"), "0.375")      # one and a half of four
-        if os.environ.get("SHOT"):
-            self.tab.screenshot(Path(os.environ["SHOT"]))
-        c.easel.working, c.easel.how, c.talk.queue = False, "ready", []
-        c.easel._show(changed=True)
-        self.tab.pump(1.6)
-        self.assertIn("A lighthouse in a storm: ready", self.js("document.querySelector('#toasts').textContent"))
-        self.js("[...document.querySelectorAll('#toasts button')].at(-1).click()")
-        self.tab.pump(0.6)
-        self.assertEqual(self.js("document.querySelector('.link[aria-current=page]').textContent"), "Image")
-        self.assertTrue(self.js("document.querySelector('.running').hidden"))
-
-    def test_only_work_that_came_to_an_end_is_told(self):
-        c, look = self.centre, self.centre.running.view
-        for how, told in (("stopped", []), ("failed", ["failed"]), ("ready", ["failed", "ready"])):
-            c.workshop.working, c.workshop.now = True, {"name": "Some model"}
-            self.assertEqual([r["title"] for r in look()["rows"]], ["Testing Some model"])
-            c.workshop.working, c.workshop.how = False, how
-            self.assertEqual([o["how"] for o in look()["over"]], told)
-        c.private.working, c.private.entries = True, [{"who": "you", "text": "a secret"}]
-        self.assertNotIn("secret", json.dumps(look()))
-        c.private.working = False
-
-    # ------------------------------------------------------------ a picture to change
-    def test_another_picture_of_the_same_shape_takes_its_place(self):
-        found = json.loads(self.js(STARTER + """(async () => { const one = plate('#c00'), two = plate('#00c'), look = () => [...node.querySelector('canvas').getContext('2d').getImageData(20, 20, 1, 1).data];
-            await s.use(one); const first = look(); await s.use(two); return JSON.stringify([first, look()]); })(); })()"""))
-        self.assertEqual(found, [[204, 0, 0, 255], [0, 0, 204, 255]])
-
-    def test_what_the_model_sees_of_it(self):
-        found = json.loads(self.js(STARTER + """(async () => { await s.use(plate('#0a0')); const board = node.querySelector('.mask'), r = board.getBoundingClientRect(), at = (kind, x, y) => board.dispatchEvent(new PointerEvent(kind, { clientX: r.x + r.width * x, clientY: r.y + r.height * y, pointerId: 1, bubbles: true }));
-            board.setPointerCapture = () => {}; const nothing = Object.keys(s.seen([512, 512])); at('pointerdown', .5, .5); at('pointermove', .55, .5); at('pointerup', .55, .5);
-            const seen = s.seen([512, 512]), image = new Image(); image.src = seen.marked; await image.decode(); const c = document.createElement('canvas'); c.width = c.height = 512; const pen = c.getContext('2d'); pen.drawImage(image, 0, 0);
-            const row = [...Array(512).keys()].map((x) => [...pen.getImageData(x, 256, 1, 1).data].slice(0, 3)); return JSON.stringify([nothing, row[256], row[10], row.some(([r, g]) => r > 200 && g < 60)]); })(); })()"""))
-        self.assertEqual(found[:2], [["photo"], [0, 170, 0]])    # what may change keeps its colour
-        self.assertTrue(80 < found[2][0] < 160 and found[2][1] > found[2][0] + 50, found[2])      # the rest is paler, and still green
-        self.assertTrue(found[3])                                # with a red line between
 
     def test_golf_can_be_played_with_the_mouse_in_par(self):
         said = self.toy("""const F = await import("/js/field_toys.js"); const out = { fair: [], lowest: [] };

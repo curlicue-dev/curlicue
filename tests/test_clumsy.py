@@ -187,7 +187,17 @@ class WindowsPromisesNoMore(unittest.TestCase):
     def test_windows_says_how_much(self):
         from harness import monitor
         now = monitor.reading()
-        self.assertLess(abs(monitor.promise_mb() - (now["commit_total"] - now["commit_used"])), 2000)
+        with mock.patch.object(monitor, "_may_grow", return_value=0):
+            self.assertLess(abs(monitor.promise_mb() - (now["commit_total"] - now["commit_used"])), 2000)
+        self.assertGreaterEqual(monitor.promise_mb() + 2000, now["commit_total"] - now["commit_used"])
+
+    def test_the_page_file_may_grow(self):
+        """MEASURED on a real computer: set to 10,000 to 20,000 MB, 12,100 of them there, and 7.9 GB more could still come."""
+        from harness.monitor import page_room
+        big, full = (lambda place: (1_000_000, 200_000)), (lambda place: (1_000_000, 500))
+        for rows, now, drive, more in ((["c:\\pagefile.sys 10000 20000"], 12100, big, 7900), (["c:\\pagefile.sys 10000 10000"], 10000, big, 0), ([], 0, big, 0),
+                                       (["?:\\pagefile.sys"], 12100, big, 83900), (["C:\\pagefile.sys 0 0"], 12100, full, 500)):
+            self.assertEqual(page_room(rows, 32000, now, drive), more, rows)
 
 
 class APowerCut(unittest.TestCase):

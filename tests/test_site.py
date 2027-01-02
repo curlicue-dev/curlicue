@@ -412,16 +412,18 @@ class OnAScreen(unittest.TestCase):
         js("document.querySelector('#film button').click()")
         wait("!document.querySelector('#film').open && document.querySelector('#film video').paused", 10)
         # a problem report: taken from the app only, kept first, and not lost when the mail fails
-        self.assertEqual([], js("""(async () => { const { takeReport } = await import("/reports.js"), wrong = [], asked = [], mails = []; let today = 0, free = true, broken = false;
+        self.assertEqual([], js("""(async () => { const { takeReport } = await import("/reports.js"), wrong = [], asked = [], mails = [], rows = []; let today = 0, free = true, broken = false;
           const same = (name, a, b) => { if (JSON.stringify(a) !== JSON.stringify(b)) wrong.push([name, a]); };
           const env = { REPORTS_TO: "us@example.org", REPORTS: { limit: async () => ({ success: free }) }, MAIL: { send: async (m) => { if (broken) throw new Error("no"); mails.push(m); } },
-            TOTALS: { prepare: (sql) => ({ bind: (...a) => ({ first: async () => { asked.push([sql.split(" ")[0], ...a]); return /COUNT/.test(sql) ? { n: today } : { id: 7 }; }, run: async () => { asked.push([sql.split(" ")[0], ...a]); } }) }) } };
+            TOTALS: { prepare: (sql) => ({ all: async () => ({ results: rows.filter((r) => !r.mailed) }), bind: (...a) => ({
+              first: async () => { asked.push([sql.split(" ")[0], ...a]); if (/COUNT/.test(sql)) return { n: today }; rows.push({ id: rows.length + 7, version: a[1], text: a[2], mailed: 0 }); return { id: rows.at(-1).id }; },
+              run: async () => { asked.push([sql.split(" ")[0], ...a]); if (/UPDATE/.test(sql)) rows.find((r) => r.id === a[0]).mailed = 1; } }) }) } };
           const send = async (body, more = {}) => { const r = await takeReport({ method: "POST", headers: new Headers({ "Content-Type": "application/json" }), json: async () => JSON.parse(body), ...more }, env, 1e12); return [r.status, (await r.json()).number]; }, good = JSON.stringify({ text: "It broke when I pressed Draw.", version: "1.37.0" });
           same("good", await send(good), [200, 7]); same("mail", [mails.length, mails[0].to, mails[0].subject, mails[0].text], [1, "us@example.org", "Report 7, version 1.37.0", "It broke when I pressed Draw."]);
           same("kept", asked.map((a) => a[0]), ["SELECT", "DELETE", "INSERT", "UPDATE"]); same("old ones go", asked[1][1], 1e12 - 90 * 86400000);
-          broken = true; same("no mail", await send(good), [200, 7]); broken = false; mails.length = 0;
-          same("odd version", (await send(JSON.stringify({ text: "x".repeat(30), version: "1\\nBcc: a" })), mails[0].subject), "Report 7, version ?");
-          today = 50; mails.length = 0; same("many", [await send(good), mails.length], [[200, 7], 0]); today = 300; same("flood", await send(good), [503, null].slice(0, 1).concat(undefined)); today = 0;
+          broken = true; same("no mail", await send(good), [200, 8]); broken = false; mails.length = 0;
+          same("odd version, and the one that was missed goes first", (await send(JSON.stringify({ text: "x".repeat(30), version: "1\\nBcc: a" })), mails.map((m) => m.subject)), ["Report 8, version 1.37.0", "Report 9, version ?"]);
+          today = 50; mails.length = 0; same("many", [await send(good), mails.length], [[200, 10], 0]); today = 300; same("flood", await send(good), [503, null].slice(0, 1).concat(undefined)); today = 0;
           free = false; same("too fast", (await send(good))[0], 429); free = true;
           same("empty", (await send("{}"))[0], 400); same("no json", (await send("{"))[0], 400); same("long", (await send(JSON.stringify({ text: "x".repeat(20001) })))[0], 413);
           same("get", (await send(good, { method: "GET" }))[0], 405); same("form", (await send(good, { headers: new Headers({ "Content-Type": "text/plain" }) }))[0], 415);

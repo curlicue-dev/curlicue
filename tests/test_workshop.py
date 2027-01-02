@@ -1,4 +1,5 @@
 """Testing and tuning models, with a model whose speed depends on its flags as we say."""
+import os
 import json
 import tempfile
 import unittest
@@ -29,7 +30,7 @@ class Tuning(unittest.TestCase):
         file.write_bytes(b"x")
         self.key = config.CODER
         model = workshop.replace(config.MODELS[self.key], path=file, mmproj=None, flags=("-ngl", "all"), context=8192)
-        for target, name, new in ((config, "MODELS", {**config.MODELS, self.key: model}), (config, "LLAMA_SERVER", file), (config, "DATA_DIR", Path(holder.name)), (workshop, "RESULTS", Path(holder.name) / "r.json"),
+        for target, name, new in ((workshop, "TRIALS", f"_model-test-{os.getpid()}"), (config, "MODELS", {**config.MODELS, self.key: model}), (config, "LLAMA_SERVER", file), (config, "DATA_DIR", Path(holder.name)), (workshop, "RESULTS", Path(holder.name) / "r.json"),
                                   (workshop, "helpers", lambda m: [("its own built-in helper", "draft-mtp", None)]), (workshop, "guessers", lambda p: ("draft-mtp", "ngram-mod") if p != holder.name + "/old" else ()), (workshop, "builds", lambda: self.builds),
                                   (workshop.gguf, "facts", lambda p: {"context": 16384}), (workshop.monitor, "free_mb", lambda: 5000)):      # not what is free on this computer just now
             patch = mock.patch.object(target, name, new)
@@ -400,7 +401,7 @@ class Tuning(unittest.TestCase):
             rows = self.run_it("code", "short")["rows"]
         self.assertEqual([r["passed_on"] for r in rows], [2, 0], rows)
         self.assertEqual((rows[0]["tries"][0]["code"].strip(), bool(rows[0]["tries"][0]["problem"]), rows[0]["passed"]), ("print(1)", True, rows[0]["of"]))
-        self.assertFalse((config.PROJECTS_DIR / "_model-test").exists())
+        self.assertFalse((config.PROJECTS_DIR / workshop.TRIALS).exists())
 
     def test_a_coding_test_goes_on_where_it_stopped(self):
         self.room.results = {self.key: {"code_part": {"length": "short", "exam": workshop.CODE_EXAM, "rows": [{"language": workshop.exercises.NAMES["python"][0], "task": "versions", "passed_on": 1, "seconds": 3, "speed": 9}]}}}

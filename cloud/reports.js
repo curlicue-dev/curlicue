@@ -18,8 +18,15 @@ export async function takeReport(request, env, now = Date.now()) {
     await env.TOTALS.prepare("DELETE FROM reports WHERE at < ?1").bind(now - KEPT * DAY).run();
     number = (await env.TOTALS.prepare("INSERT INTO reports (at, version, text) VALUES (?1, ?2, ?3) RETURNING id").bind(now, version, text).first()).id;
   } catch { return say(503, { error: "The report could not be kept. Try again later." }); }
-  if (today < MAILS && env.MAIL && env.REPORTS_TO) {
-    try { await env.MAIL.send({ to: env.REPORTS_TO, from: { email: "reports@curlicue.dev", name: "Curlicue reports" }, subject: `Report ${number}, version ${version}`, text }); await env.TOTALS.prepare("UPDATE reports SET mailed = 1 WHERE id = ?1").bind(number).run(); } catch { /* it is kept all the same */ }
-  }
+  if (today < MAILS && env.MAIL && env.REPORTS_TO) await tell(env);
   return say(200, { number });
+}
+
+/** Mails every report that was not mailed yet, the oldest first. FOUND: a report came in while the mail was not set up, and nobody was ever told. */
+async function tell(env) {
+  let waiting = [];
+  try { waiting = (await env.TOTALS.prepare("SELECT id, version, text FROM reports WHERE mailed = 0 ORDER BY id LIMIT 10").all()).results; } catch { return; }
+  for (const { id, version, text } of waiting) {
+    try { await env.MAIL.send({ to: env.REPORTS_TO, from: { email: "reports@curlicue.dev", name: "Curlicue reports" }, subject: `Report ${id}, version ${version}`, text }); await env.TOTALS.prepare("UPDATE reports SET mailed = 1 WHERE id = ?1").bind(id).run(); } catch { return; }      // it is kept, and the next report takes it along
+  }
 }

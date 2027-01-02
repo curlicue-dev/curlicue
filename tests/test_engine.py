@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
+from tests.quick import quick
 from tests.helpers import config
 from harness import pages, scheduler
 from harness.commands import CommandError
@@ -91,6 +92,7 @@ class EngineTest(unittest.TestCase):
         return [e["kind"] for e in self.engine.store.events(self.jobs[-1])]
 
 
+@quick
 class Memory(EngineTest):
     def test_a_short_shortage_passes_by_itself(self):
         times = []
@@ -119,6 +121,7 @@ class Memory(EngineTest):
             self.assertIn("Close other apps", self.wait("waiting")["waiting_for"])
 
 
+@quick
 class OtherModels(EngineTest):
     def test_the_user_changes_the_models_while_it_runs(self):
         """The next reply already comes from the new model, in the middle of a step, and only this job has it."""
@@ -145,6 +148,7 @@ class OtherModels(EngineTest):
             self.engine.set_models({"coder": "gone"})
 
 
+@quick
 class Line(EngineTest):
     def until(self, true, seconds=20):
         end = time.monotonic() + seconds
@@ -184,6 +188,7 @@ class Line(EngineTest):
             engine.line_up("  ")
 
 
+@quick
 class SnakeJob(EngineTest):
     def test_snake_from_request_to_report(self):
         self.begin()
@@ -208,6 +213,7 @@ class SnakeJob(EngineTest):
         self.assertFalse((folder / "index.html").exists())
 
 
+@quick
 class Recovery(EngineTest):
     def test_fail_replan_give_up_and_skip(self):
         second = {**PY_STEP, "title": "Uses it", "goal": "Make more.py which uses the add function from calc.py twice.", "files": ["more.py"], "depends": [1]}
@@ -242,6 +248,7 @@ class Recovery(EngineTest):
         self.assertEqual(steps["Part one"]["parent"], steps["Adder"]["id"])
 
 
+@quick
 class Control(EngineTest):
     def test_questions_edit_pause_stop_and_crash(self):
         self.begin({"filter_question": {"ask": True, "reason": "matters", "default": "walls"}, "plan": {"steps": [PY_STEP]}, "write_tests": test_script,
@@ -284,6 +291,7 @@ class Control(EngineTest):
         self.assertIn("say", self.kinds())
 
 
+@quick
 class Repeats(EngineTest):
     def test_the_final_check_sees_where_the_wishes_stand_in_the_code(self):
         """MEASURED: it saw only the names of the files, and called a file type missing that the program could read from the start."""

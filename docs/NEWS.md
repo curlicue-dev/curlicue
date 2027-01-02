@@ -2,6 +2,12 @@
 
 The newest version comes first. Curlicue shows this after an update, and under Settings.
 
+## 1.53.16
+
+### Fixed
+
+- **Curlicue counts the memory that Windows can still give correctly.** The page file often grows by itself when it is needed, and that room was left out. So a message could name too little.
+
 ## 1.53.15
 
 ### Fixed

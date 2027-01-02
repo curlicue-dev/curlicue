@@ -74,7 +74,28 @@ def promise_mb():
     FOUND on a real computer: 16 GB of RAM were free, this was used up, and four models in a row ended with words about the graphics card."""
     memory = _Memory(C.sizeof(_Memory))
     k32.GlobalMemoryStatusEx(C.byref(memory))
-    return memory.available_commit // 2**20
+    return memory.available_commit // 2**20 + _may_grow(memory.total // 2**20, (memory.total_commit - memory.total) // 2**20)
+
+
+def _may_grow(ram, now):
+    """MB that the page file may still get bigger by itself. FOUND: it went from 10 to 20 GB when it was needed, and what Windows could still give was told 8 GB too low."""
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management") as key:
+            return page_room(winreg.QueryValueEx(key, "PagingFiles")[0], ram, now, lambda place: [n // 2**20 for n in shutil.disk_usage(place)[::2]])
+    except (OSError, ValueError, TypeError):
+        return 0
+
+
+def page_room(rows, ram, now, drive):
+    """rows: as in the registry, "C:\\pagefile.sys 10000 20000". Without numbers, with 0 0 or with "?:" Windows chooses: three times the RAM at most, and an eighth of the drive.
+    drive: (MB in all, MB free) of one."""
+    most = 0
+    for row in rows:
+        path, *sizes = row.rsplit(" ", 2) if row.count(" ") >= 2 else [row]
+        whole, free = drive("C:\\" if path.startswith("?") else path[:3])
+        fixed = int(sizes[1]) if sizes else 0
+        most += min(fixed or min(max(3 * ram, 4096), whole // 8), now + free)
+    return max(0, most - now)
 
 
 def processes():

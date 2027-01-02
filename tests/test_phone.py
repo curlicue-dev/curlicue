@@ -23,7 +23,8 @@ import tests.helpers                                        # noqa: F401  (sets 
 import config
 from harness import easel, extras, lock, maps, pages, push, shrink, wire
 from harness.files import CommandError
-from harness.pages import PageResult, _Browser, _Tab
+from harness.pages import PageResult, _Tab
+from tests.quick import Quick as _Browser
 from harness import phone as phones
 from harness.phone import Phone
 from harness.room import with_pictures
@@ -1430,7 +1431,7 @@ class ThePage(Base):
             origin = self.server
         start, port = pages.Unseen, self.house.server_port          # the hidden browser knows only 127.0.0.1. Here it may also find the same place under this name
         with mock.patch.object(pages, "Unseen", lambda args, *more: start([a.replace(f";127.0.0.1:{port}", f";localhost:{port}").replace("MAP * ~NOTFOUND", "MAP localhost 127.0.0.1, MAP * ~NOTFOUND") for a in args], *more)):
-            browser = _Browser(self.server, (390, 780))
+            browser = pages._Browser(self.server, (390, 780))      # a real one: it starts with other words
         tab = _Tab(browser, result, Site)
         text = lambda: tab.evaluate("document.body.innerText", 20)
 

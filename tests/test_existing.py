@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 import config
+from tests.quick import quick
 from harness import notes, survey
 from harness.engine import Engine
 from harness.files import Workspace
@@ -76,6 +77,7 @@ def tests_for(messages, title):
     return write(messages[0]["content"].rpartition('<write path="')[2].split('"')[0], NEW_TESTS)
 
 
+@quick
 class Existing(EngineTest):
     def project(self):
         folder = Path(tempfile.mkdtemp(dir=config.PROJECTS_DIR, prefix="_old-"))

@@ -16,6 +16,7 @@ from harness.engine import BROKEN_SCRIPT
 from harness.pages import clearer, in_the_new_page, open_page, run_page_tests
 from harness.testing import replace_shared, shared_fault, without_doubles, without_musings, TestKeeper, breakages, try_breakages, try_proof, test_blocks, play_window
 from harness.watching import passes_alone, statements, watch
+from tests.quick import quick
 from tests.helpers import SandboxTest, config
 
 GOOD = "def add(a, b):\n    return a + b\n\n\ndef biggest(items):\n    best = items[0]\n    for item in items:\n        if item > best:\n            best = item\n    return best\n"
@@ -285,6 +286,7 @@ test('other', () => { assert(true); });
         self.assertFalse(any("line 1:" in what or "line 5:" in what for what, _ in found), found)
 
 
+@quick
 class ClearPage(SandboxTest):
     def test_what_a_visitor_cannot_understand(self):
         def unclear(body, style=""):
